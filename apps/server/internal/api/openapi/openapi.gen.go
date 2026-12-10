@@ -117,6 +117,36 @@ func (e ConversationsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for EmojiSkinTone.
+const (
+	Dark        EmojiSkinTone = "dark"
+	Light       EmojiSkinTone = "light"
+	Medium      EmojiSkinTone = "medium"
+	MediumDark  EmojiSkinTone = "medium_dark"
+	MediumLight EmojiSkinTone = "medium_light"
+	None        EmojiSkinTone = "none"
+)
+
+// Valid indicates whether the value is a known member of the EmojiSkinTone enum.
+func (e EmojiSkinTone) Valid() bool {
+	switch e {
+	case Dark:
+		return true
+	case Light:
+		return true
+	case Medium:
+		return true
+	case MediumDark:
+		return true
+	case MediumLight:
+		return true
+	case None:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportedPictureMediaType.
 const (
 	Imagejpeg ExportedPictureMediaType = "image/jpeg"
@@ -688,6 +718,11 @@ type Account struct {
 	// Email Copy of the email address confirmed at Keycloak.
 	Email string `json:"email"`
 
+	// EmojiSkinTone The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
+	// every device of the account. Missing in the answers of a pod of an earlier release; a client then
+	// takes it as `none`.
+	EmojiSkinTone *EmojiSkinTone `json:"emojiSkinTone,omitempty"`
+
 	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
 	// the data it belongs to and returns it as `If-Match`.
 	Etag ETag               `json:"etag"`
@@ -778,6 +813,10 @@ type AccountInvitationList struct {
 
 // AccountUpdate defines model for AccountUpdate.
 type AccountUpdate struct {
+	// EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+	// own, the others are the five tones of Unicode from the lightest to the darkest.
+	EmojiSkinTone *EmojiSkinTone `json:"emojiSkinTone,omitempty"`
+
 	// Locale Language of the interface and the emails; `auto` follows the browser.
 	Locale        *Locale                     `json:"locale,omitempty"`
 	Name          *string                     `json:"name,omitempty"`
@@ -1022,6 +1061,10 @@ type DirectConversationOpen struct {
 // the data it belongs to and returns it as `If-Match`.
 type ETag = string
 
+// EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+// own, the others are the five tones of Unicode from the lightest to the darkest.
+type EmojiSkinTone string
+
 // Error defines model for Error.
 type Error struct {
 	// Code Stable code from `x-error-codes` of the operation. Clients distinguish cases only by this.
@@ -1043,8 +1086,12 @@ type ExportedAccount struct {
 	CreatedAt time.Time        `json:"createdAt"`
 
 	// Email The copy of the address that Keycloak confirmed.
-	Email string             `json:"email"`
-	Id    openapi_types.UUID `json:"id"`
+	Email string `json:"email"`
+
+	// EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+	// own, the others are the five tones of Unicode from the lightest to the darkest.
+	EmojiSkinTone EmojiSkinTone      `json:"emojiSkinTone"`
+	Id            openapi_types.UUID `json:"id"`
 
 	// Locale Language of the interface and the emails; `auto` follows the browser.
 	Locale Locale `json:"locale"`
@@ -1800,7 +1847,9 @@ type PushSubscriptionUpdate struct {
 // Reaction defines model for Reaction.
 type Reaction struct {
 	// Count How many members reacted this way.
-	Count int64  `json:"count"`
+	Count int64 `json:"count"`
+
+	// Emoji The spelling under which the first of them reacted (`putReaction`).
 	Emoji string `json:"emoji"`
 
 	// Reacted Whether the requesting member is among them. Missing in events: they go to everyone, and every
@@ -1812,7 +1861,10 @@ type Reaction struct {
 // only reads whether it was its own (from another device).
 type ReactionChange struct {
 	// Added `false`: taken back.
-	Added    bool               `json:"added"`
+	Added bool `json:"added"`
+
+	// Emoji The emoji as the message carries it (`Reaction.emoji`), whichever spelling the member sent. A
+	// reaction that was the last of its emoji is no longer in the message.
 	Emoji    string             `json:"emoji"`
 	MemberId openapi_types.UUID `json:"memberId"`
 }

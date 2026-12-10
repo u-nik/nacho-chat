@@ -1,4 +1,11 @@
-export type { Account, AccountDeletionCheck, AccountInvitation, LocaleSetting, ProfileDraft } from "./account";
+export type {
+  Account,
+  AccountDeletionCheck,
+  AccountInvitation,
+  EmojiSkinTone,
+  LocaleSetting,
+  ProfileDraft,
+} from "./account";
 export type {
   ChannelCreateDraft,
   ChannelDraft,

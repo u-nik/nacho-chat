@@ -74,6 +74,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			Name:          row.Name,
 			Locale:        openapi.Locale(row.Locale),
 			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail},
+			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
 			CreatedAt:     row.CreatedAt,
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
@@ -226,14 +227,14 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	}
 	w.End()
 	w.Array("reactions")
-	afterMessage, afterEmoji := uuid.Nil, ""
+	afterMessage, afterKey := uuid.Nil, ""
 	for len(all) > 0 {
 		var page []dbgen.ListOwnReactionsForExportRow
 		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnReactionsForExport(ctx, dbgen.ListOwnReactionsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all,
-				AfterMessage: afterMessage, AfterEmoji: afterEmoji, MaxRows: exportPage,
+				AfterMessage: afterMessage, AfterKey: afterKey, MaxRows: exportPage,
 			})
 			if err != nil {
 				return fmt.Errorf("list own reactions: %w", err)
@@ -254,7 +255,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if len(page) < exportPage {
 			break
 		}
-		afterMessage, afterEmoji = page[len(page)-1].MessageID, page[len(page)-1].Emoji
+		afterMessage, afterKey = page[len(page)-1].MessageID, page[len(page)-1].EmojiKey
 	}
 	w.End()
 	w.End()

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pickableEmoji } from "../../src/lib/emoji.ts";
 import {
   broadcastSuggestions,
   channelSuggestions,
   commandSuggestions,
+  emojiSuggestions,
   insertOf,
   memberSuggestions,
   steppedKey,
@@ -66,6 +68,34 @@ test("commands appear by the start of their name", () => {
   );
   assert.equal(commandSuggestions(commands, "").length, 2);
   assert.deepEqual(commandSuggestions(commands, "x"), []);
+});
+
+test("a keyword after the colon offers emoji in the preferred skin tone, under their own name", () => {
+  const skins = ["🏻", "🏼", "🏽", "🏾", "🏿"].map((modifier, index) => ({
+    emoji: `👍${modifier}`,
+    label: `Daumen hoch: ${index + 1}`,
+    tone: index + 1,
+    version: 1,
+  }));
+  const entries = pickableEmoji([
+    { emoji: "👍", label: "Daumen hoch", tags: ["gut"], group: 1, order: 1, version: 0.6, skins },
+    { emoji: "🎉", label: "Konfettibombe", tags: ["gut gelaunt"], group: 6, order: 2, version: 0.6 },
+  ]);
+  assert.deepEqual(emojiSuggestions(entries, "gut", "medium", 8), [
+    { kind: "emoji", emoji: "👍🏽", label: "Daumen hoch" },
+    { kind: "emoji", emoji: "🎉", label: "Konfettibombe" },
+  ]);
+  assert.deepEqual(
+    emojiSuggestions(entries, "gut", "none", 8).map((entry) => entry.emoji),
+    ["👍", "🎉"],
+  );
+  assert.deepEqual(
+    emojiSuggestions(entries, "gut", "dark", 1).map((entry) => entry.emoji),
+    ["👍🏿"],
+  );
+  // What goes into the field is the emoji in its tone.
+  assert.equal(insertOf(emojiSuggestions(entries, "daumen", "light", 8)[0]).text, "👍🏻");
+  assert.deepEqual(emojiSuggestions(entries, "", "medium", 8), []);
 });
 
 test("what a pick inserts into the field and what it remembers with it", () => {

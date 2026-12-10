@@ -19,7 +19,8 @@ update accounts
 set avatar_id  = sqlc.narg('avatar_id'),
     updated_at = now()
 where id = @id
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id;
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone;
 
 -- name: GetAccountAvatar :one
 select id, media_type, data

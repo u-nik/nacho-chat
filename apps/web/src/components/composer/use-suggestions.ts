@@ -1,7 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { EMOJI_SUGGESTIONS, SUGGESTIONS_MAX } from "@/constants/chat";
-import { searchEmoji } from "@/lib/emoji";
+import { skinToneOf } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
@@ -12,6 +13,7 @@ import {
   broadcastSuggestions,
   channelSuggestions,
   commandSuggestions,
+  emojiSuggestions,
   memberSuggestions,
   type Suggestion,
   stillMatching,
@@ -22,10 +24,11 @@ import type { Conversation, Space } from "@/types";
 const NONE: Suggestion[] = [];
 
 // What the suggestion list shows for what is typed at the caret. The server searches members; channels come from the
-// person's list and the public ones of the Space, commands from the server, emoji from the language's data. If a fetch
-// fails, the list stays empty: the field accepts the text anyway.
+// person's list and the public ones of the Space, commands from the server, emoji from the language's data, in the skin
+// tone the account prefers. If a fetch fails, the list stays empty: the field accepts the text anyway.
 export function useSuggestions(space: Space, conversation: Conversation, trigger: Trigger | null): Suggestion[] {
   const locale = useLocale();
+  const skinTone = skinToneOf(useSignedInAccount());
   const kind = trigger?.kind ?? null;
   const query = trigger?.query ?? "";
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
@@ -60,11 +63,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
       case "channel":
         return channelSuggestions(own.data?.items ?? [], browsed.data?.pages[0]?.items ?? [], query, SUGGESTIONS_MAX);
       case "emoji":
-        return searchEmoji(emoji.data ?? [], query, EMOJI_SUGGESTIONS).map((entry) => ({
-          kind: "emoji",
-          emoji: entry.emoji,
-          label: entry.label,
-        }));
+        return emojiSuggestions(emoji.data ?? [], query, skinTone, EMOJI_SUGGESTIONS);
       case "command":
         return commandSuggestions(commands.data?.items ?? [], query);
     }
@@ -72,6 +71,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     kind,
     query,
     broadcast,
+    skinTone,
     members.data,
     members.isPlaceholderData,
     own.data,

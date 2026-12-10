@@ -1,6 +1,7 @@
 import { HISTORY_PAGE_SIZE, MESSAGE_GROUP_MS } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import type { OutgoingMessage } from "./outbox.ts";
+import { emojiKey } from "./reactions.ts";
 
 type Message = components["schemas"]["Message"];
 
@@ -129,17 +130,28 @@ function timeOf(iso: string | null): number {
 }
 
 // Only a response from the server says whether the person reacted themselves; an event goes to everyone and leaves this
-// open. Whatever is open keeps its previous value.
+// open. Whatever is open keeps its previous value, whichever spelling of the emoji the message carries by now: an entry
+// that is the only one of its emoji takes it from every spelling the message carried before. Where a server of the
+// previous release lists two spellings side by side, each keeps its own.
 function keepOwnReactions(current: Message, next: Message): Message {
   if (next.reactions.every((reaction) => reaction.reacted !== undefined)) {
     return next;
   }
-  const known = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  const spelled = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  const keys = next.reactions.map((reaction) => emojiKey(reaction.emoji));
   return {
     ...next,
-    reactions: next.reactions.map((reaction) =>
-      reaction.reacted === undefined ? { ...reaction, reacted: known.get(reaction.emoji) ?? false } : reaction,
-    ),
+    reactions: next.reactions.map((reaction) => {
+      if (reaction.reacted !== undefined) {
+        return reaction;
+      }
+      const key = emojiKey(reaction.emoji);
+      const alone = keys.filter((other) => other === key).length === 1;
+      const reacted = alone
+        ? current.reactions.some((entry) => emojiKey(entry.emoji) === key && entry.reacted === true)
+        : (spelled.get(reaction.emoji) ?? false);
+      return { ...reaction, reacted };
+    }),
   };
 }
 

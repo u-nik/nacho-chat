@@ -1,5 +1,5 @@
 -- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, created_at
 from accounts
 where id = @id
   and deleted_at is null;
@@ -67,25 +67,53 @@ order by id
 limit @max_rows;
 
 -- name: ListReactionsForExport :many
--- Who reacted how to the messages @message_ids, in the order of the reactions.
-select message_id, emoji, member_id
-from reactions
-where space_id = @space_id
-  and message_id = any (@message_ids::uuid[])
-order by message_id, created_at, emoji, member_id;
+-- Who reacted how to the messages @message_ids, in the order of the reactions. As everywhere, two spellings of
+-- an emoji are one, under the spelling that arrived first, and a member who gave both appears once
+-- (SummarizeReactions).
+select x.message_id, x.shown::text as emoji, x.member_id
+from (
+    select k.message_id, k.member_id, k.created_at, k.emoji_key,
+           first_value(k.emoji) over (partition by k.message_id, k.emoji_key order by k.created_at, k.emoji) as shown,
+           row_number() over (partition by k.message_id, k.emoji_key, k.member_id order by k.created_at, k.emoji) as nth
+    from (
+        select message_id, member_id, created_at, emoji, coalesce(emoji_key, nacho_emoji_key(emoji))::text as emoji_key
+        from reactions
+        where space_id = @space_id
+          and message_id = any (@message_ids::uuid[])
+    ) k
+) x
+where x.nth = 1
+order by x.message_id, x.created_at, x.emoji_key, x.member_id;
 
 -- name: ListOwnReactionsForExport :many
 -- One page of the reactions of @member_id to messages in the conversations @conversation_ids that are not
--- deleted.
-select r.message_id, m.conversation_id, r.emoji, r.created_at
+-- deleted: one per message and emoji, under the spelling the message carries it with. The page goes by the key
+-- of the emoji, which stays when the job reaction_keys rewrites a spelling.
+select r.message_id, m.conversation_id, r.created_at,
+       coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key,
+       (select f.emoji
+        from reactions f
+        where f.space_id = r.space_id
+          and f.message_id = r.message_id
+          and coalesce(f.emoji_key, nacho_emoji_key(f.emoji)) = coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+        order by f.created_at, f.emoji
+        limit 1)::text as emoji
 from reactions r
 join messages m on m.space_id = r.space_id and m.id = r.message_id
 where r.space_id = @space_id
   and r.member_id = @member_id
   and m.conversation_id = any (@conversation_ids::uuid[])
   and m.deleted_at is null
-  and (r.message_id, r.emoji) > (@after_message::uuid, @after_emoji::text)
-order by r.message_id, r.emoji
+  and (r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))) > (@after_message::uuid, @after_key::text)
+  and not exists (
+      select 1 from reactions earlier
+      where earlier.space_id = r.space_id
+        and earlier.message_id = r.message_id
+        and earlier.member_id = r.member_id
+        and coalesce(earlier.emoji_key, nacho_emoji_key(earlier.emoji)) = coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+        and (earlier.created_at, earlier.emoji) < (r.created_at, r.emoji)
+  )
+order by r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
 limit @max_rows;
 
 -- name: ListMembersForExport :many

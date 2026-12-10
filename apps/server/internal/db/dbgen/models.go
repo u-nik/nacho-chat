@@ -24,6 +24,7 @@ type Account struct {
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
 	DeletedAt     *time.Time
+	EmojiSkinTone string
 }
 
 type AccountAvatar struct {
@@ -222,6 +223,7 @@ type Reaction struct {
 	Emoji     string
 	MemberID  uuid.UUID
 	CreatedAt time.Time
+	EmojiKey  *string
 }
 
 type Session struct {

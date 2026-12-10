@@ -94,10 +94,14 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
 	}
 	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
+	profile, _ := a.account(t, ada)
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light"}, ifMatch(profile.Etag)); got.status != http.StatusOK {
+		t.Fatalf("skin tone: status %d, body %q", got.status, got.body)
+	}
 	general := a.mainChannel(t, ada, acme)
 	hello := a.say(t, ada, acme, general.Id, "hello")
 	hi := a.say(t, bob, acme, general.Id, "hi")
-	a.reply(t, ada, acme, general.Id, hi.Id, "a reply")
+	answer := a.reply(t, ada, acme, general.Id, hi.Id, "a reply")
 	oops := a.say(t, ada, acme, general.Id, "oops")
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, oops.Id), nil); got.status >= 300 {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
@@ -118,6 +122,15 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, secret.Id, acme.Membership.MemberId), nil); got.status >= 300 {
 		t.Fatalf("leave: status %d, body %q", got.status, got.body)
 	}
+	// Reactions from before they had a key, under both spellings of one emoji: Bob's picture first, then Ada's
+	// plain heart and her picture. The export reads them as the history does, as one emoji and Ada once.
+	for i, old := range []struct {
+		member uuid.UUID
+		emoji  string
+	}{{bobMember.Id, "❤\ufe0f"}, {acme.Membership.MemberId, "❤"}, {acme.Membership.MemberId, "❤\ufe0f"}} {
+		a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id, created_at)
+			values ($1, $2, $3, $4, now() - make_interval(mins => $5))`, acme.Id, answer.Id, old.emoji, old.member, 30-i)
+	}
 	// More than a page of messages, each with a reaction of Ada's.
 	a.bulk(t, acme, general.Id, acme.Membership.MemberId, 600)
 	a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id)
@@ -130,6 +143,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if export.Account.Id != ada.id || export.Account.Email != ada.email || export.Account.Avatar == nil || len(export.Account.Avatar.Data) == 0 {
 		t.Errorf("account %+v", export.Account)
+	}
+	if export.Account.EmojiSkinTone != "light" {
+		t.Errorf("skin tone in the export = %q, want light", export.Account.EmojiSkinTone)
 	}
 	if len(export.Sessions) != 1 {
 		t.Errorf("%d sessions, want 1", len(export.Sessions))
@@ -174,11 +190,24 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if len(first.Reactions) != 1 || first.Reactions[0].Emoji != "👍" || !slices.Equal(first.Reactions[0].MemberIds, []uuid.UUID{bobMember.Id}) {
 		t.Errorf("reactions at hello %+v", first.Reactions)
 	}
-	if reply := byBody(t, own.Messages, "a reply"); reply.ThreadRootId == nil || *reply.ThreadRootId != hi.Id {
+	reply := byBody(t, own.Messages, "a reply")
+	if reply.ThreadRootId == nil || *reply.ThreadRootId != hi.Id {
 		t.Errorf("the reply hangs at %v, want %s", reply.ThreadRootId, hi.Id)
 	}
-	if got := len(own.Reactions); got != 601 {
-		t.Errorf("%d own reactions, want 601", got)
+	if len(reply.Reactions) != 1 || reply.Reactions[0].Emoji != "❤\ufe0f" || !slices.Equal(reply.Reactions[0].MemberIds, []uuid.UUID{bobMember.Id, acme.Membership.MemberId}) {
+		t.Errorf("two spellings at the reply %+v, want one emoji of Bob and Ada", reply.Reactions)
+	}
+	if got := len(own.Reactions); got != 602 {
+		t.Errorf("%d own reactions, want 602", got)
+	}
+	var hearts []string
+	for _, reaction := range own.Reactions {
+		if reaction.MessageId == answer.Id {
+			hearts = append(hearts, reaction.Emoji)
+		}
+	}
+	if !slices.Equal(hearts, []string{"❤\ufe0f"}) {
+		t.Errorf("Ada's own reactions at the reply = %q, want the one emoji as the message carries it", hearts)
 	}
 	if !slices.ContainsFunc(own.Reactions, func(r openapi.ExportedOwnReaction) bool { return r.MessageId == hi.Id && r.Emoji == "🎉" }) {
 		t.Error("Ada's reaction at Bob's message is missing")

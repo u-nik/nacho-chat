@@ -32,7 +32,9 @@ const (
 	zeroWidthJoiner    = 0x200d
 	zeroWidthNonJoiner = 0x200c
 	variationSelector  = 0xfe0f
-	enclosingKeycap    = 0x20e3
+	// textSelector asks for the plain form of a character that also has a picture.
+	textSelector    = 0xfe0e
+	enclosingKeycap = 0x20e3
 	// The tag characters spell out the region of flags such as the one of Scotland: behind the black flag,
 	// digits and lowercase letters, closed by the cancel tag.
 	firstTag  = 0xe0020
@@ -365,6 +367,20 @@ func IsEmoji(value string) bool {
 	}
 	return keycap(value) ||
 		(utf8.ValidString(value) && utf8.RuneCountInString(value) <= MaxEmojiRunes && flagTags(value) && oneEmoji([]rune(value)))
+}
+
+// EmojiKey returns what the spellings of one emoji share: the emoji without its variation selectors. "❤" and
+// "❤️" are the same picture, and whoever compares emoji compares their keys (docs/specification.md 3.9). A skin
+// tone stays: it makes another emoji. The key drops both selectors, although oneEmoji lets only the one for the
+// picture through: it would stay the same if the plain form were ever let in. The function nacho_emoji_key of
+// the schema does the same for rows that carry no key yet.
+func EmojiKey(emoji string) string {
+	return strings.Map(func(r rune) rune {
+		if r == variationSelector || r == textSelector {
+			return -1
+		}
+		return r
+	}, emoji)
 }
 
 // Emoji checks an icon: empty or one emoji (oneEmoji), or one of the twelve keys. Letters, digits, spaces

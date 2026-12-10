@@ -35,7 +35,8 @@ func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
 const getAccount = `-- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+       emoji_skin_tone
 from accounts
 where id = $1
 `
@@ -51,6 +52,7 @@ type GetAccountRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -67,6 +69,7 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
 	)
 	return i, err
 }
@@ -267,16 +270,18 @@ func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmail
 
 const updateAccountProfile = `-- name: UpdateAccountProfile :one
 update accounts
-set name           = coalesce($1, name),
-    locale         = coalesce($2, locale),
-    notify_browser = coalesce($3, notify_browser),
-    notify_push    = coalesce($4, notify_push),
-    notify_email   = coalesce($5, notify_email),
-    version        = version + 1,
-    updated_at     = now()
-where id = $6
-  and version = $7
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+set name            = coalesce($1, name),
+    locale          = coalesce($2, locale),
+    notify_browser  = coalesce($3, notify_browser),
+    notify_push     = coalesce($4, notify_push),
+    notify_email    = coalesce($5, notify_email),
+    emoji_skin_tone = coalesce($6, emoji_skin_tone),
+    version         = version + 1,
+    updated_at      = now()
+where id = $7
+  and version = $8
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone
 `
 
 type UpdateAccountProfileParams struct {
@@ -285,6 +290,7 @@ type UpdateAccountProfileParams struct {
 	NotifyBrowser *bool
 	NotifyPush    *bool
 	NotifyEmail   *bool
+	EmojiSkinTone *string
 	ID            uuid.UUID
 	Version       int32
 }
@@ -300,6 +306,7 @@ type UpdateAccountProfileRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
 }
 
 // Returns no row if version is no longer the state that was read.
@@ -310,6 +317,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		arg.NotifyBrowser,
 		arg.NotifyPush,
 		arg.NotifyEmail,
+		arg.EmojiSkinTone,
 		arg.ID,
 		arg.Version,
 	)
@@ -325,6 +333,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
 	)
 	return i, err
 }

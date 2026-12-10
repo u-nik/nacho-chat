@@ -1134,13 +1134,19 @@ export interface paths {
         get?: never;
         /**
          * React with an emoji
-         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged. A
-         *     message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a deleted message
-         *     (`not_found`); in an archived channel everything stays as it is (`conversation_archived`).
+         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged.
+         *     Spellings of an emoji that differ only in the variation selector U+FE0F ("❤️" and "❤") are the same
+         *     reaction: the message carries it under the spelling that arrived first. An emoji in another skin tone
+         *     is another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to
+         *     a deleted message (`not_found`); in an archived channel everything stays as it is
+         *     (`conversation_archived`).
          */
         put: operations["putReaction"];
         post?: never;
-        /** Take back one's own reaction */
+        /**
+         * Take back one's own reaction
+         * @description Whichever spelling of the emoji the path names (`putReaction`).
+         */
         delete: operations["deleteReaction"];
         options?: never;
         head?: never;
@@ -1515,6 +1521,12 @@ export interface components {
              *     of a pod of an earlier release; a client then takes it as true.
              */
             canCreateSpaces?: boolean;
+            /**
+             * @description The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
+             *     every device of the account. Missing in the answers of a pod of an earlier release; a client then
+             *     takes it as `none`.
+             */
+            emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
         };
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
@@ -1543,10 +1555,17 @@ export interface components {
          * @enum {string}
          */
         Locale: "auto" | "de" | "en";
+        /**
+         * @description The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+         *     own, the others are the five tones of Unicode from the lightest to the darkest.
+         * @enum {string}
+         */
+        EmojiSkinTone: "none" | "light" | "medium_light" | "medium" | "medium_dark" | "dark";
         AccountUpdate: {
             name?: string;
             locale?: components["schemas"]["Locale"];
             notifications?: components["schemas"]["NotificationChannelsUpdate"];
+            emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
         };
         PushConfiguration: {
             /**
@@ -1709,6 +1728,7 @@ export interface components {
             name: string;
             locale: components["schemas"]["Locale"];
             notifications: components["schemas"]["NotificationChannels"];
+            emojiSkinTone: components["schemas"]["EmojiSkinTone"];
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -2268,6 +2288,7 @@ export interface components {
          */
         MessageKind: "text" | "action";
         Reaction: {
+            /** @description The spelling under which the first of them reacted (`putReaction`). */
             emoji: string;
             /**
              * Format: int64
@@ -2615,6 +2636,10 @@ export interface components {
          *     only reads whether it was its own (from another device).
          */
         ReactionChange: {
+            /**
+             * @description The emoji as the message carries it (`Reaction.emoji`), whichever spelling the member sent. A
+             *     reaction that was the last of its emoji is no longer in the message.
+             */
             emoji: string;
             /** Format: uuid */
             memberId: string;

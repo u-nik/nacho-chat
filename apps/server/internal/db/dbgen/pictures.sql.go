@@ -123,7 +123,8 @@ update accounts
 set avatar_id  = $1,
     updated_at = now()
 where id = $2
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone
 `
 
 type NoteAccountAvatarParams struct {
@@ -142,6 +143,7 @@ type NoteAccountAvatarRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -160,6 +162,7 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
 	)
 	return i, err
 }

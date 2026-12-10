@@ -260,7 +260,8 @@ export function applyMessage(
   change?: ReactionChange,
 ): void {
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
-  const message = withOwnChange(incoming, change, ownMemberId);
+  const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
+  const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);

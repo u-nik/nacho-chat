@@ -12,7 +12,7 @@ import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage, cachedMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
-import { hasReacted, withoutOwnReaction } from "@/lib/reactions";
+import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
 import type { FileAttachment, Message } from "@/types";
 
@@ -303,8 +303,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       react: (message, emoji) => {
-        const reaction = { params: { path: { spaceId, conversationId, messageId: message.id, emoji } } };
-        if (hasReacted(message, emoji)) {
+        const wanted = reactionWith(message, emoji);
+        const reaction = { params: { path: { spaceId, conversationId, messageId: message.id, emoji: wanted.emoji } } };
+        if (wanted.reacted) {
           removeReaction(reaction);
         } else {
           addReaction(reaction);

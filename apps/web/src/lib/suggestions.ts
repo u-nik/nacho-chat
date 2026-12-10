@@ -1,9 +1,11 @@
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
+import { type EmojiEntry, inSkinTone, searchEmoji } from "./emoji.ts";
 import type { MentionPick } from "./mentions.ts";
 import { pickText } from "./mentions.ts";
 
 type Schemas = components["schemas"];
+type EmojiSkinTone = Schemas["EmojiSkinTone"];
 
 // An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
@@ -83,6 +85,21 @@ export function channelSuggestions(
   const starts = (suggestion: Suggestion) =>
     suggestion.kind === "channel" && suggestion.name.toLowerCase().startsWith(wanted) ? 0 : 1;
   return all.sort((left, right) => starts(left) - starts(right)).slice(0, limit);
+}
+
+// The emoji that match the keyword after the colon, each in the skin tone the account prefers; the list names them
+// without it.
+export function emojiSuggestions(
+  entries: readonly EmojiEntry[],
+  query: string,
+  tone: EmojiSkinTone,
+  limit: number,
+): Suggestion[] {
+  return searchEmoji(entries, query, limit).map((entry) => ({
+    kind: "emoji",
+    emoji: inSkinTone(entry, tone).emoji,
+    label: entry.label,
+  }));
 }
 
 // The commands whose name starts with what was typed.

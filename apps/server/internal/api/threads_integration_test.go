@@ -1176,6 +1176,18 @@ func reactionPath(space openapi.Space, conversation, message uuid.UUID, emoji st
 	return messagePath(space, conversation, message) + "/reactions/" + url.PathEscape(emoji)
 }
 
+// shownAs returns a message of the history as who sees it.
+func (a *app) shownAs(t *testing.T, who *person, space openapi.Space, conversation, message uuid.UUID) openapi.Message {
+	t.Helper()
+	for _, shown := range a.history(t, who, space, conversation, "") {
+		if shown.Id == message {
+			return shown
+		}
+	}
+	t.Fatalf("message %s is not in the history", message)
+	return openapi.Message{}
+}
+
 func summary(reactions []openapi.Reaction) []string {
 	found := []string{}
 	for _, reaction := range reactions {
@@ -1312,6 +1324,341 @@ func TestMembersReactToAMessageOncePerEmoji(t *testing.T) {
 		if got := a.call(t, bob, method, reactionPath(acme, side.Id, aside.Id, "👀"), nil); !got.failed(t, http.StatusConflict, "conversation_archived") {
 			t.Errorf("%s of a reaction in an archived channel: status %d, body %q", method, got.status, got.body)
 		}
+	}
+}
+
+// "❤" and "❤️" differ only in a variation selector and are one reaction: one counter under the spelling
+// that arrived first, whoever sends which (docs/specification.md 3.9).
+func TestTwoSpellingsOfAnEmojiAreOneReaction(t *testing.T) {
+	const plain, picture = "❤", "❤\ufe0f"
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, general.Id, "shipped")
+	react := func(who *person, target uuid.UUID, emoji string) answer {
+		return a.call(t, who, http.MethodPut, reactionPath(acme, general.Id, target, emoji), nil)
+	}
+	l := a.startRealtime(t)
+	cyTab := l.open(t, cy)
+
+	// Bob reacts with the picture, Ada with the plain heart: one counter of two, as Bob spelled it.
+	first := into[openapi.Message](t, react(bob, message.Id, picture), http.StatusOK)
+	if got := summary(first.Reactions); !slices.Equal(got, []string{picture + " 1 mine"}) || first.Revision != 2 {
+		t.Fatalf("after the first reaction: %v, revision %d", got, first.Revision)
+	}
+	cyTab.hears(t, "message.updated")
+	second := into[openapi.Message](t, react(ada, message.Id, plain), http.StatusOK)
+	if got := summary(second.Reactions); !slices.Equal(got, []string{picture + " 2 mine"}) || second.Revision != 3 {
+		t.Fatalf("after the other spelling: %v, revision %d", got, second.Revision)
+	}
+	// Whoever listens hears the emoji as the message carries it, not as Ada sent it.
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || !heard.Reaction.Added ||
+		heard.Message == nil || !slices.Equal(summary(heard.Message.Reactions), []string{picture + " 2"}) {
+		t.Errorf("heard of the other spelling as %+v with %+v", heard.Reaction, heard.Message)
+	}
+	// The other spelling of a reaction one already gave is no error and changes nothing.
+	for _, emoji := range []string{plain, picture} {
+		if got := into[openapi.Message](t, react(ada, message.Id, emoji), http.StatusOK); got.Revision != 3 || !slices.Equal(summary(got.Reactions), []string{picture + " 2 mine"}) {
+			t.Errorf("Ada reacting again with %q: %v, revision %d", emoji, summary(got.Reactions), got.Revision)
+		}
+	}
+	l.quiet(t, cyTab)
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji = $2 and emoji_key = $3", message.Id, picture, plain); n != 2 {
+		t.Errorf("%d rows carry the first spelling and the key, want 2", n)
+	}
+	listed := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil), http.StatusOK)
+	var who []string
+	for _, entry := range listed.Items {
+		who = append(who, entry.Member.Name+" "+entry.Emoji)
+	}
+	if !slices.Equal(who, []string{"Bob " + picture, "Ada " + picture}) {
+		t.Errorf("who reacted = %v", who)
+	}
+
+	// Taking it back works under either spelling; the one who is left keeps the spelling.
+	if got := a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back under the other spelling: status %d, body %q", got.status, got.body)
+	}
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || heard.Reaction.Added || heard.Reaction.MemberId != bobMember.Id {
+		t.Errorf("heard of the reaction taken back as %+v", heard.Reaction)
+	}
+	if got := summary(a.shownAs(t, ada, acme, general.Id, message.Id).Reactions); !slices.Equal(got, []string{picture + " 1 mine"}) {
+		t.Errorf("after Bob took his back: %v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back the last one: status %d", got.status)
+	}
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || heard.Reaction.Added || len(heard.Message.Reactions) != 0 {
+		t.Errorf("heard of the last reaction taken back as %+v with %+v", heard.Reaction, heard.Message)
+	}
+	// With nobody left, whoever comes next sets the spelling.
+	if got := into[openapi.Message](t, react(ada, message.Id, plain), http.StatusOK); !slices.Equal(summary(got.Reactions), []string{plain + " 1 mine"}) {
+		t.Errorf("a new first reaction: %v", summary(got.Reactions))
+	}
+
+	// Keycaps and joined sequences likewise; another skin tone is another reaction.
+	varied := a.say(t, ada, acme, general.Id, "more")
+	for _, emoji := range []string{"1\ufe0f\u20e3", "🏳\ufe0f\u200d🌈", "👍", "👍🏽"} {
+		into[openapi.Message](t, react(ada, varied.Id, emoji), http.StatusOK)
+	}
+	for _, emoji := range []string{"1\u20e3", "🏳\u200d🌈", "👍", "👍🏽", "👍🏿"} {
+		into[openapi.Message](t, react(bob, varied.Id, emoji), http.StatusOK)
+	}
+	if got := summary(a.shownAs(t, cy, acme, general.Id, varied.Id).Reactions); !slices.Equal(got, []string{"1\ufe0f\u20e3 2", "🏳\ufe0f\u200d🌈 2", "👍 2", "👍🏽 2", "👍🏿 1"}) {
+		t.Errorf("keycap, flag and skin tones: %v", got)
+	}
+
+	// The limit of twenty counts emoji, not spellings: the other spelling of one that is there still joins,
+	// and a skin tone takes a place of its own.
+	crowded := a.say(t, ada, acme, general.Id, "vote")
+	faces := []string{picture, "👍", "👍🏽", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"}
+	for _, emoji := range faces {
+		if got := react(ada, crowded.Id, emoji); got.status != http.StatusOK {
+			t.Fatalf("react with %s: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	for _, emoji := range []string{"🎉", "👍🏿"} {
+		if got := react(bob, crowded.Id, emoji); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+			t.Errorf("%s as the twenty-first emoji: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	if got := into[openapi.Message](t, react(bob, crowded.Id, plain), http.StatusOK); len(got.Reactions) != 20 || got.Reactions[0].Count != 2 || got.Reactions[0].Emoji != picture {
+		t.Errorf("the other spelling on a full message: %v", summary(got.Reactions))
+	}
+}
+
+// Reactions from before the key existed, and those a pod of the release before stores during a rollout, carry
+// no key and may hold an emoji twice per message. They read as one from the start, and the job reaction_keys
+// makes the rows say so (docs/specification.md 3.9, 5.9).
+func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
+	const plain, picture = "❤", "❤\ufe0f"
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	adaMember := acme.Membership.MemberId
+	general := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, general.Id, "shipped")
+	other := a.say(t, ada, acme, general.Id, "untouched")
+	// Another space with the same kind of rows: the job reaches every space, each on its own.
+	globex := a.space(t, bob, "globex")
+	lobby := a.mainChannel(t, bob, globex)
+	elsewhere := a.say(t, bob, globex, lobby.Id, "there")
+
+	// The rows from before the key are placed relative to one moment, read from the database once: comparing their
+	// age with now() later would depend on how long the test took.
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	var base time.Time
+	if err := a.owner.QueryRow(t.Context(), "select date_trunc('second', clock_timestamp())").Scan(&base); err != nil {
+		t.Fatal(err)
+	}
+	old := func(space openapi.Space, target, member uuid.UUID, emoji string, minutesAgo int) {
+		t.Helper()
+		a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id, created_at)
+			values ($1, $2, $3, $4, $6::timestamptz - make_interval(mins => $5))`, space.Id, target, emoji, member, minutesAgo, base)
+	}
+	// Bob gave the picture first, Ada the plain heart and later the picture too, Cy the plain one; a rocket
+	// and a keycap in two spellings stand next to it.
+	old(acme, message.Id, bobMember.Id, picture, 50)
+	old(acme, message.Id, adaMember, plain, 40)
+	old(acme, message.Id, adaMember, picture, 30)
+	old(acme, message.Id, cyMember.Id, plain, 20)
+	old(acme, message.Id, cyMember.Id, "🚀", 45)
+	old(acme, message.Id, adaMember, "1\u20e3", 10)
+	old(acme, message.Id, bobMember.Id, "1\ufe0f\u20e3", 5)
+	old(globex, elsewhere.Id, globex.Membership.MemberId, plain, 10)
+	old(globex, elsewhere.Id, globex.Membership.MemberId, picture, 5)
+	// During a rollout a pod of the release before stores the other spelling next to one that has its key.
+	for _, emoji := range []string{"👍", picture} {
+		into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, other.Id, emoji), nil), http.StatusOK)
+	}
+	old(acme, other.Id, cyMember.Id, plain, -1)
+	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {
+		t.Errorf("next to a reaction with its key, before the job: %v", got)
+	}
+
+	want := map[*person][]string{
+		ada: {picture + " 3 mine", "🚀 1", "1\u20e3 2 mine"},
+		bob: {picture + " 3 mine", "🚀 1", "1\u20e3 2 mine"},
+		cy:  {picture + " 3 mine", "🚀 1 mine", "1\u20e3 2"},
+	}
+	shown := func(when string) {
+		t.Helper()
+		for who, reactions := range want {
+			if got := summary(a.shownAs(t, who, acme, general.Id, message.Id).Reactions); !slices.Equal(got, reactions) {
+				t.Errorf("%s, %s sees the reactions %v, want %v", when, who.name, got, reactions)
+			}
+		}
+		listed := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil), http.StatusOK)
+		var who []string
+		for _, entry := range listed.Items {
+			who = append(who, entry.Member.Name+" "+entry.Emoji)
+		}
+		if !slices.Equal(who, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
+			t.Errorf("%s, who reacted = %v", when, who)
+		}
+	}
+	shown("before the job")
+	// A page boundary inside what is merged loses nobody and repeats nobody.
+	var paged []string
+	for cursor := ""; ; {
+		page := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions?limit=2"+cursor, nil), http.StatusOK)
+		for _, entry := range page.Items {
+			paged = append(paged, entry.Member.Name+" "+entry.Emoji)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
+	}
+	if !slices.Equal(paged, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
+		t.Errorf("who reacted, page by page = %v", paged)
+	}
+	// The spelling a message shows can change between two pages, when a pod of the release before removes the
+	// reaction that set it (it knows no key and merges nothing): the page goes by the key and repeats nobody.
+	moving := a.say(t, ada, acme, general.Id, "moving")
+	old(acme, moving.Id, adaMember, plain, 30)
+	old(acme, moving.Id, bobMember.Id, picture, 20)
+	old(acme, moving.Id, cyMember.Id, picture, 10)
+	head := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2", nil), http.StatusOK)
+	if len(head.Items) != 2 || head.Items[1].Member.Name != "Bob" || head.Items[1].Emoji != plain || head.NextCursor == nil {
+		t.Fatalf("first page while Ada's spelling leads = %+v", head)
+	}
+	a.sql(t, "delete from reactions where message_id = $1 and member_id = $2", moving.Id, adaMember)
+	tail := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet,
+		messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2&cursor="+url.QueryEscape(*head.NextCursor), nil), http.StatusOK)
+	if len(tail.Items) != 1 || tail.Items[0].Member.Name != "Cy" || tail.Items[0].Emoji != picture || tail.NextCursor != nil {
+		t.Errorf("second page after the spelling changed = %+v, want Cy alone", tail.Items)
+	}
+
+	// Whoever reacts before the job ran joins what is there, and the message is merged on the way: the rows
+	// are the ones the job would have left. Taking back the reaction that set the spelling therefore leaves
+	// the spelling to the others, before the job as after it.
+	early := a.say(t, ada, acme, general.Id, "early")
+	old(acme, early.Id, adaMember, plain, 40)
+	old(acme, early.Id, bobMember.Id, picture, 30)
+	old(acme, early.Id, bobMember.Id, plain, 20)
+	if got := into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, early.Id, picture), nil), http.StatusOK); got.Revision != 1 ||
+		!slices.Equal(summary(got.Reactions), []string{plain + " 2 mine"}) {
+		t.Errorf("Bob reacting again before the job: %v, revision %d, want no change", summary(got.Reactions), got.Revision)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji = $2 and emoji_key = $2", early.Id, plain); n != 2 {
+		t.Errorf("%d rows of the message carry the first spelling and its key after a reaction, want 2", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, early.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, early.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, before the job: %v, want its spelling for Bob", got)
+	}
+	// The same on a message that waits for the job.
+	late := a.say(t, ada, acme, general.Id, "late")
+	old(acme, late.Id, adaMember, plain, 40)
+	old(acme, late.Id, bobMember.Id, picture, 30)
+	// A reaction that changes nothing still merges: an emoji the message does not carry, taken back.
+	untouched := a.say(t, ada, acme, general.Id, "untouched by a reaction")
+	old(acme, untouched.Id, adaMember, plain, 40)
+	old(acme, untouched.Id, bobMember.Id, picture, 30)
+	if got := a.call(t, cy, http.MethodDelete, reactionPath(acme, general.Id, untouched.Id, "🚀"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("taking back what is not there: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", untouched.Id); n != 0 {
+		t.Errorf("%d rows without a key after somebody reacted to the message, want 0", n)
+	}
+	// A reaction that is refused leaves the rows as they were: the merge goes with its transaction.
+	full := a.say(t, ada, acme, general.Id, "full")
+	for i, emoji := range []string{"😀", "😁", "😂", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"} {
+		old(acme, full.Id, adaMember, emoji, 60-i)
+	}
+	if got := a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, full.Id, "🎉"), nil); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("the twenty-first emoji on rows without a key: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", full.Id); n != 20 {
+		t.Errorf("%d rows without a key after a refused reaction, want all 20", n)
+	}
+	// More messages than the job takes in one batch, every third of them merged already: the job walks the
+	// Space batch by batch and leaves none out.
+	a.bulk(t, globex, lobby.Id, globex.Membership.MemberId, 1100)
+	a.sql(t, `insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
+		select space_id, id, $2, case when seq % 3 = 0 then $2 end, author_id
+		from messages where space_id = $1 and body like 'bulk %'`, globex.Id, plain)
+	revision := a.shownAs(t, ada, acme, general.Id, message.Id).Revision
+
+	a.startWorker(t)
+	eventually(t, "every reaction to carry its key", func() bool {
+		return a.count(t, "select count(*) from reactions where emoji_key is null") == 0
+	})
+	shown("after the job")
+	rows := func(target uuid.UUID) []string {
+		t.Helper()
+		if a.owner == nil {
+			a.owner = a.database.Owner(t)
+		}
+		// A row from before shows how many minutes before the moment it was placed; one the API wrote shows "new".
+		found, err := a.owner.Query(t.Context(), `select emoji || ' ' || emoji_key || ' ' || (select coalesce(nullif(m.display_name, ''), x.name)
+				from memberships m join accounts x on x.id = m.account_id where m.id = r.member_id) || ' ' ||
+				case when mod(extract(epoch from $2::timestamptz - created_at), 60) = 0
+				     then (extract(epoch from $2::timestamptz - created_at) / 60)::int::text else 'new' end
+			from reactions r where message_id = $1 order by created_at`, target, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer found.Close()
+		var lines []string
+		for found.Next() {
+			var line string
+			if err := found.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, line)
+		}
+		if err := found.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return lines
+	}
+	// One row per member and emoji, under the spelling that arrived first; Ada keeps the earlier of her two.
+	if got := rows(message.Id); !slices.Equal(got, []string{
+		picture + " " + plain + " Bob 50", "🚀 🚀 Cy 45", picture + " " + plain + " Ada 40", picture + " " + plain + " Cy 20",
+		"1\u20e3 1\u20e3 Ada 10", "1\u20e3 1\u20e3 Bob 5",
+	}) {
+		t.Errorf("rows after the job = %q", got)
+	}
+	if got := rows(elsewhere.Id); !slices.Equal(got, []string{plain + " " + plain + " Bob 10"}) {
+		t.Errorf("rows of the other space after the job = %q", got)
+	}
+	if n := a.count(t, `select count(*) from reactions r join messages m on m.space_id = r.space_id and m.id = r.message_id
+		where r.space_id = $1 and m.body like 'bulk %' and r.emoji_key = $2`, globex.Id, plain); n != 1100 {
+		t.Errorf("%d of 1100 reactions across several batches carry their key", n)
+	}
+	// Nobody saw a difference, so the message did not change, and what carried its key was left alone.
+	if got := a.shownAs(t, ada, acme, general.Id, message.Id).Revision; got != revision {
+		t.Errorf("the job moved the revision from %d to %d", revision, got)
+	}
+	if got := rows(other.Id); !slices.Equal(got, []string{"👍 👍 Bob new", picture + " " + plain + " Bob new", picture + " " + plain + " Cy -1"}) {
+		t.Errorf("rows next to a reaction with its key, after the job = %q", got)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {
+		t.Errorf("next to a reaction with its key, after the job: %v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, late.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling, after the job: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, late.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, after the job: %v, want its spelling for Bob", got)
+	}
+	// Afterwards either spelling still means the one reaction.
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back after the job: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, ada, acme, general.Id, message.Id).Reactions); !slices.Equal(got, []string{picture + " 2", "🚀 1", "1\u20e3 2 mine"}) {
+		t.Errorf("after taking back: %v", got)
 	}
 }
 

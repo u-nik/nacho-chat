@@ -89,6 +89,26 @@ export function reloadShownOrDrop(
   }
 }
 
+// Writes what a change returned (`response`) into the cache, which stood at `stampBefore` (`cacheStamp`) when the change
+// went out. A read that is under way may answer with the older state and overwrite the response when it lands: the
+// query reloads after it, and the read keeps running. If nothing is under way but the cache has learned something since
+// the change went out, a reload after a reconnect for example, that may be newer than the response: the query reloads.
+export function adoptResponse(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  response: unknown,
+  stampBefore: string,
+): void {
+  const learned = cacheStamp(queryClient, queryKey) !== stampBefore;
+  const reading = queryClient.getQueryState(queryKey)?.fetchStatus === "fetching";
+  queryClient.setQueryData(queryKey, response);
+  if (reading) {
+    reloadAfterFetch(queryClient, queryKey);
+  } else if (learned) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }
+}
+
 // What may have changed under these prefixes without an event saying so: what nobody shows is dropped and loads fresh
 // the next time it is shown; what is visible reloads. If a loader is fetching some of it right now, its fetch stays,
 // because discarding would abort it, and afterwards the query counts as stale.
