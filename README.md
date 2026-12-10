@@ -100,7 +100,7 @@ Keycloak versions; specification 7.6) before the draft is published.
   `release.yml`, follows the merge at once.
 
 - Pull requests are squash-merged with their title as the commit message, which is all that release-please reads: the
-  title is a Conventional Commit (AGENTS.md). For this, the repository's settings allow only squash merging, with
+  title is a Conventional Commit (AGENTS.md). This needs the repository's settings to allow only squash merging, with
   "Pull request title" as the default message. The changelog lists `feat`, `fix`, `perf` and `docs`.
 - release-please needs a GitHub App, because a tag or pull request created with `GITHUB_TOKEN` starts no workflow: one
   installed on this repository with read and write access to contents, issues and pull requests, whose client ID and
@@ -108,7 +108,7 @@ Keycloak versions; specification 7.6) before the draft is published.
   workflow "Release pull request" fails on every push to `main`.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
   version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
-  `release.yml` publishes it only from the commit that raises `.github/release-please-manifest.json` to it.
+  `release.yml` publishes it only from the commit on `main` that raises `.github/release-please-manifest.json` to it.
 
 ## License
 

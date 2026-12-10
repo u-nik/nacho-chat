@@ -59,12 +59,19 @@ jobs:
               "repos/$GITHUB_REPOSITORY/contents/.github/release-please-manifest.json?ref=$1" --jq '.["."]'
           }
           if [[ "$version" != *-* ]]; then
-            parent=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')
-            # Without a manifest, gh prints its error to stdout as well: such a commit names nothing.
+            # On main: not, for example, the head of release-please's branch before its pull request is merged.
+            branch=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status') || branch=
+            parent=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha // empty')
+            # Without a manifest, gh prints its error to stdout as well: such a commit names nothing. Without a
+            # parent, an empty ref would read main's manifest instead.
             released=$(manifest "$GITHUB_SHA") || released=
-            before=$(manifest "$parent") || before=
-            if [ "$released" != "$version" ] || [ -z "$before" ] || [ "$before" = "$version" ]; then
-              echo "::error::The tag $TAG is not on the commit that raises release-please's manifest to $version (it names '${released:-nothing}', its parent '${before:-nothing}'): a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
+            before=
+            if [ -n "$parent" ]; then
+              before=$(manifest "$parent") || before=
+            fi
+            if [[ "$branch" != ahead && "$branch" != identical ]] || [ "$released" != "$version" ] ||
+              [ -z "$before" ] || [ "$before" = "$version" ]; then
+              echo "::error::The tag $TAG is not on the commit of main that raises release-please's manifest to $version (it names '${released:-nothing}', its parent '${before:-nothing}', main is '${branch:-unknown}' of it): a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
               exit 1
             fi
           fi
