@@ -349,7 +349,8 @@ func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Con
 func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Message, named mentioned, before *mentioned) error {
 	fresh := named.groups
 	if before != nil {
-		kept := slices.DeleteFunc(slices.Clone(named.groups), func(id uuid.UUID) bool { return !slices.Contains(before.groups, id) })
+		// Never nil: the query would read no array as unknown and keep every row of a group.
+		kept := slices.DeleteFunc(append([]uuid.UUID{}, named.groups...), func(id uuid.UUID) bool { return !slices.Contains(before.groups, id) })
 		fresh = slices.DeleteFunc(slices.Clone(named.groups), func(id uuid.UUID) bool { return slices.Contains(before.groups, id) })
 		err := scope.Queries.DeleteMentionsOfMessageExceptGroups(ctx, dbgen.DeleteMentionsOfMessageExceptGroupsParams{
 			SpaceID: message.SpaceID, MessageID: message.ID, KeptGroupIds: kept,

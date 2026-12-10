@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ const (
 	MaxGroupHandleLength      = chat.MaxChannelNameLength
 	MaxGroupDescriptionLength = 1000
 )
+
+// reservedHandles are the words of the mentions of everybody (docs/specification.md 3.9).
+var reservedHandles = []string{"channel", "here"}
 
 // handleTaken reports whether err is the refusal of a handle another group of the space already has.
 func handleTaken(err error) bool {
@@ -150,6 +154,10 @@ func groupFields(fields *validate.Fields, handle, name, description *string) (st
 	var checkedHandle, checkedName, checkedDescription string
 	if handle != nil {
 		checkedHandle = chat.CheckHandle(fields, "handle", *handle)
+		// @channel and @here address everybody: a group of that handle would read like them.
+		if slices.Contains(reservedHandles, checkedHandle) {
+			fields.Add("handle", apierror.FieldReserved)
+		}
 	}
 	if name != nil {
 		checkedName = fields.Line("name", *name, 1, validate.MaxNameLength)

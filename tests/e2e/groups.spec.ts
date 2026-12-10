@@ -1,11 +1,13 @@
 import type { Page } from "@playwright/test";
-import { addMember, confirmAlert, type SpaceSeed, openView, signUp } from "./support/app.ts";
+import { addMember, cancelAlert, confirmAlert, type SpaceSeed, openView, signUp } from "./support/app.ts";
 import {
   addToChannel,
   bodyAt,
+  call,
   channelMemberRow,
   conversationLink,
   createChannel,
+  messageAt,
   expectConversation,
   memberOption,
   openChannelMembers,
@@ -17,7 +19,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupOption, groupRow, notifiedMessages, removeFromGroup } from "./support/groups.ts";
-import { suggestion } from "./support/interaction.ts";
+import { openThread, suggestion, thread } from "./support/interaction.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
 import { fakeBrowser, shownBy } from "./support/notifications.ts";
 
@@ -156,8 +158,23 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
   await openConversation(bensPage, main.name);
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveText("@design-team");
 
-  // Deleting asks first. The old message keeps the token as text.
+  // Taking someone out of the group asks first.
   await openView(page, "groups");
+  await row.getByTestId("group-members-open").click();
+  await expect(page.getByTestId("group-member-row")).toHaveCount(2);
+  const bensRow = page.locator('[data-testid="group-member-row"][data-self="false"]');
+  await bensRow.getByTestId("group-member-remove").click();
+  await cancelAlert(page);
+  await expect(page.getByTestId("group-member-row")).toHaveCount(2);
+  await bensRow.getByTestId("group-member-remove").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-group-member-removed")).toBeVisible();
+  await expect(page.getByTestId("group-member-row")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("group-members-dialog")).toBeHidden();
+  await expect(row).toHaveAttribute("data-member-count", "1");
+
+  // Deleting asks first. The old message keeps the token as text.
   await row.getByTestId("group-menu").click();
   await page.getByTestId("group-delete").click();
   await confirmAlert(page);
@@ -176,7 +193,9 @@ test('"Add" in a channel takes in the active members of a group once, without a 
   const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const [cleo, cleosPage] = await anotherMember(page, newSession, space);
   const [bensId, cleosId] = await Promise.all([ownMemberId(bensPage, space), ownMemberId(cleosPage, space)]);
-  const channel = await createChannel(page, space, "werkstatt", { private: true });
+  const channel = await createChannel(page, space, "werkstatt", {
+    private: true,
+  });
   const crew = await createGroup(page, main.spaceId, "werkstatt-team", "Werkstatt");
   await addToGroup(page, crew, bensId);
   await addToGroup(page, crew, cleosId);
@@ -228,4 +247,43 @@ test("with the switch in the settings, members create groups and manage the ones
   await expect(groupRow(bensPage, "kaffee").getByTestId("group-menu")).toBeVisible();
   await expect(groupRow(bensPage, "leitung").getByTestId("group-menu")).toHaveCount(0);
   await expect(groupRow(bensPage, "kaffee")).toHaveAttribute("data-member-count", "0");
+});
+
+test("a group mention in a reply notifies who does not follow the thread, without making them follow, until they read it", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const design = await createGroup(page, main.spaceId, "design", "Design");
+  await addToGroup(page, design, bensId);
+  const [root] = await postMessages(page, main, ["Das neue Logo"]);
+  const reply = (body: string) =>
+    call<{ id: string }>(
+      page,
+      "POST",
+      `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${root?.id}/replies`,
+      {
+        clientId: crypto.randomUUID(),
+        body,
+      },
+    );
+
+  // Ben does not look at the thread: the reply notifies him, and it stays unread.
+  await openView(bensPage, "members");
+  const first = await reply(`<@&${design.id}> was meint ihr?`);
+  await expect.poll(() => notifiedMessages(bensPage)).toContain(first.id);
+
+  // Opening the thread reads it, and he still does not follow it.
+  await bensPage.bringToFront();
+  await openConversation(bensPage, main.name);
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await expect(thread(bensPage).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
+  await expect.poll(() => notifiedMessages(bensPage)).not.toContain(first.id);
+
+  // With the thread open, the next one is read as it arrives.
+  const second = await reply(`<@&${design.id}> und jetzt?`);
+  await expect(thread(bensPage).getByTestId("thread-replies").getByTestId("message")).toHaveCount(2);
+  await expect.poll(() => notifiedMessages(bensPage)).not.toContain(second.id);
+  await expect(thread(bensPage).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
 });

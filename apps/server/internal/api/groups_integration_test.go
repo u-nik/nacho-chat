@@ -184,6 +184,8 @@ func TestGroupsAreManagedByOwnersAndAdminsOrWhoCreatedThem(t *testing.T) {
 	// Handles follow the rules of a channel name; the server rewrites nothing.
 	for handle, code := range map[string]string{
 		"": "required", "Design": "invalid", "with space": "invalid", "-": "invalid", strings.Repeat("x", 81): "too_long", "a@b": "invalid",
+		// @channel and @here address everybody.
+		"channel": "reserved", "here": "reserved",
 	} {
 		got := a.call(t, ada, http.MethodPost, spacePath(acme, "/groups"), object{"handle": handle, "name": "X"})
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"handle: " + code}) {
@@ -386,6 +388,14 @@ func TestAGroupMentionCountsForItsMembersInTheConversation(t *testing.T) {
 	}
 	// An edit that drops the group drops its mentions; one that brings it back mentions the group as it is now.
 	edit("never mind")
+	for who, want := range map[*person]int64{bob: 0, cy: 0, eve: 0} {
+		if got := a.mentionCount(t, who, acme, team.Id); got != want {
+			t.Errorf("after the edit dropped the group, %s counts %d mentions, want %d", who.name, got, want)
+		}
+	}
+	if n := a.count(t, "select count(*) from mentions where message_id = $1", said.Id); n != 0 {
+		t.Errorf("after the edit dropped the group the message has %d mentions", n)
+	}
 	edit("review please " + groupMention(design.Id))
 	for who, want := range map[*person]int64{bob: 0, cy: 1, eve: 1} {
 		if got := a.mentionCount(t, who, acme, team.Id); got != want {
@@ -411,6 +421,19 @@ func TestAGroupMentionCountsForItsMembersInTheConversation(t *testing.T) {
 	}
 	if got := a.mentionCount(t, cy, acme, team.Id); got != 1 {
 		t.Errorf("after the group was deleted cy counts %d mentions, want 1", got)
+	}
+	// A deleted message loses the mentions of its groups, as any other.
+	again := a.group(t, ada, acme, "again", nil)
+	a.addToGroup(t, ada, acme, again.Id, cyMember.Id)
+	gone := a.say(t, ada, acme, team.Id, "one more "+groupMention(again.Id))
+	if n := a.count(t, "select count(*) from mentions where message_id = $1", gone.Id); n != 1 {
+		t.Fatalf("the message mentions %d members through its group, want cy", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, team.Id, gone.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete message: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from mentions where message_id = $1", gone.Id); n != 0 {
+		t.Errorf("a deleted message keeps %d mentions", n)
 	}
 	// A group of nobody is text: it mentions nobody and needs no right.
 	ghost := a.say(t, bob, acme, team.Id, "hello "+groupMention(uuid.New()))

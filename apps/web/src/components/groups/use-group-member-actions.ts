@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
+import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { withMemberCount } from "@/lib/groups";
@@ -81,15 +82,23 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
   const busy = removal.isPending || adding;
 
   return {
-    remove: (member) => {
+    remove: async (member) => {
       if (busy) {
         return;
       }
       const name = memberLabel(member, messages.members.deletedAccount);
-      removal.mutate(
-        { params: { path: { spaceId, groupId, memberId: member.id } } },
-        { onSuccess: () => toast.success(texts.removed(name), { testId: "toast-group-member-removed" }) },
-      );
+      const confirmed = await alert({
+        title: texts.confirmRemove.title(name, group.handle),
+        description: texts.confirmRemove.description,
+        confirm: texts.confirmRemove.confirm,
+        tone: "danger",
+      });
+      if (confirmed) {
+        removal.mutate(
+          { params: { path: { spaceId, groupId, memberId: member.id } } },
+          { onSuccess: () => toast.success(texts.removed(name), { testId: "toast-group-member-removed" }) },
+        );
+      }
     },
     add: async (memberIds) => {
       if (busy) {

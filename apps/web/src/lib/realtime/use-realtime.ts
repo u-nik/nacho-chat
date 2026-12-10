@@ -81,6 +81,8 @@ export function useRealtime(): void {
           announce(queryClient, event);
           // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
           reloadBadgeSoon(queryClient);
+          // A notice in a thread the person does not follow reaches the open thread through the cache.
+          applyEvent(queryClient, event);
           return;
         }
         if (event.type === "file.blocked") {

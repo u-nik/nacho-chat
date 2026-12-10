@@ -145,7 +145,7 @@ where gm.space_id = @space_id
 delete from mentions
 where space_id = @space_id
   and message_id = @message_id
-  and (group_id is null or not group_id = any (@kept_group_ids::uuid[]));
+  and (group_id is null or not group_id = any (coalesce(@kept_group_ids::uuid[], '{}')));
 
 -- name: AddGroupToConversation :many
 -- The active members of the group who do not belong to the channel yet; they start with the current state as

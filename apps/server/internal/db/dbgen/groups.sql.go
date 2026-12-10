@@ -209,7 +209,7 @@ const deleteMentionsOfMessageExceptGroups = `-- name: DeleteMentionsOfMessageExc
 delete from mentions
 where space_id = $1
   and message_id = $2
-  and (group_id is null or not group_id = any ($3::uuid[]))
+  and (group_id is null or not group_id = any (coalesce($3::uuid[], '{}')))
 `
 
 type DeleteMentionsOfMessageExceptGroupsParams struct {

@@ -1036,6 +1036,11 @@ export const en: Messages = {
       remove: (name) => `Remove ${name} from the group`,
       removed: (name) => `${name} no longer belongs to the group`,
       removeFailed: "The member was not removed",
+      confirmRemove: {
+        title: (name, handle) => `Remove ${name} from @${handle}?`,
+        description: "Mentioning the group no longer reaches the person. Earlier messages stay as they are.",
+        confirm: "Remove",
+      },
       limitReached: (max) => `A group has at most ${max} members.`,
       adding: {
         title: "Add members",

@@ -12,10 +12,15 @@ export function groupDraft(group: Group): GroupDraft {
   return { handle: group.handle, name: group.name, description: group.description };
 }
 
-// A handle follows the rules of a channel name (the typing aid as well); only the server knows whether it is taken.
-// Expects it without whitespace at the edges.
-export function groupHandleProblem(handle: string): "required" | "too_long" | "invalid" | null {
-  return channelNameProblem(handle, LIMITS.groupHandleLength);
+// `@channel` and `@here` address everybody: a group of that handle would read like them.
+const RESERVED_HANDLES: readonly string[] = ["channel", "here"];
+
+// A handle follows the rules of a channel name (the typing aid as well) and is none of the reserved words; only the
+// server knows whether it is taken. Expects it without whitespace at the edges.
+export function groupHandleProblem(handle: string): "required" | "too_long" | "invalid" | "reserved" | null {
+  return (
+    channelNameProblem(handle, LIMITS.groupHandleLength) ?? (RESERVED_HANDLES.includes(handle) ? "reserved" : null)
+  );
 }
 
 // The name is required, like a Space's; expects it without whitespace at the edges.

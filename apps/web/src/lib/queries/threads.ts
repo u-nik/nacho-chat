@@ -100,6 +100,9 @@ export const threadKeys = {
   // Spaces are not among them.
   inConversations: (spaceId?: string) =>
     ["get", THREADS_PATH, { params: { ...(spaceId === undefined ? {} : { path: { spaceId } }), query: {} } }] as const,
+  // The threads of one conversation loaded individually.
+  detailsIn: (spaceId: string, conversationId: string) =>
+    ["get", THREAD_PATH, { params: { path: { spaceId, conversationId } } }] as const,
 };
 
 // The reply's sequence number in the thread; null if it is none of this thread's or does not exist for the person.

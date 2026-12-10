@@ -941,7 +941,8 @@ paths:
       description: |
         Owners and admins create groups, members do if the Space allows it (`settings.membersMayManageGroups`);
         they then manage the groups they created. The group starts without members. Handles are unique among
-        the groups of the Space (`group_handle_taken`) and follow the rules of a channel name. A Space has at
+        the groups of the Space (`group_handle_taken`) and follow the rules of a channel name; `channel` and `here`
+        are reserved for `@channel` and `@here` (`reserved` on the field). A Space has at
         most `groupsPerSpace` groups (`limit_reached`).
       x-error-codes:
         - unauthenticated

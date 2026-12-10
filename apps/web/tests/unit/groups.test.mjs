@@ -30,6 +30,10 @@ test("a handle follows the rules of a channel name, with the length of a handle"
   assert.equal(groupHandleProblem(""), "required");
   assert.equal(groupHandleProblem("design-team"), null);
   assert.equal(groupHandleProblem("gestaltung-ü"), null);
+  // `@channel` and `@here` address everybody.
+  assert.equal(groupHandleProblem("channel"), "reserved");
+  assert.equal(groupHandleProblem("here"), "reserved");
+  assert.equal(groupHandleProblem("channels"), null);
   assert.equal(groupHandleProblem("Design"), "invalid");
   assert.equal(groupHandleProblem("---"), "invalid");
   assert.equal(groupHandleProblem("a".repeat(LIMITS.groupHandleLength)), null);

@@ -1082,6 +1082,12 @@ export const de = {
       remove: (name: string) => `${name} aus der Gruppe entfernen`,
       removed: (name: string) => `${name} gehört der Gruppe nicht mehr an`,
       removeFailed: "Das Mitglied wurde nicht entfernt",
+      confirmRemove: {
+        title: (name: string, handle: string) => `${name} aus @${handle} entfernen?`,
+        description:
+          "Wer die Gruppe erwähnt, erreicht die Person dann nicht mehr. Bisherige Nachrichten bleiben, wie sie sind.",
+        confirm: "Entfernen",
+      },
       limitReached: (max: number) => `Eine Gruppe hat höchstens ${max} Mitglieder.`,
       adding: {
         title: "Mitglieder hinzufügen",
