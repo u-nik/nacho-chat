@@ -1,22 +1,29 @@
 // Package web serves the built web client. The document is rendered per request: it gets a fresh nonce
-// for the content security policy and the public runtime configuration. Everything else is static.
+// for the content security policy and the public runtime configuration. Everything else is static, and
+// what a pod lacks of another build under assets/ comes from the object store (assets.go).
 package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -33,7 +40,11 @@ const (
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
 	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
 	// call nothing.
-	scriptPolicy      = "default-src 'none'"
+	scriptPolicy = "default-src 'none'"
+	// filePolicy goes with every other file under assets/. A stylesheet, font or image is not bound by it; a file
+	// opened as a page is, and runs nothing: the object store answers for other builds (5.12), and whatever lies
+	// there under a name of the right form would otherwise be a page of the application.
+	filePolicy        = "default-src 'none'; sandbox"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
 )
 
@@ -54,15 +65,31 @@ type Site struct {
 	public *urls.Public
 	// fileOrigin is where browsers reach the object store.
 	fileOrigin string
+	// own are the names of the files under assets/ of this build, sorted.
+	own []string
+	// assets are the files of every build in the object store; nil serves only those of this build.
+	assets    *Assets
+	published atomic.Bool
+	started   time.Time
+	// again is how often a running pod publishes again.
+	again time.Duration
+	// unpublished keeps the log readable while publishing fails again and again.
+	unpublished ops.Seldom
+	now         func() time.Time
 }
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
 // reach it: the client uploads files there and shows images from there (docs/specification.md 5.10).
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration) (*Site, error) {
+// assets answer for files of other builds; nil leaves them 404.
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, assets *Assets) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
 		return nil, fmt.Errorf("web client: %w", err)
+	}
+	own, err := assetsOf(root)
+	if err != nil {
+		return nil, err
 	}
 	if !bytes.Contains(index, []byte(noncePlaceholder)) || !bytes.Contains(index, []byte(configPlaceholder)) {
 		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
@@ -77,7 +104,83 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		return nil, err
 	}
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
-	return &Site{index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin}, nil
+	return &Site{
+		index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin,
+		own: own, assets: assets, started: time.Now(), again: publishInterval, now: time.Now,
+	}, nil
+}
+
+// assetsOf returns the names of the files under assets/ of a build, sorted. It refuses one that pods of other
+// builds could not serve: in a directory below, without the hash of its content in its name, or too large.
+func assetsOf(root fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(root, "assets")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("web client: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			return nil, fmt.Errorf("web client: %w", err)
+		}
+		if !info.Mode().IsRegular() || !isAssetName(entry.Name()) {
+			return nil, fmt.Errorf("web client: assets/%s is not a file named <name>-<hash>.<extension> of at most %d characters", entry.Name(), maxNameLength)
+		}
+		if info.Size() > maxAssetSize {
+			return nil, fmt.Errorf("web client: assets/%s is larger than %d bytes, more than pods of other builds serve", entry.Name(), maxAssetSize)
+		}
+		names = append(names, entry.Name())
+	}
+	// fs.ReadDir sorts by name already.
+	return names, nil
+}
+
+// Publish puts the files of this build under assets/ into the object store and keeps them there while the
+// pod runs: at once, after a failure again soon (publishRetry), otherwise every publishInterval, so that they
+// also reach the period that begins while it runs. It returns when ctx ends.
+func (s *Site) Publish(ctx context.Context) {
+	if s.assets == nil {
+		return
+	}
+	failures := 0
+	for {
+		uploaded, err := s.assets.publish(ctx, s.root, s.own)
+		if ctx.Err() != nil {
+			return
+		}
+		wait := s.again
+		if err != nil {
+			// Without the object store, this fails every publishRetry for as long as the pod runs.
+			if s.unpublished.Due(time.Now(), time.Minute) {
+				slog.WarnContext(ctx, "files of the web client are not in the object store yet", "error", err)
+			}
+			wait = min(publishRetry, time.Second<<min(failures, 4))
+			failures++
+		} else {
+			if !s.published.Swap(true) || uploaded > 0 {
+				slog.InfoContext(ctx, "files of the web client are in the object store", "uploaded", uploaded)
+			}
+			failures = 0
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// Ready says whether the pod may take requests as far as the web client is concerned: once the files of its
+// build are in the object store, so that pods of other builds find them, or once publishWait has passed
+// without (docs/specification.md 5.12).
+func (s *Site) Ready() error {
+	if s.assets == nil || s.published.Load() || s.now().Sub(s.started) >= publishWait {
+		return nil
+	}
+	return errors.New("files of the web client are not in the object store yet")
 }
 
 func newNonce() string {
@@ -112,13 +215,19 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if strings.HasPrefix(name, "assets/") {
-		// File names under assets/ carry a hash of their content.
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		if path.Ext(name) == ".js" {
-			w.Header().Set("Content-Security-Policy", scriptPolicy)
+	if file, ok := strings.CutPrefix(name, "assets/"); ok {
+		if _, own := slices.BinarySearch(s.own, file); own {
+			assetHeaders(w.Header(), file)
+			s.files.ServeHTTP(w, r)
+			return
 		}
-		s.files.ServeHTTP(w, r)
+		// A file of another build: the object store has it if a pod of that build has published it. Only a
+		// name the build could have written is asked for there; index.html always comes from this build.
+		if s.assets != nil && isAssetName(file) {
+			s.assets.serve(w, r, file)
+			return
+		}
+		notThere(w, r)
 		return
 	}
 	if name != "" && name != "index.html" && path.Ext(name) != "" {
@@ -130,7 +239,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.files.ServeHTTP(w, r)
 			return
 		}
-		http.NotFound(w, r)
+		notThere(w, r)
 		return
 	}
 

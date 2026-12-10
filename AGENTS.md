@@ -57,7 +57,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
   Whoever changes how the chart uses an external data store or an existing Keycloak runs `task test:install:external`
   or `task test:install:keycloak`; CI runs them, and the bundled installation on the oldest Kubernetes, on every build
-  of `main`.
+  of `main`. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built
+  files runs `task test:rollout`; CI does not run it.
   All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
@@ -171,7 +172,9 @@ findings:
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
 - Objects in object storage are never overwritten and never permanently deleted right away. Only `api` issues
-  download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4).
+  download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
+  `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
+  (specification 4.2, 5.12). No upload URL and no other key is built under it.
 - The server rewrites an image that a request brings along (avatar, a Space's icon) before storing it
   (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and

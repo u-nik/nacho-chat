@@ -168,6 +168,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   build, the page reloads, but never while the composer is not empty, mutations or uploads are running, dialogs are open
   or the composer has focus. At most one automatic reload per 30 minutes, so that mixed pods during a rollout do not
   cause a loop.
+- Until a tab reloads, pods of a newer build serve the chunks it loads on demand from the object store, for as long as
+  they lie there: at least 90 days after a pod of its build last published them. Pods of the older build serve those of
+  a newer document (`docs/specification.md` 5.12). For this, every file the build writes under
+  `assets/` carries the hash of its content in its name as Vite writes it (`<name>-<hash>.<extension>`, at most 128
+  characters), lies directly there and has at most 8 MiB. `api` refuses to start with a file whose name is not of that
+  form or that is too large; whether the hash is that of the content, it cannot tell, so never write such a name by
+  hand. A file with a fixed name goes into `public/`, outside `assets/`.
 - Web Push runs through a service worker in `public/sw.js`. It only shows notifications and opens the app; it does not
   buffer application data and answers no fetch from the page. It is plain JavaScript without a build step and without
   imports; it asks the API for what it shows (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`

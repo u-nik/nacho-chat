@@ -320,7 +320,9 @@ push:
 # When disabled, the chart expects an S3 service under `external` that addresses buckets by path
 # (https://host/bucket/file). There, whoever runs the installation creates the bucket and, in its CORS rules,
 # allows the application's origin `PUT` with the headers `content-type` and `if-none-match`. The service must
-# support conditional writes (`If-None-Match: *`, specification 5.10 and 7.1).
+# support conditional writes (`If-None-Match: *`, specification 5.10 and 7.1) and show every write in the next
+# list, as AWS S3 does: pods find the web client's files of other builds there (5.12). Whoever may write to the
+# bucket can thereby serve scripts on the application's origin (4.2): its key belongs to this installation alone.
 objectStore:
   enabled: true
   bucket: nacho
@@ -347,7 +349,9 @@ objectStore:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
   external:
-    # How api and worker reach the service, for example https://s3.example.com.
+    # How api and worker reach the service, for example https://s3.example.com. Over https, unless the service
+    # runs in this cluster: api serves the web client's files of other builds from there as scripts (specification
+    # 4.2), and whoever can change its answers on the way could serve one as well.
     endpoint: ""
     # How browsers reach it (https only). Empty: same as endpoint.
     publicURL: ""

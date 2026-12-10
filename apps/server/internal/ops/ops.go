@@ -28,10 +28,13 @@ type Route struct {
 	Handler http.Handler
 }
 
+// Check says whether a role is ready as far as something besides its database is concerned: nil, or why not.
+type Check func() error
+
 // Server answers /healthz, /readyz and /metrics, and the routes a role adds. A role is ready while it
-// reaches its database and has not been told to stop. NATS is deliberately not part of readiness: without
-// it, sending and reading go on and only live delivery pauses.
-func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool, routes ...Route) *http.Server {
+// reaches its database, meets ready (nil: nothing besides) and has not been told to stop. NATS is
+// deliberately not part of readiness: without it, sending and reading go on and only live delivery pauses.
+func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool, ready Check, routes ...Route) *http.Server {
 	mux := http.NewServeMux()
 	for _, route := range routes {
 		mux.Handle(route.Pattern, route.Handler)
@@ -43,6 +46,12 @@ func Server(ctx context.Context, addr string, registry *prometheus.Registry, poo
 		if ctx.Err() != nil {
 			http.Error(w, "stopping", http.StatusServiceUnavailable)
 			return
+		}
+		if ready != nil {
+			if err := ready(); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
 		}
 		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

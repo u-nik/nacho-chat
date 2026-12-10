@@ -171,7 +171,11 @@ func runAPI(ctx context.Context) error {
 	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs)
 	store := objectStore(cfg.ObjectStore)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration)
+	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
+	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
+	assets := web.NewAssets(store)
+	registry.MustRegister(assets)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, assets)
 	if err != nil {
 		return err
 	}
@@ -179,6 +183,9 @@ func runAPI(ctx context.Context) error {
 	if cfg.ObjectStore.ManageBucket {
 		go prepareBucket(ctx, store, append(public.AllowedOrigins(), cfg.ObjectStore.UploadOrigins...))
 	}
+	// On its own, not after the bucket is set up: the rules for uploads from the browser do not hold it up.
+	// Until the bucket exists, it tries again.
+	go site.Publish(ctx)
 	chatService := chat.NewService(tenants, jobs, public, store)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
 	// api only hands out the public key and checks addresses; worker sends.
@@ -215,7 +222,8 @@ func runAPI(ctx context.Context) error {
 		Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
 	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, backchannel))
+	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, backchannel))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -275,7 +283,7 @@ func runRealtime(ctx context.Context) error {
 
 	// Shutdown of the HTTP server does not touch upgraded connections; they are closed here.
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error { return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool)) })
+	group.Go(func() error { return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)) })
 	group.Go(func() error {
 		<-groupCtx.Done()
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(groupCtx), shutdownGrace)
@@ -339,6 +347,7 @@ func runWorker(ctx context.Context) error {
 		Events:           events.NewPublisher(nats, registry),
 		Store:            store,
 		Marks:            store,
+		WebAssets:        store,
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
 		Presence:     realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:         pusher,
@@ -360,7 +369,7 @@ func runWorker(ctx context.Context) error {
 	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what an alert watches:
 	// the jobs the queue gave up on (5.9).
 	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
-	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool)
+	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)
 	slog.Info("worker started")
 
 	group, groupCtx := errgroup.WithContext(ctx)

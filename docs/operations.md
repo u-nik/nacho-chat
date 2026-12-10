@@ -195,10 +195,14 @@ backs it up there; the chart's backup covers only what it runs itself.
   address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files
   (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
-  by path and supports conditional writes; create the bucket and allow the application's origin `PUT` with the headers
-  `content-type` and `if-none-match` in its CORS rules (7.1).
+  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
+  allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
+  Whoever may write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give
+  its key to Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
+  same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
+  accepts `http`, for a service in the cluster.
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
-  names there.
+  names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
   `externalNats.replicas`.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
@@ -320,8 +324,8 @@ the chart knows only its name. Only the Secrets that the other switches need are
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
 | `nacho/nacho-db-keycloak` | `username` = `keycloak`, `password` | freely chosen |
 | `nacho/nacho-keycloak-admin` | `username`, `password` | the first Keycloak admin in the realm `master`; keycloak-config-cli sets up the realm with it |
-| `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service |
-| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage |
+| `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
+| `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
 | `nacho/nacho-smtp` | `username`, `password` | from the SMTP provider (only with `smtp.auth`) |
 | `nacho/nacho-push` | `vapidPrivateKey` | the private key for Web Push (only with `push.enabled`) |
@@ -418,8 +422,21 @@ with `replicas: 4` and re-enable the sync, restart `api` so that it creates the 
 `Detected multi-drive local set host failure risk`; RustFS reports this for every distributed setup, it says nothing
 about its layout.
 
-Still open: during a rollout, every `api` pod serves only the web client files of its own build (specification 9,
-"Client files across a release"). This must be solved before the second release.
+During a rollout, browsers of both builds keep loading the web client: before a new `api` pod reports ready, it puts the
+files of its build into the object storage under `web/`, and every pod answers a request for a file of the other build
+from there (specification 5.12). A new pod reports ready after 30 seconds even if its files are not all there yet,
+whether the object storage is down, slow or refuses the uploads; until they are, a browser that gets the page from it
+and its scripts from an old pod sees a blank page, as before. A failed attempt shows in its log ("files of the web
+client are not in the object store yet", at most once a minute), and the result in `nacho_web_assets_fallback_total` of
+the old pods: `result="missing"` counts the requests for a file that no list of the object storage named,
+`result="error"` those for which it could not be listed or read, a bucket that is not there included; both are `404` for
+the browser, and a rise of either during a rollout means browsers that do not get their files. A pod keeps no such
+answer: it lists again for the next request, at most once a second, and finds a file as soon as it has arrived. The
+files lie under `web/assets/<period>/`, in periods of 30 days, and a period goes 90 days after it ended: the files of a
+build stay for at least 90 and at most about 120 days after a pod of it last published them, which a running pod does
+every hour; a tab that has not been reloaded for longer no longer finds its chunks, and counts as `missing`. Whatever
+comes, an `api` pod reads at most 8 of these files at a time from the object storage and lists them at most once a
+second, with one request per thousand files.
 
 ## Rotating keys
 
