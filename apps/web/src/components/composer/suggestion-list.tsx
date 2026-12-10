@@ -34,8 +34,9 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
           <span className="flex size-8 shrink-0 items-center justify-center">
             <UsersRound aria-hidden="true" />
           </span>
-          <span className="truncate">@{suggestion.handle}</span>
-          <span className="truncate text-caption text-muted">
+          {/* The handle is what gets inserted: it keeps its room before the description does. */}
+          <span className="max-w-2/3 shrink-0 truncate">@{suggestion.handle}</span>
+          <span className="min-w-0 truncate text-caption text-muted">
             {texts.group(suggestion.name, suggestion.memberCount)}
           </span>
         </>
