@@ -509,6 +509,74 @@ func TestNotificationsAreListedAcrossSpacesInPages(t *testing.T) {
 	}
 }
 
+func uuidOrder(left, right uuid.UUID) int {
+	return bytes.Compare(left[:], right[:])
+}
+
+// The installed app counts on its icon the direct messages and mentions only: the list gives just these
+// kinds when asked, across pages, and refuses a kind it does not know.
+func TestNotificationsAreListedByKind(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	a.leveled(t, bob, acme, general.Id, "all")
+
+	plain := a.say(t, ada, acme, general.Id, "good morning")
+	named := a.say(t, ada, acme, general.Id, "ping "+mention(bobMember.Id))
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	whispered := a.say(t, ada, acme, direct.Id, "psst")
+	a.told(t)
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{
+		plain.Id: openapi.NotificationKindMessage, named.Id: openapi.NotificationKindMention, whispered.Id: openapi.NotificationKindDirect,
+	})
+
+	listed := func(query string) []uuid.UUID {
+		t.Helper()
+		var ids []uuid.UUID
+		path := "/api/v1/notifications?limit=1&" + query
+		for {
+			list := into[openapi.NotificationRefList](t, a.call(t, bob, http.MethodGet, path, nil), http.StatusOK)
+			for _, item := range list.Items {
+				ids = append(ids, item.MessageId)
+			}
+			if list.NextCursor == nil {
+				return ids
+			}
+			path = "/api/v1/notifications?limit=1&" + query + "&cursor=" + *list.NextCursor
+		}
+	}
+	for query, want := range map[string][]uuid.UUID{
+		"kind=direct&kind=mention": {whispered.Id, named.Id},
+		"kind=message":             {plain.Id},
+		"kind=thread":              nil,
+		// The same kind twice is the kind once.
+		"kind=mention&kind=mention":                         {named.Id},
+		"kind=direct&kind=mention&kind=thread&kind=message": {whispered.Id, named.Id, plain.Id},
+	} {
+		// The list is in the order of the jobs, which ran for the messages in any order.
+		got := listed(query)
+		slices.SortFunc(got, uuidOrder)
+		slices.SortFunc(want, uuidOrder)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: listed %v, want %v", query, got, want)
+		}
+	}
+	for _, query := range []string{"?kind=everything", "?kind=direct&kind=mention&kind=thread&kind=message&kind=direct"} {
+		got := a.call(t, bob, http.MethodGet, "/api/v1/notifications"+query, nil)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"kind: invalid"}) {
+			t.Errorf("%s: status %d, body %q", query, got.status, got.body)
+		}
+	}
+	// Somebody else's notifications are not in it, whatever the kind.
+	if got := into[openapi.NotificationRefList](t, a.call(t, ada, http.MethodGet, "/api/v1/notifications?kind=direct&kind=mention", nil), http.StatusOK); len(got.Items) != 0 {
+		t.Errorf("ada sees %d notifications of bob", len(got.Items))
+	}
+}
+
 // What a notification shows is written for the one who was told: who wrote where, and the beginning of
 // the text with names in place of ids.
 func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {

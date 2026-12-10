@@ -1,7 +1,7 @@
-// Nacho's service worker (docs/specification.md 3.14): it shows notifications and opens the app. It buffers nothing
-// and answers no fetch from the page. A push carries no payload, it only wakes the worker: the worker asks the API
-// what is new, with the browser's session. An open page hands it what it hears of; the worker alone decides whether
-// that is shown, so that several tabs show one notification.
+// Nacho's service worker (docs/specification.md 3.14): it shows notifications, keeps the number on the app's icon and
+// opens the app. It buffers nothing and answers no fetch from the page. A push carries no payload, it only wakes the
+// worker: the worker asks the API what is new, with the browser's session. An open page hands it what it hears of; the
+// worker alone decides whether that is shown, so that several tabs show one notification.
 
 const DATABASE = "nacho-notifications";
 const STORE = "state";
@@ -24,6 +24,10 @@ const PACE_MS = 1500;
 const BADGE = "/badge.png";
 // Required on every writing request (apps/server/internal/api); the page sends it the same way.
 const CSRF_HEADER = "X-Nacho-Csrf";
+// What the app's icon counts, as on the page (APP_BADGE_PAGE in src/constants/chat.ts, BADGE_KINDS in
+// src/lib/notifications.ts): the unread direct messages and mentions, at most this many.
+const BADGE_PAGE = 100;
+const BADGE_KINDS = ["direct", "mention"];
 // The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -47,10 +51,11 @@ self.addEventListener("activate", (event) => {
 // What this device knows. `known`: the notifications it has shown or that an open page has reported to it, oldest
 // first, each with the moment it was created, if known. `floor`: whatever was not created later than this is old and
 // is no longer shown. `started`: a push has already read here once what there is. `account`: whom all of this belongs
-// to. Notifications do not arise in the order of their messages; a single marker ("up to here") would therefore skip
-// whatever arrives later for an older message.
+// to. `badged`: the worker has put a number on the app's icon that it has not taken away yet. Notifications do not
+// arise in the order of their messages; a single marker ("up to here") would therefore skip whatever arrives later for
+// an older message.
 function fresh() {
-  return { account: null, started: false, floor: null, known: [] };
+  return { account: null, started: false, floor: null, known: [], badged: false };
 }
 
 // Nobody has checked what is in storage: only what has the right shape is read.
@@ -67,6 +72,7 @@ function stateOf(value) {
     started: given.started === true,
     floor: isMoment(given.floor) ? given.floor : null,
     known: known.slice(-KNOWN),
+    badged: given.badged === true,
   };
 }
 
@@ -190,24 +196,84 @@ async function closeAll() {
   }
 }
 
-// The person has signed out: whatever this device knew about their account and still shows disappears.
+// The number on the app's icon (Badging API): the unread direct messages and mentions across all Spaces. Every
+// message counts once, as on the page (badgeCount in src/lib/notifications.ts).
+function badgeCount(items) {
+  return items.filter((item) => item !== null && typeof item === "object" && BADGE_KINDS.includes(item.kind)).length;
+}
+
+function isList(value) {
+  return value !== null && typeof value === "object" && Array.isArray(value.items);
+}
+
+// Nothing depends on the badge: where the browser lacks it or refuses it (iOS without the permission for
+// notifications), the icon stays as it is. Returns whether the icon now shows the count.
+async function setBadge(count) {
+  if (typeof self.navigator.setAppBadge !== "function") {
+    return false;
+  }
+  try {
+    await (count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge());
+    return true;
+  } catch {
+    // The app's counters show the same.
+    return false;
+  }
+}
+
+// After a push, the icon shows what is unread now. The worker asks once it has shown everything: the list the push
+// read is seconds old by then, and the app may have been opened and read in the meantime. If it cannot learn it, the
+// icon keeps its number.
+async function updateBadge() {
+  if (typeof self.navigator.setAppBadge !== "function") {
+    return;
+  }
+  const kinds = BADGE_KINDS.map((kind) => `&kind=${kind}`).join("");
+  let list;
+  try {
+    list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}${kinds}`);
+  } catch {
+    return;
+  }
+  const count = badgeCount(isList(list) ? list.items : []);
+  if (await setBadge(count)) {
+    await changeState((state) => ({ ...state, badged: count > 0 }));
+  }
+}
+
+// Sign-out and another account take away the number the worker has put on the icon; the page takes away any number in
+// both cases (src/lib/queries/session.ts, src/routes/_app.tsx). The worker touches the icon only for its own: in
+// Chromium's headless shell, on which the browser tests run, the call from a worker ends the page's process.
+async function unbadge(badged) {
+  if (badged) {
+    await setBadge(0);
+  }
+}
+
+// The person has signed out: whatever this device knew about their account and still shows disappears, the number
+// on the icon too.
 async function forget() {
   drop();
+  const { badged } = await readState();
   await changeState(() => null);
   await closeAll();
+  await unbadge(badged);
 }
 
 // A page says who is signed in. If it is someone other than last time (the session expired without a sign-out),
 // nothing the device knows and shows belongs to this account.
 async function meet(accountId) {
   let other = false;
+  let badged = false;
   await changeState((state) => {
     other = state.account !== null && state.account !== accountId;
+    badged = other && state.badged;
     return { ...(other ? fresh() : state), account: accountId };
   });
   if (other) {
     drop();
     await closeAll();
+    await unbadge(badged);
   }
 }
 
@@ -323,7 +389,7 @@ async function announce() {
     return;
   }
   // The API lists the newest notification first.
-  const refs = list !== null && typeof list === "object" && Array.isArray(list.items) ? list.items.filter(isRef) : [];
+  const refs = isList(list) ? list.items.filter(isRef) : [];
   if (refs.length === 0) {
     // Everything has been read in the meantime.
     return;
@@ -385,7 +451,15 @@ async function announce() {
 }
 
 self.addEventListener("push", (event) => {
-  event.waitUntil(inTurn(announce));
+  event.waitUntil(
+    inTurn(async () => {
+      try {
+        await announce();
+      } finally {
+        await updateBadge();
+      }
+    }),
+  );
 });
 
 // What the worker answers a page that handed it a notification: whether it was shown, and whether the page plays

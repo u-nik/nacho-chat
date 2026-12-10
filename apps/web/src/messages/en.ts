@@ -186,6 +186,7 @@ export const en: Messages = {
     profile: "Profile",
     signOut: "Sign out",
     signingOut: "Signing out …",
+    install: "Install app",
   },
   nameGate: {
     title: "What is your name?",
@@ -1049,6 +1050,11 @@ export const en: Messages = {
         failed: "Web push: Nacho could not sign this browser up right now.",
       },
       retry: "Try again",
+      homeScreen: {
+        title: "On iPhone and iPad",
+        text: (app) =>
+          `Notifications arrive here only in the app on the Home Screen. In Safari, tap “Share” and then “Add to Home Screen”, open ${app} from there and allow notifications in the app.`,
+      },
     },
     prompt: {
       label: "Allow notifications",

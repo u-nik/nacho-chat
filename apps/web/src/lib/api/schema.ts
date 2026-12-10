@@ -255,7 +255,8 @@ export interface paths {
          *     came into being, not by the message. An older message can get its notification later than a newer one.
          *     The list only names what it is about; what a notification shows comes from `getNotification`. The
          *     service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
-         *     than 30 days is no longer in it.
+         *     than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
+         *     kinds `direct` and `mention`.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -3381,6 +3382,11 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Only notifications of these kinds, for example `kind=direct&kind=mention`; without it, all of
+                 *     them. A cursor applies only with the kinds it was given with.
+                 */
+                kind?: components["schemas"]["NotificationKind"][];
             };
             header?: never;
             path?: never;

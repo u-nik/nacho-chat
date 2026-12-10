@@ -208,24 +208,32 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   form or that is too large; whether the hash is that of the content, it cannot tell, so never write such a name by
   hand. A file with a fixed name goes into `public/`, outside `assets/`.
 - Notifications run through a service worker in `public/sw.js`, for Web Push and for the open pages alike. It is the
-  only place that shows a notification, so that several tabs show one; it marks one as read on its action and opens the
-  app on click. It does not buffer application data and answers no fetch from the page. It is plain JavaScript without a
-  build step and without imports; it asks the API for what it shows and whether the person wants it, at the moment it
-  shows it (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts` talks to it and to the browser's
-  notifications (`Notification`, `PushManager`); the rules for this (when to ask the worker, when to play the sound,
-  when to subscribe) live without the browser in `src/lib/notifications.ts`. The page tells the worker four things
-  (`WorkerNotice`: what it has heard about with what it knows of the switches, what it has heard about where the browser
-  shows nothing, who is signed in, the sign-out); for what it heard about, the worker confirms at once through a
-  `MessageChannel` that it took it (`taken`) and then answers whether it showed a notification and whether it should
-  sound (`WorkerVerdict`), and the page plays the sound only then (`src/lib/notification-sound.ts`, the file in
-  `src/assets/`). The worker asks the page one thing (`WorkerRequest`: open a message), and the page opens only on the
-  worker's word. The worker's state is notification IDs and timestamps, never content; what it does, it does one after
-  another (`inTurn`), and it paces what it shows for the pages. It orders nothing by the message ID: notifications do
-  not arise in that order. The page and the worker change together, but each understands the other of the previous
-  build: the worker keeps accepting what such a page sends (it reports with `seen` and shows its notifications itself),
-  and a page whose request is not confirmed in time reports with `seen` too and has the browser fetch the current worker
-  (`registration.update()`).
-  The browser asks for permission only on a click by the person.
+  only place that shows a notification, so that several tabs show one; it sets the number on the app's icon, marks one
+  as read on its action and opens the app on click. It does not buffer application data and answers no fetch from the
+  page. It is plain JavaScript without a build step and without imports; it asks the API for what it shows and whether
+  the person wants it, at the moment it shows it (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
+  talks to it and to the browser's notifications (`Notification`, `PushManager`, the app's badge); the rules for this
+  (when to ask the worker, when to play the sound, when to subscribe, what the badge counts) live without the browser in
+  `src/lib/notifications.ts`. The page and the worker count the badge the same way (`badgeCount`, `BADGE_KINDS`); only
+  the installed app asks for it, paced by `reloadBadgeSoon`, and a tab only clears it once nothing is unread
+  (`use-app-badge.ts`). The page tells the worker four things (`WorkerNotice`: what it has heard about with what it
+  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, the sign-out); for
+  what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
+  whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
+  (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
+  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps
+  and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
+  and it paces what it shows for the pages. It orders nothing by the message ID: notifications do not arise in that
+  order. The page and the worker change together, but each understands the other of the previous build: the worker keeps
+  accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
+  is not confirmed in time reports with `seen` too and has the browser fetch the current worker
+  (`registration.update()`). The browser asks for permission only on a click by the person.
+- The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
+  and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
+  the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's
+  name into the manifest. The browser's offer to install (`beforeinstallprompt`) and the display mode are read only in
+  `src/lib/browser-install.ts`, which listens from the start of the page (`main.tsx`); which way applies is
+  `installWay` in `src/lib/install.ts`.
 - Biome formats and lints according to `biome.json` (rule set `recommended` including the React rules). Exceptions go
   only into `biome.json` as `overrides`, never into the code as `biome-ignore`. Effects that react to only one trigger
   while reading current values use `useEffectEvent` instead of incomplete dependency lists.

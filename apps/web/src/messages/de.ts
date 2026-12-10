@@ -210,6 +210,7 @@ export const de = {
     profile: "Profil",
     signOut: "Abmelden",
     signingOut: "Abmelden …",
+    install: "App installieren",
   },
   nameGate: {
     title: "Wie heißt du?",
@@ -1084,6 +1085,12 @@ export const de = {
         failed: "Web Push: Nacho konnte diesen Browser gerade nicht anmelden.",
       } satisfies Record<PushState, string>,
       retry: "Erneut versuchen",
+      // Nur in Safari auf iPhone und iPad: Benachrichtigungen gibt es dort nur für die App auf dem Home-Bildschirm.
+      homeScreen: {
+        title: "Auf iPhone und iPad",
+        text: (app: string) =>
+          `Benachrichtigungen kommen hier nur in der App auf dem Home-Bildschirm an. Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“, öffne ${app} von dort und erlaube die Benachrichtigungen in der App.`,
+      },
     },
     // Die Leiste über dem Inhalt, solange dieser Browser noch nicht gefragt wurde.
     prompt: {

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   asksToShow,
+  BADGE_KINDS,
+  badgeCount,
   isWorkerGo,
   isWorkerTaken,
   keyBytes,
@@ -127,4 +129,15 @@ test("what a run of the Web Push subscription does follows from browser, wish an
   assert.equal(pushStep({ ...input, unknown: true, serverKey: undefined }), "failed");
   assert.equal(pushStep({ ...input, serverKey: undefined }), "wait");
   assert.equal(pushStep({ ...input, serverKey: null }), "unavailable");
+});
+
+test("the app's icon counts unread direct messages and mentions, not replies in threads or other messages", () => {
+  assert.deepEqual(BADGE_KINDS, ["direct", "mention"]);
+  assert.equal(badgeCount([]), 0);
+  assert.equal(
+    badgeCount([{ kind: "direct" }, { kind: "mention" }, { kind: "thread" }, { kind: "message" }, { kind: "direct" }]),
+    3,
+  );
+  // A direct message that mentions the person has one notification: it counts once.
+  assert.equal(badgeCount([{ kind: "mention" }]), 1);
 });

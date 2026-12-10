@@ -41,7 +41,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
 		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "", "NACHO_REGISTRATION": "",
-		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "",
+		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -371,6 +371,36 @@ func TestRateLimitFactor(t *testing.T) {
 		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
 			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Without a name of its own, the installation's app keeps the product name of the build; a name of its own is one
+// line that fits under an icon.
+func TestAppName(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.AppName != "" {
+		t.Errorf("without a name: %q, %v", cfg.AppName, err)
+	}
+	for _, value := range []string{"Acme Chat", "Ñacho Büro", "チャット", strings.Repeat("é", 40)} {
+		setAPIEnv(t, map[string]string{"NACHO_APP_NAME": value})
+		if cfg, err := LoadAPI(); err != nil || cfg.AppName != value {
+			t.Errorf("%q: %q, %v", value, cfg.AppName, err)
+		}
+	}
+	invalid := []string{
+		" Acme", "Acme ", "Acme\nChat", "Acme\tChat", strings.Repeat("a", 41), "\xff",
+		// Spaces beyond ASCII at either end, and a line separator: the chart's schema refuses them as well.
+		"\u00a0Acme", "Acme\u3000", "Acme\u2028Chat", "Acme\u0085",
+	}
+	for _, value := range invalid {
+		setAPIEnv(t, map[string]string{"NACHO_APP_NAME": value})
+		cfg, err := LoadAPI()
+		if err == nil || !strings.Contains(err.Error(), "NACHO_APP_NAME") || cfg.AppName != "" {
+			t.Errorf("%q: %q, err = %v", value, cfg.AppName, err)
+		}
+		if err != nil && value != "" && strings.Contains(err.Error(), value) {
+			t.Errorf("%q: the message repeats the value", value)
 		}
 	}
 }

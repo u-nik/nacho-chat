@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
 import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
+import { reloadBadgeSoon } from "@/lib/queries/notifications";
 import { forgetSession } from "@/lib/queries/session";
 import { recheckBlocked, tellBlocked } from "./blocked-file";
 import { applyEvent, reloadAfterInterruption } from "./cache";
@@ -73,6 +74,8 @@ export function useRealtime(): void {
         }
         if (event.type === "notification.created") {
           announce(queryClient, event);
+          // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
+          reloadBadgeSoon(queryClient);
           return;
         }
         if (event.type === "file.blocked") {

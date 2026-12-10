@@ -627,13 +627,15 @@ const listOwnNotifications = `-- name: ListOwnNotifications :many
 select space_id, conversation_id, message_id, kind, created_at
 from own_notifications
 where (created_at, message_id) < ($1::timestamptz, $2::uuid)
+  and (coalesce(cardinality($3::text[]), 0) = 0 or kind = any($3::text[]))
 order by created_at desc, message_id desc
-limit $3
+limit $4
 `
 
 type ListOwnNotificationsParams struct {
 	BeforeAt time.Time
 	BeforeID uuid.UUID
+	Kinds    []string
 	MaxRows  int32
 }
 
@@ -648,9 +650,15 @@ type ListOwnNotificationsRow struct {
 // What the account of the transaction was notified about and which of it it has not read, across all its
 // Spaces, the newest notification first: ordered by when it was created, not by the message. An older
 // message can get its notification later than a newer one.
-// before_at and before_id are the last entry of the previous page.
+// before_at and before_id are the last entry of the previous page; kinds names the kinds listed, empty for
+// all of them.
 func (q *Queries) ListOwnNotifications(ctx context.Context, arg ListOwnNotificationsParams) ([]ListOwnNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listOwnNotifications, arg.BeforeAt, arg.BeforeID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listOwnNotifications,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Kinds,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -132,3 +132,10 @@ export const PUSH_SIGN_UP_RETRIES = 2;
 
 // After this long, a tab tries again to register the service worker if registering failed.
 export const WORKER_RETRY_MS = 60_000;
+
+// The app's badge counts what is unread among this many of the newest notifications, the most the API gives at once:
+// the page and the service worker both (public/sw.js, BADGE_PAGE).
+export const APP_BADGE_PAGE = 100;
+
+// The app's window asks for the badge's number at most once per interval while the counters keep changing.
+export const APP_BADGE_PACE_MS = 2000;

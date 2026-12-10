@@ -344,6 +344,15 @@ export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string):
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
 }
 
+// Whether nothing at all is unread in any Space: no message, no mention, no reply in a followed thread. Then no
+// direct message and no mention can be waiting either, and the app's icon counts nothing.
+export function nothingUnread(counts: UnreadCounts | undefined): boolean {
+  return (
+    counts?.spaces.every((entry) => entry.unreadCount === 0 && entry.mentionCount === 0 && entry.threadCount === 0) ??
+    false
+  );
+}
+
 // How many conversations of the Space the person has muted. A server before M4 does not send the number; then it counts
 // as none.
 export function spaceMuted(counts: UnreadCounts | undefined, spaceId: string): number {

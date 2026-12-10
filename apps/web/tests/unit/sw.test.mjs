@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { APP_BADGE_PAGE } from "../../src/constants/chat.ts";
+import { BADGE_KINDS, badgeCount } from "../../src/lib/notifications.ts";
 
 // The service worker is not a module and does not live in src/lib: it runs here in its own context, with stand-ins
 // for everything the browser gives it.
@@ -64,6 +66,8 @@ const CONVERSATION = "00000000-0000-7000-8000-0000000000c1";
 const ADA = "00000000-0000-7000-8000-0000000000ad";
 const BOB = "00000000-0000-7000-8000-0000000000b0";
 const LIST = "/api/v1/notifications?limit=20";
+// What the app's icon counts, as the page asks for it (notificationQueries.badge).
+const BADGE = `/api/v1/notifications?limit=${APP_BADGE_PAGE}${BADGE_KINDS.map((kind) => `&kind=${kind}`).join("")}`;
 // The moment a notification was created: at(1) before at(2).
 const at = (second) => new Date(Date.UTC(2030, 2, 5, 12, 0, 0) + second * 1000).toISOString();
 
@@ -89,13 +93,15 @@ function knowing(indexes, overrides = {}) {
     started: true,
     floor: null,
     known: indexes.map((index) => ({ id: n(index), at: at(index) })),
+    badged: false,
     ...overrides,
   };
 }
 
 // A worker's world: `routes` names per path what the API answers (a status or a body), a write as "PUT <path>";
 // anything missing fails like a fetch without network. `maxActions`: how many actions the browser shows on a
-// notification; without it, the browser knows none.
+// notification; without it, the browser knows none. `badge`: the browser has the Badging API ("refuses": it rejects
+// every call); `made.badges` records what the icon shows, 0 for cleared.
 function world({
   state = null,
   routes = {},
@@ -104,6 +110,7 @@ function world({
   languages = undefined,
   broken = false,
   maxActions = undefined,
+  badge = false,
 } = {}) {
   const stored = new Map(state === null ? [] : [["state", state]]);
   const listeners = {};
@@ -117,6 +124,21 @@ function world({
     claimed: 0,
     skipped: 0,
     closed: [],
+    badges: [],
+  };
+  const badging = {
+    setAppBadge: async (count) => {
+      if (badge === "refuses") {
+        throw new DOMException("The user has not granted permission.", "NotAllowedError");
+      }
+      made.badges.push(count);
+    },
+    clearAppBadge: async () => {
+      if (badge === "refuses") {
+        throw new DOMException("The user has not granted permission.", "NotAllowedError");
+      }
+      made.badges.push(0);
+    },
   };
   const self = {
     addEventListener: (type, listener) => {
@@ -125,7 +147,11 @@ function world({
     skipWaiting: () => {
       made.skipped += 1;
     },
-    navigator: { language, ...(languages === undefined ? {} : { languages }) },
+    navigator: {
+      language,
+      ...(languages === undefined ? {} : { languages }),
+      ...(badge === false ? {} : badging),
+    },
     ...(maxActions === undefined ? {} : { Notification: Object.assign(() => {}, { maxActions }) }),
     registration: {
       showNotification: async (title, options) => {
@@ -528,6 +554,7 @@ test("the page reports what it heard: a push does not show it as new", async () 
       { id: n(4), at: null },
       { id: n(2), at: null },
     ],
+    badged: false,
   });
   for (const data of [
     null,
@@ -607,7 +634,7 @@ test("if someone else signs in, nothing the device knew and shows belongs to the
 
   // The session expired without a sign-out; now Bob is at the device.
   await worker.dispatch("message", { data: { type: "account", accountId: BOB } });
-  assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [] });
+  assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [], badged: false });
   assert.deepEqual(worker.made.closed, [n(2)]);
 });
 
@@ -1079,4 +1106,121 @@ test("marking as read keeps what was read further, and if it fails the notificat
   await bare.dispatch("notificationclick", { action: "read", notification: unknown });
   assert.deepEqual(bare.made.fetched, []);
   assert.equal(unknown.closed, 0);
+});
+
+// A notification for message n(index) as the list names it, of the given kind.
+const ref = (index, kind) => ({ ...note(index), kind });
+
+test("after a push the app's icon counts the unread direct messages and mentions, each message once", async () => {
+  const counted = [ref(6, "direct"), ref(4, "mention"), ref(2, "direct")];
+  const worker = world({
+    badge: true,
+    routes: {
+      [LIST]: { items: [ref(6, "direct"), ref(5, "thread"), ...counted.slice(1)], nextCursor: null },
+      [detail(6)]: note(6),
+      [BADGE]: { items: counted, nextCursor: null },
+    },
+  });
+  await worker.dispatch("push");
+  // Showing comes first; the icon follows with what is unread by then.
+  assert.deepEqual(worker.made.fetched, [LIST, detail(6), BADGE]);
+  assert.deepEqual(worker.made.badges, [3]);
+  // A server of the previous release ignores the kinds and lists all of them: the count leaves out the others, as on
+  // the page (src/lib/notifications.ts).
+  const everything = [ref(9, "direct"), ref(7, "thread"), ref(5, "message"), ref(3, "mention")];
+  const older = world({
+    badge: true,
+    routes: {
+      [LIST]: { items: [ref(9, "direct")], nextCursor: "x" },
+      [detail(9)]: note(9),
+      [BADGE]: { items: everything, nextCursor: null },
+    },
+  });
+  await older.dispatch("push");
+  assert.deepEqual(older.made.badges, [2]);
+  assert.equal(badgeCount(everything), 2);
+});
+
+test("once everything is read, a push clears the icon", async () => {
+  const worker = world({
+    badge: true,
+    routes: { [LIST]: { items: [], nextCursor: null }, [BADGE]: { items: [], nextCursor: null } },
+  });
+  await worker.dispatch("push");
+  assert.deepEqual(worker.made.shown, []);
+  assert.deepEqual(worker.made.badges, [0]);
+});
+
+test("if the worker cannot learn what is unread, the icon keeps its number", async () => {
+  // No network: the worker says that there is something new, and the icon stays as it is.
+  const offline = world({ badge: true });
+  await offline.dispatch("push");
+  assert.equal(offline.made.shown.length, 1);
+  assert.deepEqual(offline.made.badges, []);
+  // The session has expired.
+  const expired = world({ badge: true, routes: { [LIST]: 401, [BADGE]: 401 } });
+  await expired.dispatch("push");
+  assert.deepEqual(expired.made.fetched, [LIST, BADGE]);
+  assert.deepEqual(expired.made.badges, []);
+  // A browser that refuses the badge (iOS without the permission) still gets its notification.
+  const refusing = world({
+    badge: "refuses",
+    routes: {
+      [LIST]: { items: [ref(1, "direct")], nextCursor: null },
+      [detail(1)]: note(1),
+      [BADGE]: { items: [ref(1, "direct")], nextCursor: null },
+    },
+  });
+  await refusing.dispatch("push");
+  assert.deepEqual(tags(refusing), [n(1)]);
+});
+
+test("without the Badging API the worker asks for nothing beyond what it shows", async () => {
+  const worker = world({
+    routes: { [LIST]: { items: [ref(1, "direct")], nextCursor: null }, [detail(1)]: note(1) },
+  });
+  await worker.dispatch("push");
+  assert.deepEqual(worker.made.fetched, [LIST, detail(1)]);
+});
+
+test("sign-out and another account take away the number the worker has put on the icon, and only that", async () => {
+  // After a push the worker remembers that the icon shows its number.
+  const worker = world({
+    badge: true,
+    state: knowing([], { account: ADA }),
+    routes: {
+      [LIST]: { items: [ref(1, "direct")], nextCursor: null },
+      [detail(1)]: note(1),
+      [BADGE]: { items: [ref(1, "direct")], nextCursor: null },
+    },
+  });
+  await worker.dispatch("push");
+  assert.equal(worker.state().badged, true);
+  await worker.dispatch("message", { data: { type: "forget" } });
+  assert.deepEqual(worker.made.badges, [1, 0]);
+
+  // The same account keeps the number; another one does not see it.
+  const other = world({ badge: true, state: knowing([1], { account: ADA, badged: true }) });
+  await other.dispatch("message", { data: { type: "account", accountId: ADA } });
+  assert.deepEqual(other.made.badges, []);
+  await other.dispatch("message", { data: { type: "account", accountId: BOB } });
+  assert.deepEqual(other.made.badges, [0]);
+  assert.equal(other.state().badged, false);
+
+  // A number the page has set is the page's to take away: the worker does not touch the icon.
+  const untouched = world({ badge: true, state: knowing([1], { account: ADA }) });
+  await untouched.dispatch("message", { data: { type: "account", accountId: BOB } });
+  await untouched.dispatch("message", { data: { type: "forget" } });
+  assert.deepEqual(untouched.made.badges, []);
+
+  // Once a push has found nothing unread, there is nothing left to take away.
+  const empty = world({
+    badge: true,
+    state: knowing([], { account: ADA, badged: true }),
+    routes: { [LIST]: { items: [], nextCursor: null }, [BADGE]: { items: [], nextCursor: null } },
+  });
+  await empty.dispatch("push");
+  assert.equal(empty.state().badged, false);
+  await empty.dispatch("message", { data: { type: "forget" } });
+  assert.deepEqual(empty.made.badges, [0]);
 });

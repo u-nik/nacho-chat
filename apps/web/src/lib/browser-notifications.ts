@@ -242,6 +242,23 @@ export async function unsubscribeFromPush(): Promise<boolean> {
   }
 }
 
+// The number on the app's icon (Badging API); 0 removes it. Where the browser lacks the API or refuses it (iOS without
+// the permission for notifications), the icon stays as it is.
+export async function showAppBadge(count: number): Promise<void> {
+  if (!("setAppBadge" in navigator)) {
+    return;
+  }
+  try {
+    await (count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge());
+  } catch {
+    // Nothing depends on the badge: the counters in the app show the same.
+  }
+}
+
+export function appBadgeSupported(): boolean {
+  return "setAppBadge" in navigator;
+}
+
 export function pushSupported(): boolean {
   return notificationAccess() !== "unsupported" && "PushManager" in window;
 }
