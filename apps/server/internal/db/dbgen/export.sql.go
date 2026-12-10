@@ -47,10 +47,11 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select id, role, display_name, away, created_at
-from memberships
-where space_id = $1
-  and id = $2
+select m.id, m.role, m.display_name, m.away, m.created_at, o.media_type as avatar_media_type, o.data as avatar_data
+from memberships m
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+where m.space_id = $1
+  and m.id = $2
 `
 
 type GetMembershipForExportParams struct {
@@ -59,13 +60,16 @@ type GetMembershipForExportParams struct {
 }
 
 type GetMembershipForExportRow struct {
-	ID          uuid.UUID
-	Role        string
-	DisplayName string
-	Away        bool
-	CreatedAt   time.Time
+	ID              uuid.UUID
+	Role            string
+	DisplayName     string
+	Away            bool
+	CreatedAt       time.Time
+	AvatarMediaType *string
+	AvatarData      []byte
 }
 
+// With the member's own picture in the Space, if they have one.
 func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipForExportParams) (GetMembershipForExportRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipForExport, arg.SpaceID, arg.ID)
 	var i GetMembershipForExportRow
@@ -75,6 +79,8 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.DisplayName,
 		&i.Away,
 		&i.CreatedAt,
+		&i.AvatarMediaType,
+		&i.AvatarData,
 	)
 	return i, err
 }
@@ -234,9 +240,11 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 
 const listMembersForExport = `-- name: ListMembersForExport :many
 select m.id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
+       o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m
 left join accounts a on a.id = m.account_id and a.deleted_at is null
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 where m.space_id = $1
   and m.id > $2
 order by m.id
@@ -250,17 +258,19 @@ type ListMembersForExportParams struct {
 }
 
 type ListMembersForExportRow struct {
-	ID          uuid.UUID
-	Role        string
-	Status      string
-	DisplayName string
-	CreatedAt   time.Time
-	Name        string
-	Email       *string
+	ID              uuid.UUID
+	Role            string
+	Status          string
+	DisplayName     string
+	CreatedAt       time.Time
+	Name            string
+	Email           *string
+	AvatarMediaType *string
+	AvatarData      []byte
 }
 
 // One page of all members, including deactivated and former ones. An account that is being deleted no longer
-// gives a name or an address.
+// gives a name or an address. The picture is the member's own in the Space; that of the account belongs to the account.
 func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForExportParams) ([]ListMembersForExportRow, error) {
 	rows, err := q.db.Query(ctx, listMembersForExport, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
@@ -278,6 +288,8 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 			&i.CreatedAt,
 			&i.Name,
 			&i.Email,
+			&i.AvatarMediaType,
+			&i.AvatarData,
 		); err != nil {
 			return nil, err
 		}

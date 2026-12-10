@@ -103,7 +103,8 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -125,6 +126,7 @@ type GetMemberRow struct {
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
+	SpaceAvatar  bool
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -140,6 +142,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.AccountName,
 		&i.AccountEmail,
 		&i.AvatarID,
+		&i.SpaceAvatar,
 	)
 	return i, err
 }
@@ -296,7 +299,8 @@ func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembe
 
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -333,6 +337,7 @@ type ListMembersRow struct {
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
+	SpaceAvatar  bool
 	SortName     string
 }
 
@@ -370,6 +375,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.AccountName,
 			&i.AccountEmail,
 			&i.AvatarID,
+			&i.SpaceAvatar,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -511,7 +517,7 @@ func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]L
 }
 
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name
+select id, account_id, role, status, display_name, avatar_id
 from memberships
 where space_id = $1
   and id = $2
@@ -529,6 +535,7 @@ type LockMemberRow struct {
 	Role        string
 	Status      string
 	DisplayName string
+	AvatarID    *uuid.UUID
 }
 
 // The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
@@ -542,6 +549,7 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Role,
 		&i.Status,
 		&i.DisplayName,
+		&i.AvatarID,
 	)
 	return i, err
 }

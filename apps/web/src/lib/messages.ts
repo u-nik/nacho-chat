@@ -118,9 +118,9 @@ export function findMessage(history: History | undefined, messageId: string): Me
   return null;
 }
 
-// The name under which a member last wrote in the section; null if nothing from them is there.
-export function authorName(messages: readonly Message[], memberId: string): string | null {
-  return messages.findLast((message) => message.author.id === memberId)?.author.name ?? null;
+// Name and picture under which a member last wrote in the section; null if nothing from them is there.
+export function lastAuthor(messages: readonly Message[], memberId: string): Message["author"] | null {
+  return messages.findLast((message) => message.author.id === memberId)?.author ?? null;
 }
 
 function timeOf(iso: string | null): number {

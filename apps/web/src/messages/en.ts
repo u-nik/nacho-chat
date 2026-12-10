@@ -732,7 +732,7 @@ export const en: Messages = {
     deactivate: "Deactivate",
     activate: "Reactivate",
     remove: "Remove from space",
-    rename: "Change display name",
+    rename: "Your profile in this space",
     leave: "Leave space",
     confirmRemove: {
       title: (name) => `Remove ${name}?`,
@@ -759,10 +759,14 @@ export const en: Messages = {
     statusFailed: "The status was not changed",
     removeFailed: "The member was not removed",
     leaveFailed: "You have not left the space",
-    displayName: {
-      title: "Display name in this space",
-      description: (space) => `This is how you appear in ${space}. Leave it empty to use the name from your profile.`,
-      label: "Display name",
+    profile: {
+      title: "Your profile in this space",
+      description: (space) =>
+        `This is how you appear in ${space}. Without a name or picture of your own here, the ones from your profile apply.`,
+      displayName: "Display name",
+      picture: "Picture",
+      pictureHint:
+        "Shown next to your name in this space only, instead of your profile picture. Nacho crops it to a square.",
     },
   },
   invitations: {
@@ -935,6 +939,10 @@ export const en: Messages = {
       icon: {
         title: "Remove the space icon?",
         description: "All members will see the emoji or the initials of the space again right away.",
+      },
+      member: {
+        title: "Remove your picture in this space?",
+        description: "Your profile picture, or without one your initials, will appear next to your name here again.",
       },
       confirm: "Remove picture",
     },

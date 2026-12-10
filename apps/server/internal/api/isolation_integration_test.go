@@ -31,7 +31,8 @@ type world struct {
 	file uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
-	// picture is an image the space takes as its icon. The space has one, and so has the member.
+	// picture is an image the space takes as its icon. The space has one, and so has the member, as the
+	// avatar of their account and as their own picture in the space.
 	picture []byte
 }
 
@@ -49,6 +50,7 @@ func (a *app) world(t *testing.T) world {
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
+	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, member.Id)+"/avatar", picture), http.StatusOK)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -79,6 +81,7 @@ func (w world) bodies() map[string]struct {
 		"updateMember":       {body: object{"role": "admin"}},
 		"createInvitation":   {body: object{"kind": "link"}},
 		"putSpaceIcon":       {picture: w.picture},
+		"putMemberAvatar":    {picture: w.picture},
 
 		"createChannel":          {body: object{"name": "planted"}},
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
@@ -172,6 +175,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
+			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

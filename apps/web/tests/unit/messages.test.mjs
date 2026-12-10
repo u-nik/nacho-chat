@@ -5,12 +5,12 @@ import {
   aroundBefore,
   aroundParam,
   arrivedSince,
-  authorName,
   coversSeq,
   findMessage,
   historyBounds,
   historyMessages,
   historyRows,
+  lastAuthor,
   newerMessage,
   newerParam,
   olderParam,
@@ -127,13 +127,13 @@ test("the window contains a position if it lies between its bounds", () => {
   assert.equal(coversSeq(history([]), 1), false);
 });
 
-test("a message is found by its ID, the name by the member's last message", () => {
+test("a message is found by its ID, name and picture by the member's last message", () => {
   const data = history([1, message(2, { author: { ...BEN, name: "Ben alt" } })], [message(3, { author: BEN }), 4]);
   assert.equal(findMessage(data, "id-3")?.seq, 3);
   assert.equal(findMessage(data, "fremd"), null);
   assert.equal(findMessage(undefined, "id-3"), null);
-  assert.equal(authorName(historyMessages(data), BEN.id), "Ben");
-  assert.equal(authorName(historyMessages(data), "m-cy"), null);
+  assert.equal(lastAuthor(historyMessages(data), BEN.id), BEN);
+  assert.equal(lastAuthor(historyMessages(data), "m-cy"), null);
 });
 
 test("a message that continues the end is appended to the last page", () => {

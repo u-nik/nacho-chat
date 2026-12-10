@@ -1,6 +1,5 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
-import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
@@ -13,8 +12,8 @@ import { MessageBody } from "./message-body";
 interface OutgoingMessageProps {
   row: OutgoingRow;
   space: Space;
-  // The name under which the person appears in the Space.
-  author: string;
+  // Name and picture under which the person appears in the Space.
+  author: { name: string; avatarUrl: string | null };
   onRetry: (entry: OutgoingEntry) => void;
   onDiscard: (entry: OutgoingEntry) => void;
 }
@@ -25,8 +24,6 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
-  // The person's own picture comes from the account: the message has no author from the server yet.
-  const account = useSignedInAccount();
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
     <div
@@ -36,9 +33,9 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
       data-status={entry.status}
       data-grouped={grouped}
     >
-      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author} src={account.avatarUrl} />}
+      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author.name} src={author.avatarUrl} />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {!grouped && <p className="truncate text-label">{author}</p>}
+        {!grouped && <p className="truncate text-label">{author.name}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
           {entry.body !== "" && (
             <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />

@@ -181,7 +181,7 @@ returning id, kind, member_count;
 
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
-select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
+select m.id, m.status, m.role, cm.joined_at, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
@@ -195,7 +195,7 @@ limit @max_rows;
 
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
-select cm.conversation_id, m.id, m.status, a.avatar_id,
+select cm.conversation_id, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -205,7 +205,7 @@ where cm.space_id = @space_id
 order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
-select m.id, m.status, m.role, a.avatar_id,
+select m.id, m.status, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id

@@ -175,8 +175,8 @@ findings:
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
-- The server rewrites an image that a request brings along (avatar, a Space's icon) before storing it
-  (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
+- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon)
+  before storing it (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.

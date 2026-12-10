@@ -37,8 +37,9 @@ const maxBodyBytes = 64 << 10
 // under. Their body is read by the operation itself, after the session is checked; one byte more than a
 // picture may have lets it tell a picture that is too large from one that just fits.
 var largerBodies = map[string]int64{
-	"PUT /api/v1/account/avatar":        pictures.MaxBytes + 1,
-	"PUT /api/v1/spaces/{spaceId}/icon": pictures.MaxBytes + 1,
+	"PUT /api/v1/account/avatar":                             pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/icon":                      pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/members/{memberId}/avatar": pictures.MaxBytes + 1,
 }
 
 func limitBody(next http.Handler) http.Handler {
@@ -80,6 +81,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeleteAccountAvatar":    ratelimit.Pictures,
 	"PutSpaceIcon":           ratelimit.Pictures,
 	"DeleteSpaceIcon":        ratelimit.Pictures,
+	"PutMemberAvatar":        ratelimit.Pictures,
+	"DeleteMemberAvatar":     ratelimit.Pictures,
 	"PutNotificationLevel":   ratelimit.Notifications,
 	"PutPushSubscription":    ratelimit.Notifications,
 	"DeletePushSubscription": ratelimit.Notifications,

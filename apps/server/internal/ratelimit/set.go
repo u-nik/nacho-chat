@@ -23,7 +23,8 @@ const (
 	// MemberPages: the pages of the member list after the first. A client reads the list to the end to
 	// search in the browser, up to a hundred pages for the largest space, and reads it again when it changes.
 	MemberPages Class = "member_pages"
-	// Pictures: setting and removing avatar or icon. Each is decoded and written anew.
+	// Pictures: setting and removing an avatar, a member's picture in a space or an icon. Each is decoded and
+	// written anew.
 	Pictures Class = "pictures"
 	// Notifications: level, push subscription and the text of a notification.
 	Notifications Class = "notifications"

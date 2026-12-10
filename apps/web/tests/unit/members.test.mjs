@@ -22,7 +22,13 @@ function history(...messages) {
   return { pages: [{ items: messages, nextCursor: null }], pageParams: [{}] };
 }
 
-const BOB = { id: "m2", name: "Robert", displayName: "", avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p2" };
+const BOB = {
+  id: "m2",
+  name: "Robert",
+  displayName: "",
+  avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p2",
+  spaceAvatar: false,
+};
 
 test("finds the member as author, mention, thread participant, list entry and participant of a direct message", () => {
   const ada = ref("m1", "Ada");
@@ -71,6 +77,20 @@ test("a Member gets the display name as well, a MemberRef does not get one", () 
   const reference = ref("m2", "Bob");
   const next = withMember([reference], { ...BOB, displayName: "Bobby" });
   assert.equal("displayName" in next[0], false);
+});
+
+test("a Member also learns whether the picture is one of their own in the Space, a MemberRef does not", () => {
+  const member = { id: "m2", role: "member", status: "active", name: "Robert", displayName: "", spaceAvatar: false };
+  const own = { ...BOB, avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p3", spaceAvatar: true };
+  const cached = { pages: [{ items: [{ ...member, avatarUrl: BOB.avatarUrl }] }] };
+  assert.deepEqual(withMember(cached, own), {
+    pages: [{ items: [{ ...member, avatarUrl: own.avatarUrl, spaceAvatar: true }] }],
+  });
+  const next = withMember([ref("m2", "Robert", BOB.avatarUrl)], own);
+  assert.deepEqual(next, [ref("m2", "Robert", own.avatarUrl)]);
+  // Back to the picture of the account: the flag goes along, even where the address alone would not show it.
+  const shown = { items: [{ ...member, avatarUrl: BOB.avatarUrl, spaceAvatar: true }] };
+  assert.deepEqual(withMember(shown, BOB), { items: [{ ...member, avatarUrl: BOB.avatarUrl, spaceAvatar: false }] });
 });
 
 test("without a change, the data stays the same object, so that nothing renders anew", () => {

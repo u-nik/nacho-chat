@@ -6,7 +6,7 @@ import { useConversationName } from "@/components/conversation/use-conversation-
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { Button } from "@/components/ui/button";
-import { authorName } from "@/lib/messages";
+import { lastAuthor } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
@@ -99,10 +99,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     }
   }, [lastQueuedAt]);
 
-  const ownName =
-    authorName(history.messages, ownMemberId) ??
-    conversation.participants.find((participant) => participant.id === ownMemberId)?.name ??
-    account.name;
+  // For messages the server has not confirmed yet; the account only if nothing from the person is loaded.
+  const ownAuthor =
+    lastAuthor(history.messages, ownMemberId) ??
+    conversation.participants.find((participant) => participant.id === ownMemberId) ??
+    account;
   const unread = conversation.membership?.unreadCount ?? 0;
   const archived = conversation.archivedAt !== null;
 
@@ -174,7 +175,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                     <OutgoingMessage
                       row={row}
                       space={space}
-                      author={ownName}
+                      author={ownAuthor}
                       onRetry={outgoing.retry}
                       onDiscard={outgoing.discard}
                     />

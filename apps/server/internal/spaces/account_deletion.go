@@ -273,6 +273,9 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 			return err
 		}
 	}
+	if err := forgetMemberAvatar(ctx, scope, target); err != nil {
+		return err
+	}
 	err = scope.Queries.AnonymizeMembership(ctx, dbgen.AnonymizeMembershipParams{SpaceID: spaceID, ID: memberID})
 	if err != nil {
 		return fmt.Errorf("anonymize member: %w", err)
@@ -285,6 +288,9 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 		return err
 	}
 	membersChanged(scope.Outbox, spaceID)
+	if target.AvatarID != nil {
+		memberUpdated(scope.Outbox, spaceID, memberID)
+	}
 	if !leaving || !holdsOwnerRole(target.Role) {
 		return nil
 	}

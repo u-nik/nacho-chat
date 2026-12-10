@@ -40,6 +40,7 @@ type memberRow struct {
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
+	SpaceAvatar  bool
 }
 
 // memberName is the name a member goes by in the space.
@@ -59,6 +60,7 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		Status:      openapi.MemberStatus(row.Status),
 		Name:        memberName(row.DisplayName, row.AccountName),
 		DisplayName: row.DisplayName,
+		SpaceAvatar: row.SpaceAvatar,
 		JoinedAt:    row.CreatedAt,
 	}
 	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
@@ -83,6 +85,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	return memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+		SpaceAvatar: row.SpaceAvatar,
 	}), nil
 }
 
@@ -154,6 +157,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
 				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+				SpaceAvatar: row.SpaceAvatar,
 			}))
 		}
 		if more {
@@ -408,6 +412,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return fmt.Errorf("remove member: %w", err)
 		}
+		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
+			return err
+		}
 		action := audit.MemberRemoved
 		if self {
 			action = audit.MemberLeft
@@ -429,6 +436,10 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		membersChanged(scope.Outbox, spaceID)
+		// Their picture in the space went with the membership: whoever shows them shows that of the account.
+		if target.AvatarID != nil {
+			memberUpdated(scope.Outbox, spaceID, memberID)
+		}
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
-import { DisplayNameForm } from "./display-name-form";
+import { MemberProfile } from "./member-profile";
 import { MemberRow } from "./member-row";
 import { useMemberActions } from "./use-member-actions";
 
@@ -29,6 +29,8 @@ export function MemberList({ space }: { space: Space }) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
   const members = query.data.pages.flatMap((page) => page.items);
+  // The dialog shows the person's row as the list has it now: a new picture appears in it at once.
+  const profile = renaming === null ? null : (members.find((member) => member.id === renaming.id) ?? renaming);
   return (
     <div className="flex flex-col gap-4">
       {query.isError && <ErrorNote error={query.error} testId="members-error" />}
@@ -61,11 +63,11 @@ export function MemberList({ space }: { space: Space }) {
             setRenaming(null);
           }
         }}
-        title={messages.members.displayName.title}
-        description={messages.members.displayName.description(space.name)}
+        title={messages.members.profile.title}
+        description={messages.members.profile.description(space.name)}
         testId="display-name-dialog"
       >
-        {renaming !== null && <DisplayNameForm space={space} member={renaming} />}
+        {profile !== null && <MemberProfile space={space} member={profile} />}
       </FormDialog>
     </div>
   );

@@ -73,7 +73,25 @@ export function FormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void requestClose())}>
-      <DialogContent closeLabel={messages.common.close} fallbackFocus={fallbackFocus} data-testid={testId}>
+      <DialogContent
+        closeLabel={messages.common.close}
+        fallbackFocus={fallbackFocus}
+        // `data-autofocus` instead of React's autoFocus, which loses against the menu that opened the dialog.
+        onOpenAutoFocus={(event) => {
+          const preferred =
+            event.currentTarget instanceof HTMLElement
+              ? event.currentTarget.querySelector<HTMLElement>("[data-autofocus]")
+              : null;
+          preferred?.focus();
+          if (preferred !== null && document.activeElement === preferred) {
+            event.preventDefault();
+            if (preferred instanceof HTMLInputElement) {
+              preferred.select();
+            }
+          }
+        }}
+        data-testid={testId}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

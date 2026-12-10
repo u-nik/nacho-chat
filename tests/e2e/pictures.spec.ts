@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  addMember,
   apiError,
   cancelAlert,
   confirmAlert,
@@ -11,20 +12,31 @@ import {
   memberRow,
   openProfile,
   openView,
+  ownMemberRow,
   railItem,
   signUp,
 } from "./support/app.ts";
-import { messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import { history, messageAt, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expectImageLoaded, pngFile, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { openThread, thread, threadInput } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 
-// Where a picture goes: the avatar of the account and the icon of a Space.
-const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/icon)$/;
+// Where a picture goes: the avatar of the account, the picture of a member in a Space and the icon of a Space.
+const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/(icon|members\/[^/]+\/avatar))$/;
 // Where members get the icon of their Space, and where whoever is only invited gets it: behind the link of the
 // invitation, or for an invitation to their own address.
 const SPACE_ICON_PATH = /^\/api\/v1\/spaces\/[^/]+\/icon$/;
 const INVITATION_ICON_PATH = /^\/api\/v1\/(account\/)?invitations\/[^/]+\/icon$/;
+
+// The picture of a member in a Space.
+const MEMBER_PICTURE_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+\/avatar$/;
+// Where a new message and a new reply are sent.
+const SEND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages(\/[^/]+\/replies)?$/;
+
+// Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
+const PROFILE_SIDE = 64;
+const SPACE_SIDE = 128;
 
 /** Counts how often the page sends a picture to the server. */
 function countUploads(page: Page): () => number {
@@ -35,6 +47,25 @@ function countUploads(page: Page): () => number {
     }
   });
   return () => uploads;
+}
+
+/** The width of the picture an avatar shows once the browser has loaded it; 0 as long as it shows none. */
+function shownWidth(avatar: Locator): Promise<number> {
+  return avatar.evaluate((element) => {
+    const image = element.querySelector("img");
+    return image?.complete ? image.naturalWidth : 0;
+  });
+}
+
+/** Chooses a picture of one's own in the Space the page is in, through the dialog at one's own row of members. */
+async function choosePictureInSpace(page: Page, side: number): Promise<void> {
+  await openView(page, "members");
+  await ownMemberRow(page).getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("hier.png", side, side));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
 }
 
 test("a picture in the profile shows next to one's own name, for others without reloading, and can be removed", async ({
@@ -215,4 +246,154 @@ test("the field reports a file that is not an image without sending it", async (
   await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
   await expect(page.getByTestId("profile-picture-error")).toHaveCount(0);
   expect(uploads()).toBe(1);
+});
+
+test("a picture of one's own in a Space shows only there, for others without reloading, and can be removed", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  // A second Space of both, in which Anna keeps the picture from her profile.
+  const other = await createSpace(page);
+  await addMember(page, bensPage, other);
+  await openProfile(page);
+  await page.getByTestId("profile-picture-input").setInputFiles(pngFile("anna.png", PROFILE_SIDE, PROFILE_SIDE));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+
+  // Ben looks at the members of the first Space; there Anna shows the picture from her profile for now.
+  const annaForBen = memberRow(bensPage, anna).getByTestId("avatar");
+  await railItem(bensPage, space.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+
+  await railItem(page, space.slug).click();
+  await openView(page, "members");
+  const own = ownMemberRow(page);
+  await own.getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  const field = page.getByTestId("member-picture");
+  // Without one of its own, the preview shows the picture from the profile, and there is nothing to remove.
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(PROFILE_SIDE);
+  await expect(field).not.toHaveAttribute("data-picture");
+  await expect(page.getByTestId("member-picture-remove")).toHaveCount(0);
+
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("anna-hier.png", SPACE_SIDE, SPACE_SIDE));
+  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  await expect(field).toHaveAttribute("data-picture", "");
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(SPACE_SIDE);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+  await expect.poll(() => shownWidth(own.getByTestId("avatar"))).toBe(SPACE_SIDE);
+  // The profile keeps its picture.
+  await expect.poll(() => shownWidth(page.getByTestId("account-menu").getByTestId("avatar"))).toBe(PROFILE_SIDE);
+
+  // Ben sees the new picture without reloading, but only in this Space: in the other one the profile's applies.
+  await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
+  await railItem(bensPage, other.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+  await railItem(bensPage, space.slug).click();
+  await openView(bensPage, "members");
+  await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
+
+  // Removal happens only after a confirmation prompt, which says what shows instead.
+  await own.getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  await page.getByTestId("member-picture-remove").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Profilbild");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-picture-removed")).toBeVisible();
+  await expect(field).not.toHaveAttribute("data-picture");
+  await expect(page.getByTestId("member-picture-remove")).toHaveCount(0);
+  await expect(page.getByTestId("member-picture-choose")).toBeFocused();
+  await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(PROFILE_SIDE);
+  await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
+});
+
+test("while the picture in a Space is saving, the dialog waits for it, and a failure shows there", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "members");
+  await ownMemberRow(page).getByTestId("member-menu").click();
+  await page.getByTestId("member-rename").click();
+  // Whoever opens the dialog can type the display name right away; the picture above it comes second.
+  await expect(page.getByTestId("display-name-input")).toBeFocused();
+  await page.getByTestId("display-name-input").fill("Im Space");
+
+  // The server refuses the picture, but its answer arrives only when the test lets it.
+  guard.allowStatus(429, MEMBER_PICTURE_PATH);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(
+    (url) => MEMBER_PICTURE_PATH.test(url.pathname),
+    async (route) => {
+      await answered;
+      await route.fulfill(apiError(429, "rate_limited"));
+    },
+  );
+  const field = page.getByTestId("member-picture");
+  await page.getByTestId("member-picture-input").setInputFiles(pngFile("hier.png", 64, 64));
+  await expect(field).toHaveAttribute("aria-busy", "true");
+
+  // Neither closing nor saving the name takes away the place where the outcome shows.
+  await expect(page.getByTestId("display-name-submit")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeVisible();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("member-picture-error")).toHaveAttribute("data-code", "rate_limited");
+  await expect(field).toHaveAttribute("aria-busy", "false");
+
+  // The input is still there, and saving it works now.
+  await expect(page.getByTestId("display-name-input")).toHaveValue("Im Space");
+  await page.getByTestId("display-name-submit").click();
+  await expect(page.getByTestId("toast-display-name-saved")).toBeVisible();
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+});
+
+test("messages show the picture in the Space, also one the server has not confirmed", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { main, bensPage } = await spaceWithTwo(page, newSession);
+  await choosePictureInSpace(page, SPACE_SIDE);
+  await openConversation(page, main.name);
+  await sendMessage(page, "Hallo Ben");
+  await expect.poll(() => shownWidth(messageAt(page, 1).getByTestId("avatar"))).toBe(SPACE_SIDE);
+  await expect.poll(() => shownWidth(messageAt(bensPage, 1).getByTestId("avatar"))).toBe(SPACE_SIDE);
+  // Ben answers, so that Anna's next message starts a group of its own and shows her picture.
+  await sendMessage(bensPage, "Hallo Anna");
+  await expect(messageAt(page, 2)).toBeVisible();
+
+  // The next message does not get out: it stays with the picture in the Space, not the initials of the account.
+  guard.allowConsole(/net::ERR_FAILED/);
+  await page.route(
+    (url) => SEND_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      await route.abort("failed");
+    },
+  );
+  await page.getByTestId("composer-input").fill("Kommt nicht an");
+  await page.getByTestId("composer-input").press("Enter");
+  const outgoing = history(page).getByTestId("outgoing-message");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  await expect.poll(() => shownWidth(outgoing.getByTestId("avatar"))).toBe(SPACE_SIDE);
+
+  // So does the first reply in the thread of her own message, which has no reply of hers yet.
+  await openThread(page, messageAt(page, 1));
+  await threadInput(page).fill("Antwort kommt nicht an");
+  await threadInput(page).press("Enter");
+  const reply = thread(page).getByTestId("outgoing-message");
+  await expect(reply).toHaveAttribute("data-status", "failed");
+  await expect.poll(() => shownWidth(reply.getByTestId("avatar"))).toBe(SPACE_SIDE);
 });
