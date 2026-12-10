@@ -92,22 +92,188 @@ function pieces(text: string, codeOf: CodeOf): { code: boolean; text: string }[]
 
 const SIGN = /[@#]/g;
 
-// Turns the composer's text into the one the server stores: names from the selection become IDs. `broadcast`: the
-// person may use `@channel` and `@here` here; otherwise both stay text. If two selected people have the same name
-// (after editing a message that names both), the first one applies. In code, everything stays as typed: the history
-// shows no names for IDs there.
-export function encodeMentions(text: string, picks: readonly MentionPick[], broadcast: boolean): string {
-  // The longest name first: `@Anna Schmidt` is not `@Anna` followed by a word.
-  const known = [...picks].sort((left, right) => right.name.length - left.name.length);
+// The words after `@` that address everyone: all members of the conversation, or those present right now.
+export const BROADCAST = ["channel", "here"] as const;
+
+// A name in a field that stands for a member or a channel: where its sign (`@`, `#`) is and whom it means. The field
+// keeps the position while the text around it changes, so that two people of the same name stay two people.
+export interface MentionRange extends MentionPick {
+  at: number;
+}
+
+// What a field holds besides its text.
+export interface FieldMentions {
+  ranges: MentionRange[];
+  // Whom the field has named so far, the most recently removed, copied or picked first: a name that comes back in one
+  // piece (pasted, dropped, undone) means the first of them with that name again.
+  known: MentionPick[];
+}
+
+export const NO_MENTIONS: FieldMentions = { ranges: [], known: [] };
+
+function rangeEnd(range: MentionRange): number {
+  return range.at + pickText(range).length;
+}
+
+function samePick(left: MentionPick, right: MentionPick): boolean {
+  return left.kind === right.kind && left.id === right.id && left.name === right.name;
+}
+
+// The known picks with these in front, in their order.
+function touched(known: readonly MentionPick[], picks: readonly MentionPick[]): MentionPick[] {
+  const front: MentionPick[] = [];
+  for (const { kind, id, name } of picks) {
+    if (!front.some((entry) => samePick(entry, { kind, id, name }))) {
+      front.push({ kind, id, name });
+    }
+  }
+  return [...front, ...known.filter((entry) => !front.some((pick) => samePick(pick, entry)))];
+}
+
+// Where the names of these picks stand in the text, each wholly between `from` and `to`: at every sign the longest name
+// that stands there, and of the same name the first in the list.
+export function placePicks(text: string, picks: readonly MentionPick[], from = 0, to = text.length): MentionRange[] {
+  // A stable sort keeps the order of the list among names of the same length.
+  const known = [...picks].sort((left, right) => pickText(right).length - pickText(left).length);
+  const ranges: MentionRange[] = [];
+  let end = from;
+  for (const { index } of text.slice(from, to).matchAll(SIGN)) {
+    const at = from + index;
+    const pick =
+      at < end
+        ? undefined
+        : known.find((entry) => at + pickText(entry).length <= to && standsAt(text, at, pickText(entry)));
+    if (pick !== undefined) {
+      ranges.push({ kind: pick.kind, id: pick.id, name: pick.name, at });
+      end = at + pickText(pick).length;
+    }
+  }
+  return ranges;
+}
+
+// What a change of the text replaced: from `start`, `removed` characters of the old text by `inserted` of the new one.
+export interface TextChange {
+  start: number;
+  removed: number;
+  inserted: number;
+}
+
+function commonPrefix(left: string, right: string, limit: number): number {
+  let length = 0;
+  while (length < limit && left[length] === right[length]) {
+    length += 1;
+  }
+  return length;
+}
+
+// Typing, deleting and pasting leave the caret behind what they inserted, and the text after it is as before: that
+// tells which of two equal characters changed. A change that does not fit (undo elsewhere) is read from both ends.
+export function changeOf(before: string, after: string, caret: number | null): TextChange {
+  const shift = after.length - before.length;
+  if (
+    caret !== null &&
+    caret <= after.length &&
+    caret - shift >= 0 &&
+    after.slice(caret) === before.slice(caret - shift)
+  ) {
+    const start = commonPrefix(before, after, Math.min(caret, caret - shift));
+    return { start, removed: caret - shift - start, inserted: caret - start };
+  }
+  const shorter = Math.min(before.length, after.length);
+  const start = commonPrefix(before, after, shorter);
+  let end = 0;
+  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) {
+    end += 1;
+  }
+  return { start, removed: before.length - start - end, inserted: after.length - start - end };
+}
+
+// The ranges after a change: those before it stay, those after it move along, and a range whose text it touched is
+// dropped.
+function moved(ranges: readonly MentionRange[], change: TextChange): { kept: MentionRange[]; dropped: MentionRange[] } {
+  const shift = change.inserted - change.removed;
+  const kept: MentionRange[] = [];
+  const dropped: MentionRange[] = [];
+  for (const range of ranges) {
+    if (rangeEnd(range) <= change.start) {
+      kept.push(range);
+    } else if (range.at >= change.start + change.removed) {
+      kept.push({ ...range, at: range.at + shift });
+    } else {
+      dropped.push(range);
+    }
+  }
+  return { kept, dropped };
+}
+
+function byPosition(left: MentionRange, right: MentionRange): number {
+  return left.at - right.at;
+}
+
+// Follows a change of the field's text; `caret` is where the caret is afterwards. An empty field forgets everything.
+export function trackMentions(
+  mentions: FieldMentions,
+  before: string,
+  after: string,
+  caret: number | null,
+): FieldMentions {
+  if (after === "") {
+    return NO_MENTIONS;
+  }
+  if (after === before) {
+    return mentions;
+  }
+  const change = changeOf(before, after, caret);
+  const { kept, dropped } = moved(mentions.ranges, change);
+  const known = touched(mentions.known, dropped);
+  // A single character never brings a name back: a name that was only typed mentions nobody.
+  const back = change.inserted > 1 ? placePicks(after, known, change.start, change.start + change.inserted) : [];
+  return { ranges: [...kept, ...back].sort(byPosition), known };
+}
+
+// Puts what was picked from a list in place of what was typed (`insertAt`); a name means whom it was picked for.
+export function insertMention(
+  mentions: FieldMentions,
+  text: string,
+  range: Pick<Trigger, "start" | "end">,
+  inserted: string,
+  pick: MentionPick | null,
+): Insertion & { mentions: FieldMentions } {
+  const insertion = insertAt(text, range, inserted);
+  const removed = range.end - range.start;
+  const { kept, dropped } = moved(mentions.ranges, {
+    start: range.start,
+    removed,
+    inserted: insertion.text.length - text.length + removed,
+  });
+  const picked = pick === null ? [] : [{ kind: pick.kind, id: pick.id, name: pick.name, at: range.start }];
+  return {
+    ...insertion,
+    mentions: {
+      ranges: [...kept, ...picked].sort(byPosition),
+      known: touched(touched(mentions.known, dropped), picked),
+    },
+  };
+}
+
+// Whom the copied part of the field names comes first among the known: pasted, the names mean them again.
+export function copiedMentions(mentions: FieldMentions, start: number, end: number): FieldMentions {
+  const copied = mentions.ranges.filter((range) => range.at >= start && rangeEnd(range) <= end);
+  return copied.length === 0 ? mentions : { ...mentions, known: touched(mentions.known, copied) };
+}
+
+// Turns the field's text into the one the server stores: every name whose range is intact becomes the ID behind it.
+// `broadcast`: the person may use `@channel` and `@here` here; otherwise both stay text. In code, everything stays as
+// typed: the history shows no names for IDs there.
+export function encodeMentions(text: string, ranges: readonly MentionRange[], broadcast: boolean): string {
+  const at = new Map(ranges.map((range) => [range.at, range]));
   // What would become an ID at this position, and how much text it replaces.
   const tokenAt = (index: number): { token: string; length: number } | null => {
-    const pick = known.find((entry) => standsAt(text, index, pickText(entry)));
-    if (pick !== undefined) {
-      return { token: pick.kind === "member" ? `<@${pick.id}>` : `<#${pick.id}>`, length: pickText(pick).length };
+    const range = at.get(index);
+    if (range !== undefined && standsAt(text, index, pickText(range))) {
+      return { token: range.kind === "member" ? `<@${range.id}>` : `<#${range.id}>`, length: pickText(range).length };
     }
-    const scope = broadcast
-      ? (["channel", "here"] as const).find((word) => standsAt(text, index, `@${word}`))
-      : undefined;
+    const scope = broadcast ? BROADCAST.find((word) => standsAt(text, index, `@${word}`)) : undefined;
     return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
   };
   // Whether the position is in code. The text is parsed only when it matters: the composer asks on every keystroke, and
@@ -135,9 +301,24 @@ export function encodeMentions(text: string, picks: readonly MentionPick[], broa
   return encoded + text.slice(end);
 }
 
+// The members a stored text mentions, with the names the field showed for them: until the server confirms a message,
+// only the client knows them.
+export function mentionedMembers(body: string, ranges: readonly MentionRange[]): { id: string; name: string }[] {
+  const named: { id: string; name: string }[] = [];
+  for (const part of splitMentions(body)) {
+    const range =
+      part.kind === "member" ? ranges.find((entry) => entry.kind === "member" && entry.id === part.id) : undefined;
+    if (range !== undefined && !named.some((entry) => entry.id === range.id)) {
+      named.push({ id: range.id, name: range.name });
+    }
+  }
+  return named;
+}
+
 export interface DecodedText {
   text: string;
-  picks: MentionPick[];
+  // Every name in the text that stands for an ID, in order: the same name twice is two ranges, even for two people.
+  ranges: MentionRange[];
 }
 
 // Turns a stored text into the one in the composer. An ID whose name is not known stays as it is and goes out again
@@ -149,59 +330,56 @@ export function decodeMentions(
   channelName: (id: string) => string | null,
   codeOf: CodeOf = codeRanges,
 ): DecodedText {
-  const picks: MentionPick[] = [];
-  const pick = (entry: MentionPick): string => {
-    if (!picks.some((known) => known.kind === entry.kind && known.id === entry.id)) {
-      picks.push(entry);
-    }
-    return pickText(entry);
-  };
-  const decoded = (part: MentionPart): string => {
-    switch (part.kind) {
-      case "text":
-        return part.text;
-      case "all":
-        return `@${part.scope}`;
-      case "member": {
-        const member = members.find((entry) => entry.id === part.id);
-        return member === undefined || member.name === ""
-          ? `<@${part.id}>`
-          : pick({ kind: "member", id: member.id, name: member.name });
-      }
-      case "conversation": {
-        const name = channelName(part.id);
-        return name === null ? `<#${part.id}>` : pick({ kind: "channel", id: part.id, name });
-      }
-    }
-  };
   // Without an ID, the text stays as it is, and nobody needs to parse it.
   if (!body.includes("<@") && !body.includes("<#")) {
-    return { text: body, picks };
+    return { text: body, ranges: [] };
   }
-  const text = pieces(body, codeOf)
-    .map((piece) => (piece.code ? piece.text : splitMentions(piece.text).map(decoded).join("")))
-    .join("");
-  return { text, picks };
-}
-
-// What counts from the selection is what is in the text: whoever deletes a name mentions nobody.
-export function usedPicks(text: string, picks: readonly MentionPick[]): MentionPick[] {
-  return picks.filter((pick) => {
-    const word = pickText(pick);
-    for (let index = text.indexOf(word); index >= 0; index = text.indexOf(word, index + 1)) {
-      if (standsAt(text, index, word)) {
-        return true;
+  let text = "";
+  const ranges: MentionRange[] = [];
+  const name = (pick: MentionPick) => {
+    ranges.push({ ...pick, at: text.length });
+    text += pickText(pick);
+  };
+  for (const piece of pieces(body, codeOf)) {
+    if (piece.code) {
+      text += piece.text;
+      continue;
+    }
+    for (const part of splitMentions(piece.text)) {
+      switch (part.kind) {
+        case "text":
+          text += part.text;
+          break;
+        case "all":
+          text += `@${part.scope}`;
+          break;
+        case "member": {
+          const member = members.find((entry) => entry.id === part.id);
+          if (member === undefined || member.name === "") {
+            text += `<@${part.id}>`;
+          } else {
+            name({ kind: "member", id: member.id, name: member.name });
+          }
+          break;
+        }
+        case "conversation": {
+          const channel = channelName(part.id);
+          if (channel === null) {
+            text += `<#${part.id}>`;
+          } else {
+            name({ kind: "channel", id: part.id, name: channel });
+          }
+          break;
+        }
       }
     }
-    return false;
-  });
+  }
+  return { text, ranges };
 }
 
-// Remembers a selection. Under one name, the most recent applies: whoever deletes a name and picks another person with
-// exactly the same name means the second one.
-export function withPick(picks: readonly MentionPick[], pick: MentionPick): MentionPick[] {
-  const word = pickText(pick);
-  return [...picks.filter((known) => pickText(known) !== word), pick];
+// What a field holds when it starts with a stored text.
+export function decodedMentions(decoded: DecodedText): FieldMentions {
+  return { ranges: decoded.ranges, known: touched([], decoded.ranges) };
 }
 
 // What is being typed at the caret and opens a suggestion list.
@@ -220,10 +398,10 @@ const QUERY_MAX = 40;
 const EMOJI_QUERY_MIN = 2;
 
 // Reads backwards from the caret: `@`, `#` or `:` at the start of a word with what was typed after it; a `/` only as
-// the first character of the field, as long as no whitespace follows yet.
-export function triggerAt(text: string, caret: number): Trigger | null {
+// the first character of the field, as long as no whitespace follows yet, and only where a command can go (`commands`).
+export function triggerAt(text: string, caret: number, commands = true): Trigger | null {
   const head = text.slice(0, caret);
-  if (head.startsWith("/") && !head.startsWith("//") && !/\s/u.test(head)) {
+  if (commands && head.startsWith("/") && !head.startsWith("//") && !/\s/u.test(head)) {
     return { kind: "command", query: head.slice(1), start: 0, end: caret };
   }
   for (let index = caret - 1; index >= 0 && caret - index <= QUERY_MAX + 1; index -= 1) {
@@ -252,6 +430,19 @@ export function triggerAt(text: string, caret: number): Trigger | null {
     return { kind, query, start: index, end: caret };
   }
   return null;
+}
+
+// Whether what is typed at the caret is settled already: a name chosen, or `@channel` and `@here` written out, with
+// the caret in it or right behind it. No list opens there. Otherwise Enter would choose anew instead of sending or
+// saving, such as at the end of a message opened for editing: possibly someone else of the same name, or someone whose
+// name contains "here".
+export function isSettled(text: string, ranges: readonly MentionRange[], trigger: Trigger): boolean {
+  const word =
+    trigger.kind === "member" ? BROADCAST.find((scope) => standsAt(text, trigger.start, `@${scope}`)) : undefined;
+  if (word !== undefined && trigger.end <= trigger.start + 1 + word.length) {
+    return true;
+  }
+  return ranges.some((range) => range.at === trigger.start && trigger.end <= rangeEnd(range));
 }
 
 // Puts the selection in place of what was typed, with a space after it; `caret` is where writing continues afterwards.

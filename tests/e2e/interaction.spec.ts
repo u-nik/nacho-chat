@@ -56,6 +56,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
+import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 import { unique } from "./support/unique.ts";
 
 // The request that runs a slash command.
@@ -1189,14 +1190,17 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal bitte`]);
 
-  // The choice stays remembered as long as the field was not empty: whoever deletes the name and types it again by
-  // hand still mentions. Escape closes the list that opens on the way; Enter then sends.
+  // A name from the list keeps its ID while the text around it changes. Whoever deletes it and types it again by hand
+  // mentions nobody: names are not unique. Escape closes the list that opens on the way; Enter then sends.
   await input.pressSequentially(`@${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(input).toHaveValue(`@${ben.name} `);
-  await input.fill("Noch eine Frage an");
-  await input.pressSequentially(` @${ben.name}`);
+  await input.press("Home");
+  await input.pressSequentially("Frage an ");
+  await input.press("End");
+  await input.pressSequentially("und ");
+  await input.pressSequentially(`@${ben.name}`);
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
   await input.press("Escape");
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
@@ -1204,8 +1208,82 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveAttribute("data-member-id", bensId);
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([
     `<@${bensId}> schau mal bitte`,
-    `Noch eine Frage an <@${bensId}>`,
+    `Frage an <@${bensId}> und @${ben.name}`,
   ]);
+});
+
+test("a mention added while editing comes from the suggestion list and reaches the other at once", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  // Ben allows notifications and is not looking; he is elsewhere in the Space, so the message stays unread.
+  await fakeBrowser(bensPage, { access: "granted", focused: false });
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  // The service worker shows the notifications (3.14); it records them here, and nobody sits in front of Ben's window.
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  await openView(bensPage, "members");
+  const link = conversationLink(bensPage, main.name);
+  await sendMessage(page, "Kurze Frage");
+  await expect(link).toHaveAttribute("data-unread", "1");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+
+  // The edit field offers members like the composer: Enter takes the name from the list and does not save.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await editor.press("End");
+  await editor.pressSequentially(` an @${ben.name}`);
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await expectActiveSuggestion(editor, suggestion(page, `member:${bensId}`));
+  await editor.press("Enter");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name} `);
+  // An edit is never a command: a / at the start opens nothing. Escape closes the list, not the edit.
+  await editor.press("Home");
+  await editor.press("/");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await editor.press("Backspace");
+  await editor.press("End");
+  await editor.pressSequentially("@");
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await editor.press("Escape");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await editor.press("Backspace");
+  await editor.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-member-id", bensId);
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`Kurze Frage an <@${bensId}>`]);
+
+  // Ben's counter and his notification follow without a reload.
+  await expect(link).toHaveAttribute("data-mentions", "1");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "1");
+  await expect.poll(() => shownIn(worker)).toHaveLength(1);
+  const [shown] = await shownIn(worker);
+  expect(shown?.title).toBe(`${anna.name} in #${main.name} (${space.name})`);
+  expect(shown?.body).toBe(`Kurze Frage an @${ben.name}`);
+
+  // Opened again, the caret stands behind his name: a name already chosen opens no list, and Enter saves.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name}`);
+  await editor.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+
+  // Taking the name out again takes it off his counter.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  await editor.fill("Kurze Frage");
+  await editor.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("Kurze Frage");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "0");
 });
 
 test("a channel reference comes from the suggestion list, goes out as an ID, and leads there", async ({

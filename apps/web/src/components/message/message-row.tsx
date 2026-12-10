@@ -6,11 +6,12 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
+import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { FileAttachment, Space } from "@/types";
+import type { Conversation, FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
 import { MessageMenu } from "./message-menu";
@@ -22,6 +23,8 @@ import type { MessageActionHandlers } from "./use-message-actions";
 interface MessageRowProps {
   row: MessageRowData;
   space: Space;
+  // The conversation the message is in: the suggestion lists of the editing field need it.
+  conversation: Conversation;
   // In an archived channel every message stays as it is.
   archived: boolean;
   // The message at which a permalink opened the history; it is highlighted only briefly.
@@ -31,6 +34,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
+  // The names in it that stand for someone.
+  editRanges: readonly MentionRange[] | null;
   // The same text as the server would store it.
   editBody: string | null;
   saving: boolean;
@@ -51,11 +56,13 @@ const ACTIONS = cn(
 export const MessageRow = memo(function MessageRow({
   row,
   space,
+  conversation,
   archived,
   anchor,
   highlighted,
   unreadReplies,
   editText,
+  editRanges,
   editBody,
   saving,
   editError,
@@ -151,7 +158,10 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
+            space={space}
+            conversation={conversation}
             text={editText}
+            ranges={editRanges ?? NO_MENTIONS.ranges}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0}
             attachments={message.attachments}
@@ -159,7 +169,9 @@ export const MessageRow = memo(function MessageRow({
             saving={saving}
             error={editError}
             takeFocus={() => handlers.takeEditFocus(message)}
-            onChange={(text) => handlers.changeEdit(message, text)}
+            onChange={(text, caret) => handlers.changeEdit(message, text, caret)}
+            onInsert={(range, inserted, pick) => handlers.insertEdit(message, range, inserted, pick)}
+            onCopy={(start, end) => handlers.copyEdit(message, start, end)}
             onSave={(text) => handlers.saveEdit(message, text)}
             onCancel={handlers.cancelEdit}
           />

@@ -1,10 +1,17 @@
 package chat
 
 import (
+	"context"
+	"fmt"
 	"regexp"
 	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // In the text of a message a mention is the id of who is meant, so that a new name does not break what
@@ -38,4 +45,54 @@ func mentionsIn(body string) mentioned {
 	}
 	found.everyone = everyoneToken.MatchString(body)
 	return found
+}
+
+// mentionCountEvents is how many members an edit tells one by one that it changed their count of unread
+// mentions. Beyond that the conversation hears it once: taking <@channel> out of a message in a channel
+// of 10,000 would otherwise be 10,000 events (docs/specification.md 5.8).
+const mentionCountEvents = 500
+
+// without returns the members of some that are not among others.
+func without(some, others []uuid.UUID) []uuid.UUID {
+	return slices.DeleteFunc(slices.Clone(some), func(id uuid.UUID) bool { return slices.Contains(others, id) })
+}
+
+// mentionCountsChanged tells whoever an edit of a message of the history now mentions, or no longer, to
+// load their counters again; the edit itself reaches the conversation as message.updated, which says
+// nothing about counters. A member counts a message once, by name or with everybody: whom the message
+// addresses with everybody before and after the edit, nothing changes for.
+func mentionCountsChanged(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
+	if before.everyone && after.everyone {
+		return nil
+	}
+	// Both lists go to the query as arrays: an empty one must not be null.
+	members, except := []uuid.UUID{}, []uuid.UUID{}
+	switch {
+	case before.everyone:
+		except = append(except, after.members...)
+	case after.everyone:
+		except = append(except, before.members...)
+	default:
+		members = append(without(before.members, after.members), without(after.members, before.members)...)
+		if len(members) == 0 {
+			return nil
+		}
+	}
+	changed, err := scope.Queries.ListMentionCountChanges(ctx, dbgen.ListMentionCountChangesParams{
+		SpaceID: message.SpaceID, ConversationID: message.ConversationID, AuthorID: message.AuthorID, Seq: message.Seq,
+		Everyone: before.everyone || after.everyone, MemberIds: members, ExceptIds: except, MaxRows: mentionCountEvents + 1,
+	})
+	if err != nil {
+		return fmt.Errorf("list members whose mentions changed: %w", err)
+	}
+	if len(changed) > mentionCountEvents {
+		scope.Emit(events.ToConversation(message.SpaceID, message.ConversationID), openapi.ConversationsChangedEvent{
+			Type: openapi.ConversationsChanged, SpaceId: message.SpaceID,
+		})
+		return nil
+	}
+	for _, memberID := range changed {
+		conversationsChanged(scope.Outbox, message.SpaceID, memberID)
+	}
+	return nil
 }

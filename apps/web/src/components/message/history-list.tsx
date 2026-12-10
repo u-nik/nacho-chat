@@ -160,11 +160,13 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                       <MessageRow
                         row={row}
                         space={space}
+                        conversation={conversation}
                         archived={archived}
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
+                        editRanges={actions.edit?.messageId === row.message.id ? actions.edit.mentions.ranges : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
                         saving={actions.savingId === row.message.id}
                         editError={actions.edit?.messageId === row.message.id ? actions.editError : null}

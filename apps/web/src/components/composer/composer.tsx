@@ -1,10 +1,10 @@
 import { SendHorizontal, Smile } from "lucide-react";
-import { type DragEvent, useCallback, useId, useState } from "react";
+import { type DragEvent, useId, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { pasteCarriesFiles } from "@/lib/files";
 import { useMessages } from "@/messages";
@@ -14,7 +14,7 @@ import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
 import { PendingAttachments } from "./pending-attachments";
 import { RefusedFiles } from "./refused-files";
-import { SuggestionList } from "./suggestion-list";
+import { SuggestionPopover } from "./suggestion-popover";
 import { TypingNotice } from "./typing-notice";
 import { useComposer } from "./use-composer";
 
@@ -45,14 +45,6 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const tooLong = remaining !== null && remaining < 0;
   // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
-  const [listIds, setListIds] = useState<{ list: string | null; active: string | null }>({ list: null, active: null });
-  const onIds = useCallback(
-    (list: string | null, active: string | null) =>
-      setListIds((ids) => (ids.list === list && ids.active === active ? ids : { list, active })),
-    [],
-  );
-  const caretOf = (input: HTMLTextAreaElement) =>
-    input.selectionStart === input.selectionEnd ? input.selectionStart : null;
   return (
     <form
       className="flex shrink-0 flex-col gap-1 border-t border-border px-6 pt-1 pb-3 data-[dragging=true]:bg-surface-raised"
@@ -111,14 +103,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         onRetry={attachments.retry}
         onRemove={attachments.remove}
       />
-      <Popover
-        open={suggestions !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            suggestions?.dismiss();
-          }
-        }}
-      >
+      <SuggestionPopover suggestions={suggestions} inputRef={composer.inputRef} onIds={composer.onIds} side="top">
         <div className="flex items-end gap-2">
           <AttachButton disabled={command.running} onFiles={attachments.add} />
           <label htmlFor={id} className="sr-only">
@@ -136,14 +121,11 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               readOnly={command.running}
               aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
               aria-invalid={tooLong ? true : undefined}
-              aria-autocomplete="list"
-              aria-controls={suggestions === null ? undefined : (listIds.list ?? undefined)}
-              aria-activedescendant={suggestions === null ? undefined : (listIds.active ?? undefined)}
+              {...composer.fieldProps}
               className="max-h-60 min-h-10 flex-1 resize-none"
               onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
-              onSelect={(event) => composer.moveCaret(caretOf(event.currentTarget))}
-              onFocus={() => composer.setFocused(true)}
-              onBlur={() => composer.setFocused(false)}
+              onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
+              onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
               onKeyDown={composer.onKeyDown}
               onPaste={(event) => {
                 const clipboard = event.clipboardData;
@@ -189,33 +171,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             <SendHorizontal aria-hidden="true" />
           </Button>
         </div>
-        {suggestions !== null && (
-          <PopoverContent
-            side="top"
-            align="start"
-            className="w-80 p-0"
-            keepsHotkeys={false}
-            // Focus stays in the text field, even on a click into the list.
-            onOpenAutoFocus={(event) => event.preventDefault()}
-            onCloseAutoFocus={(event) => event.preventDefault()}
-            onMouseDown={(event) => event.preventDefault()}
-            onInteractOutside={(event) => {
-              if (event.target instanceof Node && composer.inputRef.current?.contains(event.target)) {
-                event.preventDefault();
-              }
-            }}
-          >
-            <SuggestionList
-              kind={suggestions.kind}
-              items={suggestions.items}
-              activeKey={suggestions.activeKey}
-              onActiveKey={suggestions.setActiveKey}
-              onIds={onIds}
-              onPick={suggestions.pick}
-            />
-          </PopoverContent>
-        )}
-      </Popover>
+      </SuggestionPopover>
       <p id={hintId} className="sr-only">
         {texts.hint}
       </p>

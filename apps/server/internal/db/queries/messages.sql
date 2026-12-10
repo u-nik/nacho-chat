@@ -312,6 +312,21 @@ where cm.space_id = @space_id
   and cm.conversation_id = any (@conversation_ids::uuid[])
 group by cm.conversation_id;
 
+-- name: ListMentionCountChanges :many
+-- Whose number of unread mentions in the conversation an edit of a message of the history changes: members of the
+-- conversation for whom it is unread and who did not write it, among member_ids or, with everyone, all of them;
+-- except_ids counted it before the edit as well as after. max_rows is one more than the caller tells one by one.
+select cm.member_id
+from conversation_members cm
+where cm.space_id = @space_id
+  and cm.conversation_id = @conversation_id
+  and cm.member_id <> @author_id
+  and cm.last_read_seq < @seq
+  and (@everyone::boolean or cm.member_id = any (@member_ids::uuid[]))
+  and not (cm.member_id = any (@except_ids::uuid[]))
+order by cm.member_id
+limit @max_rows;
+
 -- name: FollowThread :execrows
 -- The member follows the thread from last_read_seq on; whoever already follows it keeps their read state.
 insert into thread_subscriptions (space_id, root_id, member_id, conversation_id, last_read_seq)

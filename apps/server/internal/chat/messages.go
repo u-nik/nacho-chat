@@ -534,16 +534,45 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		if result, err = s.show(ctx, scope, message); err != nil {
 			return err
 		}
-		if changed {
-			emitMessage(scope, openapi.MessageUpdated, result, nil)
-			if message.ThreadRootID != nil {
-				// Whoever an answer mentions from now on follows its thread.
-				return s.followMentioned(ctx, scope, message, named, before)
-			}
+		if !changed {
+			return nil
 		}
-		return nil
+		emitMessage(scope, openapi.MessageUpdated, result, nil)
+		if err := s.renotify(ctx, scope, message, before, named); err != nil {
+			return err
+		}
+		if message.ThreadRootID != nil {
+			// Whoever an answer mentions from now on follows its thread.
+			return s.followMentioned(ctx, scope, message, named, before)
+		}
+		return mentionCountsChanged(ctx, scope, message, before, named)
 	})
 	return result, err
+}
+
+// renotify settles what an edit changes about notifications (docs/specification.md 3.14): whom it no
+// longer names or addresses loses the notification only the mention gave them, whom it names anew is
+// notified by a job after the commit. <@channel> and <@here> added by an edit notify nobody.
+func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
+	if len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone) {
+		// The array goes to the query: an empty one must not be null.
+		named := append([]uuid.UUID{}, after.members...)
+		err := scope.Queries.ForgetMentionNotifications(ctx, dbgen.ForgetMentionNotificationsParams{
+			SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone, NamedIds: named,
+		})
+		if err != nil {
+			return fmt.Errorf("forget notifications of dropped mentions: %w", err)
+		}
+	}
+	added := without(after.members, before.members)
+	if len(added) == 0 {
+		return nil
+	}
+	_, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
+	if err != nil {
+		return fmt.Errorf("queue notifications of new mentions: %w", err)
+	}
+	return nil
 }
 
 // DeleteMessage deletes a message: one's own, or anybody's for those who manage the space. The text is

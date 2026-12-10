@@ -2,7 +2,7 @@ import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
 import { type EmojiEntry, inSkinTone, searchEmoji } from "./emoji.ts";
 import type { MentionPick } from "./mentions.ts";
-import { pickText } from "./mentions.ts";
+import { BROADCAST, pickText } from "./mentions.ts";
 
 type Schemas = components["schemas"];
 type EmojiSkinTone = Schemas["EmojiSkinTone"];
@@ -31,12 +31,10 @@ export function suggestionKey(suggestion: Suggestion): string {
   }
 }
 
-const SCOPES = ["channel", "here"] as const;
-
 // `@channel` and `@here`, as far as what was typed matches them.
 export function broadcastSuggestions(query: string): Suggestion[] {
   const wanted = query.toLowerCase();
-  return SCOPES.filter((scope) => scope.startsWith(wanted)).map((scope) => ({ kind: "broadcast", scope }));
+  return BROADCAST.filter((scope) => scope.startsWith(wanted)).map((scope) => ({ kind: "broadcast", scope }));
 }
 
 // The previous matches while the response for what is typed now is pending: whoever's name contains what was typed
