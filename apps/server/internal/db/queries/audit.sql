@@ -43,8 +43,10 @@ where c.space_id = @space_id
   and c.id = any (@ids::uuid[]);
 
 -- name: ListAuditInvitations :many
--- Invitations that entries of the audit log name, as long as they have not been cleaned up.
-select id, kind, coalesce(email, '') as email
+-- Invitations that entries of the audit log name, as long as they have not been cleaned up; open as in
+-- ListOpenInvitations.
+select id, kind, coalesce(email, '') as email,
+       (revoked_at is null and expires_at > now() and (max_uses is null or uses < max_uses))::boolean as open
 from invitations
 where space_id = @space_id
   and id = any (@ids::uuid[]);

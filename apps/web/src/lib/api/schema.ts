@@ -2249,9 +2249,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description The name as it is now; for an invitation by email, its address. Empty for what has no name of its
-             *     own: a member whose account was deleted, a direct conversation, a message, an invitation link.
-             *     Missing if the object no longer exists or the owner may not see it; it then appears by its ID only.
+             * @description The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+             *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
+             *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
+             *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
              */
             name: string | null;
             /**
@@ -2270,9 +2271,9 @@ export interface components {
             /** Format: uuid */
             id: string;
             action: components["schemas"]["AuditAction"];
-            /** @description The member who acted (`member`); empty if the system acted. */
+            /** @description The member who acted (`member`); `null` if the system acted. */
             actor: components["schemas"]["AuditObject"] | null;
-            /** @description What the action was aimed at. */
+            /** @description What the action was aimed at; `null` for an action without a target. */
             target: components["schemas"]["AuditObject"] | null;
             /**
              * @description What the action changed, without personal data, as in the export. Members and objects appear in it

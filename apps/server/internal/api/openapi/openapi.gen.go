@@ -1029,7 +1029,7 @@ type AuditEvent struct {
 	// it does not know by its code.
 	Action AuditAction `json:"action"`
 
-	// Actor The member who acted (`member`); empty if the system acted.
+	// Actor The member who acted (`member`); `null` if the system acted.
 	Actor     *AuditObject `json:"actor"`
 	CreatedAt time.Time    `json:"createdAt"`
 
@@ -1058,7 +1058,7 @@ type AuditEvent struct {
 	// Related The members and objects that `data` names by ID, like the target.
 	Related []AuditObject `json:"related"`
 
-	// Target What the action was aimed at.
+	// Target What the action was aimed at; `null` for an action without a target.
 	Target *AuditObject `json:"target"`
 }
 
@@ -1077,9 +1077,10 @@ type AuditObject struct {
 	// MessageId For a file the owner can see, the message it is attached to; missing before it is sent.
 	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
 
-	// Name The name as it is now; for an invitation by email, its address. Empty for what has no name of its
-	// own: a member whose account was deleted, a direct conversation, a message, an invitation link.
-	// Missing if the object no longer exists or the owner may not see it; it then appears by its ID only.
+	// Name The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+	// for what has no name of its own: a member whose account was deleted, a direct conversation, a
+	// message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
+	// for an invitation by email that is used, revoked or expired; it then appears by its ID only.
 	Name *string         `json:"name"`
 	Type AuditObjectType `json:"type"`
 }

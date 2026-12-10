@@ -34,11 +34,6 @@ type auditCursor struct {
 	ID uuid.UUID  `json:"i"`
 }
 
-// storable reports whether PostgreSQL can hold the moment.
-func storable(at *time.Time) bool {
-	return at == nil || (at.Year() >= 1 && at.Year() <= 9999)
-}
-
 // ListAuditEvents returns a page of the audit log of a space, the newest entry first (docs/specification.md
 // 3.15). Only owners read it, like the export that contains it as well. Reading it is not recorded.
 func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid.UUID, filter AuditFilter, cursor *string, limit *int) (openapi.AuditEventList, error) {
@@ -60,10 +55,10 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 			actions = append(actions, string(action))
 		}
 	}
-	if !storable(filter.Since) {
+	if !validate.Storable(filter.Since) {
 		fields.Add("since", apierror.FieldInvalid)
 	}
-	if !storable(filter.Until) {
+	if !validate.Storable(filter.Until) {
 		fields.Add("until", apierror.FieldInvalid)
 	}
 	if err := fields.Err(); err != nil {
@@ -73,7 +68,7 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
 	}
-	if cursor != nil && *cursor != "" && (position.At == nil || !storable(position.At)) {
+	if cursor != nil && *cursor != "" && (position.At == nil || !validate.Storable(position.At)) {
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -311,8 +306,12 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 		if err != nil {
 			return nil, fmt.Errorf("list invitations of the audit log: %w", err)
 		}
-		// Whoever reads the log may invite, and so sees the addresses of the invitations anyway.
+		// An address appears only while its invitation is open, as in the list of invitations: a used one
+		// would tie a member to it, even after their account is deleted and the member is anonymous.
 		for _, row := range rows {
+			if row.Kind == "email" && !row.Open {
+				continue
+			}
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetInvitation), Id: row.ID, Name: named(row.Email)})
 		}
 	}

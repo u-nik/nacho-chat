@@ -236,7 +236,8 @@ func (q *Queries) ListAuditFiles(ctx context.Context, arg ListAuditFilesParams) 
 }
 
 const listAuditInvitations = `-- name: ListAuditInvitations :many
-select id, kind, coalesce(email, '') as email
+select id, kind, coalesce(email, '') as email,
+       (revoked_at is null and expires_at > now() and (max_uses is null or uses < max_uses))::boolean as open
 from invitations
 where space_id = $1
   and id = any ($2::uuid[])
@@ -251,9 +252,11 @@ type ListAuditInvitationsRow struct {
 	ID    uuid.UUID
 	Kind  string
 	Email string
+	Open  bool
 }
 
-// Invitations that entries of the audit log name, as long as they have not been cleaned up.
+// Invitations that entries of the audit log name, as long as they have not been cleaned up; open as in
+// ListOpenInvitations.
 func (q *Queries) ListAuditInvitations(ctx context.Context, arg ListAuditInvitationsParams) ([]ListAuditInvitationsRow, error) {
 	rows, err := q.db.Query(ctx, listAuditInvitations, arg.SpaceID, arg.Ids)
 	if err != nil {
@@ -263,7 +266,12 @@ func (q *Queries) ListAuditInvitations(ctx context.Context, arg ListAuditInvitat
 	var items []ListAuditInvitationsRow
 	for rows.Next() {
 		var i ListAuditInvitationsRow
-		if err := rows.Scan(&i.ID, &i.Kind, &i.Email); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Email,
+			&i.Open,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

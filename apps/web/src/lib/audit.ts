@@ -105,7 +105,7 @@ export interface AuditParts {
   member: string;
   author: string;
   conversation: string;
-  // The address of an invitation by email, as long as the invitation exists.
+  // The address of an invitation by email, as long as the invitation is open.
   invitee: string | null;
   // What kind of invitation (`email`, `link`) or channel (`public`, `private`).
   kind: string;

@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -246,6 +247,33 @@ func TestTheAuditLogNamesADeletedAccountByNoName(t *testing.T) {
 	if left.Actor == nil || left.Actor.Id != miaMember.Id || named(left.Actor) != "" || named(left.Target) != "" ||
 		left.Data["reason"] != "account_deleted" {
 		t.Errorf("the deleted account left: actor %+v, target %+v, data %v", left.Actor, left.Target, left.Data)
+	}
+}
+
+// An invitation by email carries its address only while it is open, as in the list of invitations: a used
+// one would tie the member who used it to the address, even once their account is deleted and the member is
+// anonymous (docs/specification.md 3.15, 5.6).
+func TestTheAuditLogNamesAnInvitationByItsAddressOnlyWhileItIsOpen(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	open := a.invite(t, ada, acme, "ben@example.com")
+	revoked := a.invite(t, ada, acme, "carl@example.com")
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/invitations/", revoked.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("revoke: status %d, body %q", got.status, got.body)
+	}
+	used := a.invite(t, ada, acme, "dora@example.com")
+	a.sql(t, "update invitations set uses = 1 where id = $1", used.Id)
+	expired := a.invite(t, ada, acme, "eve@example.com")
+	a.sql(t, "update invitations set expires_at = now() - interval '1 minute' where id = $1", expired.Id)
+
+	names := map[uuid.UUID]string{}
+	for _, event := range a.allAuditEvents(t, ada, acme, "?action=invitation.created&action=invitation.revoked", 100) {
+		names[event.Target.Id] = named(event.Target)
+	}
+	want := map[uuid.UUID]string{open.Id: "ben@example.com", revoked.Id: "(none)", used.Id: "(none)", expired.Id: "(none)"}
+	if !maps.Equal(names, want) {
+		t.Errorf("invitations are named %v, want %v", names, want)
 	}
 }
 
