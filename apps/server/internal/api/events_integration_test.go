@@ -84,6 +84,8 @@ type event struct {
 	// the name comes with the file.
 	FileID uuid.UUID `json:"fileId"`
 	Name   string    `json:"name"`
+	// MemberID belongs to member.updated.
+	MemberID uuid.UUID `json:"memberId"`
 }
 
 // tab is one browser tab of a person with its connection.
@@ -454,9 +456,9 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 
 	// Somebody joins: the space hears of a new member, once and not again for every default channel that
 	// grew; the one who came hears that they belong somewhere new, on a connection that was open before,
-	// and listens.
+	// and listens. The owner also hears of the link that was created and used for it.
 	bobMember := a.join(t, ada, acme, bob, "member")
-	adaTab.hears(t, "members.changed")
+	adaTab.hears(t, "invitations.changed", "invitations.changed", "members.changed")
 	cyTab.hears(t, "members.changed")
 	bobTab.hears(t, "memberships.changed")
 	said("welcome bob", adaTab, bobTab, cyTab)

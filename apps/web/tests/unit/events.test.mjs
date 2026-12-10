@@ -364,3 +364,24 @@ test("events of a Space name it", () => {
     assert.equal(parse({ type, spaceId: 5 }), null);
   }
 });
+
+test("member.updated names the Space and the member, nothing of their name or picture", () => {
+  assert.deepEqual(parse({ type: "member.updated", spaceId: "s1", memberId: "m1", name: "Ada" }), {
+    type: "member.updated",
+    spaceId: "s1",
+    memberId: "m1",
+  });
+  assert.equal(parse({ type: "member.updated", spaceId: "s1" }), null);
+  assert.equal(parse({ type: "member.updated", memberId: "m1" }), null);
+  assert.equal(parse({ type: "member.updated", spaceId: "s1", memberId: "" }), null);
+});
+
+test("invitations.changed names the Space whose invitations changed, or none for the person's own", () => {
+  assert.deepEqual(parse({ type: "invitations.changed", spaceId: "s1", extra: 1 }), {
+    type: "invitations.changed",
+    spaceId: "s1",
+  });
+  assert.deepEqual(parse({ type: "invitations.changed" }), { type: "invitations.changed" });
+  assert.equal(parse({ type: "invitations.changed", spaceId: "" }), null);
+  assert.equal(parse({ type: "invitations.changed", spaceId: 5 }), null);
+});

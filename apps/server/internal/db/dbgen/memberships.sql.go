@@ -177,6 +177,50 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 	return i, err
 }
 
+const listActiveMemberAccounts = `-- name: ListActiveMemberAccounts :many
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = $1
+  and m.status = 'active'
+  and m.id > $2
+order by m.id
+limit $3
+`
+
+type ListActiveMemberAccountsParams struct {
+	SpaceID uuid.UUID
+	AfterID uuid.UUID
+	MaxRows int32
+}
+
+type ListActiveMemberAccountsRow struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+// A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+// page. An account whose deletion has begun is left out.
+func (q *Queries) ListActiveMemberAccounts(ctx context.Context, arg ListActiveMemberAccountsParams) ([]ListActiveMemberAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveMemberAccounts, arg.SpaceID, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveMemberAccountsRow
+	for rows.Next() {
+		var i ListActiveMemberAccountsRow
+		if err := rows.Scan(&i.ID, &i.AccountID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllOwnMemberships = `-- name: ListAllOwnMemberships :many
 select space_id, id, status
 from memberships
@@ -205,6 +249,44 @@ func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMember
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInvitingMembers = `-- name: ListInvitingMembers :many
+select id
+from memberships
+where space_id = $1
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and $2::boolean))
+order by id
+limit $3
+`
+
+type ListInvitingMembersParams struct {
+	SpaceID          uuid.UUID
+	MembersMayInvite bool
+	MaxRows          int32
+}
+
+// The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+// Space lets them (authz.Invite).
+func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.MembersMayInvite, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

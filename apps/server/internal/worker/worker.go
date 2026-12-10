@@ -164,6 +164,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {
 		return nil, err
 	}

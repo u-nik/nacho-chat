@@ -247,7 +247,7 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, pusher, settings.SpaceCreation), spaceService, chatService)
+	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation), spaceService, chatService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)

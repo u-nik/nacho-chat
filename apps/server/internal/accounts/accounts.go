@@ -16,8 +16,10 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -25,6 +27,8 @@ import (
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *dbgen.Queries
+	// tenants runs what changes how the account appears in its spaces, and tells them after the commit.
+	tenants *tenant.Tenants
 	push    *push.Sender
 	// spaceCreation says who may create spaces, which the profile tells the web client.
 	spaceCreation installation.SpaceCreation
@@ -32,8 +36,28 @@ type Service struct {
 
 // NewService builds the service. pushSender says whether the environment offers Web Push and which
 // addresses of browsers it takes.
-func NewService(pool *pgxpool.Pool, pushSender *push.Sender, spaceCreation installation.SpaceCreation) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), push: pushSender, spaceCreation: spaceCreation}
+func NewService(pool *pgxpool.Pool, tenants *tenant.Tenants, pushSender *push.Sender, spaceCreation installation.SpaceCreation) *Service {
+	return &Service{pool: pool, queries: dbgen.New(pool), tenants: tenants, push: pushSender, spaceCreation: spaceCreation}
+}
+
+// maxAnnouncedSpaces bounds in how many spaces a new name or picture is announced. The limit of spaces per
+// account keeps the number far below it; realtime reads the same list with the same bound.
+const maxAnnouncedSpaces = 1000
+
+// announce tells every space in which the account is an active member that its name or picture has
+// changed: the browsers there load the member once and show the new one wherever they show it
+// (docs/specification.md 5.8). The events go out after the commit of the transaction.
+func announce(ctx context.Context, work *tenant.Account) error {
+	memberships, err := work.Queries.ListOwnMemberships(ctx, maxAnnouncedSpaces)
+	if err != nil {
+		return fmt.Errorf("list memberships of account: %w", err)
+	}
+	for _, membership := range memberships {
+		work.Outbox.Emit(events.ToSpace(membership.SpaceID), openapi.MemberUpdatedEvent{
+			Type: openapi.MemberUpdated, SpaceId: membership.SpaceID, MemberId: membership.ID,
+		})
+	}
+	return nil
 }
 
 // Caller is whose profile it is: the account of a session, and whether the session belongs to a platform
@@ -134,13 +158,26 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) {
 		return s.view(caller, current), nil
 	}
-	// The version is part of the condition again: another tab may have saved since the read above.
-	row, err := s.queries.UpdateAccountProfile(ctx, update)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return openapi.Account{}, apierror.PreconditionFailed()
-	}
+	var row dbgen.UpdateAccountProfileRow
+	err = s.tenants.AsAccount(ctx, caller.AccountID, func(work *tenant.Account) error {
+		var err error
+		// The version is part of the condition again: another tab may have saved since the read above, so a
+		// row that comes back was what current says before.
+		row, err = work.Queries.UpdateAccountProfile(ctx, update)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.PreconditionFailed()
+		}
+		if err != nil {
+			return fmt.Errorf("update account: %w", err)
+		}
+		// Language and notifications are nobody else's business.
+		if row.Name == current.Name {
+			return nil
+		}
+		return announce(ctx, work)
+	})
 	if err != nil {
-		return openapi.Account{}, fmt.Errorf("update account: %w", err)
+		return openapi.Account{}, err
 	}
 	return s.view(caller, dbgen.GetAccountRow(row)), nil
 }

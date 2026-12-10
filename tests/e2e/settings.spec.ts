@@ -355,7 +355,7 @@ test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
   await expect(railItem(page, space.slug)).toHaveAttribute("data-deleted", "false");
   await expect(page.getByTestId("deleted-space")).toHaveCount(0);
 
-  await bensPage.reload();
+  // Ben gets it back without reloading: his page shows the Space again where it just reported it gone.
   await expectInSpace(bensPage, space);
 });
 

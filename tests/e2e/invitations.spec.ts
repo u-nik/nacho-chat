@@ -16,6 +16,7 @@ import {
   invitationRow,
   inviteByEmail,
   linkRow,
+  loseEvents,
   memberRow,
   muteEvents,
   openView,
@@ -327,8 +328,7 @@ test("an open invitation to one's own address can be accepted from the Space rai
   await openView(page, "invitations");
   await inviteByEmail(page, ben.email);
 
-  // Without a new real-time event in M1, Ben sees the invitation after reloading: on the start page and on the counter.
-  await bensPage.reload();
+  // Ben sees the invitation without reloading, on the counter in the Space rail.
   await expect(button).toHaveAttribute("data-count", "1");
   await button.click();
   const dialog = bensPage.getByTestId("account-invitations-dialog");
@@ -512,11 +512,37 @@ test("a link just created disappears as soon as its invitation is revoked", asyn
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 });
 
-test("a link just created also disappears when another tab has already revoked its invitation", async ({
+test("a link just created disappears as soon as another tab revokes its invitation", async ({ context, page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openView(page, "invitations");
+  await submitInvitationLink(page);
+  await expect(linkRow(page)).toBeVisible();
+
+  const secondTab = await context.newPage();
+  await secondTab.goto(spacePath(space.slug, "invitations"));
+  await linkRow(secondTab).getByTestId("invitation-revoke").click();
+  await confirmAlert(secondTab);
+  await expect(secondTab.getByTestId("toast-invitation-revoked")).toBeVisible();
+
+  // The first tab hears of it without reloading: the row disappears, and with it the link that no longer exists. There
+  // is no lock left and no confirmation prompt when leaving.
+  await expect(page.getByTestId("invitations-empty")).toBeVisible();
+  await expect(page.getByTestId("created-link")).toHaveCount(0);
+  await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
+  await page.getByTestId("nav-members").click();
+  await expect(page.getByTestId("members")).toBeVisible();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+});
+
+test("a tab that missed the revocation loses a link just created at its own attempt", async ({
   context,
   page,
   guard,
 }) => {
+  // The first tab misses the event about the revocation, as with a connection that lost it: it learns of it only
+  // from its own attempt.
+  await loseEvents(page, "invitations.changed");
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "invitations");

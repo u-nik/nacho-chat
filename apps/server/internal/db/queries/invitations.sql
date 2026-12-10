@@ -90,14 +90,16 @@ where i.kind = 'email'
 order by i.expires_at, i.id
 limit @max_rows;
 
--- name: RevokeInvitation :execrows
+-- name: RevokeInvitation :one
+-- Returns no row if the invitation is no longer open; email is the invited address, empty for a link.
 update invitations
 set revoked_at = now()
 where space_id = @space_id
   and id = @id
   and revoked_at is null
   and expires_at > now()
-  and (max_uses is null or uses < max_uses);
+  and (max_uses is null or uses < max_uses)
+returning email;
 
 -- name: RenewEmailInvitation :one
 update invitations

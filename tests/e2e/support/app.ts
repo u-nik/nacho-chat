@@ -390,6 +390,17 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
   };
 }
 
+/** Counts how often the page reads what is under this path from now on. */
+export function countReads(page: Page, path: RegExp): () => number {
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && path.test(new URL(request.url()).pathname)) {
+      reads += 1;
+    }
+  });
+  return () => reads;
+}
+
 /** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */
 export function apiError(
   status: number,

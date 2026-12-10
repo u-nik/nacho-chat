@@ -71,6 +71,29 @@ where m.account_id = nacho_account()
 order by m.space_id
 limit @max_rows;
 
+-- name: ListInvitingMembers :many
+-- The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+-- Space lets them (authz.Invite).
+select id
+from memberships
+where space_id = @space_id
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and @members_may_invite::boolean))
+order by id
+limit @max_rows;
+
+-- name: ListActiveMemberAccounts :many
+-- A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+-- page. An account whose deletion has begun is left out.
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = @space_id
+  and m.status = 'active'
+  and m.id > @after_id
+order by m.id
+limit @max_rows;
+
 -- name: SetMemberAway :execrows
 update memberships
 set away = @away

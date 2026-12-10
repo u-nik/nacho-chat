@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
@@ -49,6 +49,11 @@ function settleStored(queryClient: QueryClient, spaceId: string, conversationId:
   if (pending.length < outbox.length) {
     queryClient.setQueryData(outboxKey, pending);
   }
+}
+
+// Whether the key is that of a conversation's history.
+export function isHistoryKey(queryKey: QueryKey): boolean {
+  return queryKey[1] === MESSAGES_PATH;
 }
 
 export const messageQueries = {

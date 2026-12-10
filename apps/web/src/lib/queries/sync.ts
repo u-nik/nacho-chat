@@ -1,4 +1,4 @@
-import { isCancelledError, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { isCancelledError, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
@@ -16,14 +16,15 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
+import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
-import { memberKeys } from "./members";
-import { messageQueries } from "./messages";
+import { memberKeys, memberQueries } from "./members";
+import { isHistoryKey, messageQueries } from "./messages";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
@@ -488,4 +489,75 @@ export function dropConversation(queryClient: QueryClient, spaceId: string, conv
     void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
   }
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+}
+
+// The Space a query belongs to: `$api` puts the parameters of the path into the key, and every route that shows the
+// Space's members has it there.
+function spaceOfKey(queryKey: QueryKey): string | null {
+  const init: unknown = queryKey[2];
+  const params = typeof init === "object" && init !== null && "params" in init ? init.params : null;
+  const path = typeof params === "object" && params !== null && "path" in params ? params.path : null;
+  return typeof path === "object" && path !== null && "spaceId" in path && typeof path.spaceId === "string"
+    ? path.spaceId
+    : null;
+}
+
+function queriesOf(queryClient: QueryClient, spaceId: string): Query[] {
+  return queryClient.getQueryCache().findAll({ predicate: (query) => spaceOfKey(query.queryKey) === spaceId });
+}
+
+// Whether the cache shows the member anywhere in the Space: in a history or thread, among who reacted, in a list of
+// members or as a participant of a direct message.
+export function cachesMember(queryClient: QueryClient, spaceId: string, memberId: string): boolean {
+  return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
+}
+
+// A member of the Space has a new name or picture. A fetch in flight may bring the old ones, also one that shows the
+// member for the first time (a history loading for the first time, an older page): its query counts as stale
+// afterwards, and a page of a history fetched by hand sees from the cache's state that it may be older.
+export function markFetchesStale(queryClient: QueryClient, spaceId: string): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    if (isHistoryKey(query.queryKey)) {
+      noteChange(queryClient, query.queryKey);
+    }
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
+}
+
+// The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
+// list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
+function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    const shown = query.state.data;
+    const next = withMember(shown, member);
+    if (next !== shown) {
+      writeKeepingStale(queryClient, query.queryKey, () => queryClient.setQueryData(query.queryKey, next));
+    }
+  }
+  markFetchesStale(queryClient, spaceId);
+}
+
+// Loads a member the cache shows anew and replaces their name and picture there.
+export async function reloadMember(queryClient: QueryClient, spaceId: string, memberId: string): Promise<void> {
+  const member = memberQueries.one(spaceId, memberId);
+  // A fetch that started before the change may not know about it.
+  await queryClient.cancelQueries({ queryKey: member.queryKey, exact: true });
+  const fetchedBefore = cacheStamp(queryClient, member.queryKey);
+  let fetched: MemberLook;
+  try {
+    fetched = await queryClient.fetchQuery({ ...member, staleTime: 0 });
+  } catch (error) {
+    // Superseded by a later call, which writes the result. Or failed: what is shown gets the new name the next time it
+    // loads, and so does what is being fetched right now.
+    if (!isCancelledError(error)) {
+      markFetchesStale(queryClient, spaceId);
+    }
+    return;
+  }
+  if (cacheStamp(queryClient, member.queryKey) === fetchedBefore) {
+    // A later call has superseded this one: the cancelled fetch returns what was in the cache before. That later call
+    // writes the result.
+    return;
+  }
+  applyMember(queryClient, spaceId, fetched);
 }
