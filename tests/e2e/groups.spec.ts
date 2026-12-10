@@ -21,7 +21,7 @@ import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupOption, groupRow, notifiedMessages, removeFromGroup } from "./support/groups.ts";
 import { openThread, suggestion, thread } from "./support/interaction.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
-import { fakeBrowser, shownBy } from "./support/notifications.ts";
+import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 
 /** One more person joins the space whose view the owner is on; afterwards their page is in it. */
 async function anotherMember(owner: Page, newSession: () => Promise<Page>, space: SpaceSeed): Promise<[Person, Page]> {
@@ -52,17 +52,23 @@ test("a group mention notifies the members of the group in the channel as if eac
   for (const memberId of [bensId, cleosId, dorasId]) {
     await addToGroup(page, design, memberId);
   }
+  // The service worker shows the notifications (3.14); it records them here, and nobody sits in front of the windows.
+  const workers = [];
   for (const watcher of [bensPage, cleosPage]) {
     await fakeBrowser(watcher, { access: "granted", focused: false });
     await watcher.reload();
     await expectConversation(watcher, main.name);
     await expect(watcher.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+    const worker = await workerOf(watcher);
+    await recordIn(worker);
+    await setLooking(worker, false);
+    workers.push({ watcher, worker });
   }
 
   const [message] = await postMessages(page, channel, [`<@&${design.id}> bitte drüberschauen`]);
-  for (const watcher of [bensPage, cleosPage]) {
-    await expect.poll(() => shownBy(watcher)).toHaveLength(1);
-    const [shown] = await shownBy(watcher);
+  for (const { watcher, worker } of workers) {
+    await expect.poll(() => shownIn(worker)).toHaveLength(1);
+    const [shown] = await shownIn(worker);
     expect(shown?.tag).toBe(message?.id);
     // The notification names the group by its handle, like a member by name.
     expect(shown?.body).toBe("@design bitte drüberschauen");
