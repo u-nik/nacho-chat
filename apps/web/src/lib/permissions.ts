@@ -24,6 +24,11 @@ export function canExportSpace(role: Role): boolean {
   return role === "owner";
 }
 
+// The audit log is the owners', like the export that contains it as well.
+export function canReadAuditLog(role: Role): boolean {
+  return role === "owner";
+}
+
 export function canInvite(role: Role, settings: { membersMayInvite: boolean }): boolean {
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }

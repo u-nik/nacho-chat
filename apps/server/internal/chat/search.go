@@ -67,11 +67,6 @@ type searchCursor struct {
 	ID uuid.UUID `json:"i"`
 }
 
-// inRange reports whether PostgreSQL can hold the moment.
-func inRange(at *time.Time) bool {
-	return at == nil || (at.Year() >= 1 && at.Year() <= 9999)
-}
-
 // matchesIn returns the words a marked text frames, each once, as they stand there.
 func matchesIn(marked string) []string {
 	matches := []string{}
@@ -112,10 +107,10 @@ func (s *Service) SearchMessages(ctx context.Context, accountID, spaceID uuid.UU
 	}
 	fields := &validate.Fields{}
 	text := SearchQuery(fields, "query", query)
-	if !inRange(filter.Since) {
+	if !validate.Storable(filter.Since) {
 		fields.Add("since", apierror.FieldInvalid)
 	}
-	if !inRange(filter.Until) {
+	if !validate.Storable(filter.Until) {
 		fields.Add("until", apierror.FieldInvalid)
 	}
 	if err := fields.Err(); err != nil {

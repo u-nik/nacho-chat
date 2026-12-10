@@ -5,6 +5,7 @@ package validate
 import (
 	"net/mail"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -117,6 +118,12 @@ func unseen(r rune) bool {
 // seen matches what somebody reading the text gets to see: letters, digits, punctuation and symbols.
 func seen(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+}
+
+// Storable reports whether PostgreSQL can hold the moment, such as a limit of a period; nil is no moment and
+// fits.
+func Storable(at *time.Time) bool {
+	return at == nil || (at.Year() >= 1 && at.Year() <= 9999)
 }
 
 // Displayable reports whether value can stand where a name is shown: valid text on one line, without

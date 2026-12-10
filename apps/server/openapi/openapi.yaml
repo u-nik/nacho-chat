@@ -33,11 +33,11 @@ info:
     reading it.
 
     The API rate-limits frequent actions (sending, commands, searching, reactions and pins, member list,
-    pictures, notifications) per account. Whoever sends too many in a short time gets `429 rate_limited` and,
-    in the header `Retry-After`, the number of seconds after which the next one is accepted. Unlike with
-    `limit_reached`, waiting helps here. The pages of the member list after the first are counted separately:
-    reading the list to the end counts as looking at it once. Registering a file beyond
-    `uploadsPerMemberAndHour` gets the same answer.
+    audit log, pictures, notifications) per account. Whoever sends too many in a short time gets
+    `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
+    accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
+    after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
+    file beyond `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
 # Codes that every route can return, even an unknown one.
@@ -93,6 +93,7 @@ tags:
   - name: commands
   - name: search
   - name: notifications
+  - name: audit
 paths:
   /api/version:
     get:
@@ -719,6 +720,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SpaceExport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/audit-events:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      summary: The audit log of the Space
+      description: |
+        Owners only, like the export, which contains the log as well. Who changed what and when, the newest
+        entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
+        neither repeat nor hide entries on the following pages.
+
+        An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
+        target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
+        long as they exist and the owner may see them. A private channel or direct conversation the owner does
+        not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
+        its place in its conversation, without a text, and names that conversation. `data` is what the export
+        contains as well.
+
+        `action` (repeated for several), `actor`, `since` and `until` narrow the list; as in the search, `since`
+        includes its moment and `until` excludes it. Reading the log is not recorded, an export still is. No
+        event announces new entries: a client loads the list when the log is opened and on request.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: action
+          in: query
+          description: |
+            Only entries of these actions (`AuditAction`). An action this server does not know matches
+            nothing: a client may already know actions that the server it reaches during a rollout does not.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
+              maxLength: 64
+              pattern: "^[a-z][a-z_]*\\.[a-z][a-z_]*$"
+        - name: actor
+          in: query
+          description: Only what this member did.
+          schema:
+            type: string
+            format: uuid
+        - name: since
+          in: query
+          description: Only entries from this point in time on.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Only entries before this point in time.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: One page of the audit log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/members:
@@ -3547,6 +3615,126 @@ components:
         createdAt:
           type: string
           format: date-time
+    AuditAction:
+      type: string
+      description: |
+        What an entry of the audit log records. The list grows with the application; a client shows an action
+        it does not know by its code.
+      enum:
+        - space.created
+        - space.updated
+        - space.deleted
+        - space.restored
+        - space.exported
+        - member.joined
+        - member.role_changed
+        - member.deactivated
+        - member.reactivated
+        - member.removed
+        - member.left
+        - invitation.created
+        - invitation.renewed
+        - invitation.revoked
+        - channel.created
+        - channel.updated
+        - channel.deleted
+        - channel.member_added
+        - channel.member_removed
+        - message.deleted
+        - message.file_removed
+        - file.blocked
+    AuditObjectType:
+      type: string
+      enum: [space, member, invitation, conversation, message, file]
+    AuditObject:
+      type: object
+      description: A member or an object that an entry of the audit log names, with its name as it is now.
+      required: [type, id, name]
+      properties:
+        type:
+          $ref: "#/components/schemas/AuditObjectType"
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          nullable: true
+          description: |
+            The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+            for what has no name of its own: a member whose account was deleted, a direct conversation, a
+            message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
+            for an invitation by email that is used, revoked or expired; it then appears by its ID only.
+        conversationId:
+          type: string
+          format: uuid
+          description: For a message and a file the owner can see, the conversation it is in.
+        messageId:
+          type: string
+          format: uuid
+          description: For a file the owner can see, the message it is attached to; missing before it is sent.
+    AuditEvent:
+      type: object
+      description: An entry of the audit log.
+      required: [id, action, actor, target, data, related, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        actor:
+          allOf:
+            - $ref: "#/components/schemas/AuditObject"
+          nullable: true
+          description: The member who acted (`member`); `null` if the system acted.
+        target:
+          allOf:
+            - $ref: "#/components/schemas/AuditObject"
+          nullable: true
+          description: What the action was aimed at; `null` for an action without a target.
+        data:
+          type: object
+          additionalProperties: true
+          description: |
+            What the action changed, without personal data, as in the export. Members and objects appear in it
+            by ID, each with an entry in `related`:
+
+            - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
+              `settings.…`).
+            - `member.joined`: `invitation`, the invitation that was used.
+            - `member.role_changed`: `from` and `to`, the roles.
+            - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
+              account was deleted.
+            - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+            - `channel.created`: `kind`, `public` or `private`.
+            - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
+              `default`, `main`).
+            - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+            - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
+              added at once.
+            - `channel.member_removed`: `member`.
+            - `message.deleted`: `conversation` and `author`.
+            - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
+            - `file.blocked`: `signature`, what the virus scan found.
+        related:
+          type: array
+          description: The members and objects that `data` names by ID, like the target.
+          items:
+            $ref: "#/components/schemas/AuditObject"
+        createdAt:
+          type: string
+          format: date-time
+    AuditEventList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        nextCursor:
+          type: string
+          nullable: true
     SpaceDeletionRequest:
       type: object
       required: [slug]

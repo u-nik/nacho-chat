@@ -46,6 +46,9 @@ const (
 	DeleteSpace
 	// ExportSpace takes everything in the space the member can read with them as a file.
 	ExportSpace
+	// ReadAuditLog reads who changed what in the space. The export contains the log as well, so it is for
+	// whoever may export.
+	ReadAuditLog
 	// Invite creates, lists, renews and revokes invitations.
 	Invite
 	// CreateChannel creates a public or private channel.
@@ -66,7 +69,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace:
+	case DeleteSpace, ExportSpace, ReadAuditLog:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

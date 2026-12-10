@@ -16,6 +16,8 @@ type Description struct {
 	Operations []Operation
 	// CursorMaxLength is the longest cursor the description lets a list take.
 	CursorMaxLength int
+	// AuditActions are the actions of the audit log the description names.
+	AuditActions []string
 }
 
 // Operation is one route of the API description.
@@ -55,12 +57,18 @@ func LoadDescription(t *testing.T) Description {
 					} `yaml:"schema"`
 				} `yaml:"Cursor"`
 			} `yaml:"parameters"`
+			Schemas struct {
+				AuditAction struct {
+					Enum []string `yaml:"enum"`
+				} `yaml:"AuditAction"`
+			} `yaml:"schemas"`
 		} `yaml:"components"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
 	doc.CursorMaxLength = doc.Components.Parameters.Cursor.Schema.MaxLength
+	doc.AuditActions = doc.Components.Schemas.AuditAction.Enum
 	for path, entries := range doc.Paths {
 		for method, node := range entries {
 			if !methods[method] {

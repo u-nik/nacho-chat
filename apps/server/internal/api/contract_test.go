@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -161,5 +162,18 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 	}
 	if description.CursorMaxLength != page.MaxCursorLength {
 		t.Errorf("the description takes cursors of up to %d characters, the lists take %d", description.CursorMaxLength, page.MaxCursorLength)
+	}
+}
+
+// The actions of the audit log in the description are exactly those the server records: the web client has a
+// sentence for every one of them in each language (tests/unit/audit.test.mjs), so none reaches an owner as a
+// bare code. That the filter takes every one of them is TestTheFilterTakesEveryAction in internal/spaces.
+func TestAuditActionsMatchTheDescription(t *testing.T) {
+	described := slices.Clone(LoadDescription(t).AuditActions)
+	recorded := slices.Clone(audit.Actions)
+	sort.Strings(described)
+	sort.Strings(recorded)
+	if !slices.Equal(described, recorded) {
+		t.Errorf("the description names the actions %v, the server records %v", described, recorded)
 	}
 }

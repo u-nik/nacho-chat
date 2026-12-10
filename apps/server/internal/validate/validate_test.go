@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
@@ -420,6 +421,28 @@ func TestEmojiKey(t *testing.T) {
 	for _, pair := range [][2]string{{"👍", "👍🏽"}, {"👍🏻", "👍🏽"}, {"❤️", "💙"}, {"1️⃣", "2️⃣"}, {"🇩🇪", "🇫🇷"}, {"🏳️‍🌈", "🏳️"}} {
 		if validate.EmojiKey(pair[0]) == validate.EmojiKey(pair[1]) {
 			t.Errorf("%q and %q share the key %q", pair[0], pair[1], validate.EmojiKey(pair[0]))
+		}
+	}
+}
+
+func TestStorable(t *testing.T) {
+	at := func(year int) *time.Time {
+		moment := time.Date(year, time.June, 1, 0, 0, 0, 0, time.UTC)
+		return &moment
+	}
+	for _, tc := range []struct {
+		at   *time.Time
+		want bool
+	}{
+		{nil, true},
+		{at(1), true},
+		{at(2026), true},
+		{at(9999), true},
+		{at(0), false},
+		{at(10000), false},
+	} {
+		if got := validate.Storable(tc.at); got != tc.want {
+			t.Errorf("Storable(%v) = %v, want %v", tc.at, got, tc.want)
 		}
 	}
 }

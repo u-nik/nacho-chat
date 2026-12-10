@@ -25,6 +25,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"change settings", authz.UpdateSpace, open, true, true, false},
 		{"delete the space", authz.DeleteSpace, open, true, false, false},
 		{"export the space", authz.ExportSpace, open, true, false, false},
+		{"read the audit log", authz.ReadAuditLog, open, true, false, false},
 		{"invite, members may", authz.Invite, open, true, true, true},
 		{"invite, members may not", authz.Invite, closed, true, true, false},
 		{"create a channel, members may", authz.CreateChannel, open, true, true, true},

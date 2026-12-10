@@ -47,6 +47,31 @@ const (
 	FileBlocked = "file.blocked"
 )
 
+// Actions are all the actions the application records. The API description names them as well, so that
+// clients have a text for each (docs/specification.md 3.15); a test holds both lists together.
+var Actions = []string{
+	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported,
+	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
+	InvitationCreated, InvitationRenewed, InvitationRevoked,
+	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	MessageDeleted, MessageFileRemoved,
+	FileBlocked,
+}
+
+// Reference is a key under which Data names a member or an object by id, with the kind of object.
+type Reference struct {
+	Key  string
+	Kind string
+}
+
+// References are all such keys, in the order a reader of the log gets them.
+var References = []Reference{
+	{Key: "member", Kind: TargetMember},
+	{Key: "author", Kind: TargetMember},
+	{Key: "conversation", Kind: TargetConversation},
+	{Key: "invitation", Kind: TargetInvitation},
+}
+
 // Kinds of objects an entry can point at.
 const (
 	TargetSpace        = "space"
