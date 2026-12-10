@@ -4,6 +4,7 @@ import { useHistoryVisible } from "@/components/message/use-history-visible";
 import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { adoptThread } from "@/lib/queries/sync";
+import { threadReadDue } from "@/lib/read-state";
 
 const READ_STATE_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/read-state";
@@ -14,6 +15,8 @@ interface ThreadReading {
   rootId: string;
   following: boolean;
   lastReadSeq: number;
+  // For whoever does not follow: the latest reply that notified them through a group and that they have not read.
+  noticeSeq: number | null;
   // The highest loaded sequence number in the thread: whoever sees the end has read up to there.
   lastSeq: number;
   // What is loaded reaches the latest reply, and its end is visible.
@@ -23,9 +26,10 @@ interface ThreadReading {
 }
 
 // Reports how far the person has read a thread they follow: as soon as its end is in view and the person has the thread
-// in front of them (useHistoryVisible). Whoever does not follow has no read state.
+// in front of them (useHistoryVisible). Whoever does not follow has no read state; only a reply that notified them
+// through a group is marked read that way.
 export function useThreadReadState(reading: ThreadReading): void {
-  const { spaceId, conversationId, rootId, following, lastReadSeq, lastSeq, atBottom, sending } = reading;
+  const { spaceId, conversationId, rootId, following, lastReadSeq, noticeSeq, lastSeq, atBottom, sending } = reading;
   const queryClient = useQueryClient();
   const visible = useHistoryVisible();
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
@@ -36,8 +40,16 @@ export function useThreadReadState(reading: ThreadReading): void {
     onError: (_error, variables) => setFailedSeq(variables.body.lastReadSeq),
   });
 
-  const due =
-    following && visible && atBottom && !sending && !reporting && lastSeq > lastReadSeq && lastSeq !== failedSeq;
+  const due = threadReadDue({
+    following,
+    lastReadSeq,
+    noticeSeq,
+    lastSeq,
+    watching: visible && atBottom,
+    reporting,
+    sending,
+    failedSeq,
+  });
 
   useEffect(() => {
     if (!due) {

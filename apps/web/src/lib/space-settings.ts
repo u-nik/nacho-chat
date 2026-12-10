@@ -13,6 +13,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     membersMayMentionChannel: space.settings.membersMayMentionChannel,
     // A pod of the previous release does not name it; it is on by default.
     linkPreviews: space.settings.linkPreviews !== false,
+    membersMayManageGroups: space.settings.membersMayManageGroups,
     searchLanguage: space.settings.searchLanguage,
   };
 }

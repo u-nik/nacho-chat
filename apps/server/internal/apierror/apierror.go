@@ -24,6 +24,7 @@ const (
 	CodeDefaultChannel       Code = "default_channel"
 	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
+	CodeGroupHandleTaken     Code = "group_handle_taken"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
 	CodeInvitationGone       Code = "invitation_gone"
@@ -47,7 +48,8 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelHasMembers, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
+	CodeChannelHasMembers, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
@@ -128,6 +130,10 @@ func ChannelNameTaken() *Error {
 // somebody active in the space still belongs to it: such a channel is managed by its members.
 func ChannelHasMembers() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeChannelHasMembers, Message: "an active member still belongs to the channel"}
+}
+
+func GroupHandleTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeGroupHandleTaken, Message: "another group of the space has this handle"}
 }
 
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.

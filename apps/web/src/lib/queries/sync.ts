@@ -255,7 +255,8 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   reloadUnread(queryClient);
 }
 
-// The person no longer follows the thread; the response to that carries nothing.
+// The person no longer follows the thread; the response to that carries nothing. What notified them there through a
+// group goes with following (the server marks it read).
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,
@@ -264,7 +265,7 @@ export function dropThreadFollow(
 ): void {
   const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
   if (thread !== undefined) {
-    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0 });
+    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0, noticeSeq: null });
   }
 }
 

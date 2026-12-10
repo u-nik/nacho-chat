@@ -10,6 +10,8 @@ type EmojiSkinTone = Schemas["EmojiSkinTone"];
 // An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
   | { kind: "member"; id: string; name: string; avatarUrl: string | null }
+  // A group of the Space (3.21): typed and shown by its handle.
+  | { kind: "group"; id: string; handle: string; name: string; memberCount: number }
   // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
@@ -20,6 +22,7 @@ export type Suggestion =
 export function suggestionKey(suggestion: Suggestion): string {
   switch (suggestion.kind) {
     case "member":
+    case "group":
     case "channel":
       return `${suggestion.kind}:${suggestion.id}`;
     case "broadcast":
@@ -51,6 +54,46 @@ export function memberSuggestions(
   return members
     .filter((member) => member.status === "active" && member.name !== "")
     .map((member) => ({ kind: "member", id: member.id, name: member.name, avatarUrl: member.avatarUrl }));
+}
+
+type Group = Pick<Schemas["Group"], "id" | "handle" | "name" | "memberCount">;
+
+// Groups whose handle or name contains what was typed, case-insensitively; a handle that starts with it comes first.
+// `mayMention` says which of them the person may mention in this conversation (a large one needs the right for
+// `@channel`).
+export function groupSuggestions(
+  groups: readonly Group[],
+  query: string,
+  mayMention: (group: Group) => boolean,
+): Suggestion[] {
+  const wanted = query.toLowerCase();
+  const found = groups.filter(
+    (group) =>
+      mayMention(group) && (group.handle.toLowerCase().includes(wanted) || group.name.toLowerCase().includes(wanted)),
+  );
+  const starts = (group: Group) => (group.handle.toLowerCase().startsWith(wanted) ? 0 : 1);
+  return [...found]
+    .sort((left, right) => starts(left) - starts(right) || left.handle.localeCompare(right.handle))
+    .map((group) => ({
+      kind: "group",
+      id: group.id,
+      handle: group.handle,
+      name: group.name,
+      memberCount: group.memberCount,
+    }));
+}
+
+// The `@` list: members first, then groups, then `@channel` and `@here`, at most `max` entries. Groups keep up to
+// `groupMax` of the places, so that the members of a large Space do not push them out.
+export function mentionSuggestions(
+  members: readonly Suggestion[],
+  groups: readonly Suggestion[],
+  broadcast: readonly Suggestion[],
+  max: number,
+  groupMax: number,
+): Suggestion[] {
+  const kept = groups.slice(0, groupMax);
+  return [...members.slice(0, max - kept.length), ...kept, ...broadcast].slice(0, max);
 }
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;
@@ -128,6 +171,10 @@ export function insertOf(suggestion: Suggestion): SuggestionInsert {
     }
     case "channel": {
       const pick: MentionPick = { kind: "channel", id: suggestion.id, name: suggestion.name };
+      return { text: pickText(pick), pick };
+    }
+    case "group": {
+      const pick: MentionPick = { kind: "group", id: suggestion.id, name: suggestion.handle };
       return { text: pickText(pick), pick };
     }
     case "broadcast":

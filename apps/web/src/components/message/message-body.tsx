@@ -56,6 +56,7 @@ const COMPONENTS: Components = {
 };
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
+const NO_GROUPS: MentionScope["groupMentions"] = [];
 const NO_MATCHES: readonly string[] = [];
 
 // A text that cannot be rendered as Markdown or is still being read (useMarkdownReading): it appears as it was typed,
@@ -89,6 +90,8 @@ interface MessageBodyProps {
   // Whom the text mentions (Message.mentions); for a message that is still on its way, the picks from the composer.
   mentions?: MentionScope["mentions"];
   mentionsAll?: boolean;
+  // Which groups the text mentions (Message.groupMentions); for a message on its way, the picks from the composer.
+  groupMentions?: MentionScope["groupMentions"];
   // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
   className?: string;
@@ -101,6 +104,7 @@ export const MessageBody = memo(function MessageBody({
   space,
   mentions = NO_MENTIONS,
   mentionsAll = false,
+  groupMentions = NO_GROUPS,
   matches = NO_MATCHES,
   className,
 }: MessageBodyProps) {
@@ -109,8 +113,8 @@ export const MessageBody = memo(function MessageBody({
   const ownMemberId = space.membership.memberId;
   const channels = useMemo(() => referencedChannels(body), [body]);
   const scope = useMemo<MentionScope>(
-    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, channels }),
-    [spaceId, slug, ownMemberId, mentions, mentionsAll, channels],
+    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, channels, groupMentions }),
+    [spaceId, slug, ownMemberId, mentions, mentionsAll, channels, groupMentions],
   );
   const plugins = useMemo(
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),

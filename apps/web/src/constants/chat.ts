@@ -105,6 +105,8 @@ export const EMOJI_COLUMNS_COARSE = 6;
 export const EMOJI_VARIANT_COLUMNS = 6;
 // A composer suggestion list shows at most this many entries; whoever needs more keeps typing.
 export const SUGGESTIONS_MAX = 8;
+// Of these, the `@` list keeps this many places for groups: otherwise the members of a large Space would always fill it.
+export const GROUP_SUGGESTIONS_MAX = 3;
 // This many targets per group are shown by the quick switcher.
 export const SWITCHER_GROUP_MAX = 6;
 

@@ -155,6 +155,12 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"pictureBytes":               pictures.MaxBytes,
 		"pictureSourceSide":          pictures.MaxSourceSide,
 		"pictureSide":                pictures.Side,
+		"groupsPerSpace":             spaces.MaxGroupsPerSpace,
+		"membersPerGroup":            spaces.MaxMembersPerGroup,
+		"groupHandleLength":          spaces.MaxGroupHandleLength,
+		"groupDescriptionLength":     spaces.MaxGroupDescriptionLength,
+		"groupMentionsPerMessage":    chat.MaxGroupMentionsPerMessage,
+		"groupMentionFreeMembers":    chat.GroupMentionFreeMembers,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

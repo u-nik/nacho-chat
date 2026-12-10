@@ -20,6 +20,7 @@ export type {
   UnreadCounts,
 } from "./conversation";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
+export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
 export type { Member, MemberStatus, PresenceStatus } from "./member";
 export type {

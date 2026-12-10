@@ -66,6 +66,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     rootId,
     following: thread.following,
     lastReadSeq: thread.lastReadSeq,
+    noticeSeq: thread.noticeSeq,
     lastSeq: thread.lastSeq,
     atBottom: scroll.atBottom && thread.atEnd,
     sending: thread.sending,

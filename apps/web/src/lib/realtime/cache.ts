@@ -4,6 +4,7 @@ import { accountQueries } from "@/lib/queries/account";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
+import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
@@ -145,8 +146,11 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
 // The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
-  // A channel's members carry names and status; whatever of them is open reloads.
+  // A channel's members carry names and status; whatever of them is open reloads. So do a group's members, and a
+  // group counts only its active ones.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  void queryClient.invalidateQueries({ queryKey: groupKeys.members(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: groupQueries.list(spaceId).queryKey, exact: true });
   spread(() => {
     void (async () => {
       // By the time the delay is over, the person may have lost the Space themselves: the event then applied to them as
@@ -183,6 +187,22 @@ function invitationsChanged(queryClient: QueryClient, spaceId: string | undefine
   const queryKey =
     spaceId === undefined ? accountQueries.invitations().queryKey : invitationQueries.list(spaceId).queryKey;
   void queryClient.invalidateQueries({ queryKey, exact: true });
+}
+
+// A group of the Space is new, changed or deleted, or someone joined or left it. Every browser of the Space hears it at
+// the same moment: what is open reloads after its own delay, the rest when it is shown next.
+function groupsChanged(queryClient: QueryClient, spaceId: string): void {
+  if (!isMemberOf(queryClient, spaceId)) {
+    return;
+  }
+  const list = { queryKey: groupQueries.list(spaceId).queryKey, exact: true };
+  const members = { queryKey: groupKeys.members(spaceId) };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  void queryClient.invalidateQueries({ ...members, refetchType: "none" });
+  spread(() => {
+    void queryClient.refetchQueries({ ...list, type: "active" });
+    void queryClient.refetchQueries({ ...members, type: "active" });
+  });
 }
 
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
@@ -273,6 +293,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "invitations.changed":
       invitationsChanged(queryClient, event.spaceId);
+      return;
+    case "groups.changed":
+      groupsChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

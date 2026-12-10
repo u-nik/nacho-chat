@@ -6,8 +6,10 @@ import {
   channelSuggestions,
   commandSuggestions,
   emojiSuggestions,
+  groupSuggestions,
   insertOf,
   memberSuggestions,
+  mentionSuggestions,
   steppedKey,
   stillMatching,
   suggestionKey,
@@ -147,4 +149,57 @@ test("of the previous matches, those whose name contains what is typed now remai
   assert.deepEqual(stillMatching(members, "SCHM"), [members[0]]);
   // Whoever keeps typing right after `@channel` does not get a name inserted that was in the list before.
   assert.deepEqual(stillMatching(members, "channel nochmal"), []);
+});
+
+test("groups: handle or name contains what was typed, a handle that starts with it first, only those one may mention", () => {
+  const groups = [
+    { id: "g1", handle: "team-design", name: "Gestaltung", memberCount: 3 },
+    { id: "g2", handle: "design", name: "Design", memberCount: 2 },
+    { id: "g3", handle: "alle", name: "Alle Designer", memberCount: 80 },
+    { id: "g4", handle: "backend", name: "Server", memberCount: 4 },
+  ];
+  const small = (group) => group.memberCount <= 50;
+  assert.deepEqual(
+    groupSuggestions(groups, "DES", small).map((entry) => entry.id),
+    ["g2", "g1"],
+  );
+  assert.deepEqual(
+    groupSuggestions(groups, "des", () => true).map((entry) => entry.id),
+    ["g2", "g3", "g1"],
+  );
+  assert.deepEqual(groupSuggestions(groups, "gestalt", small), [
+    { kind: "group", id: "g1", handle: "team-design", name: "Gestaltung", memberCount: 3 },
+  ]);
+  const [design] = groupSuggestions(groups, "design", small);
+  assert.equal(suggestionKey(design), "group:g2");
+  assert.deepEqual(insertOf(design), { text: "@design", pick: { kind: "group", id: "g2", name: "design" } });
+});
+
+test("the @ list keeps a few places for groups however many members match", () => {
+  const members = ["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => ({
+    kind: "member",
+    id,
+    name: id,
+    avatarUrl: null,
+  }));
+  const groups = ["g1", "g2", "g3", "g4"].map((id) => ({ kind: "group", id, handle: id, name: id, memberCount: 1 }));
+  const broadcast = [{ kind: "broadcast", scope: "channel" }];
+  const keys = (list) => list.map(suggestionKey);
+  assert.deepEqual(keys(mentionSuggestions(members, groups, broadcast, 8, 3)), [
+    "member:1",
+    "member:2",
+    "member:3",
+    "member:4",
+    "member:5",
+    "group:g1",
+    "group:g2",
+    "group:g3",
+  ]);
+  assert.deepEqual(keys(mentionSuggestions(members.slice(0, 2), groups.slice(0, 1), broadcast, 8, 3)), [
+    "member:1",
+    "member:2",
+    "group:g1",
+    "broadcast:channel",
+  ]);
+  assert.deepEqual(keys(mentionSuggestions(members, [], broadcast, 8, 3)).length, 8);
 });

@@ -11,13 +11,14 @@ export function isDirectSelection(selected: readonly unknown[], max: number): bo
   return selected.length >= 1 && selected.length <= max;
 }
 
-// What a selection offers: the matches without the person themselves and without those already chosen, who are at the
-// top anyway.
+// What a selection offers: the matches without the person themselves (null: with them, as for a group) and without those
+// already chosen, who are at the top anyway, nor those `excluded`.
 export function offeredMembers<T extends { id: string }>(
   found: readonly T[],
-  ownMemberId: string,
+  ownMemberId: string | null,
   selected: readonly { id: string }[],
+  excluded: readonly string[] = [],
 ): T[] {
-  const chosen = new Set(selected.map((entry) => entry.id));
-  return found.filter((member) => member.id !== ownMemberId && !chosen.has(member.id));
+  const left = new Set([...selected.map((entry) => entry.id), ...excluded]);
+  return found.filter((member) => member.id !== ownMemberId && !left.has(member.id));
 }

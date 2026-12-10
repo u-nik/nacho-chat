@@ -139,7 +139,13 @@ export const MessageRow = memo(function MessageRow({
   // A message with a file does without text.
   const body =
     message.body === "" ? null : (
-      <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
+      <MessageBody
+        body={message.body}
+        space={space}
+        mentions={message.mentions}
+        mentionsAll={message.mentionsAll}
+        groupMentions={message.groupMentions}
+      />
     );
   const removeFile = removable ? (file: FileAttachment) => handlers.removeFile(message, file) : null;
   return (

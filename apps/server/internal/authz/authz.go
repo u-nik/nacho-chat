@@ -35,6 +35,7 @@ type Settings struct {
 	MembersMayInvite         bool
 	MembersMayCreateChannels bool
 	MembersMayMentionChannel bool
+	MembersMayManageGroups   bool
 }
 
 type Action int
@@ -56,12 +57,14 @@ const (
 	// ManageChannels archives and deletes channels, makes them default or main channels and takes members
 	// out of them.
 	ManageChannels
-	// MentionChannel addresses everybody in a channel at once, with @channel or @here.
+	// MentionChannel addresses everybody in a channel at once, with @channel or @here, or through a large group.
 	MentionChannel
 	// CleanUpPrivateChannels lists the private channels the member does not belong to, without anything said
 	// in them, and deletes those without an active member. It reaches past the promise of a private channel,
 	// so it is for as few people as possible: owners only (docs/specification.md 3.5).
 	CleanUpPrivateChannels
+	// CreateGroup creates a user group.
+	CreateGroup
 )
 
 func (m Member) manages() bool {
@@ -83,6 +86,8 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return m.manages()
 	case MentionChannel:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayMentionChannel)
+	case CreateGroup:
+		return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups)
 	default:
 		return false
 	}
@@ -146,6 +151,12 @@ func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 // channel also whoever manages the space. Joining a public channel oneself needs no right.
 func (m Member) CanAddToChannel(inChannel, public bool) bool {
 	return inChannel || (public && m.manages())
+}
+
+// CanManageGroup answers whether m may change a group, delete it and add or take out its members: whoever
+// manages the space, and a member the group of their own while the space lets members manage groups.
+func (m Member) CanManageGroup(createdBy uuid.UUID, settings Settings) bool {
+	return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups && createdBy == m.ID)
 }
 
 // CanEditMessage answers whether m may change the text of a message: only its author.

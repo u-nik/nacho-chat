@@ -45,9 +45,10 @@ x-error-codes: [internal, invalid_request, not_found]
 # Limits that server and client must both know. The server enforces them (apps/server/internal/spaces).
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
-# Space's channels when creating a channel; the quota when registering a file; the member's scheduled messages when
-# scheduling one. The uploads per hour answer with `rate_limited`: there, waiting helps. `scheduleMinSeconds` and
-# `scheduleMaxDays` bound how far ahead a message is scheduled.
+# Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
+# adding one; the quota when registering a file; the member's scheduled messages when scheduling one. The uploads
+# per hour answer with `rate_limited`: there, waiting helps. `scheduleMinSeconds` and `scheduleMaxDays` bound how
+# far ahead a message is scheduled.
 # Lengths (`minLength`, `maxLength`) count characters (code points), as OpenAPI defines it, not bytes and not the
 # UTF-16 units of JavaScript; the exception is the email address, whose length counts in bytes (UTF-8).
 x-limits:
@@ -78,6 +79,14 @@ x-limits:
   pictureSourceSide: 1024
   pictureSide: 256
   searchQueryLength: 200
+  groupsPerSpace: 200
+  membersPerGroup: 1000
+  groupHandleLength: 80
+  groupDescriptionLength: 1000
+  groupMentionsPerMessage: 5
+  # A group with more active members than this is a broadcast: mentioning it in a channel needs the permission for
+  # `@channel`.
+  groupMentionFreeMembers: 50
 security:
   - session: []
 tags:
@@ -94,6 +103,7 @@ tags:
   - name: search
   - name: notifications
   - name: audit
+  - name: groups
 paths:
   /api/version:
     get:
@@ -901,6 +911,210 @@ paths:
           description: The membership has ended.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/groups:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listGroups
+      tags: [groups]
+      summary: Groups of a Space
+      description: |
+        Every member of the Space sees every group, sorted by handle. A Space has at most `groupsPerSpace`
+        groups: whoever needs all of them for the `@` list reads a few pages.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the groups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createGroup
+      tags: [groups]
+      summary: Create a group
+      description: |
+        Owners and admins create groups, members do if the Space allows it (`settings.membersMayManageGroups`);
+        they then manage the groups they created. The group starts without members. Handles are unique among
+        the groups of the Space (`group_handle_taken`) and follow the rules of a channel name. A Space has at
+        most `groupsPerSpace` groups (`limit_reached`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - group_handle_taken
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupCreate"
+      responses:
+        "201":
+          description: The created group
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/groups/{groupId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: getGroup
+      tags: [groups]
+      summary: A group
+      x-error-codes: [unauthenticated, not_found, internal]
+      responses:
+        "200":
+          description: The group
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateGroup
+      tags: [groups]
+      summary: Change a group
+      description: |
+        Changes handle, name and description, based on the version that was read (`If-Match`). Owners and
+        admins change every group; a member only one they created, and only while the Space allows it
+        (`settings.membersMayManageGroups`). Messages keep mentioning the group under its new handle.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - group_handle_taken
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupUpdate"
+      responses:
+        "200":
+          description: The changed group
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteGroup
+      tags: [groups]
+      summary: Delete a group
+      description: |
+        Whoever may change the group deletes it. Its token stays text in the messages that mentioned it; whom
+        they mentioned stays as it was.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The group is deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/groups/{groupId}/members:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listGroupMembers
+      tags: [groups]
+      summary: Members of a group
+      description: |
+        Sorted by name; every member of the Space sees them. Deactivated members stay in the group and appear
+        with their status; they count for nothing.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the members
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMemberList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/groups/{groupId}/members/{memberId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/MemberId"
+    put:
+      operationId: putGroupMember
+      tags: [groups]
+      summary: Add a member to a group
+      description: |
+        Whoever may change the group adds members. Only active members of the Space are added (`not_found`
+        otherwise). A group has at most `membersPerGroup` members (`limit_reached`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - limit_reached
+        - internal
+      responses:
+        "200":
+          description: The member already belonged to the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMember"
+        "201":
+          description: The member now belongs to the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMember"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteGroupMember
+      tags: [groups]
+      summary: Remove a member from a group
+      description: |
+        Whoever may change the group removes members. A member who does not belong to the group is
+        `not_found`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The member no longer belongs to the group.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/invitations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1416,6 +1630,39 @@ paths:
                 $ref: "#/components/schemas/ConversationMemberList"
         default:
           $ref: "#/components/responses/Error"
+    post:
+      operationId: addConversationMembers
+      tags: [conversations]
+      summary: Add the members of a group to a channel
+      description: |
+        Adds the active members of the group who do not belong to the channel yet, once: the channel keeps no
+        link to the group, and later changes to the group change nothing here. Whoever may add others to the
+        channel may do this (`putConversationMember`). An archived channel takes in nobody
+        (`conversation_archived`), a direct message keeps its participants (`forbidden`). A group that does not
+        exist is `not_found`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationMembersAddition"
+      responses:
+        "200":
+          description: How many members were added; 0 if all of them belonged to the channel already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMembersAdded"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -1578,6 +1825,11 @@ paths:
         second one. Whoever sends has read the conversation up to this message; there is no separate
         `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
         no messages (`conversation_archived`).
+
+        A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
+        on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
+        active members need the permission for `@channel` (`forbidden`); this also applies to replies and
+        edits.
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1830,7 +2082,8 @@ paths:
       summary: Set the read state in a thread
       description: |
         `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
-        whoever follows the thread has a read state; for everyone else the call changes nothing.
+        whoever follows the thread has a read state. For everyone else the call only marks read what notified
+        them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
         required: true
@@ -2763,6 +3016,13 @@ components:
       schema:
         type: string
         format: uuid
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     MessageId:
       name: messageId
       in: path
@@ -3136,7 +3396,14 @@ components:
         the one in which most of what is written there is written.
     SpaceSettings:
       type: object
-      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage, linkPreviews]
+      required:
+        - membersMayInvite
+        - membersMayCreateChannels
+        - membersMayMentionChannel
+        - membersMayManageGroups
+        - invitationLinksEnabled
+        - searchLanguage
+        - linkPreviews
       properties:
         membersMayInvite:
           type: boolean
@@ -3146,6 +3413,10 @@ components:
         membersMayMentionChannel:
           type: boolean
           description: Members without the admin role may also use `@channel` and `@here`.
+        membersMayManageGroups:
+          type: boolean
+          description: |
+            Members without the admin role may also create groups, and manage the groups they created.
         invitationLinksEnabled:
           type: boolean
           description: When switched off, invitation links can be neither created nor accepted.
@@ -3166,6 +3437,8 @@ components:
         membersMayCreateChannels:
           type: boolean
         membersMayMentionChannel:
+          type: boolean
+        membersMayManageGroups:
           type: boolean
         invitationLinksEnabled:
           type: boolean
@@ -4247,8 +4520,8 @@ components:
           type: integer
           format: int64
           description: |
-            How many of these messages mention the member, directly or with `@channel` and `@here`.
-            Own messages do not count.
+            How many of these messages mention the member, directly, through a group they belonged to when the
+            message was sent, or with `@channel` and `@here`. Own messages do not count.
         pinCount:
           type: integer
           description: |
@@ -4449,6 +4722,118 @@ components:
         nextCursor:
           type: string
           nullable: true
+    ConversationMembersAddition:
+      type: object
+      required: [groupId]
+      properties:
+        groupId:
+          type: string
+          format: uuid
+          description: The group whose active members join the channel.
+    ConversationMembersAdded:
+      type: object
+      required: [added]
+      properties:
+        added:
+          type: integer
+          description: How many members the channel took in.
+    GroupRef:
+      type: object
+      description: A group as a message shows it.
+      required: [id, handle]
+      properties:
+        id:
+          type: string
+          format: uuid
+        handle:
+          type: string
+    Group:
+      type: object
+      required: [id, etag, handle, name, description, memberCount, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        handle:
+          type: string
+          description: |
+            What a message mentions it by, with `@` in front. Rules of a channel name; unique among the groups of
+            the Space.
+        name:
+          type: string
+        description:
+          type: string
+        memberCount:
+          type: integer
+          description: Its active members; deactivated ones stay in the group and count for nothing.
+        createdBy:
+          type: string
+          format: uuid
+          description: The member who created the group; with `membersMayManageGroups`, they manage it.
+        createdAt:
+          type: string
+          format: date-time
+    GroupList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Group"
+        nextCursor:
+          type: string
+          nullable: true
+    GroupCreate:
+      type: object
+      required: [handle, name]
+      properties:
+        handle:
+          type: string
+          maxLength: 80
+        name:
+          type: string
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 1000
+    GroupUpdate:
+      type: object
+      properties:
+        handle:
+          type: string
+          maxLength: 80
+        name:
+          type: string
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 1000
+    GroupMember:
+      type: object
+      description: A member of a group, with their role in the Space.
+      required: [member, role, addedAt]
+      properties:
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        role:
+          $ref: "#/components/schemas/Role"
+        addedAt:
+          type: string
+          format: date-time
+    GroupMemberList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupMember"
+        nextCursor:
+          type: string
+          nullable: true
     ReadStateUpdate:
       type: object
       required: [lastReadSeq]
@@ -4523,6 +4908,7 @@ components:
         - body
         - mentions
         - mentionsAll
+        - groupMentions
         - reactions
         - attachments
         - threadRootId
@@ -4557,7 +4943,7 @@ components:
           type: string
           description: |
             Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
-            `<@member-ID>`, `<@channel>`, `<@here>` and `<#conversation-ID>`.
+            `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`.
         mentions:
           type: array
           description: |
@@ -4568,6 +4954,13 @@ components:
         mentionsAll:
           type: boolean
           description: The text contains `<@channel>` or `<@here>`.
+        groupMentions:
+          type: array
+          description: |
+            The groups of the Space mentioned in the text, with their current handle, at most
+            `groupMentionsPerMessage`. The token of a group that does not exist (any more) stays text.
+          items:
+            $ref: "#/components/schemas/GroupRef"
         reactions:
           type: array
           description: One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
@@ -5066,7 +5459,7 @@ components:
     Thread:
       type: object
       description: A thread as the requesting member sees it.
-      required: [root, following, lastReadSeq, unreadCount]
+      required: [root, following, lastReadSeq, unreadCount, noticeSeq]
       properties:
         root:
           $ref: "#/components/schemas/Message"
@@ -5080,6 +5473,14 @@ components:
           type: integer
           format: int64
           description: Replies after the read state; 0 if the member does not follow the thread.
+        noticeSeq:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            For a member who does not follow the thread: the latest reply that notified them through a group
+            and that they have not read yet, `null` if there is none. Reporting a read state up to it
+            (`putThreadReadState`) marks it read; the member still does not follow.
     SearchResult:
       type: object
       description: A hit of the search.
@@ -5414,18 +5815,19 @@ components:
       type: object
       description: |
         Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-        members, their roles, their status or their display names in the Space (`members.changed`). The
-        client reloads what it shows of it; with `members.changed` also the list of its conversations,
-        because with a member of the Space, members of its channels come and go as well, and direct messages
-        show the names and status of their participants. Goes to all members of the Space. Restoring a
-        deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every active member
-        hears `memberships.changed` instead. A new display name also comes as `member.updated`; from the next
-        release on, only that way.
+        members, their roles, their status or their display names in the Space (`members.changed`), or its
+        groups or who belongs to them (`groups.changed`, also when a member leaves the Space and thereby its
+        groups). The client reloads what it shows of it; with `members.changed` also the list of its
+        conversations, because with a member of the Space, members of its channels come and go as well, and
+        direct messages show the names and status of their participants. Goes to all members of the Space.
+        Restoring a deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every
+        active member hears `memberships.changed` instead. A new display name also comes as `member.updated`;
+        from the next release on, only that way.
       required: [type, spaceId]
       properties:
         type:
           type: string
-          enum: [space.changed, members.changed]
+          enum: [space.changed, members.changed, groups.changed]
         spaceId:
           type: string
           format: uuid

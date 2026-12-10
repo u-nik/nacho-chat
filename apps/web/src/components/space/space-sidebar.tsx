@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
+import { MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
@@ -67,6 +67,12 @@ export function SpaceSidebar({ space }: { space: Space }) {
               <Link to="/s/$slug/members" params={params} className={SIDEBAR_LINK} data-testid="nav-members">
                 <Users aria-hidden="true" />
                 {messages.space.nav.members}
+              </Link>
+            </li>
+            <li>
+              <Link to="/s/$slug/groups" params={params} className={SIDEBAR_LINK} data-testid="nav-groups">
+                <UsersRound aria-hidden="true" />
+                {messages.space.nav.groups}
               </Link>
             </li>
             {canInvite(role, space.settings) && (

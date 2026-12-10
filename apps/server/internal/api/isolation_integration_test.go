@@ -37,6 +37,8 @@ type world struct {
 	// picture is an image the space takes as its icon. The space has one, and so has the member, as the
 	// avatar of their account and as their own picture in the space.
 	picture []byte
+	// group has the member in it.
+	group openapi.Group
 }
 
 func (a *app) world(t *testing.T) world {
@@ -56,10 +58,12 @@ func (a *app) world(t *testing.T) world {
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
 	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, member.Id)+"/avatar", picture), http.StatusOK)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
+	group := a.group(t, ada, acme, "crew", nil)
+	a.addToGroup(t, ada, acme, group.Id, member.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
-		picture: picture,
+		picture: picture, group: group,
 	}
 }
 
@@ -86,6 +90,8 @@ func (w world) bodies() map[string]struct {
 		"createInvitation":   {body: object{"kind": "link"}},
 		"putSpaceIcon":       {picture: w.picture},
 		"putMemberAvatar":    {picture: w.picture},
+		"createGroup":        {body: object{"handle": "planted", "name": "Planted"}},
+		"updateGroup":        {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
 		"createChannel":          {body: object{"name": "planted"}},
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
@@ -101,6 +107,7 @@ func (w world) bodies() map[string]struct {
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
+		"addConversationMembers": {body: object{"groupId": w.group.Id}},
 	}
 }
 
@@ -118,6 +125,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
 		"{scheduledMessageId}", w.scheduled.String(),
+		"{groupId}", w.group.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
 		"{position}", "0",
 	).Replace(pattern)
@@ -182,6 +190,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'link preview ' || t::text from link_previews t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
+			union all select 'group ' || t::text from user_groups t
+			union all select 'group member ' || t::text from user_group_members t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars

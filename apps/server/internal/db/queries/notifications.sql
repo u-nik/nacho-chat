@@ -44,27 +44,41 @@ order by cm.member_id
 limit @max_rows;
 
 -- name: ListThreadNotificationCandidates :many
--- Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
--- has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
--- through. last_read_seq is the read state of the member in the thread.
-select ts.member_id, a.id as account_id, a.notify_push, a.notify_email, ts.last_read_seq,
+-- Whom a reply concerns, except whoever wrote it: who follows the thread, and whom the reply mentions, as long as
+-- they still belong to its conversation and have not muted it. Whoever a reply names already follows the thread
+-- (3.8); whom it mentions through a group does not (follows is false), and the notification counts as unread
+-- until they read the thread (3.14). named_only only lets those through whom it mentions. last_read_seq is the
+-- read state of the member in the thread, 0 for whoever does not follow it.
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+       coalesce((select ts.last_read_seq from thread_subscriptions ts
+                 where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id),
+                0)::bigint as last_read_seq,
        exists (select 1 from mentions x
-               where x.space_id = ts.space_id and x.message_id = @message_id and x.member_id = ts.member_id) as named,
+               where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
+       exists (select 1 from thread_subscriptions ts
+               where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id) as follows,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
-from thread_subscriptions ts
+from (select ts.member_id
+      from thread_subscriptions ts
+      where ts.space_id = @space_id
+        and ts.root_id = @root_id
+      union
+      select x.member_id
+      from mentions x
+      where x.space_id = @space_id
+        and x.message_id = @message_id
+        and x.member_id is not null) concerned
 join conversation_members cm
-  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
-join memberships ms on ms.space_id = ts.space_id and ms.id = ts.member_id and ms.status = 'active'
+  on cm.space_id = @space_id and cm.conversation_id = @conversation_id and cm.member_id = concerned.member_id
+join memberships ms on ms.space_id = cm.space_id and ms.id = cm.member_id and ms.status = 'active'
 join accounts a on a.id = ms.account_id
-where ts.space_id = @space_id
-  and ts.root_id = @root_id
-  and ts.member_id <> @author_id
-  and ts.member_id > @after_id
+where cm.member_id <> @author_id
+  and cm.member_id > @after_id
   and cm.notification_level is distinct from 'muted'
   and (not @named_only::boolean
-       or ts.member_id in (select x.member_id from mentions x
+       or cm.member_id in (select x.member_id from mentions x
                            where x.space_id = @space_id and x.message_id = @message_id))
-order by ts.member_id
+order by cm.member_id
 limit @max_rows;
 
 -- name: HoldConversation :one
@@ -90,7 +104,8 @@ where space_id = @space_id
 for key share;
 
 -- name: AddNotifications :many
--- One row per member for the message, all for the same reason; whoever already has one is skipped by the
+-- One row per member for the message, all for the same reason; not_following marks a reply's notification for
+-- members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
 -- query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 -- conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 -- for each other.
@@ -99,8 +114,10 @@ for key share;
 -- for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 -- waits and then sees that the member is no longer active; if the query comes first, the removal waits and
 -- also deletes what the query created.
-insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending)
-select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending
+insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
+                           not_following)
+select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending,
+       @not_following
 from conversation_members cm
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
@@ -115,6 +132,26 @@ where cm.space_id = @space_id
 order by cm.member_id
 on conflict do nothing
 returning member_id;
+
+-- name: GetThreadNotice :one
+-- The latest reply of the thread that notified the member, who does not follow it, through a group and that they
+-- have not read: 0 if there is none (replies count from 1).
+select coalesce(max(seq), 0)::bigint as notice_seq
+from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and thread_root_id = @root_id
+  and not_following;
+
+-- name: DeleteThreadNotices :execrows
+-- The member has read the thread up to seq without following it: what notified them there through a group is
+-- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
+delete from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and thread_root_id = @root_id
+  and not_following
+  and seq <= @seq;
 
 -- name: DeleteNotificationsOfMessage :exec
 delete from notifications
@@ -234,7 +271,8 @@ where n.space_id = @space_id
   and n.mail_claim = @job_id
   and cm.notification_level is distinct from 'muted'
   and case when n.thread_root_id is null then n.seq > cm.last_read_seq
-           else ts.root_id is not null and n.seq > ts.last_read_seq end
+           when ts.root_id is not null then n.seq > ts.last_read_seq
+           else n.not_following end
 group by n.conversation_id, c.kind, c.name, n.kind
 order by min(n.created_at), n.conversation_id, n.kind
 limit @max_rows;

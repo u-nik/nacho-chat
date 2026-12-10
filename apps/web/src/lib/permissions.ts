@@ -1,3 +1,4 @@
+import { LIMITS } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
 
@@ -159,4 +160,38 @@ export function canDescribeChannel(role: Role, inChannel: boolean): boolean {
 // does not open a private channel.
 export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean): boolean {
   return inChannel || (isPublic && canManageChannels(role));
+}
+
+// Groups (3.21): owners and admins create and manage every group; members create groups, and manage the ones they
+// created, only while the Space allows it.
+export function canCreateGroup(role: Role, settings: { membersMayManageGroups: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageGroups);
+}
+
+export interface GroupActor {
+  memberId: string;
+  role: Role;
+}
+
+export function canManageGroup(
+  actor: GroupActor,
+  settings: { membersMayManageGroups: boolean },
+  createdBy: string,
+): boolean {
+  return (
+    actor.role === "owner" ||
+    actor.role === "admin" ||
+    (actor.role === "member" && settings.membersMayManageGroups && createdBy === actor.memberId)
+  );
+}
+
+// Mentioning a group: in a channel, one with more active members than `groupMentionFreeMembers` is a broadcast and needs
+// the right for `@channel`; below that and in a direct message, anybody may.
+export function canMentionGroup(
+  role: Role,
+  settings: { membersMayMentionChannel: boolean },
+  kind: components["schemas"]["ConversationKind"],
+  memberCount: number,
+): boolean {
+  return memberCount <= LIMITS.groupMentionFreeMembers || canMentionChannel(role, settings, kind);
 }

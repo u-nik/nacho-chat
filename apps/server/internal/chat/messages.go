@@ -29,7 +29,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		return views, nil
 	}
 	named := make([]mentioned, len(messages))
-	var memberIDs, messageIDs []uuid.UUID
+	var memberIDs, messageIDs, groupIDs []uuid.UUID
 	need := func(id uuid.UUID) {
 		if !slices.Contains(memberIDs, id) {
 			memberIDs = append(memberIDs, id)
@@ -44,6 +44,11 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		}
 		for _, id := range message.ReplyAuthors {
 			need(id)
+		}
+		for _, id := range named[i].groups {
+			if !slices.Contains(groupIDs, id) {
+				groupIDs = append(groupIDs, id)
+			}
 		}
 	}
 	pinRows, err := scope.Queries.ListPinsOfMessages(ctx, dbgen.ListPinsOfMessagesParams{SpaceID: scope.Space.ID, MessageIds: messageIDs})
@@ -62,6 +67,16 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Name, row.Status, row.AvatarID)
+	}
+	groups := map[uuid.UUID]openapi.GroupRef{}
+	if len(groupIDs) > 0 {
+		refs, err := scope.Queries.ListGroupRefs(ctx, dbgen.ListGroupRefsParams{SpaceID: scope.Space.ID, Ids: groupIDs})
+		if err != nil {
+			return nil, fmt.Errorf("load groups of messages: %w", err)
+		}
+		for _, ref := range refs {
+			groups[ref.ID] = openapi.GroupRef{Id: ref.ID, Handle: ref.Handle}
+		}
 	}
 	attachments, err := attachmentsOf(ctx, scope, messageIDs)
 	if err != nil {
@@ -94,6 +109,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 			Body:           message.Body,
 			Mentions:       []openapi.MemberRef{},
 			MentionsAll:    named[i].everyone,
+			GroupMentions:  []openapi.GroupRef{},
 			Reactions:      []openapi.Reaction{},
 			Attachments:    []openapi.File{},
 			ThreadRootId:   message.ThreadRootID,
@@ -107,6 +123,12 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 			// An id nobody in the space answers to stays text.
 			if member, ok := members[id]; ok {
 				view.Mentions = append(view.Mentions, member)
+			}
+		}
+		for _, id := range named[i].groups {
+			// So does the id of a group that does not exist (any more).
+			if group, ok := groups[id]; ok {
+				view.GroupMentions = append(view.GroupMentions, group)
 			}
 		}
 		if own := reactions[message.ID]; own != nil {
@@ -292,25 +314,62 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, convers
 	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body)})
 }
 
-// mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name, and
-// everybody at once only for those the space lets. In a direct message everybody is a handful of people,
-// and anybody may address them.
-func mayMention(scope *tenant.Scope, conversation dbgen.Conversation, named mentioned) error {
-	if len(named.members) > MaxMentionsPerMessage {
+// mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
+// MaxGroupMentionsPerMessage groups, and everybody at once, or a group so large that it is a broadcast, only
+// for those the space lets. In a direct message everybody is a handful of people, and anybody may address
+// them.
+func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned) error {
+	if len(named.members) > MaxMentionsPerMessage || len(named.groups) > MaxGroupMentionsPerMessage {
 		return invalidField("body", apierror.FieldInvalid)
 	}
-	if named.everyone && isChannel(conversation) && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+	if !isChannel(conversation) || scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		return nil
+	}
+	if named.everyone {
 		return apierror.Forbidden()
+	}
+	if len(named.groups) == 0 {
+		return nil
+	}
+	groups, err := scope.Queries.ListMentionedGroups(ctx, dbgen.ListMentionedGroupsParams{SpaceID: scope.Space.ID, Ids: named.groups})
+	if err != nil {
+		return fmt.Errorf("load mentioned groups: %w", err)
+	}
+	for _, group := range groups {
+		if group.MemberCount > GroupMentionFreeMembers {
+			return apierror.Forbidden()
+		}
 	}
 	return nil
 }
 
-// recordMentions stores whom a message mentions, in place of what was stored for it before.
-func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Message, named mentioned, replace bool) error {
-	if replace {
-		err := scope.Queries.DeleteMentionsOfMessage(ctx, dbgen.DeleteMentionsOfMessageParams{SpaceID: message.SpaceID, MessageID: message.ID})
+// recordMentions stores whom a message mentions. before is what its text mentioned until now, nil for a
+// new message. A group the text mentions anew stands for its members who belong to the conversation now;
+// one it mentioned before keeps the members it had then (docs/specification.md 3.21).
+func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Message, named mentioned, before *mentioned) error {
+	fresh := named.groups
+	if before != nil {
+		kept := slices.DeleteFunc(slices.Clone(named.groups), func(id uuid.UUID) bool { return !slices.Contains(before.groups, id) })
+		fresh = slices.DeleteFunc(slices.Clone(named.groups), func(id uuid.UUID) bool { return slices.Contains(before.groups, id) })
+		err := scope.Queries.DeleteMentionsOfMessageExceptGroups(ctx, dbgen.DeleteMentionsOfMessageExceptGroupsParams{
+			SpaceID: message.SpaceID, MessageID: message.ID, KeptGroupIds: kept,
+		})
 		if err != nil {
 			return fmt.Errorf("clear mentions: %w", err)
+		}
+	}
+	if len(fresh) > 0 {
+		err := scope.Queries.AddGroupMentions(ctx, dbgen.AddGroupMentionsParams{
+			SpaceID:        message.SpaceID,
+			MessageID:      message.ID,
+			ConversationID: message.ConversationID,
+			ThreadRootID:   message.ThreadRootID,
+			Seq:            message.Seq,
+			AuthorID:       message.AuthorID,
+			GroupIds:       fresh,
+		})
+		if err != nil {
+			return fmt.Errorf("store mentions of groups: %w", err)
 		}
 	}
 	if len(named.members) > 0 {
@@ -436,7 +495,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return openapi.Message{}, false, fmt.Errorf("look up message of client: %w", err)
 	}
-	if err := mayMention(scope, conversation, post.named); err != nil {
+	if err := mayMention(ctx, scope, conversation, post.named); err != nil {
 		// Too many members by name is a matter of the text; forbidden is everybody at once.
 		var refused *apierror.Error
 		if errors.As(err, &refused) && refused.Code == apierror.CodeForbidden {
@@ -471,7 +530,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
 	}
-	if err := recordMentions(ctx, scope, message, post.named, false); err != nil {
+	if err := recordMentions(ctx, scope, message, post.named, nil); err != nil {
 		return openapi.Message{}, false, err
 	}
 	if err := attach(ctx, scope, message, post.Attachments, post.scheduled); err != nil {
@@ -599,14 +658,14 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 		changed := message.Body != text
 		before := mentionsIn(message.Body)
 		if changed {
-			if err := mayMention(scope, conversation, named); err != nil {
+			if err := mayMention(ctx, scope, conversation, named); err != nil {
 				return err
 			}
 			message, err = scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: spaceID, ID: messageID, Body: text})
 			if err != nil {
 				return fmt.Errorf("update message: %w", err)
 			}
-			if err := recordMentions(ctx, scope, message, named, true); err != nil {
+			if err := recordMentions(ctx, scope, message, named, &before); err != nil {
 				return err
 			}
 			if err := index(ctx, scope, message.ID); err != nil {
@@ -687,7 +746,7 @@ func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, convers
 			return fmt.Errorf("delete message: %w", err)
 		}
 		// With the text goes what hung on it: nobody is mentioned by a message that says nothing.
-		if err := recordMentions(ctx, scope, deleted, mentioned{}, true); err != nil {
+		if err := recordMentions(ctx, scope, deleted, mentioned{}, &mentioned{}); err != nil {
 			return err
 		}
 		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {

@@ -29,7 +29,9 @@ function isPick(value: unknown): value is MentionPick {
     return false;
   }
   const { kind, id, name } = value as Record<string, unknown>;
-  return (kind === "member" || kind === "channel") && typeof id === "string" && typeof name === "string";
+  return (
+    (kind === "member" || kind === "channel" || kind === "group") && typeof id === "string" && typeof name === "string"
+  );
 }
 
 // A range that still stands where it says in the text.

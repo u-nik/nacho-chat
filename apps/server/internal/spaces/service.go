@@ -78,6 +78,12 @@ func membersChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
 	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: spaceID})
 }
 
+// groupsChanged tells the members of a space that a group came, changed or went, or that somebody joined or
+// left one. Mentions and the pickers of channels read the groups; every browser of the space reloads them.
+func groupsChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.GroupsChanged, SpaceId: spaceID})
+}
+
 // membershipsChanged tells an account that it is in other spaces than before, or in another role. A
 // member whose account is gone has nobody to tell.
 func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
@@ -186,6 +192,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayInvite:         space.MembersMayInvite,
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
+			MembersMayManageGroups:   space.MembersMayManageGroups,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
 			LinkPreviews:             space.LinkPreviews,

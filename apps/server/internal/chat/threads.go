@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -141,14 +142,42 @@ func (s *Service) threadMoved(ctx context.Context, scope *tenant.Scope, root dbg
 
 // threadView shows a thread to the acting member: readSeq is their read state in it, nil if they do not
 // follow it.
-func threadView(root openapi.Message, lastReplySeq int64, readSeq *int64) openapi.Thread {
+// noticeSeq is, for a member who does not follow the thread, the latest reply that notified them through a
+// group and that they have not read; nil if there is none.
+func threadView(root openapi.Message, lastReplySeq int64, readSeq, noticeSeq *int64) openapi.Thread {
 	view := openapi.Thread{Root: root}
 	if readSeq != nil {
 		view.Following = true
 		view.LastReadSeq = *readSeq
 		view.UnreadCount = unread(lastReplySeq, *readSeq)
+		return view
 	}
+	view.NoticeSeq = noticeSeq
 	return view
+}
+
+// notice returns what threadView calls noticeSeq for the acting member: only who does not follow a thread
+// has notices there (docs/specification.md 3.14).
+func notice(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID) (*int64, error) {
+	seq, err := scope.Queries.GetThreadNotice(ctx, dbgen.GetThreadNoticeParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID, RootID: &rootID})
+	if err != nil {
+		return nil, fmt.Errorf("load notices of thread: %w", err)
+	}
+	if seq == 0 {
+		return nil, nil
+	}
+	return &seq, nil
+}
+
+// readNotices marks read what notified the acting member in a thread they do not follow, up to seq.
+func readNotices(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID, seq int64) (bool, error) {
+	removed, err := scope.Queries.DeleteThreadNotices(ctx, dbgen.DeleteThreadNoticesParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, RootID: &rootID, Seq: seq,
+	})
+	if err != nil {
+		return false, fmt.Errorf("mark notices of thread read: %w", err)
+	}
+	return removed > 0, nil
 }
 
 // subscription returns the read state of the acting member in a thread, nil if they do not follow it.
@@ -195,11 +224,17 @@ func (s *Service) inThread(ctx context.Context, accountID, spaceID, conversation
 			}
 			threadsChanged(scope, scope.Member.ID, conversationID, root.ID)
 		}
+		var noticeSeq *int64
+		if readSeq == nil {
+			if noticeSeq, err = notice(ctx, scope, root.ID); err != nil {
+				return err
+			}
+		}
 		shown, err := s.show(ctx, scope, root)
 		if err != nil {
 			return err
 		}
-		result = threadView(shown, root.LastReplySeq, readSeq)
+		result = threadView(shown, root.LastReplySeq, readSeq, noticeSeq)
 		return nil
 	})
 	return result, err
@@ -229,12 +264,17 @@ func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversa
 	})
 }
 
-// UnfollowThread ends following a thread. Writing in it or being mentioned there starts it again.
+// UnfollowThread ends following a thread. Writing in it or being mentioned there starts it again. What
+// notified the member there before they followed, through a group, is read as well: otherwise it would come
+// back as unread without the read state of following.
 func (s *Service) UnfollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) error {
 	_, err := s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.UnfollowThread(ctx, dbgen.UnfollowThreadParams{SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID})
 		if err != nil {
 			return false, fmt.Errorf("unfollow thread: %w", err)
+		}
+		if _, err := readNotices(ctx, scope, root.ID, math.MaxInt64); err != nil {
+			return false, err
 		}
 		return rows > 0, nil
 	})
@@ -242,7 +282,7 @@ func (s *Service) UnfollowThread(ctx context.Context, accountID, spaceID, conver
 }
 
 // SetThreadReadState says up to which answer the acting member has read a thread. Only who follows a
-// thread has a read state in it; for everybody else nothing changes.
+// thread has a read state in it; for everybody else it marks read what notified them there through a group.
 func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.ReadStateUpdate) (openapi.Thread, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.Thread{}, invalidField("lastReadSeq", apierror.FieldInvalid)
@@ -251,7 +291,10 @@ func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, co
 		if body.LastReadSeq > root.LastReplySeq {
 			return false, invalidField("lastReadSeq", apierror.FieldInvalid)
 		}
-		if readSeq == nil || *readSeq == body.LastReadSeq {
+		if readSeq == nil {
+			return readNotices(ctx, scope, root.ID, body.LastReadSeq)
+		}
+		if *readSeq == body.LastReadSeq {
 			return false, nil
 		}
 		_, err := scope.Queries.SetThreadReadSeq(ctx, dbgen.SetThreadReadSeqParams{
@@ -342,7 +385,7 @@ func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID,
 			return err
 		}
 		for i, row := range rows {
-			list.Items = append(list.Items, threadView(shown[i], row.Message.LastReplySeq, &row.LastReadSeq))
+			list.Items = append(list.Items, threadView(shown[i], row.Message.LastReplySeq, &row.LastReadSeq, nil))
 		}
 		if more {
 			last := rows[len(rows)-1]

@@ -3,10 +3,11 @@ import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 type CodeOf = (text: string) => readonly CodeRange[];
 
 // Mentions and references to channels are IDs in the text of a message (specification 3.9): `<@memberId>`,
-// `<@channel>`, `<@here>`, `<#conversationId>`. Names are displayed and typed; this file translates in both directions.
+// `<@channel>`, `<@here>`, `<@&groupId>` (3.21), `<#conversationId>`. Names are displayed and typed (a group by its
+// handle); this file translates in both directions.
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const TOKEN = new RegExp(`<@(${ID}|channel|here)>|<#(${ID})>`, "g");
+const TOKEN = new RegExp(`<@(${ID}|channel|here)>|<@&(${ID})>|<#(${ID})>`, "g");
 const WORD = /[\p{L}\p{N}_]/u;
 
 export type MentionPart =
@@ -14,6 +15,7 @@ export type MentionPart =
   | { kind: "member"; id: string }
   // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "all"; scope: "channel" | "here" }
+  | { kind: "group"; id: string }
   | { kind: "conversation"; id: string };
 
 // Splits a text into what stays text and the IDs in it.
@@ -24,9 +26,11 @@ export function splitMentions(text: string): MentionPart[] {
     if (match.index > end) {
       parts.push({ kind: "text", text: text.slice(end, match.index) });
     }
-    const [token, member, conversation] = match;
+    const [token, member, group, conversation] = match;
     if (conversation !== undefined) {
       parts.push({ kind: "conversation", id: conversation });
+    } else if (group !== undefined) {
+      parts.push({ kind: "group", id: group });
     } else if (member === "channel" || member === "here") {
       parts.push({ kind: "all", scope: member });
     } else if (member !== undefined) {
@@ -70,20 +74,35 @@ export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): stri
       return `<@${part.id}>`;
     case "all":
       return `<@${part.scope}>`;
+    case "group":
+      return `<@&${part.id}>`;
     case "conversation":
       return `<#${part.id}>`;
   }
 }
 
-// What the person inserted into the composer from a suggestion list: behind the name in the text is this ID.
+// What the person inserted into the composer from a suggestion list: behind the name in the text is this ID. For a
+// group, `name` is its handle.
 export interface MentionPick {
-  kind: "member" | "channel";
+  kind: "member" | "channel" | "group";
   id: string;
   name: string;
 }
 
 function sign(pick: Pick<MentionPick, "kind">): string {
-  return pick.kind === "member" ? "@" : "#";
+  return pick.kind === "channel" ? "#" : "@";
+}
+
+// The ID that stands in the stored text for what was picked.
+function pickToken(pick: MentionPick): string {
+  switch (pick.kind) {
+    case "member":
+      return `<@${pick.id}>`;
+    case "group":
+      return `<@&${pick.id}>`;
+    case "channel":
+      return `<#${pick.id}>`;
+  }
 }
 
 // The text that a selection inserts into the composer.
@@ -294,7 +313,7 @@ export function encodeMentions(text: string, ranges: readonly MentionRange[], br
   const tokenAt = (index: number): { token: string; length: number } | null => {
     const range = at.get(index);
     if (range !== undefined && standsAt(text, index, pickText(range))) {
-      return { token: range.kind === "member" ? `<@${range.id}>` : `<#${range.id}>`, length: pickText(range).length };
+      return { token: pickToken(range), length: pickText(range).length };
     }
     const scope = broadcast ? BROADCAST.find((word) => standsAt(text, index, `@${word}`)) : undefined;
     return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
@@ -338,6 +357,19 @@ export function mentionedMembers(body: string, ranges: readonly MentionRange[]):
   return named;
 }
 
+// The groups a stored text mentions, with the handles the field showed for them, as mentionedMembers does for members.
+export function mentionedGroups(body: string, ranges: readonly MentionRange[]): { id: string; handle: string }[] {
+  const named: { id: string; handle: string }[] = [];
+  for (const part of splitMentions(body)) {
+    const range =
+      part.kind === "group" ? ranges.find((entry) => entry.kind === "group" && entry.id === part.id) : undefined;
+    if (range !== undefined && !named.some((entry) => entry.id === range.id)) {
+      named.push({ id: range.id, handle: range.name });
+    }
+  }
+  return named;
+}
+
 export interface DecodedText {
   text: string;
   // Every name in the text that stands for an ID, in order: the same name twice is two ranges, even for two people.
@@ -346,12 +378,13 @@ export interface DecodedText {
 
 // Turns a stored text into the one in the composer. An ID whose name is not known stays as it is and goes out again
 // like that; likewise one in code. `codeOf` says where code is; for a summary that sends nothing back, what is known
-// without waiting is enough (knownCodeRanges).
+// without waiting is enough (knownCodeRanges). `groups` are the groups the message mentions, with their handle.
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
   channelName: (id: string) => string | null,
   codeOf: CodeOf = codeRanges,
+  groups: readonly { id: string; handle: string }[] = [],
 ): DecodedText {
   // Without an ID, the text stays as it is, and nobody needs to parse it.
   if (!body.includes("<@") && !body.includes("<#")) {
@@ -376,6 +409,15 @@ export function decodeMentions(
         case "all":
           text += `@${part.scope}`;
           break;
+        case "group": {
+          const group = groups.find((entry) => entry.id === part.id);
+          if (group === undefined) {
+            text += `<@&${part.id}>`;
+          } else {
+            name({ kind: "group", id: group.id, name: group.handle });
+          }
+          break;
+        }
         case "member": {
           const member = members.find((entry) => entry.id === part.id);
           if (member === undefined || member.name === "") {
