@@ -28,6 +28,7 @@ import {
   unreadTotal,
   waitingAcross,
   waitingIn,
+  withBot,
   withConversation,
   withMessageSeq,
   withNotificationLevel,
@@ -99,6 +100,19 @@ test("a two-person direct message shows the status of the active counterpart, ot
   assert.equal(directPeer(direct("d3", [ADA, CY]), ADA.id), undefined, "whoever is deactivated has no status");
   assert.equal(directPeer(direct("d4", [ADA, BEN, CY]), ADA.id), undefined, "a group does not have a single status");
   assert.equal(directPeer(channel("c1", "allgemein"), ADA.id), undefined);
+});
+
+test("a direct message with a bot carries the mark, also once the bot is removed", () => {
+  const bot = { ...BEN, id: "m-bot", name: "Deploy", kind: "bot" };
+  assert.equal(withBot(direct("d1", [ADA, bot]), ADA.id), true);
+  assert.equal(
+    withBot(direct("d2", [ADA, { ...bot, status: "removed" }]), ADA.id),
+    true,
+    "without presence, still a bot",
+  );
+  assert.equal(withBot(direct("d3", [ADA, BEN]), ADA.id), false);
+  assert.equal(withBot(direct("d4", [ADA, bot, BEN]), ADA.id), false, "a group is no conversation with a bot");
+  assert.equal(withBot(channel("c1", "allgemein"), ADA.id), false);
 });
 
 test("a keyboard shortcut switches to the next or previous conversation and wraps around at the end", () => {

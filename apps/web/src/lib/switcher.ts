@@ -1,5 +1,5 @@
 import type { components } from "./api/schema";
-import { directPeer, isMuted, reportedCount } from "./conversations.ts";
+import { isMuted, reportedCount, withBot } from "./conversations.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
@@ -81,7 +81,7 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
     conversationKind: conversation.kind,
     unread: reportedCount(conversation),
     mentionsOnly: isMuted(conversation),
-    bot: sources.ownMemberId !== null && directPeer(conversation, sources.ownMemberId)?.kind === "bot",
+    bot: sources.ownMemberId !== null && withBot(conversation, sources.ownMemberId),
   }));
   const conversations = ranked(own, wanted, locale);
   if (wanted === "") {
