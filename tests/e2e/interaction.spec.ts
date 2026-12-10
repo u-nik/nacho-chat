@@ -1399,9 +1399,13 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   bensPage.on("request", noteLookup);
   await changeChannel(page, third, { private: true });
   await expect(turned).toHaveAttribute("data-hidden", "true");
-  // A reference that Markdown decodes first is not looked up; it shows from Ben's own list.
-  await postMessages(page, main, [`Siehe &lt;#${main.id}&gt;`]);
-  await expect(bodyAt(bensPage, 5).getByTestId("mention")).toHaveText(`#${main.name}`);
+  // A reference that Markdown decodes first is not looked up: it shows from Ben's own list or stays unknown.
+  await postMessages(page, main, [`Siehe &lt;#${main.id}&gt; und &lt;#${target.id}&gt;`]);
+  const decoded = bodyAt(bensPage, 5).getByTestId("mention");
+  await expect(decoded).toHaveCount(2);
+  await expect(decoded.first()).toHaveText(`#${main.name}`);
+  await expect(decoded.last()).toHaveAttribute("data-known", "false");
+  await expect(decoded.last()).not.toHaveAttribute("data-hidden", "true");
   bensPage.off("request", noteLookup);
   expect(lookups).toEqual([[third.id]]);
 

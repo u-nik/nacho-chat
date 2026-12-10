@@ -417,6 +417,9 @@ func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
 	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"text: invalid"}) {
 		t.Errorf("/who with text only as typed: status %d, body %q", got.status, got.body)
 	}
+	if got := a.run(t, ada, acme, general.Id, "/who is here", typed("/who")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"text: invalid"}) {
+		t.Errorf("/who with text only in the text: status %d, body %q", got.status, got.body)
+	}
 
 	// What the input as typed brings is checked like the text, and names the same command.
 	for plain, want := range map[string]string{

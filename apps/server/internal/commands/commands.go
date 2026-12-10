@@ -211,9 +211,10 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	}
 	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed. A command that
 	// reads ids leaves plainText aside, also its length: a name can be longer than the id in its place.
+	read := args
 	if known.args != mentionArgs && body.PlainText != nil {
 		var typedName string
-		if typedName, args, err = parse("plainText", *body.PlainText); err != nil {
+		if typedName, read, err = parse("plainText", *body.PlainText); err != nil {
 			return openapi.CommandResult{}, err
 		}
 		// Both texts are the same input: one that names another command is no such pair.
@@ -221,10 +222,11 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 			return openapi.CommandResult{}, invalidField("plainText", apierror.FieldInvalid)
 		}
 	}
-	// Wrong arguments are a mistake in the text of the command, whichever of the two brought them.
-	if known.args == noArgs && args != "" {
+	// Wrong arguments are a mistake in the text of the command, whichever of the two brings them.
+	if known.args == noArgs && (args != "" || read != "") {
 		return openapi.CommandResult{}, invalidText(apierror.FieldInvalid)
 	}
+	args = read
 	space, err := s.spaces.Get(ctx, actor, spaceID)
 	if err != nil {
 		return openapi.CommandResult{}, err
