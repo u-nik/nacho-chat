@@ -541,6 +541,10 @@ func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
 		got.ConversationId != general.Id || got.MessageId != named.Id || got.CreatedAt.IsZero() {
 		t.Errorf("notification = %+v", got)
 	}
+	// Marking it as read sets the read state of the conversation up to the message. Ada has no picture yet.
+	if got.Seq != named.Seq || got.ThreadRootId != nil || got.AvatarUrl != nil {
+		t.Errorf("seq %d (want %d), thread %v, picture %v", got.Seq, named.Seq, got.ThreadRootId, got.AvatarUrl)
+	}
 
 	// A long text is cut, an action reads as a sentence, files stand in for a text there is not.
 	long := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" "+strings.Repeat("ä", 300))
@@ -566,6 +570,17 @@ func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
 	}
 	if got := shown(bob, answer.Id); got.Title != "Ada in a thread in #"+general.Name+" (Acme)" || got.Body != "an answer" || got.Kind != openapi.NotificationKindThread {
 		t.Errorf("an answer: %+v", got)
+	}
+	// For a reply, the read state of its thread applies, counted there.
+	if got := shown(bob, answer.Id); got.Seq != answer.Seq || got.ThreadRootId == nil || *got.ThreadRootId != root.Id {
+		t.Errorf("an answer has seq %d (want %d) in the thread %v (want %s)", got.Seq, answer.Seq, got.ThreadRootId, root.Id)
+	}
+	// The notification shows the picture of whoever wrote, as next to the message.
+	into[openapi.Account](t, a.setPicture(t, ada, "/api/v1/account/avatar", pngOf(t, 64, 64)), http.StatusOK)
+	pictured := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" with a picture")
+	a.told(t)
+	if got := shown(bob, pictured.Id).AvatarUrl; got == nil || pictured.Author.AvatarUrl == nil || *got != *pictured.Author.AvatarUrl {
+		t.Errorf("the picture of the notification is %v, next to the message %v", got, pictured.Author.AvatarUrl)
 	}
 
 	// The language is the one the account chose, otherwise the one of the browser.

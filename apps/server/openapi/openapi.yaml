@@ -2250,9 +2250,10 @@ paths:
       tags: [notifications]
       summary: What the notification about a message shows
       description: |
-        Title and text in the language of the account, plus the address of the message. Only for the member
-        who was notified about the message; for every other member, for a deleted message and for a
-        conversation the member no longer belongs to, it is `not_found`.
+        Title and text in the language of the account, the picture of whoever wrote, the address of the
+        message and what marking it as read needs. The service worker asks here before it shows a
+        notification. Only for the member who was notified about the message; for every other member, for a
+        deleted message and for a conversation the member no longer belongs to, it is `not_found`.
       x-error-codes: [unauthenticated, not_found, rate_limited, internal]
       responses:
         "200":
@@ -2473,6 +2474,12 @@ components:
           description: |
             One email per Space about what is still unread after 15 minutes, if the account was not at any
             browser during that time.
+        sound:
+          type: boolean
+          description: |
+            Not a channel of its own: an open page plays a sound when the service worker shows a notification
+            that page asked for. Off for a new account. Missing in the answers of a pod of an earlier release;
+            a client then takes it as false.
     NotificationChannelsUpdate:
       type: object
       properties:
@@ -2481,6 +2488,8 @@ components:
         push:
           type: boolean
         email:
+          type: boolean
+        sound:
           type: boolean
     ETag:
       type: string
@@ -2590,7 +2599,8 @@ components:
           nullable: true
     Notification:
       type: object
-      required: [spaceId, conversationId, messageId, kind, title, body, permalink, createdAt]
+      required:
+        [spaceId, conversationId, messageId, kind, title, body, permalink, avatarUrl, seq, threadRootId, createdAt]
       properties:
         spaceId:
           type: string
@@ -2615,6 +2625,23 @@ components:
           type: string
           format: uri
           description: Address of the message in the application, like `Message.permalink`.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: |
+            The picture of whoever wrote the message, like `MemberRef.avatarUrl`; empty without a picture. The
+            notification shows it.
+        seq:
+          type: integer
+          format: int64
+          description: |
+            Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
+            thread. Marking the notification as read sets the read state up to it.
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: For a reply, the message that starts its thread, whose read state then applies.
         createdAt:
           type: string
           format: date-time

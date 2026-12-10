@@ -1,6 +1,7 @@
 // Nacho's service worker (docs/specification.md 3.14): it shows notifications and opens the app. It buffers nothing
 // and answers no fetch from the page. A push carries no payload, it only wakes the worker: the worker asks the API
-// what is new, with the browser's session.
+// what is new, with the browser's session. An open page hands it what it hears of; the worker alone decides whether
+// that is shown, so that several tabs show one notification.
 
 const DATABASE = "nacho-notifications";
 const STORE = "state";
@@ -16,6 +17,13 @@ const KNOWN = 100;
 const ANSWER_MS = 500;
 // How long the worker waits for an answer from the API: a push gives it only limited time.
 const FETCH_MS = 5000;
+// The interval between two notifications that open pages ask for: of what arrives during it, only the newest is shown
+// afterwards.
+const PACE_MS = 1500;
+// The application's mark for the status bar of Android, which shows only its shape.
+const BADGE = "/badge.png";
+// Required on every writing request (apps/server/internal/api); the page sends it the same way.
+const CSRF_HEADER = "X-Nacho-Csrf";
 // The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -113,7 +121,7 @@ async function readState() {
 }
 
 // Changes the state in one transaction: read, changed, written. `change` returns what applies afterwards; null
-// deletes it.
+// deletes it. false if the storage failed.
 async function changeState(change) {
   try {
     const database = await openState();
@@ -137,9 +145,33 @@ async function changeState(change) {
     } finally {
       database.close();
     }
+    return true;
   } catch {
     // Without storage, there is nothing to remember.
+    return false;
   }
+}
+
+// What open pages asked about while the storage failed: otherwise a second tab would have the same shown again.
+const unstored = [];
+
+// Remembers that an open page has heard of the message. true if the device did not know it yet: only then is
+// anything shown for it.
+async function note(messageId) {
+  let fresh = false;
+  const stored = await changeState((state) => {
+    fresh = !state.known.some((entry) => entry.id === messageId);
+    remember(state, [{ id: messageId, at: null }]);
+    return state;
+  });
+  if (!stored) {
+    fresh = !unstored.includes(messageId);
+    if (fresh) {
+      unstored.push(messageId);
+      unstored.splice(0, unstored.length - KNOWN);
+    }
+  }
+  return fresh;
 }
 
 // The worker does one thing after another: otherwise two pushes in quick succession would read the same state and
@@ -160,6 +192,7 @@ async function closeAll() {
 
 // The person has signed out: whatever this device knew about their account and still shows disappears.
 async function forget() {
+  drop();
   await changeState(() => null);
   await closeAll();
 }
@@ -173,6 +206,7 @@ async function meet(accountId) {
     return { ...(other ? fresh() : state), account: accountId };
   });
   if (other) {
+    drop();
     await closeAll();
   }
 }
@@ -196,16 +230,59 @@ async function getJSON(path) {
   return response.json();
 }
 
-// The page gives a notification it shows itself the same shape (src/lib/notifications.ts): the click reads `data`.
-function show(notification) {
+async function putJSON(path, body) {
+  const response = await fetch(path, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "Content-Type": "application/json", [CSRF_HEADER]: "1" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(FETCH_MS),
+  });
+  if (!response.ok) {
+    throw new Refused(response.status);
+  }
+}
+
+// The texts of the worker itself, in the language of the account where the worker has fetched it, otherwise in the
+// browser's first language that the worker has texts for, as in the page: the API writes those of a notification.
+function texts(locale) {
+  const languages = locale === "de" || locale === "en" ? [locale] : (self.navigator.languages ?? []);
+  const chosen = [...languages, self.navigator.language ?? ""]
+    .map((language) => String(language).toLowerCase().split("-")[0])
+    .find((base) => base === "de" || base === "en");
+  return chosen === "de"
+    ? { unknown: "Es gibt Neues für dich.", read: "Als gelesen markieren" }
+    : { unknown: "There is something new for you.", read: "Mark as read" };
+}
+
+function isSeq(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+// Only where the browser shows actions at all: elsewhere it would ignore them or refuse the notification.
+function offersActions() {
+  return typeof self.Notification === "function" && self.Notification.maxActions > 0;
+}
+
+// The writer's picture, from the address the API gives: only one of this origin. A pod of an earlier release names
+// none, nor the sequence number. `locale`: the account's language, where the worker knows it.
+function show(notification, locale) {
+  const picture = notification.avatarUrl;
+  const readable = isSeq(notification.seq);
   return self.registration.showNotification(notification.title, {
     body: notification.body,
     tag: notification.messageId,
+    ...(typeof picture === "string" && picture.startsWith("/") && !picture.startsWith("//") ? { icon: picture } : {}),
+    badge: BADGE,
+    ...(readable && offersActions() ? { actions: [{ action: "read", title: texts(locale).read }] } : {}),
     data: {
       spaceId: notification.spaceId,
       conversationId: notification.conversationId,
       messageId: notification.messageId,
       url: notification.permalink,
+      ...(readable
+        ? { seq: notification.seq, threadRootId: isId(notification.threadRootId) ? notification.threadRootId : null }
+        : {}),
     },
   });
 }
@@ -213,11 +290,11 @@ function show(notification) {
 // Where the worker cannot learn what is new (no network, session expired), it only says that there is something: a
 // push without a notification costs the app the browser's trust. If it knows which message it is about and only its
 // text is missing, the click opens it in an open window.
-function showUnknown(about) {
-  const german = (self.navigator.language || "").toLowerCase().startsWith("de");
+function showUnknown(about, locale) {
   return self.registration.showNotification("Nacho", {
-    body: german ? "Es gibt Neues für dich." : "There is something new for you.",
+    body: texts(locale).unknown,
     tag: about === null ? "nacho-new" : about.messageId,
+    badge: BADGE,
     data:
       about === null
         ? { url: "/" }
@@ -311,14 +388,166 @@ self.addEventListener("push", (event) => {
   event.waitUntil(inTurn(announce));
 });
 
-// An open page hears every notification over its connection and reports it: a later push does not show it as new.
-// It also says who is signed in and when the person signs out.
+// What the worker answers a page that handed it a notification: whether it was shown, and whether the page plays
+// the sound for it.
+const QUIET = { shown: false, sound: false };
+const TAKEN = { type: "taken" };
+
+// Whether the person sits in front of a window of the application: then they see the counters, even if the window
+// shows another conversation.
+async function looking() {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return windows.some((client) => client.focused && client.visibilityState === "visible");
+}
+
+// The switches of the account, at the moment of showing: another tab may have changed them, and the page that asked
+// hears nothing of that. If the account cannot be fetched, what the page knows applies; without a session (401), no
+// notification: the person has signed out, and a page that has not noticed yet asks in vain.
+async function switches(request) {
+  try {
+    const account = await getJSON("/api/v1/account");
+    const given = account !== null && typeof account === "object" ? account.notifications : null;
+    if (given !== null && typeof given === "object" && typeof given.browser === "boolean") {
+      // A pod of an earlier release does not name the sound: then it is off.
+      return { browser: given.browser, sound: given.sound === true, locale: account.locale };
+    }
+  } catch (error) {
+    if (error instanceof Refused && error.status === 401) {
+      return { browser: false, sound: false };
+    }
+  }
+  return { browser: request.browser, sound: request.sound };
+}
+
+// Shows what a page heard of, unless the person is looking or has switched notifications off in the profile.
+async function decide(request) {
+  if (await looking()) {
+    return QUIET;
+  }
+  const wanted = await switches(request);
+  if (!wanted.browser) {
+    return QUIET;
+  }
+  let text = null;
+  try {
+    text = await getJSON(
+      `/api/v1/spaces/${encodeURIComponent(request.spaceId)}/notifications/${encodeURIComponent(request.messageId)}`,
+    );
+  } catch (error) {
+    if (error instanceof Refused && error.status === 404) {
+      // The message has been deleted in the meantime, or the person no longer belongs to the conversation.
+      return QUIET;
+    }
+  }
+  // Whoever has come to a window in the meantime sees it there.
+  if (await looking()) {
+    return QUIET;
+  }
+  try {
+    await (text === null ? showUnknown(request, wanted.locale) : show(text, wanted.locale));
+  } catch {
+    // The browser does not show it: the app's counters keep showing the message.
+    return QUIET;
+  }
+  return { shown: true, sound: wanted.sound };
+}
+
+// The pace at which pages have something shown: at most one notification per interval, and of what arrives during
+// it, only the newest, after it; the counters show the rest. It lives in memory: a worker that the browser starts anew
+// starts without a pause. `held`: what waits for the end of the interval, with the answer that its page still waits
+// for. The end of the interval takes its turn like everything else: a request or a sign-out that came before it is
+// dealt with first.
+let pausing = false;
+let held = null;
+
+async function present(request, settle) {
+  let verdict = QUIET;
+  try {
+    verdict = await decide(request);
+  } catch {
+    // Nothing was shown.
+  } finally {
+    settle(verdict);
+    if (verdict.shown) {
+      pausing = true;
+      setTimeout(() => inTurn(resume), PACE_MS);
+    }
+  }
+}
+
+async function resume() {
+  pausing = false;
+  const next = held;
+  held = null;
+  if (next !== null) {
+    await present(next.request, next.settle);
+  }
+}
+
+// After a sign-out or with someone else, nothing that waits is shown any more.
+function drop() {
+  held?.settle(QUIET);
+  held = null;
+  unstored.length = 0;
+}
+
+// A page heard of a notification and asks the worker to show it. The first page to ask about it decides; a second
+// one finds it known and has nothing shown. The answer goes back on the page's channel.
+function hear(request, port) {
+  return new Promise((resolve) => {
+    const settle = (verdict) => {
+      port?.postMessage(verdict);
+      resolve();
+    };
+    inTurn(async () => {
+      if (!(await note(request.messageId))) {
+        settle(QUIET);
+        return;
+      }
+      if (pausing) {
+        held?.settle(QUIET);
+        held = { request, settle };
+        return;
+      }
+      await present(request, settle);
+    });
+  });
+}
+
+// Nobody has checked what a page sends: only a request with the IDs it needs is read. `browser` and `sound`: what the
+// page knows of the switches in the profile.
+function heardOf(data) {
+  if (!isId(data.spaceId) || !isId(data.conversationId) || !isId(data.messageId)) {
+    return null;
+  }
+  return {
+    spaceId: data.spaceId,
+    conversationId: data.conversationId,
+    messageId: data.messageId,
+    browser: data.browser === true,
+    sound: data.sound === true,
+  };
+}
+
+// An open page hears every notification over its connection and hands it to the worker (`heard`), or only reports it
+// where the browser shows none (`seen`): a later push does not show it as new. It also says who is signed in and when
+// the person signs out.
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (data === null || typeof data !== "object") {
     return;
   }
-  if (data.type === "seen" && isId(data.messageId)) {
+  if (data.type === "heard") {
+    const request = heardOf(data);
+    const port = event.ports?.[0] ?? null;
+    // At once, before the verdict: a page that hears nothing takes the worker for one of the previous build.
+    port?.postMessage(TAKEN);
+    if (request === null) {
+      port?.postMessage(QUIET);
+      return;
+    }
+    event.waitUntil(hear(request, port));
+  } else if (data.type === "seen" && isId(data.messageId)) {
     event.waitUntil(
       inTurn(() =>
         changeState((state) => {
@@ -384,7 +613,40 @@ async function open(data) {
   await self.clients.openWindow(url);
 }
 
+// "Mark as read": the read state of the conversation, for a reply that of its thread, goes up to the message. Whoever
+// has read further already keeps that: the worker writes nothing then. The route sets what it is given, so a read on
+// another device between the two calls can still be lost; the window is one round trip. Then the notification closes;
+// if a call fails, it stays, without a word.
+async function markRead(notification) {
+  const given = notification.data !== null && typeof notification.data === "object" ? notification.data : {};
+  if (!isId(given.spaceId) || !isId(given.conversationId) || !isSeq(given.seq)) {
+    return;
+  }
+  const conversation = `/api/v1/spaces/${encodeURIComponent(given.spaceId)}/conversations/${encodeURIComponent(given.conversationId)}`;
+  const thread = isId(given.threadRootId)
+    ? `${conversation}/messages/${encodeURIComponent(given.threadRootId)}/thread`
+    : null;
+  try {
+    const current = await getJSON(thread ?? conversation);
+    const read = thread === null ? current?.membership?.lastReadSeq : current?.lastReadSeq;
+    if (typeof read !== "number") {
+      // Whoever does not belong to the conversation has no read state.
+      return;
+    }
+    if (read < given.seq) {
+      await putJSON(`${thread ?? conversation}/read-state`, { lastReadSeq: given.seq });
+    }
+    notification.close();
+  } catch {
+    // The notification stays: the message can still be opened from it.
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
+  if (event.action === "read") {
+    event.waitUntil(markRead(event.notification));
+    return;
+  }
   event.notification.close();
   event.waitUntil(open(event.notification.data));
 });

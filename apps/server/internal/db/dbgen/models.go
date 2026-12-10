@@ -25,6 +25,7 @@ type Account struct {
 	AvatarID      *uuid.UUID
 	DeletedAt     *time.Time
 	EmojiSkinTone string
+	NotifySound   bool
 }
 
 type AccountAvatar struct {

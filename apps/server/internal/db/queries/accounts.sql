@@ -17,7 +17,7 @@ returning id;
 
 -- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-       emoji_skin_tone
+       emoji_skin_tone, notify_sound
 from accounts
 where id = @id;
 
@@ -37,12 +37,13 @@ set name            = coalesce(sqlc.narg('name'), name),
     notify_push     = coalesce(sqlc.narg('notify_push'), notify_push),
     notify_email    = coalesce(sqlc.narg('notify_email'), notify_email),
     emoji_skin_tone = coalesce(sqlc.narg('emoji_skin_tone'), emoji_skin_tone),
+    notify_sound    = coalesce(sqlc.narg('notify_sound'), notify_sound),
     version         = version + 1,
     updated_at      = now()
 where id = @id
   and version = @version
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone;
+          emoji_skin_tone, notify_sound;
 
 -- name: UpdateAccountEmail :exec
 update accounts

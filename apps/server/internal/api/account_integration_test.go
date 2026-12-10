@@ -179,6 +179,41 @@ func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
 	}
 }
 
+// The sound is no channel of its own, but it is saved with the profile like the channels: off for a new
+// account, and only what the request names changes.
+func TestThePlayingOfASoundIsSavedWithTheProfile(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	account, _ := a.account(t, ada)
+	if sound := account.Notifications.Sound; sound == nil || *sound {
+		t.Fatalf("a new account has the sound %v, want false", sound)
+	}
+
+	changed := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account",
+		object{"notifications": object{"sound": true}}, ifMatch(account.Etag)), http.StatusOK)
+	notifications := changed.Notifications
+	if notifications.Sound == nil || !*notifications.Sound || !notifications.Browser || !notifications.Push || !notifications.Email {
+		t.Fatalf("after switching the sound on: %+v", notifications)
+	}
+	if changed.Etag == account.Etag {
+		t.Errorf("switching the sound on kept the etag %s", changed.Etag)
+	}
+	// Saving the same again changes nothing, not even the version; another channel leaves the sound as it is.
+	same := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account",
+		object{"notifications": object{"sound": true}}, ifMatch(changed.Etag)), http.StatusOK)
+	if same.Etag != changed.Etag {
+		t.Errorf("a change without effect moved the etag from %s to %s", changed.Etag, same.Etag)
+	}
+	other := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account",
+		object{"notifications": object{"email": false}}, ifMatch(same.Etag)), http.StatusOK)
+	if other.Notifications.Sound == nil || !*other.Notifications.Sound || other.Notifications.Email {
+		t.Errorf("after switching email off: %+v", other.Notifications)
+	}
+	if again, _ := a.account(t, ada); again.Notifications.Sound == nil || !*again.Notifications.Sound {
+		t.Errorf("the profile reads the sound as %v", again.Notifications.Sound)
+	}
+}
+
 func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 	form := url.Values{}
 	if token != "" {

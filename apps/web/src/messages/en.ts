@@ -1022,10 +1022,9 @@ export const en: Messages = {
       email: "Email",
       emailHint:
         "When something stays unread for 15 minutes and you are not on Nacho. The email says where something is waiting, not what was written.",
-    },
-    fallback: {
-      title: "Nacho",
-      body: "There is something new for you.",
+      sound: "Play a sound",
+      soundHint:
+        "With a notification in the browser, in a tab you have used. Notifications by web push sound as set in your system.",
     },
     device: {
       title: "This browser",

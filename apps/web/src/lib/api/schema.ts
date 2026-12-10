@@ -1476,9 +1476,10 @@ export interface paths {
         };
         /**
          * What the notification about a message shows
-         * @description Title and text in the language of the account, plus the address of the message. Only for the member
-         *     who was notified about the message; for every other member, for a deleted message and for a
-         *     conversation the member no longer belongs to, it is `not_found`.
+         * @description Title and text in the language of the account, the picture of whoever wrote, the address of the
+         *     message and what marking it as read needs. The service worker asks here before it shows a
+         *     notification. Only for the member who was notified about the message; for every other member, for a
+         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`.
          */
         get: operations["getNotification"];
         put?: never;
@@ -1539,11 +1540,18 @@ export interface components {
              *     browser during that time.
              */
             email: boolean;
+            /**
+             * @description Not a channel of its own: an open page plays a sound when the service worker shows a notification
+             *     that page asked for. Off for a new account. Missing in the answers of a pod of an earlier release;
+             *     a client then takes it as false.
+             */
+            sound?: boolean;
         };
         NotificationChannelsUpdate: {
             browser?: boolean;
             push?: boolean;
             email?: boolean;
+            sound?: boolean;
         };
         /**
          * @description The same value as the header `ETag`. It is also in the body so that a client keeps it together with
@@ -1632,6 +1640,22 @@ export interface components {
              * @description Address of the message in the application, like `Message.permalink`.
              */
             permalink: string;
+            /**
+             * @description The picture of whoever wrote the message, like `MemberRef.avatarUrl`; empty without a picture. The
+             *     notification shows it.
+             */
+            avatarUrl: string | null;
+            /**
+             * Format: int64
+             * @description Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
+             *     thread. Marking the notification as read sets the read state up to it.
+             */
+            seq: number;
+            /**
+             * Format: uuid
+             * @description For a reply, the message that starts its thread, whose read state then applies.
+             */
+            threadRootId: string | null;
             /** Format: date-time */
             createdAt: string;
         };

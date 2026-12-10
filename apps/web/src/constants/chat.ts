@@ -108,9 +108,13 @@ export const SPACE_RELOAD_SPREAD_MS = 1000;
 // counter once again.
 export const UNREAD_RELOAD_PACE_MS = 1000;
 
-// The interval between two browser notifications: if more arrives in that time, the browser afterwards shows only the
-// latest.
-export const NOTIFICATION_PACE_MS = 1500;
+// This is how long a page waits for the service worker to say whether it showed a notification the page handed it. The
+// worker may hold it for an interval and then fetch the account and the text; a sound after that would come too late.
+export const WORKER_VERDICT_MS = 30_000;
+
+// This is how long a page waits for the service worker to take a notification at all. A worker of the previous build
+// does not know the request and stays silent; a current one confirms it at once, also when it has just been started.
+export const WORKER_TAKEN_MS = 3000;
 
 // This is how long the browser's push service has to accept the subscription.
 export const PUSH_SUBSCRIBE_MS = 15_000;

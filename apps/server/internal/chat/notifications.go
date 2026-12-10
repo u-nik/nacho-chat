@@ -131,7 +131,8 @@ func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cu
 }
 
 // GetNotification returns what the notification about a message shows to the member who was told about
-// it: who wrote where, and the beginning of the text. For anybody else there is none, nor for a message
+// it: who wrote where, with their picture, and the beginning of the text; and up to where marking it as
+// read sets the read state. For anybody else there is none, nor for a message
 // that is deleted or a conversation the member has left. language is what the browser prefers; it applies
 // unless the account has chosen one.
 func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
@@ -185,6 +186,9 @@ func (s *Service) GetNotification(ctx context.Context, accountID, spaceID, messa
 			Title:          notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name),
 			Body:           notificationBody(reads, shown, channels),
 			Permalink:      shown.Permalink,
+			AvatarUrl:      shown.Author.AvatarUrl,
+			Seq:            shown.Seq,
+			ThreadRootId:   shown.ThreadRootId,
 			CreatedAt:      note.CreatedAt,
 		}
 		return nil

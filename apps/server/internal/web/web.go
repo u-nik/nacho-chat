@@ -34,9 +34,10 @@ const (
 	noncePlaceholder = "__NACHO_CSP_NONCE__"
 	// workerScript is the service worker of the client (apps/web/public/sw.js).
 	workerScript = "sw.js"
-	// workerPolicy is all the service worker may do: ask the API of its own origin. It loads no further
-	// script and calls no other host, whatever a push or a page tells it.
-	workerPolicy = "default-src 'none'; connect-src 'self'"
+	// workerPolicy is all the service worker may do: ask the API of its own origin and give a notification
+	// pictures of its own origin (the writer's avatar, the badge). It loads no further script and calls no
+	// other host, whatever a push or a page tells it.
+	workerPolicy = "default-src 'none'; connect-src 'self'; img-src 'self'"
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
 	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
 	// call nothing.

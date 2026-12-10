@@ -1691,6 +1691,10 @@ type MessageUpdate struct {
 
 // Notification defines model for Notification.
 type Notification struct {
+	// AvatarUrl The picture of whoever wrote the message, like `MemberRef.avatarUrl`; empty without a picture. The
+	// notification shows it.
+	AvatarUrl *string `json:"avatarUrl"`
+
 	// Body The start of the message as text, at most 200 characters: mentions appear with names, markup stays
 	// as it was typed. For a message without text, the names of its files.
 	Body           string             `json:"body"`
@@ -1704,8 +1708,15 @@ type Notification struct {
 	MessageId openapi_types.UUID `json:"messageId"`
 
 	// Permalink Address of the message in the application, like `Message.permalink`.
-	Permalink string             `json:"permalink"`
-	SpaceId   openapi_types.UUID `json:"spaceId"`
+	Permalink string `json:"permalink"`
+
+	// Seq Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
+	// thread. Marking the notification as read sets the read state up to it.
+	Seq     int64              `json:"seq"`
+	SpaceId openapi_types.UUID `json:"spaceId"`
+
+	// ThreadRootId For a reply, the message that starts its thread, whose read state then applies.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 
 	// Title Who wrote, where and in which Space, in the language of the account.
 	Title string `json:"title"`
@@ -1722,6 +1733,11 @@ type NotificationChannels struct {
 
 	// Push Web Push to the browsers that have registered for it.
 	Push bool `json:"push"`
+
+	// Sound Not a channel of its own: an open page plays a sound when the service worker shows a notification
+	// that page asked for. Off for a new account. Missing in the answers of a pod of an earlier release;
+	// a client then takes it as false.
+	Sound *bool `json:"sound,omitempty"`
 }
 
 // NotificationChannelsUpdate defines model for NotificationChannelsUpdate.
@@ -1729,6 +1745,7 @@ type NotificationChannelsUpdate struct {
 	Browser *bool `json:"browser,omitempty"`
 	Email   *bool `json:"email,omitempty"`
 	Push    *bool `json:"push,omitempty"`
+	Sound   *bool `json:"sound,omitempty"`
 }
 
 // NotificationEvent A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
