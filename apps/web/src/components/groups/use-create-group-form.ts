@@ -5,7 +5,7 @@ import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-d
 import { $api } from "@/lib/api/client";
 import { fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { EMPTY_GROUP_DRAFT, groupCreate, groupDraftProblems, withGroup } from "@/lib/groups";
-import { groupQueries, writeGroupList } from "@/lib/queries/groups";
+import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { GroupDraft, Space } from "@/types";
 import type { GroupFieldErrors } from "./group-fields";
@@ -34,7 +34,7 @@ export function useCreateGroupForm(space: Space): CreateGroupForm {
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/groups", {
     onSuccess: (group) => {
-      writeGroupList(queryClient, space.id, (list) => withGroup(list, group));
+      queryClient.setQueryData(listKey, (list) => withGroup(list, group));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
       toast.success(texts.created(group.handle), { testId: "toast-group-created" });
       closeDialog();

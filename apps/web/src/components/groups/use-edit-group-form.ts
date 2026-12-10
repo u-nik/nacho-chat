@@ -13,7 +13,7 @@ import {
   groupUpdate,
   withGroup,
 } from "@/lib/groups";
-import { groupQueries, writeGroupList } from "@/lib/queries/groups";
+import { groupQueries } from "@/lib/queries/groups";
 import { trimSpace } from "@/lib/text";
 import { useMessages } from "@/messages";
 import type { Group, GroupDraft, Space } from "@/types";
@@ -44,7 +44,7 @@ export function useEditGroupForm(space: Space, group: Group): EditGroupForm {
 
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/groups/{groupId}", {
     onSuccess: (saved) => {
-      writeGroupList(queryClient, space.id, (list) => withGroup(list, saved));
+      queryClient.setQueryData(listKey, (list) => withGroup(list, saved));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
       toast.success(texts.saved, { testId: "toast-group-saved" });
       closeDialog();

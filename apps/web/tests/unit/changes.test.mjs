@@ -11,6 +11,7 @@ import {
   reloadShownOrDrop,
   reloadUnder,
   trimUnlessShown,
+  writeKeepingStale,
 } from "../../src/lib/queries/changes.ts";
 
 const KEY = ["get", "/list", { params: { path: { spaceId: "s" } } }];
@@ -674,4 +675,18 @@ test("a view that shows the query again before the trim keeps it whole", async (
   await trimmed;
   assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
   hideAgain();
+});
+
+test("a write by hand keeps the stale mark of a reload that is still pending, and sets none where there was none", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  writeKeepingStale(queryClient, KEY, () => queryClient.setQueryData(KEY, { n: 1 }));
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, false);
+  await queryClient.invalidateQueries({ queryKey: KEY, exact: true, refetchType: "none" });
+  writeKeepingStale(queryClient, KEY, () => queryClient.setQueryData(KEY, { n: 2 }));
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+  // Without it, the write alone would have taken the mark away.
+  queryClient.setQueryData(KEY, { n: 3 });
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, false);
 });

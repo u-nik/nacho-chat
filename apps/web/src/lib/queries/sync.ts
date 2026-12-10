@@ -25,7 +25,7 @@ import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
-import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
@@ -38,16 +38,6 @@ import { unreadQueries } from "./unread";
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
 // client's own calls and for events (src/lib/realtime). Both arrive in any order and therefore run through the same
 // code.
-
-// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
-// showing the query right now), it stays that way.
-function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
-  const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
-  write();
-  if (stale) {
-    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
-  }
-}
 
 // A Space's list counts only while someone shows it: then events and fetches keep it complete.
 function shownList(queryClient: QueryClient, spaceId: string): ConversationList | undefined {

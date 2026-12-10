@@ -182,3 +182,13 @@ export async function fetchSettled(queryClient: QueryClient, queryKey: QueryKey)
     running = runningFetch(queryClient, queryKey);
   }
 }
+
+// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
+// showing the query right now, or an event's reload waits for its turn), it stays that way.
+export function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
+  const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
+  write();
+  if (stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+  }
+}
