@@ -483,21 +483,23 @@ test("only where nothing is unread in any Space may a tab clear the app's icon",
   assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 1)] }), false);
 });
 
-test("the number of pins an event names replaces the conversation's; the rest of the list stays as it is", () => {
-  const before = {
-    items: [channel("c1", "a", { pinCount: 2 }), channel("c2", "b", { pinCount: 0 })],
-    nextCursor: null,
-  };
+test("the number of pins an event names replaces the member's; the rest of the list stays as it is", () => {
+  const counted = (pinCount) => ({ membership: { lastReadSeq: 0, unreadCount: 0, pinCount } });
+  const before = { items: [channel("c1", "a", counted(2)), channel("c2", "b", counted(0))], nextCursor: null };
   const after = withPinCount(before, "c1", 3);
-  assert.equal(after.items[0].pinCount, 3);
+  assert.equal(after.items[0].membership.pinCount, 3);
+  assert.equal(after.items[0].membership.unreadCount, 0);
   assert.equal(after.items[1], before.items[1]);
-  assert.equal(withPinCount(after, "c1", 0).items[0].pinCount, 0);
+  assert.equal(withPinCount(after, "c1", 0).items[0].membership.pinCount, 0);
   // The same number again, another Space's conversation and no list stay as they are.
   assert.equal(withPinCount(before, "c1", 2), before);
   assert.equal(withPinCount(before, "fremd", 1), before);
   assert.equal(withPinCount(undefined, "c1", 1), undefined);
   // A list from a server of the previous release names no number; the event brings one.
   const old = { items: [channel("c1", "a")], nextCursor: null };
-  assert.equal(withPinCount(old, "c1", 1).items[0].pinCount, 1);
+  assert.equal(withPinCount(old, "c1", 1).items[0].membership.pinCount, 1);
   assert.equal(pinned(before.items[0], 2), before.items[0]);
+  // Whoever has not joined a channel sees no number.
+  const watched = channel("c3", "c", { membership: null });
+  assert.equal(pinned(watched, 4), watched);
 });

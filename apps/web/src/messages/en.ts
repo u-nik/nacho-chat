@@ -629,6 +629,7 @@ export const en: Messages = {
           ? `${count} pinned message`
           : `${count} pinned messages`,
     close: "Close pinned messages",
+    label: (name) => `Pinned in ${name}`,
     resize: "Width of the column with the pinned messages",
     pin: "Pin",
     unpin: "Unpin",

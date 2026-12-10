@@ -44,10 +44,11 @@ test("unpinning takes the pin off once; a message without one stays the same obj
   assert.equal(withoutPin(old), old);
 });
 
-test("a conversation names how many pins it has; an older server names no number", () => {
-  assert.equal(pinCountOf({ pinCount: 4 }), 4);
-  assert.equal(pinCountOf({ pinCount: 0 }), 0);
-  assert.equal(pinCountOf({}), null);
+test("a conversation names its members how many pins it has; an older server names no number", () => {
+  assert.equal(pinCountOf({ membership: { pinCount: 4 } }), 4);
+  assert.equal(pinCountOf({ membership: { pinCount: 0 } }), 0);
+  assert.equal(pinCountOf({ membership: {} }), null);
+  assert.equal(pinCountOf({ membership: null }), null);
 });
 
 test("an edited message in the list of pins is replaced by its newer state, on whichever page it is", () => {
@@ -81,9 +82,11 @@ test("a message that is no longer pinned or deleted leaves the list; one it does
   assert.equal(withPinnedMessage(before, message("n1", { pinned: null, revision: 1 })).pages[0].items.length, 2);
 });
 
-test("a message from an older server names no pin and keeps the one the list knows", () => {
-  const before = list([message("n1")]);
+test("a message from an older server names no pin and counts as not pinned: it leaves the list", () => {
+  const before = list([message("n1"), message("n2")]);
   const after = withPinnedMessage(before, message("n1", { pinned: undefined, body: "Neu", revision: 3 }));
-  assert.equal(after.pages[0].items[0].body, "Neu");
-  assert.equal(after.pages[0].items[0].pinned, PIN);
+  assert.deepEqual(
+    after.pages[0].items.map((entry) => entry.id),
+    ["n2"],
+  );
 });

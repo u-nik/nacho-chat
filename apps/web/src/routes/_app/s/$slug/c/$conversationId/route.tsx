@@ -145,8 +145,7 @@ function ConversationRoute() {
     }
   }, [router, showSide]);
 
-  // Whoever closes the pinned messages from inside the column continues at the header's button: the column with focus
-  // in it is gone.
+  // Closed from inside, the column takes focus with it: focus continues at the header's button.
   const pinsButton = useRef<HTMLButtonElement>(null);
   const focusRequest = useRef<FocusRequest>(null);
   const takeFocus = useCallback((who: Exclude<FocusRequest, null>) => {
@@ -289,11 +288,10 @@ function ConversationRoute() {
 }
 
 // The column over its conversation names itself in the window title; the conversation below leaves the title to it.
-// The pinned messages go by the conversation's name.
 function LayerTitle({ space, conversation, side }: { space: Space; conversation: Conversation; side: Side }) {
   const messages = useMessages();
   const name = useConversationName(space)(conversation);
-  usePageTitle(side === "thread" ? messages.thread.label(name) : name, space.name);
+  usePageTitle(side === "thread" ? messages.thread.label(name) : messages.pins.label(name), space.name);
   return null;
 }
 

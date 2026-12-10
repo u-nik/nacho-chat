@@ -121,9 +121,8 @@ func mentionCounts(ctx context.Context, queries *dbgen.Queries, spaceID, memberI
 
 // conversationView shows a conversation to one member: own is their membership in it, nil without one,
 // mentions in how many of the messages they have not read they are mentioned, pins how many of its messages
-// are pinned.
+// are pinned. Only members see the last two.
 func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64) openapi.Conversation {
-	pinCount := int(pins)
 	view := openapi.Conversation{
 		Id:           conversation.ID,
 		Etag:         etag.Of(conversation.Version),
@@ -137,7 +136,6 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 		MemberCount:  int(conversation.MemberCount),
 		Participants: []openapi.MemberRef{},
 		LastSeq:      conversation.LastSeq,
-		PinCount:     &pinCount,
 		CreatedAt:    conversation.CreatedAt,
 	}
 	if conversation.Name != nil {
@@ -147,7 +145,9 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 		view.Participants = participants
 	}
 	if own != nil {
+		pinCount := int(pins)
 		view.Membership = &openapi.ConversationMembership{
+			PinCount:          &pinCount,
 			JoinedAt:          own.JoinedAt,
 			LastReadSeq:       own.LastReadSeq,
 			UnreadCount:       unread(conversation.LastSeq, own.LastReadSeq),
@@ -247,16 +247,15 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	var mentions map[uuid.UUID]int64
+	var mentions, pins map[uuid.UUID]int64
 	if own != nil {
 		mentions, err = mentionCounts(ctx, scope.Queries, scope.Space.ID, scope.Member.ID, []uuid.UUID{conversation.ID})
 		if err != nil {
 			return openapi.Conversation{}, err
 		}
-	}
-	pins, err := pinCounts(ctx, scope.Queries, scope.Space.ID, []uuid.UUID{conversation.ID})
-	if err != nil {
-		return openapi.Conversation{}, err
+		if pins, err = pinCounts(ctx, scope.Queries, scope.Space.ID, []uuid.UUID{conversation.ID}); err != nil {
+			return openapi.Conversation{}, err
+		}
 	}
 	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID]), nil
 }

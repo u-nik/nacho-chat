@@ -664,6 +664,7 @@ export const de = {
           ? `${count} angeheftete Nachricht`
           : `${count} angeheftete Nachrichten`,
     close: "Angeheftete Nachrichten schließen",
+    label: (name: string) => `Angeheftet in ${name}`,
     resize: "Breite der Spalte mit den angehefteten Nachrichten",
     pin: "Anheften",
     unpin: "Nicht mehr anheften",

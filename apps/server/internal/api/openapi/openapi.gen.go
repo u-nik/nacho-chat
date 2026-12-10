@@ -788,6 +788,9 @@ type AccountExportSpace struct {
 	Messages []ExportedMessage `json:"messages"`
 	Name     string            `json:"name"`
 
+	// Pins The messages the account pinned, including those of others.
+	Pins []ExportedOwnPin `json:"pins"`
+
 	// Reactions The reactions of the account, including those on messages of others.
 	Reactions []ExportedOwnReaction `json:"reactions"`
 	Slug      string                `json:"slug"`
@@ -969,12 +972,7 @@ type Conversation struct {
 
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
-
-	// PinCount How many messages and replies of the conversation are pinned. Its members hear every change with
-	// `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
-	// number.
-	PinCount *int   `json:"pinCount,omitempty"`
-	Topic    string `json:"topic"`
+	Topic        string      `json:"topic"`
 }
 
 // ConversationChangedEvent A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
@@ -1027,6 +1025,11 @@ type ConversationMembership struct {
 	// Own messages do not count.
 	MentionCount      int64             `json:"mentionCount"`
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
+
+	// PinCount How many messages and replies of the conversation are pinned; the member hears every change with
+	// `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+	// number.
+	PinCount *int `json:"pinCount,omitempty"`
 
 	// UnreadCount Messages after the read state. Replies in threads do not count.
 	UnreadCount int64 `json:"unreadCount"`
@@ -1244,6 +1247,13 @@ type ExportedMessage struct {
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 }
 
+// ExportedOwnPin defines model for ExportedOwnPin.
+type ExportedOwnPin struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+	PinnedAt       time.Time          `json:"pinnedAt"`
+}
+
 // ExportedOwnReaction defines model for ExportedOwnReaction.
 type ExportedOwnReaction struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -1264,11 +1274,10 @@ type ExportedPictureMediaType string
 
 // ExportedPin defines model for ExportedPin.
 type ExportedPin struct {
+	// MemberId Whoever pinned the message.
+	MemberId  openapi_types.UUID `json:"memberId"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	PinnedAt  time.Time          `json:"pinnedAt"`
-
-	// PinnedBy Member ID of whoever pinned the message.
-	PinnedBy openapi_types.UUID `json:"pinnedBy"`
 }
 
 // ExportedPushSubscription A browser that gets Web Push. The address at the push service is a key with which anyone can send
@@ -1655,8 +1664,8 @@ type Message struct {
 	// Permalink Address of the message in the web client, for copying.
 	Permalink string `json:"permalink"`
 
-	// Pinned Set on a pinned message. Missing on a message that is not pinned, and in the answers and events of a
-	// pod of an earlier release; a client then takes the message as not pinned.
+	// Pinned Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+	// pod of an earlier release; a client then takes the message as not pinned as well.
 	Pinned *MessagePin `json:"pinned"`
 
 	// Reactions One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
@@ -1859,14 +1868,14 @@ type OwnedSpace struct {
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
 // has now.
 type PinChange struct {
+	// Added `false`: unpinned.
+	Added bool `json:"added"`
+
 	// MemberId Who pinned, unpinned or deleted the message.
 	MemberId openapi_types.UUID `json:"memberId"`
 
-	// PinCount How many pins the conversation has after the change, as `Conversation.pinCount`.
+	// PinCount How many pins the conversation has after the change, as `ConversationMembership.pinCount`.
 	PinCount int `json:"pinCount"`
-
-	// Pinned `false`: unpinned.
-	Pinned bool `json:"pinned"`
 }
 
 // PinList defines model for PinList.

@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useId } from "react";
 import { useConversation } from "@/components/conversation/use-conversation";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { HistoryPending } from "@/components/message/history-pending";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
@@ -30,8 +31,7 @@ function Loaded({ space, conversationId, wide }: Pick<PinsPanelProps, "space" | 
   return <PinList space={space} conversationId={conversationId} staysOpen={wide} />;
 }
 
-// The column to the right of the history with the conversation's pinned messages, where a thread opens otherwise. It
-// fails on its own; the history next to it stays.
+// The pinned messages in the column where a thread opens otherwise; it fails on its own, the history stays.
 export function PinsPanel({ space, conversationId, wide, onClose, regionRef, takeFocus }: PinsPanelProps) {
   const texts = useMessages().pins;
   const titleId = useId();
@@ -66,14 +66,17 @@ export function PinsPanel({ space, conversationId, wide, onClose, regionRef, tak
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {/* The key separates the conversations: a page loaded or an error of one does not belong to the next. */}
-        <Area
-          key={conversationId}
-          pending={<HistoryPending />}
-          fallback={(error, retry) => <ErrorPanel error={error} onRetry={retry} />}
-        >
-          <Loaded space={space} conversationId={conversationId} wide={wide} />
-        </Area>
+        {/* Whatever has focus and goes (a pin taken off, an error giving way to loading) leaves it in the column. */}
+        <FocusKeeper className="flex-1" testId="pins-region">
+          {/* The key separates the conversations: a page loaded or an error of one does not belong to the next. */}
+          <Area
+            key={conversationId}
+            pending={<HistoryPending />}
+            fallback={(error, retry) => <ErrorPanel error={error} onRetry={retry} />}
+          >
+            <Loaded space={space} conversationId={conversationId} wide={wide} />
+          </Area>
+        </FocusKeeper>
       </div>
     </aside>
   );

@@ -86,7 +86,7 @@ export interface paths {
          *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     and their own reactions. Deleted messages and conversations are missing. What others wrote is in the
+         *     and their own reactions and pins. Deleted messages and conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
          *     through Google or Microsoft; its account page shows what is stored there.
          *
@@ -1877,6 +1877,16 @@ export interface components {
             messages: components["schemas"]["ExportedMessage"][];
             /** @description The reactions of the account, including those on messages of others. */
             reactions: components["schemas"]["ExportedOwnReaction"][];
+            /** @description The messages the account pinned, including those of others. */
+            pins: components["schemas"]["ExportedOwnPin"][];
+        };
+        ExportedOwnPin: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            pinnedAt: string;
         };
         ExportedMembership: {
             /**
@@ -2051,9 +2061,9 @@ export interface components {
             messageId: string;
             /**
              * Format: uuid
-             * @description Member ID of whoever pinned the message.
+             * @description Whoever pinned the message.
              */
-            pinnedBy: string;
+            memberId: string;
             /** Format: date-time */
             pinnedAt: string;
         };
@@ -2296,6 +2306,12 @@ export interface components {
              *     Own messages do not count.
              */
             mentionCount: number;
+            /**
+             * @description How many messages and replies of the conversation are pinned; the member hears every change with
+             *     `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+             *     number.
+             */
+            pinCount?: number;
         };
         Conversation: {
             /** Format: uuid */
@@ -2325,12 +2341,6 @@ export interface components {
              * @description Sequence number of the newest message; 0 without messages.
              */
             lastSeq: number;
-            /**
-             * @description How many messages and replies of the conversation are pinned. Its members hear every change with
-             *     `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
-             *     number.
-             */
-            pinCount?: number;
             /** @description `null` if the requesting member does not belong to the public channel. */
             membership: components["schemas"]["ConversationMembership"] | null;
             /** Format: date-time */
@@ -2483,8 +2493,8 @@ export interface components {
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
             /**
-             * @description Set on a pinned message. Missing on a message that is not pinned, and in the answers and events of a
-             *     pod of an earlier release; a client then takes the message as not pinned.
+             * @description Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+             *     pod of an earlier release; a client then takes the message as not pinned as well.
              */
             pinned?: components["schemas"]["MessagePin"] | null;
         };
@@ -2781,8 +2791,8 @@ export interface components {
              */
             memberId: string;
             /** @description `false`: unpinned. */
-            pinned: boolean;
-            /** @description How many pins the conversation has after the change, as `Conversation.pinCount`. */
+            added: boolean;
+            /** @description How many pins the conversation has after the change, as `ConversationMembership.pinCount`. */
             pinCount: number;
         };
         /**

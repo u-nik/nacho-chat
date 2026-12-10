@@ -234,21 +234,21 @@ test("a pinned message names who pinned it and when; a pin that cannot be read c
 
 test("message.updated names the pin that triggered it, with the conversation's number of pins", () => {
   const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
-  const pin = { memberId: "m2", pinned: true, pinCount: 3 };
+  const pin = { memberId: "m2", added: true, pinCount: 3 };
   assert.deepEqual(parse({ ...base, pin: { ...pin, mehr: 1 } }), { ...base, pin });
-  assert.deepEqual(parse({ ...base, pin: { ...pin, pinned: false, pinCount: 0 } })?.pin, {
+  assert.deepEqual(parse({ ...base, pin: { ...pin, added: false, pinCount: 0 } })?.pin, {
     ...pin,
-    pinned: false,
+    added: false,
     pinCount: 0,
   });
   const reaction = { emoji: "👍", memberId: "m2", added: true };
   assert.deepEqual(parse({ ...base, reaction, pin }), { ...base, reaction, pin });
   for (const broken of [
-    { memberId: "m2", pinned: true },
-    { memberId: "", pinned: true, pinCount: 1 },
-    { memberId: "m2", pinned: "ja", pinCount: 1 },
-    { memberId: "m2", pinned: true, pinCount: -1 },
-    { memberId: "m2", pinned: true, pinCount: 1.5 },
+    { memberId: "m2", added: true },
+    { memberId: "", added: true, pinCount: 1 },
+    { memberId: "m2", added: "ja", pinCount: 1 },
+    { memberId: "m2", added: true, pinCount: -1 },
+    { memberId: "m2", added: true, pinCount: 1.5 },
     "m2",
     null,
   ]) {

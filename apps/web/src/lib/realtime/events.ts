@@ -146,10 +146,10 @@ function parsePin(value: unknown): Schemas["MessagePin"] | null {
 }
 
 function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
-  if (!isRecord(value) || !isId(value.memberId) || typeof value.pinned !== "boolean" || !isSeq(value.pinCount, 0)) {
+  if (!isRecord(value) || !isId(value.memberId) || typeof value.added !== "boolean" || !isSeq(value.pinCount, 0)) {
     return undefined;
   }
-  return { memberId: value.memberId, pinned: value.pinned, pinCount: value.pinCount };
+  return { memberId: value.memberId, added: value.added, pinCount: value.pinCount };
 }
 
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {

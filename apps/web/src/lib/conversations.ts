@@ -340,14 +340,18 @@ export function withPinCount(
   count: number,
 ): ConversationList | undefined {
   const current = list?.items.find((entry) => entry.id === conversationId);
-  if (current === undefined || current.pinCount === count) {
+  if (current === undefined || pinned(current, count) === current) {
     return list;
   }
   return changed(list, conversationId, (conversation) => pinned(conversation, count));
 }
 
+// Only members see the number.
 export function pinned(conversation: Conversation, count: number): Conversation {
-  return conversation.pinCount === count ? conversation : { ...conversation, pinCount: count };
+  if (conversation.membership === null || conversation.membership.pinCount === count) {
+    return conversation;
+  }
+  return { ...conversation, membership: { ...conversation.membership, pinCount: count } };
 }
 
 export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {

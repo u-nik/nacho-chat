@@ -98,6 +98,60 @@ func (q *Queries) IsMessagePinned(ctx context.Context, arg IsMessagePinnedParams
 	return exists, err
 }
 
+const listOwnPinsForExport = `-- name: ListOwnPinsForExport :many
+select p.message_id, p.conversation_id, p.pinned_at
+from pinned_messages p
+join messages m on m.space_id = p.space_id and m.id = p.message_id
+where p.space_id = $1
+  and p.pinned_by = $2
+  and p.conversation_id = any ($3::uuid[])
+  and m.deleted_at is null
+  and p.message_id > $4
+order by p.message_id
+limit $5
+`
+
+type ListOwnPinsForExportParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	ConversationIds []uuid.UUID
+	AfterMessage    uuid.UUID
+	MaxRows         int32
+}
+
+type ListOwnPinsForExportRow struct {
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	PinnedAt       time.Time
+}
+
+// One page of the pins @member_id set on messages in the conversations @conversation_ids that are not deleted.
+func (q *Queries) ListOwnPinsForExport(ctx context.Context, arg ListOwnPinsForExportParams) ([]ListOwnPinsForExportRow, error) {
+	rows, err := q.db.Query(ctx, listOwnPinsForExport,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.ConversationIds,
+		arg.AfterMessage,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnPinsForExportRow
+	for rows.Next() {
+		var i ListOwnPinsForExportRow
+		if err := rows.Scan(&i.MessageID, &i.ConversationID, &i.PinnedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPinnedMessages = `-- name: ListPinnedMessages :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, p.pinned_at
 from pinned_messages p

@@ -27,10 +27,10 @@ func (a *app) pins(t *testing.T, who *person, space openapi.Space, conversation 
 }
 
 func pinCount(conversation openapi.Conversation) int {
-	if conversation.PinCount == nil {
+	if conversation.Membership == nil || conversation.Membership.PinCount == nil {
 		return -1
 	}
-	return *conversation.PinCount
+	return *conversation.Membership.PinCount
 }
 
 func pinnedBy(message openapi.Message) string {
@@ -172,6 +172,22 @@ func TestOnlyMembersOfAConversationPinThere(t *testing.T) {
 	}
 	if got := a.call(t, bob, http.MethodGet, conversationPath(acme, side.Id, "/pins"), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("listing pins in a channel one has not joined: status %d, body %q", got.status, got.body)
+	}
+	// Nor their number: it belongs to the membership, for the channel on its own and among all channels.
+	if got := a.conversation(t, bob, acme, side.Id); got.Membership != nil {
+		t.Errorf("a channel one has not joined shows the membership %+v", got.Membership)
+	}
+	browsed := into[openapi.ConversationList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/channels"), nil), http.StatusOK)
+	for _, channel := range browsed.Items {
+		if channel.Id == side.Id && pinCount(channel) != 1 {
+			t.Errorf("among all channels, its member sees %d pins in side, want 1", pinCount(channel))
+		}
+	}
+	browsed = into[openapi.ConversationList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/channels"), nil), http.StatusOK)
+	for _, channel := range browsed.Items {
+		if channel.Id == side.Id && channel.Membership != nil {
+			t.Errorf("among all channels, who has not joined side sees the membership %+v", channel.Membership)
+		}
 	}
 	// A message is found only under its own conversation.
 	general := a.mainChannel(t, ada, acme)
@@ -349,7 +365,7 @@ func TestPinsReachWhoIsInTheConversation(t *testing.T) {
 		if got.Message == nil || got.Message.Id != message.Id || pinnedBy(*got.Message) != "Bob" {
 			t.Errorf("%s heard the message as %+v", b.who.name, got.Message)
 		}
-		if got.Pin == nil || got.Pin.MemberId != bobMember.Id || !got.Pin.Pinned || got.Pin.PinCount != 1 || got.Reaction != nil {
+		if got.Pin == nil || got.Pin.MemberId != bobMember.Id || !got.Pin.Added || got.Pin.PinCount != 1 || got.Reaction != nil {
 			t.Errorf("%s heard of the pin as %+v", b.who.name, got.Pin)
 		}
 	}
@@ -361,7 +377,7 @@ func TestPinsReachWhoIsInTheConversation(t *testing.T) {
 	adaMember := acme.Membership.MemberId
 	for _, b := range inside {
 		got := b.hears(t, "message.updated")[0]
-		if got.Pin == nil || got.Pin.Pinned || got.Pin.PinCount != 0 || got.Pin.MemberId != adaMember || got.Message.Pinned != nil {
+		if got.Pin == nil || got.Pin.Added || got.Pin.PinCount != 0 || got.Pin.MemberId != adaMember || got.Message.Pinned != nil {
 			t.Errorf("%s heard of the unpinning as %+v, %+v", b.who.name, got.Pin, got.Message)
 		}
 	}
@@ -380,7 +396,7 @@ func TestPinsReachWhoIsInTheConversation(t *testing.T) {
 		if got.Message == nil || got.Message.DeletedAt == nil || got.Message.Pinned != nil {
 			t.Errorf("%s heard the deleted message as %+v", b.who.name, got.Message)
 		}
-		if got.Pin == nil || got.Pin.Pinned || got.Pin.PinCount != 0 || got.Pin.MemberId != adaMember {
+		if got.Pin == nil || got.Pin.Added || got.Pin.PinCount != 0 || got.Pin.MemberId != adaMember {
 			t.Errorf("%s heard of the pin of the deleted message as %+v", b.who.name, got.Pin)
 		}
 	}

@@ -21,8 +21,7 @@ interface PinsButtonProps {
   control: PinsControl;
 }
 
-// The button in a conversation's header that opens and closes the column with its pinned messages, with their number. A
-// server of the previous release names no number; the button is there all the same.
+// Opens and closes the column with the pinned messages; without a number where an older server names none.
 export function PinsButton({ conversation, control }: PinsButtonProps) {
   const { open, toggle, buttonRef, takeFocus } = control;
   const texts = useMessages().pins;

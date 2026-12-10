@@ -20,17 +20,17 @@ import (
 
 // pinChange returns what the conversation hears about a pin that changed: who changed it, which way, and how
 // many pins the conversation has now. The caller holds the conversation.
-func pinChange(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, pinned bool) (*openapi.PinChange, error) {
+func pinChange(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, added bool) (*openapi.PinChange, error) {
 	count, err := scope.Queries.CountPins(ctx, dbgen.CountPinsParams{SpaceID: scope.Space.ID, ConversationID: conversationID})
 	if err != nil {
 		return nil, fmt.Errorf("count pins: %w", err)
 	}
-	return &openapi.PinChange{MemberId: scope.Member.ID, Pinned: pinned, PinCount: int(count)}, nil
+	return &openapi.PinChange{MemberId: scope.Member.ID, Added: added, PinCount: int(count)}, nil
 }
 
 // pin runs change on a message the acting member may pin or unpin and tells the conversation if it changed
-// something. pinned says which way the change goes.
-func (s *Service) pin(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, pinned bool,
+// something. added says which way the change goes.
+func (s *Service) pin(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, added bool,
 	change func(scope *tenant.Scope) (changed bool, err error)) (openapi.Message, error) {
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -61,7 +61,7 @@ func (s *Service) pin(ctx context.Context, accountID, spaceID, conversationID, m
 			return err
 		}
 		if changed {
-			pin, err := pinChange(ctx, scope, conversationID, pinned)
+			pin, err := pinChange(ctx, scope, conversationID, added)
 			if err != nil {
 				return err
 			}

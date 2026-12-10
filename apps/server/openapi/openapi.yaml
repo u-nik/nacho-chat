@@ -207,7 +207,7 @@ paths:
         sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        and their own reactions. Deleted messages and conversations are missing. What others wrote is in the
+        and their own reactions and pins. Deleted messages and conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
         through Google or Microsoft; its account page shows what is stored there.
 
@@ -2956,7 +2956,7 @@ components:
     AccountExportSpace:
       type: object
       description: What the account is and wrote in a Space.
-      required: [id, slug, name, membership, conversations, messages, reactions]
+      required: [id, slug, name, membership, conversations, messages, reactions, pins]
       properties:
         id:
           type: string
@@ -2990,6 +2990,24 @@ components:
           description: The reactions of the account, including those on messages of others.
           items:
             $ref: "#/components/schemas/ExportedOwnReaction"
+        pins:
+          type: array
+          description: The messages the account pinned, including those of others.
+          items:
+            $ref: "#/components/schemas/ExportedOwnPin"
+    ExportedOwnPin:
+      type: object
+      required: [messageId, conversationId, pinnedAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        pinnedAt:
+          type: string
+          format: date-time
     ExportedMembership:
       type: object
       required: [memberId, role, displayName, avatar, away, joinedAt]
@@ -3279,15 +3297,15 @@ components:
             $ref: "#/components/schemas/ExportedPin"
     ExportedPin:
       type: object
-      required: [messageId, pinnedBy, pinnedAt]
+      required: [messageId, memberId, pinnedAt]
       properties:
         messageId:
           type: string
           format: uuid
-        pinnedBy:
+        memberId:
           type: string
           format: uuid
-          description: Member ID of whoever pinned the message.
+          description: Whoever pinned the message.
         pinnedAt:
           type: string
           format: date-time
@@ -3681,6 +3699,12 @@ components:
           description: |
             How many of these messages mention the member, directly or with `@channel` and `@here`.
             Own messages do not count.
+        pinCount:
+          type: integer
+          description: |
+            How many messages and replies of the conversation are pinned; the member hears every change with
+            `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+            number.
     Conversation:
       type: object
       required:
@@ -3740,12 +3764,6 @@ components:
           type: integer
           format: int64
           description: Sequence number of the newest message; 0 without messages.
-        pinCount:
-          type: integer
-          description: |
-            How many messages and replies of the conversation are pinned. Its members hear every change with
-            `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
-            number.
         membership:
           allOf:
             - $ref: "#/components/schemas/ConversationMembership"
@@ -4010,8 +4028,8 @@ components:
             - $ref: "#/components/schemas/MessagePin"
           nullable: true
           description: |
-            Set on a pinned message. Missing on a message that is not pinned, and in the answers and events of a
-            pod of an earlier release; a client then takes the message as not pinned.
+            Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+            pod of an earlier release; a client then takes the message as not pinned as well.
     MessagePin:
       type: object
       description: Who pinned a message and when.
@@ -4452,18 +4470,18 @@ components:
         The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
         Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
         has now.
-      required: [memberId, pinned, pinCount]
+      required: [memberId, added, pinCount]
       properties:
         memberId:
           type: string
           format: uuid
           description: Who pinned, unpinned or deleted the message.
-        pinned:
+        added:
           type: boolean
           description: "`false`: unpinned."
         pinCount:
           type: integer
-          description: How many pins the conversation has after the change, as `Conversation.pinCount`.
+          description: How many pins the conversation has after the change, as `ConversationMembership.pinCount`.
     ReactionChange:
       type: object
       description: |

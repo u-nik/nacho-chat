@@ -83,7 +83,7 @@ func (a *app) bulk(t *testing.T, space openapi.Space, conversation, author uuid.
 
 // The information about an account holds what Nacho stores about the person: profile, picture, sessions and,
 // in every space where the account is an active member, the membership and what it wrote, with its own
-// reactions. What others wrote and spaces it does not belong to stay out (docs/specification.md 4.3).
+// reactions and pins. What others wrote and spaces it does not belong to stay out (docs/specification.md 4.3).
 func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
@@ -103,6 +103,15 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	hi := a.say(t, bob, acme, general.Id, "hi")
 	answer := a.reply(t, ada, acme, general.Id, hi.Id, "a reply")
 	oops := a.say(t, ada, acme, general.Id, "oops")
+	// Ada pins her own message, Bob's and one she deletes; Bob pins hers.
+	for _, pin := range []struct {
+		who     *person
+		message uuid.UUID
+	}{{ada, hello.Id}, {ada, hi.Id}, {ada, oops.Id}, {bob, answer.Id}} {
+		if got := a.call(t, pin.who, http.MethodPut, pinPath(acme, general.Id, pin.message), nil); got.status != http.StatusOK {
+			t.Fatalf("pin: status %d, body %q", got.status, got.body)
+		}
+	}
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, oops.Id), nil); got.status >= 300 {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
@@ -117,7 +126,10 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	// Ada wrote in a private channel and left it since: what she wrote is hers, the channel no longer.
 	secret := a.channel(t, ada, acme, "secret", object{"private": true})
-	a.say(t, ada, acme, secret.Id, "inside")
+	inside := a.say(t, ada, acme, secret.Id, "inside")
+	if got := a.call(t, ada, http.MethodPut, pinPath(acme, secret.Id, inside.Id), nil); got.status != http.StatusOK {
+		t.Fatalf("pin: status %d, body %q", got.status, got.body)
+	}
 	a.call(t, ada, http.MethodPut, conversationMemberPath(acme, secret.Id, bobMember.Id), nil)
 	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, secret.Id, acme.Membership.MemberId), nil); got.status >= 300 {
 		t.Fatalf("leave: status %d, body %q", got.status, got.body)
@@ -131,10 +143,13 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 		a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id, created_at)
 			values ($1, $2, $3, $4, now() - make_interval(mins => $5))`, acme.Id, answer.Id, old.emoji, old.member, 30-i)
 	}
-	// More than a page of messages, each with a reaction of Ada's.
+	// More than a page of messages, each with a reaction and a pin of Ada's; the limit of pins belongs to the
+	// API, not to the export.
 	a.bulk(t, acme, general.Id, acme.Membership.MemberId, 600)
 	a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id)
 		select space_id, id, '👀', author_id from messages where space_id = $1 and body like 'bulk %'`, acme.Id)
+	a.sql(t, `insert into pinned_messages (space_id, conversation_id, message_id, pinned_by)
+		select space_id, conversation_id, id, author_id from messages where space_id = $1 and body like 'bulk %'`, acme.Id)
 
 	export := exported[openapi.AccountExport](t, a, ada, "/api/v1/account/export", "nacho-account")
 
@@ -214,6 +229,27 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if !slices.ContainsFunc(own.Reactions, func(r openapi.ExportedOwnReaction) bool { return r.MessageId == hi.Id && r.Emoji == "🎉" }) {
 		t.Error("Ada's reaction at Bob's message is missing")
+	}
+	// Her pins, also on Bob's message and in the channel she left; not the one of the deleted message, not Bob's.
+	if got := len(own.Pins); got != 603 {
+		t.Errorf("%d own pins, want 603", got)
+	}
+	pinned := map[uuid.UUID]openapi.ExportedOwnPin{}
+	for _, pin := range own.Pins {
+		pinned[pin.MessageId] = pin
+	}
+	for _, id := range []uuid.UUID{hello.Id, hi.Id, inside.Id} {
+		if _, ok := pinned[id]; !ok {
+			t.Errorf("Ada's pin of %s is missing", id)
+		}
+	}
+	if pinned[inside.Id].ConversationId != secret.Id {
+		t.Errorf("the pin in the channel she left names the conversation %s", pinned[inside.Id].ConversationId)
+	}
+	for _, id := range []uuid.UUID{oops.Id, answer.Id} {
+		if _, ok := pinned[id]; ok {
+			t.Errorf("the export holds a pin of %s that is not Ada's or whose message is deleted", id)
+		}
 	}
 }
 
@@ -359,8 +395,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	// The pins of what the file holds, the newest first; the private channel's stay out with it.
 	pins := kinds[general.Id].Pins
-	if len(pins) != 2 || pins[0].MessageId != withFile.Id || pins[0].PinnedBy != acme.Membership.MemberId ||
-		pins[1].MessageId != open.Id || pins[1].PinnedBy != cyMember.Id || pins[1].PinnedAt.After(pins[0].PinnedAt) {
+	if len(pins) != 2 || pins[0].MessageId != withFile.Id || pins[0].MemberId != acme.Membership.MemberId ||
+		pins[1].MessageId != open.Id || pins[1].MemberId != cyMember.Id || pins[1].PinnedAt.After(pins[0].PinnedAt) {
 		t.Errorf("pins of the main channel %+v", pins)
 	}
 	if got := kinds[direct.Id].Pins; got == nil || len(got) != 0 {

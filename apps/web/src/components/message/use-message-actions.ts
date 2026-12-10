@@ -13,7 +13,7 @@ import { pinOf, withoutPin } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
-import { applyMessage, cachedMessage, pinsChanged } from "@/lib/queries/sync";
+import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
@@ -223,7 +223,15 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (_error, variables) => reload(variables.params.path),
   });
 
-  // The conversation hears of the pin with the number of pins it has now (`MessageEvent.pin`); its list reloads at once.
+  // After a failed pin, the message, the list of pins and their number in the header may all be outdated.
+  const pinFailed = (path: MessageTarget) => {
+    reload(path);
+    pinsChanged(queryClient, path.spaceId, path.conversationId);
+    // If the fetch fails, the list of conversations reloads (reloadConversation).
+    reloadConversation(queryClient, path.spaceId, path.conversationId).catch(() => {});
+  };
+
+  // The number of pins comes with the event (`MessageEvent.pin`); the list of pins reloads at once.
   const { mutate: pin } = $api.useMutation("put", PIN_PATH, {
     meta: {
       errorToast: messages.pins.pinFailed,
@@ -234,31 +242,29 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       applyMessage(queryClient, path.spaceId, message, false);
       pinsChanged(queryClient, path.spaceId, path.conversationId);
     },
-    onError: (_error, variables) => {
-      const { path } = variables.params;
-      reload(path);
-      pinsChanged(queryClient, path.spaceId, path.conversationId);
-    },
+    onError: (_error, variables) => pinFailed(variables.params.path),
   });
 
   const { mutate: unpin } = $api.useMutation("delete", PIN_PATH, {
     meta: { errorToast: messages.pins.unpinFailed },
-    onSuccess: (_nothing, variables) => {
+    // The revision the cache knew when the request went out: anybody may pin again before the response arrives.
+    onMutate: (variables) => {
+      const { path } = variables.params;
+      return cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId)?.revision;
+    },
+    onSuccess: (_nothing, variables, revision) => {
       const { path } = variables.params;
       const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
-      // The response carries nothing. If the event for it has already replaced the message, nothing changes here
-      // anymore.
-      const without = message === null ? null : withoutPin(message);
-      if (without !== null && without !== message) {
-        applyMessage(queryClient, path.spaceId, without, false);
+      // The response carries nothing; an event that arrived before it is newer and stays.
+      if (message !== null && message.revision === revision) {
+        const without = withoutPin(message);
+        if (without !== message) {
+          applyMessage(queryClient, path.spaceId, without, false);
+        }
       }
       pinsChanged(queryClient, path.spaceId, path.conversationId);
     },
-    onError: (_error, variables) => {
-      const { path } = variables.params;
-      reload(path);
-      pinsChanged(queryClient, path.spaceId, path.conversationId);
-    },
+    onError: (_error, variables) => pinFailed(variables.params.path),
   });
 
   const { mutate: removeReaction } = $api.useMutation("delete", REACTION_PATH, {

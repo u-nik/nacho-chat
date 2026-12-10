@@ -258,6 +258,35 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterMessage, afterKey = page[len(page)-1].MessageID, page[len(page)-1].EmojiKey
 	}
 	w.End()
+	w.Array("pins")
+	afterPin := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ListOwnPinsForExportRow
+		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnPinsForExport(ctx, dbgen.ListOwnPinsForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterPin, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own pins: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, pin := range page {
+			w.Value("", openapi.ExportedOwnPin{MessageId: pin.MessageID, ConversationId: pin.ConversationID, PinnedAt: pin.PinnedAt})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterPin = page[len(page)-1].MessageID
+	}
+	w.End()
 	w.End()
 	return w.Err()
 }
@@ -494,7 +523,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				}
 				pins[i] = make([]openapi.ExportedPin, 0, len(rows))
 				for _, row := range rows {
-					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, PinnedBy: row.PinnedBy, PinnedAt: row.PinnedAt})
+					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, MemberId: row.PinnedBy, PinnedAt: row.PinnedAt})
 				}
 			}
 			return nil

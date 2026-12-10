@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
-import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { MessageTime } from "@/components/message/message-time";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -20,19 +19,17 @@ import type { Space } from "@/types";
 interface PinListProps {
   space: Space;
   conversationId: string;
-  // Whether the column stays open next to the history when an entry leads to its message. In a narrow window it stands
-  // in place of the history and makes room for it.
+  // In a narrow window the column stands in place of the history and makes room for the message.
   staysOpen: boolean;
 }
 
-// The pinned messages of a conversation, newest pin first, across the pages of the API. Each leads to its message's
-// permalink; a reply's opens its thread.
+// The pinned messages of a conversation, newest pin first; each leads to its message's permalink.
 export function PinList({ space, conversationId, staysOpen }: PinListProps) {
   const messages = useMessages();
   const texts = messages.pins;
   const locale = useLocale();
   const query = useInfiniteQuery(pinQueries.list(space.id, conversationId));
-  // Read only: the sidebar holds the list of the person's conversations; here it gives references to channels names.
+  // Read only: the sidebar holds the person's conversations; here they name the channels a text refers to.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
 
   if (query.isPending) {
@@ -46,23 +43,28 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
   const pinned = query.data.pages.flatMap((page) => page.items);
+  // A reload that failed after the first page shows above whatever is there, also above "nothing pinned".
+  const failed = query.isError && (
+    <div className="px-6 pt-3">
+      <ErrorNote error={query.error} testId="pins-error" />
+    </div>
+  );
   if (pinned.length === 0) {
     return (
-      <div className="flex flex-col gap-1 px-6 py-3" data-testid="pins-empty">
-        <p className="text-heading">{texts.empty.title}</p>
-        <p className="text-muted">{texts.empty.text}</p>
-      </div>
+      <>
+        {failed}
+        <div className="flex flex-col gap-1 px-6 py-3" data-testid="pins-empty">
+          <p className="text-heading">{texts.empty.title}</p>
+          <p className="text-muted">{texts.empty.text}</p>
+        </div>
+      </>
     );
   }
   const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
   const now = new Date();
   return (
-    <FocusKeeper className="gap-3 py-3" testId="pins-region">
-      {query.isError && (
-        <div className="px-6">
-          <ErrorNote error={query.error} testId="pins-error" />
-        </div>
-      )}
+    <>
+      {failed}
       <ul className="flex flex-col divide-y divide-border" data-testid="pin-list" data-complete={!query.hasNextPage}>
         {pinned.map((message) => {
           const pin = pinOf(message);
@@ -106,7 +108,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
         })}
       </ul>
       {query.hasNextPage && (
-        <div className="px-6">
+        <div className="px-6 py-3">
           <Button
             variant="secondary"
             disabled={query.isFetchingNextPage}
@@ -117,6 +119,6 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
           </Button>
         </div>
       )}
-    </FocusKeeper>
+    </>
   );
 }

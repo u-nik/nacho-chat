@@ -212,14 +212,12 @@ function applyPinned(queryClient: QueryClient, spaceId: string, message: Message
   }
 }
 
-// What is pinned in a conversation has changed: its list of pins reloads where someone shows it, otherwise the next
-// time it is shown.
+// What is pinned has changed: the list reloads where shown, otherwise the next time it is.
 export function pinsChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
 }
 
-// A message of the conversation was pinned or unpinned (`MessageEvent.pin`); `count` is how many pins it has now. The
-// number in its header follows, and its list of pins reloads.
+// A pin event (`MessageEvent.pin`): the header takes the conversation's new number, and its list reloads.
 export function applyPinCount(queryClient: QueryClient, spaceId: string, conversationId: string, count: number): void {
   const list = shownList(queryClient, spaceId);
   if (list === undefined) {

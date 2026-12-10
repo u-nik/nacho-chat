@@ -173,14 +173,19 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		}
 		rows, more := page.Next(rows, size)
 		ids := make([]uuid.UUID, 0, len(rows))
+		joined := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
 			ids = append(ids, row.Conversation.ID)
+			if row.JoinedAt != nil {
+				joined = append(joined, row.Conversation.ID)
+			}
 		}
 		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, ids)
 		if err != nil {
 			return err
 		}
-		pins, err := pinCounts(ctx, scope.Queries, spaceID, ids)
+		// Only members see the pins of a channel.
+		pins, err := pinCounts(ctx, scope.Queries, spaceID, joined)
 		if err != nil {
 			return err
 		}

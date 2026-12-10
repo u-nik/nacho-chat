@@ -12,26 +12,17 @@ export function pinOf(message: { pinned?: MessagePin | null }): MessagePin | nul
   return message.pinned ?? null;
 }
 
-// The pin is taken off the message; the response to that carries nothing. If the event for it has already replaced the
-// message, nothing changes any more.
+// The pin taken off; the same object if the event has already done so.
 export function withoutPin(message: Message): Message {
   return pinOf(message) === null ? message : { ...message, pinned: null };
 }
 
-// How many pins a conversation has; null where a server of the previous release does not say.
-export function pinCountOf(conversation: { pinCount?: number }): number | null {
-  return conversation.pinCount ?? null;
+// Null for whoever is not a member, and where an older server names no number.
+export function pinCountOf(conversation: { membership: { pinCount?: number } | null }): number | null {
+  return conversation.membership?.pinCount ?? null;
 }
 
-// The newer of two states of a listed message. One from a server of the previous release names no pin and keeps the one
-// the list knows.
-function newerPinned(entry: Message, message: Message): Message {
-  const next = newerMessage(entry, message);
-  return next.pinned === undefined ? { ...next, pinned: pinOf(entry) } : next;
-}
-
-// A changed message in a conversation's list of pins: edited, reacted to, deleted or unpinned. What is no longer pinned
-// leaves the list; what was pinned anew the list learns only by loading again.
+// A changed message in the list of pins; what is no longer pinned leaves it, new pins come by loading again.
 export function withPinnedMessage(
   list: InfiniteData<PinList> | undefined,
   message: Message,
@@ -47,7 +38,7 @@ export function withPinnedMessage(
         if (entry.id !== message.id) {
           return [entry];
         }
-        const next = newerPinned(entry, message);
+        const next = newerMessage(entry, message);
         return next.deletedAt !== null || pinOf(next) === null ? [] : [next];
       }),
     })),

@@ -5,8 +5,7 @@ import { cursorQuery, cursorQueryOptions } from "./cursor";
 const PINS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins" satisfies keyof paths;
 
 export const pinQueries = {
-  // A conversation's pinned messages, newest pin first, page by page. Pin events and the person's own pinning reload it
-  // (src/lib/queries/sync.ts); changes to a listed message are written into it.
+  // Newest pin first; pins reload it, changes to a listed message are written into it (sync.ts).
   list: (spaceId: string, conversationId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", PINS_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
