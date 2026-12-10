@@ -143,6 +143,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       const insertion = insertMention(mentions, text, range, inserted, pick);
       store({ text: insertion.text, mentions: insertion.mentions });
       command.forget();
+      scheduler.forget();
       return insertion.caret;
     },
   });
@@ -159,7 +160,6 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     });
   }, [conversationId, threadRootId]);
 
-  scheduler.forget();
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));

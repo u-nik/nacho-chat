@@ -127,6 +127,44 @@ test("a message scheduled for a picked time reaches the others at that time", as
   await expect(page.getByTestId("composer-scheduled")).toBeHidden();
 });
 
+test("scheduling again after the answer got lost stores the message once", async ({ page, newSession, guard }) => {
+  // The browser reports the answer the test drops.
+  guard.allowConsole(/net::ERR_FAILED/);
+  await spaceWithTwo(page, newSession);
+  const composer = page.locator('[data-testid="composer"][data-thread="false"]');
+  const input = composer.getByTestId("composer-input");
+  const text = `Einmal ${unique()}`;
+  const scheduleInOneHour = async () => {
+    await composer.getByTestId("composer-send-later").click();
+    const menu = page.getByTestId("composer-send-later-content");
+    await expect(menu).toBeVisible();
+    await menu.locator('[data-testid="send-later-option"][data-kind="inOneHour"]').click();
+  };
+  // The first answer gets lost on its way back: the server has the message, the page does not know it.
+  let lost = false;
+  await page.route(/\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/scheduled-messages$/, async (route) => {
+    if (route.request().method() !== "POST" || lost) {
+      await route.fallback();
+      return;
+    }
+    lost = true;
+    await route.fetch();
+    await route.abort("failed");
+  });
+  await input.fill(text);
+  await scheduleInOneHour();
+  await expect(composer.getByTestId("composer-schedule-error")).toBeVisible();
+  await expect(input).toHaveValue(text);
+
+  // Asked again, the server knows the message by its client ID and keeps one.
+  await scheduleInOneHour();
+  await expect(page.getByTestId("toast-scheduled").last()).toBeVisible();
+  await expect(input).toHaveValue("");
+  await page.getByTestId("nav-scheduled").click();
+  await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "1");
+  await expect(scheduledRow(page, text)).toHaveCount(1);
+});
+
 test("the scheduled view edits the text, changes the time, sends now and deletes", async ({ page, newSession }) => {
   const { bensPage } = await spaceWithTwo(page, newSession);
   const conversationComposer = page.locator('[data-testid="composer"][data-thread="false"]');
