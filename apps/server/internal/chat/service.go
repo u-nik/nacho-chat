@@ -381,24 +381,26 @@ func TellGuestsAbout(ctx context.Context, queries *dbgen.Queries, outbox *tenant
 	return nil
 }
 
-// tellGuestsOf tells the guests of a conversation that a member has come or gone there: whom they see has
-// changed. The member themselves hears conversations.changed instead.
-func tellGuestsOf(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation, member uuid.UUID) error {
+// guestsOf returns the active guests of a conversation, for tellGuestsOf.
+func guestsOf(ctx context.Context, queries *dbgen.Queries, conversation dbgen.Conversation) ([]uuid.UUID, error) {
 	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
 		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
 	})
 	if err != nil {
-		return fmt.Errorf("list guests of conversation: %w", err)
+		return nil, fmt.Errorf("list guests of conversation: %w", err)
 	}
+	return guests, nil
+}
+
+// tellGuestsOf tells the guests of a conversation that a member has come or gone there: whom they see has
+// changed. A guest who came or went hears it about themselves, next to conversations.changed: whom they see
+// has changed as a whole. Where somebody goes, the caller lists the guests before, so that one is among them.
+func tellGuestsOf(outbox *tenant.Outbox, conversation dbgen.Conversation, guests []uuid.UUID, member uuid.UUID) {
 	for _, guest := range guests {
-		if guest == member {
-			continue
-		}
 		outbox.Emit(events.ToMember(conversation.SpaceID, guest), openapi.MemberUpdatedEvent{
 			Type: openapi.MemberUpdated, SpaceId: conversation.SpaceID, MemberId: member,
 		})
 	}
-	return nil
 }
 
 // guestsSeeOthers tells the guests of a channel that whom they see has changed as a whole: everybody was put

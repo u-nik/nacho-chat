@@ -62,6 +62,7 @@ where i.space_id = @space_id
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null;
 
 -- name: GetInvitationByTokenHash :one
@@ -124,7 +125,8 @@ where space_id = @space_id
   and id = @id
   and revoked_at is null
   and expires_at > now()
-  and (max_uses is null or uses < max_uses);
+  and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now());
 
 -- name: RenewEmailInvitation :one
 update invitations

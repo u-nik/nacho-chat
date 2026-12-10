@@ -69,6 +69,10 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 		case done:
 			expired++
 		}
+		if ctx.Err() != nil {
+			// Timed out or shutting down: the rest would fail alike; the next run takes them.
+			break
+		}
 	}
 	if expired > 0 {
 		slog.InfoContext(ctx, "guests deactivated at their end date", "count", expired)

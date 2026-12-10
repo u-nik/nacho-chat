@@ -605,7 +605,21 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 		t.Fatalf("%s does not find the message of ada", who.name)
 		return openapi.MemberRef{}
 	}
-	if got := author(g.gil); got.AvatarUrl == nil {
+	reactor := func(who *person) openapi.MemberRef {
+		t.Helper()
+		listed := into[openapi.ReactionList](t, a.call(t, who, http.MethodGet, messagePath(g.space, g.shared.Id, g.said.Id)+"/reactions", nil), http.StatusOK)
+		for _, reaction := range listed.Items {
+			if reaction.Member.Id == g.adaMember {
+				return reaction.Member
+			}
+		}
+		t.Fatalf("%s does not find the reaction of ada", who.name)
+		return openapi.MemberRef{}
+	}
+	if got := a.call(t, g.ada, http.MethodPut, reactionPath(g.space, g.shared.Id, g.said.Id, "👍"), nil); got.status != http.StatusOK {
+		t.Fatalf("ada reacts: status %d, body %q", got.status, got.body)
+	}
+	if author(g.gil).AvatarUrl == nil || reactor(g.gil).AvatarUrl == nil {
 		t.Fatal("the guest does not get the picture of ada, who shares the channel with them")
 	}
 	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()+"/members/"+g.adaMember.String()), nil); got.status != http.StatusNoContent {
@@ -614,7 +628,10 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 	if got := author(g.gil); got.Name != "Ada" || got.AvatarUrl != nil {
 		t.Errorf("the guest gets the author %+v of ada, who left the channel", got)
 	}
-	if got := author(g.kim); got.AvatarUrl == nil {
+	if got := reactor(g.gil); got.Name != "Ada" || got.AvatarUrl != nil {
+		t.Errorf("the guest gets the reactor %+v of ada, who left the channel", got)
+	}
+	if author(g.kim).AvatarUrl == nil || reactor(g.kim).AvatarUrl == nil {
 		t.Error("a member no longer gets the picture of ada")
 	}
 }
@@ -702,6 +719,9 @@ func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPost, spacePath(acme, "/invitations/"+invitation.Id.String()+"/deliveries"), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("sent again after the end date: status %d, body %q", got.status, got.body)
 	}
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/invitations/"+invitation.Id.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("revoked after the end date: status %d, body %q", got.status, got.body)
+	}
 	// Invited again with a new date, the address can join.
 	again := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, lia.email, []uuid.UUID{lobby.Id}, nil), http.StatusCreated)
 	if got := a.acceptAsAccount(t, lia, again.Id); got.status != http.StatusCreated {
@@ -771,6 +791,41 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 	if _, ok := statuses[g.member]; ok || len(statuses) != 2 {
 		t.Errorf("the guest is told the status of %v", statuses)
 	}
+
+	// The guest is put into a channel and taken out again: they hear it about themselves, next to the change
+	// of their conversations, and nobody else hears of it.
+	lobby := a.channel(t, g.ada, g.space, "lobby", nil)
+	kimTab.hears(t, "conversation.changed")
+	if got := a.addTo(t, g.ada, g.space, lobby.Id, g.gilMember); got.status != http.StatusCreated {
+		t.Fatalf("add the guest to the lobby: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.hears(t, "member.updated", "conversations.changed")[0]; got.MemberID != g.gilMember {
+		t.Errorf("the guest put into the lobby heard of a change to %s, want themselves", got.MemberID)
+	}
+	l.quiet(t, gilTab, kimTab)
+	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+lobby.Id.String()+"/members/"+g.gilMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take the guest out of the lobby: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.hears(t, "conversations.changed", "member.updated")[1]; got.MemberID != g.gilMember {
+		t.Errorf("the guest taken out of the lobby heard of a change to %s, want themselves", got.MemberID)
+	}
+	l.quiet(t, gilTab, kimTab)
+
+	// Everybody is put into a channel of the guest's: whom they see changes as a whole.
+	if got := a.addTo(t, g.ada, g.space, lobby.Id, g.gilMember); got.status != http.StatusCreated {
+		t.Fatalf("add the guest to the lobby again: status %d, body %q", got.status, got.body)
+	}
+	gilTab.hears(t, "member.updated", "conversations.changed")
+	l.quiet(t, gilTab, kimTab)
+	fresh := a.conversation(t, g.ada, g.space, lobby.Id)
+	if got := a.patchChannel(t, g.ada, g.space, fresh, object{"default": true, "addExistingMembers": true}); got.status != http.StatusOK {
+		t.Fatalf("make the lobby a default for everybody: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.hears(t, "conversation.changed", "member.updated")[1]; got.MemberID != g.gilMember {
+		t.Errorf("the guest heard of a change to %s, want themselves", got.MemberID)
+	}
+	kimTab.hears(t, "conversation.changed", "conversations.changed")
+	l.quiet(t, gilTab, kimTab)
 
 	// The only channel the guest shares with the others is deleted: whom they see changes as a whole.
 	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()), nil); got.status != http.StatusNoContent {

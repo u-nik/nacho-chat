@@ -6,6 +6,7 @@ import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { guestLastDay } from "@/lib/invitations";
+import { canInviteGuests } from "@/lib/permissions";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -93,7 +94,8 @@ export function InvitationList({ space }: { space: Space }) {
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  {byEmail && (
+                  {/* An invitation as a guest is sent again only by whoever may invite guests. */}
+                  {byEmail && (!guest || canInviteGuests(space.membership.role)) && (
                     <Button
                       variant="ghost"
                       size="sm"

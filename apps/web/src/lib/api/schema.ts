@@ -547,7 +547,7 @@ export interface paths {
         /**
          * Send an invitation again
          * @description Only for invitations by email. The invitation gets a new link and a new time limit; the old link is no
-         *     longer valid.
+         *     longer valid. An invitation as a guest is sent again only by owners and admins.
          */
         post: operations["createInvitationDelivery"];
         delete?: never;

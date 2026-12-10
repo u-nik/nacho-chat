@@ -167,6 +167,7 @@ where i.space_id = $1
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
 `
 
@@ -566,6 +567,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
 `
 
 type RevokeInvitationParams struct {

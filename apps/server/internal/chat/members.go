@@ -147,9 +147,11 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		}
 		result.JoinedAt = joined.JoinedAt
 		conversationMembersChanged(scope.Outbox, conversation)
-		if err := tellGuestsOf(ctx, scope.Queries, scope.Outbox, conversation, memberID); err != nil {
+		guests, err := guestsOf(ctx, scope.Queries, conversation)
+		if err != nil {
 			return err
 		}
+		tellGuestsOf(scope.Outbox, conversation, guests, memberID)
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		return nil
 	})
@@ -186,6 +188,11 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		if conversation.IsMain {
 			return apierror.MainChannel()
 		}
+		// The guests as they are before, the one who goes among them if they are a guest.
+		guests, err := guestsOf(ctx, scope.Queries, conversation)
+		if err != nil {
+			return err
+		}
 		_, err = scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
 			SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
 		})
@@ -212,6 +219,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		conversationMembersChanged(scope.Outbox, conversation)
-		return tellGuestsOf(ctx, scope.Queries, scope.Outbox, conversation, memberID)
+		tellGuestsOf(scope.Outbox, conversation, guests, memberID)
+		return nil
 	})
 }
