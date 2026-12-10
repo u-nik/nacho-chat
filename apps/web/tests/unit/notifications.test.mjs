@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BADGE_KINDS,
   asksToShow,
+  BADGE_KINDS,
   badgeCount,
   isWorkerGo,
   isWorkerTaken,
