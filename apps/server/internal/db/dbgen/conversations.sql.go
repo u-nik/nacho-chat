@@ -117,6 +117,45 @@ func (q *Queries) CountChannels(ctx context.Context, spaceID uuid.UUID) (int64, 
 	return count, err
 }
 
+const countPrivateChannelsLeftBehind = `-- name: CountPrivateChannelsLeftBehind :one
+select (count(*) filter (where c.member_count = 1))::integer as only_member,
+       (count(*) filter (where not exists (
+           select 1
+           from conversation_members other
+           join memberships m on m.space_id = other.space_id and m.id = other.member_id
+           where other.space_id = c.space_id
+             and other.conversation_id = c.id
+             and other.member_id <> $1
+             and m.status = 'active')))::integer as only_active_member
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+where cm.space_id = $2
+  and cm.member_id = $1
+  and c.kind = 'private'
+  and c.deleted_at is null
+`
+
+type CountPrivateChannelsLeftBehindParams struct {
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+}
+
+type CountPrivateChannelsLeftBehindRow struct {
+	OnlyMember       int32
+	OnlyActiveMember int32
+}
+
+// Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
+// and in how many nobody else is active in the Space, which their deactivation leaves without an active
+// member (3.5). Numbers only, for whoever is about to remove or deactivate them, and for the member before
+// leaving.
+func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountPrivateChannelsLeftBehindParams) (CountPrivateChannelsLeftBehindRow, error) {
+	row := q.db.QueryRow(ctx, countPrivateChannelsLeftBehind, arg.MemberID, arg.SpaceID)
+	var i CountPrivateChannelsLeftBehindRow
+	err := row.Scan(&i.OnlyMember, &i.OnlyActiveMember)
+	return i, err
+}
+
 const createConversation = `-- name: CreateConversation :one
 insert into conversations (space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -682,6 +721,88 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 	return items, nil
 }
 
+const listPrivateChannelsOutside = `-- name: ListPrivateChannelsOutside :many
+select c.id, c.name::text as name, c.created_at, c.member_count,
+       (select count(*)
+        from conversation_members cm
+        join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+        where cm.space_id = c.space_id
+          and cm.conversation_id = c.id
+          and m.status = 'active')::integer as active_member_count,
+       newest.created_at as last_message_at
+from conversations c
+left join messages newest
+       on newest.space_id = c.space_id and newest.conversation_id = c.id
+      and newest.thread_root_id is null and newest.seq = c.last_seq
+where c.space_id = $1
+  and c.kind = 'private'
+  and c.deleted_at is null
+  and not exists (select 1
+                  from conversation_members own
+                  where own.space_id = c.space_id
+                    and own.conversation_id = c.id
+                    and own.member_id = $2)
+  and (c.name collate name_order, c.id) > ($3::text, $4::uuid)
+order by c.name collate name_order, c.id
+limit $5
+`
+
+type ListPrivateChannelsOutsideParams struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	AfterName string
+	AfterID   uuid.UUID
+	MaxRows   int32
+}
+
+type ListPrivateChannelsOutsideRow struct {
+	ID                uuid.UUID
+	Name              string
+	CreatedAt         time.Time
+	MemberCount       int32
+	ActiveMemberCount int32
+	LastMessageAt     *time.Time
+}
+
+// The private channels of a Space that the member does not belong to, by name, for its owners (3.5): what
+// they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
+// member_count counts everybody in it, active_member_count those of them who are active in the Space,
+// last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
+// and CountPrivateChannelsLeftBehind are the only ones that read a conversation for somebody who does not
+// belong to it; a test in internal/tenant pins who calls them.
+func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivateChannelsOutsideParams) ([]ListPrivateChannelsOutsideRow, error) {
+	rows, err := q.db.Query(ctx, listPrivateChannelsOutside,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.AfterName,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPrivateChannelsOutsideRow
+	for rows.Next() {
+		var i ListPrivateChannelsOutsideRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.MemberCount,
+			&i.ActiveMemberCount,
+			&i.LastMessageAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublicChannels = `-- name: ListPublicChannels :many
 select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
@@ -924,6 +1045,47 @@ func (q *Queries) LockMainAndChannel(ctx context.Context, arg LockMainAndChannel
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPrivateChannelOutside = `-- name: LockPrivateChannelOutside :one
+select c.id,
+       (select count(*)
+        from conversation_members cm
+        join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+        where cm.space_id = c.space_id
+          and cm.conversation_id = c.id
+          and m.status = 'active')::integer as active_member_count
+from conversations c
+where c.space_id = $1
+  and c.id = $2
+  and c.kind = 'private'
+  and c.deleted_at is null
+  and not exists (select 1
+                  from conversation_members own
+                  where own.space_id = c.space_id
+                    and own.conversation_id = c.id
+                    and own.member_id = $3)
+for update of c
+`
+
+type LockPrivateChannelOutsideParams struct {
+	SpaceID  uuid.UUID
+	ID       uuid.UUID
+	MemberID uuid.UUID
+}
+
+type LockPrivateChannelOutsideRow struct {
+	ID                uuid.UUID
+	ActiveMemberCount int32
+}
+
+// A private channel the member does not belong to, locked for its deletion by an owner (3.5), with how many
+// of its members are active in the Space. Nothing else of it is read.
+func (q *Queries) LockPrivateChannelOutside(ctx context.Context, arg LockPrivateChannelOutsideParams) (LockPrivateChannelOutsideRow, error) {
+	row := q.db.QueryRow(ctx, lockPrivateChannelOutside, arg.SpaceID, arg.ID, arg.MemberID)
+	var i LockPrivateChannelOutsideRow
+	err := row.Scan(&i.ID, &i.ActiveMemberCount)
+	return i, err
 }
 
 const markConversationDeleted = `-- name: MarkConversationDeleted :exec

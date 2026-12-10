@@ -58,6 +58,10 @@ const (
 	ManageChannels
 	// MentionChannel addresses everybody in a channel at once, with @channel or @here.
 	MentionChannel
+	// CleanUpPrivateChannels lists the private channels the member does not belong to, without anything said
+	// in them, and deletes those without an active member. It reaches past the promise of a private channel,
+	// so it is for as few people as possible: owners only (docs/specification.md 3.5).
+	CleanUpPrivateChannels
 )
 
 func (m Member) manages() bool {
@@ -69,7 +73,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)
@@ -129,6 +133,13 @@ func (m Member) CanRename(target uuid.UUID) bool {
 
 // SeesEmail answers whether m may see the e-mail address of the member target.
 func (m Member) SeesEmail(target uuid.UUID) bool {
+	return m.manages() || m.ID == target
+}
+
+// SeesPrivateChannelsLeftBehind answers whether m learns, for the member target, how many private channels
+// would lose their last member or their last active one with them: whoever may remove or deactivate
+// members, and the member itself before leaving. It is a number without names.
+func (m Member) SeesPrivateChannelsLeftBehind(target uuid.UUID) bool {
 	return m.manages() || m.ID == target
 }
 

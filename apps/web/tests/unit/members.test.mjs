@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { showsMember, withMember } from "../../src/lib/members.ts";
+import { showsMember, withConsequence, withMember } from "../../src/lib/members.ts";
 
 function ref(id, name, avatarUrl = null) {
   return { id, name, avatarUrl, status: "active" };
@@ -106,4 +106,15 @@ test("a picture taken away is taken away everywhere", () => {
   assert.deepEqual(withMember(cached, { ...BOB, avatarUrl: null }), {
     items: [{ id: "c1", name: "", participants: [ref("m2", "Robert", null)] }],
   });
+});
+
+const deletes = (count) => `This also deletes ${count} private channels.`;
+
+test("a confirmation names the private channels that go along", () => {
+  assert.equal(withConsequence("Remove?", 2, deletes), "Remove? This also deletes 2 private channels.");
+});
+
+test("without private channels or without a number, the confirmation stays as it is", () => {
+  assert.equal(withConsequence("Remove?", 0, deletes), "Remove?");
+  assert.equal(withConsequence("Remove?", undefined, deletes), "Remove?");
 });

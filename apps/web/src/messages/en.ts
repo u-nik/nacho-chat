@@ -11,6 +11,13 @@ const members = (count: number) => (plural.select(count) === "one" ? `${count} m
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
+const privateChannels = (count: number) =>
+  plural.select(count) === "one" ? `${count} private channel` : `${count} private channels`;
+// What goes with a member who is removed or leaves: the private channels nobody else belongs to.
+const deletesPrivateChannels = (count: number) =>
+  plural.select(count) === "one"
+    ? `This also deletes ${privateChannels(count)} that has no other member.`
+    : `This also deletes ${privateChannels(count)} that have no other member.`;
 const hits = (count: number) => (plural.select(count) === "one" ? `${count} hit` : `${count} hits`);
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} entry` : `${count} entries`);
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
@@ -97,6 +104,7 @@ export const en: Messages = {
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
+    channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
     default_channel: "This is not possible while the channel is a default channel.",
@@ -910,12 +918,20 @@ export const en: Messages = {
     confirmRemove: {
       title: (name) => `Remove ${name}?`,
       text: "The person loses access to this space immediately. Their messages stay.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Remove",
     },
     confirmLeave: {
       title: (space) => `Leave ${space}?`,
       text: "You lose access to this space. You can only come back with a new invitation.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Leave",
+    },
+    confirmDeactivate: {
+      title: (name) => `Deactivate ${name}?`,
+      text: "The person loses access to this space until somebody reactivates them.",
+      privateChannels: (count) => `${privateChannels(count)} will have no active member.`,
+      confirm: "Deactivate",
     },
     confirmDemote: {
       title: (role) => `Lower your own role to ${role}?`,

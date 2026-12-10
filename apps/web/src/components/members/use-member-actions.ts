@@ -4,8 +4,9 @@ import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { removeListItem, replaceListItem } from "@/lib/lists";
-import { memberLabel } from "@/lib/members";
+import { memberLabel, withConsequence } from "@/lib/members";
 import { isDemotion } from "@/lib/permissions";
+import { reportMutationError } from "@/lib/queries/client";
 import { memberQueries } from "@/lib/queries/members";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { withoutSpace, withSpaceChange } from "@/lib/spaces";
@@ -99,6 +100,19 @@ export function useMemberActions(space: Space): MemberActionHandlers {
 
   const busy = role.isPending || status.isPending || removal.isPending || departure.isPending || departure.isSuccess;
 
+  // The member as the server sees them now, with how many private channels go along with them or are left without an
+  // active member: the confirmation says so before anyone goes. If it cannot be read, nothing is asked and nothing
+  // happens; the error appears under the action's title.
+  const current = async (member: Member, failed: string): Promise<Member | undefined> => {
+    try {
+      return await queryClient.fetchQuery({ ...memberQueries.one(space.id, member.id), staleTime: 0 });
+    } catch (error) {
+      reportMutationError(failed, error);
+      reload();
+      return undefined;
+    }
+  };
+
   return {
     changeRole: async (member, next) => {
       if (busy || next === member.role) {
@@ -118,15 +132,44 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       }
       role.mutate({ ...target(member), body: { role: next } });
     },
-    setStatus: (member, next) => {
-      if (!busy) {
-        status.mutate({ ...target(member), body: { status: next } });
+    setStatus: async (member, next) => {
+      if (busy) {
+        return;
       }
+      // Reactivating can be undone and asks nothing; so can deactivating, unless it leaves private channels without an
+      // active member.
+      if (next === "deactivated") {
+        const fresh = await current(member, texts.statusFailed);
+        if (fresh === undefined) {
+          return;
+        }
+        const count = fresh.privateChannelsAsOnlyActiveMember ?? 0;
+        if (count > 0) {
+          const confirmed = await alert({
+            title: texts.confirmDeactivate.title(nameOf(member)),
+            description: withConsequence(texts.confirmDeactivate.text, count, texts.confirmDeactivate.privateChannels),
+            confirm: texts.confirmDeactivate.confirm,
+            tone: "danger",
+          });
+          if (!confirmed) {
+            return;
+          }
+        }
+      }
+      status.mutate({ ...target(member), body: { status: next } });
     },
     remove: async (member) => {
+      const fresh = await current(member, texts.removeFailed);
+      if (fresh === undefined) {
+        return;
+      }
       const confirmed = await alert({
         title: texts.confirmRemove.title(nameOf(member)),
-        description: texts.confirmRemove.text,
+        description: withConsequence(
+          texts.confirmRemove.text,
+          fresh.privateChannelsAsOnlyMember,
+          texts.confirmRemove.privateChannels,
+        ),
         confirm: texts.confirmRemove.confirm,
         tone: "danger",
       });
@@ -135,9 +178,17 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       }
     },
     leave: async (member) => {
+      const fresh = await current(member, texts.leaveFailed);
+      if (fresh === undefined) {
+        return;
+      }
       const confirmed = await alert({
         title: texts.confirmLeave.title(space.name),
-        description: texts.confirmLeave.text,
+        description: withConsequence(
+          texts.confirmLeave.text,
+          fresh.privateChannelsAsOnlyMember,
+          texts.confirmLeave.privateChannels,
+        ),
         confirm: texts.confirmLeave.confirm,
         tone: "danger",
       });

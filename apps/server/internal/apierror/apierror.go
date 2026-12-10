@@ -18,6 +18,7 @@ import (
 type Code string
 
 const (
+	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChannelNameTaken     Code = "channel_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
@@ -46,7 +47,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
+	CodeChannelHasMembers, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
@@ -121,6 +122,12 @@ func SlugTaken() *Error {
 
 func ChannelNameTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeChannelNameTaken, Message: "another channel of the space has this name"}
+}
+
+// ChannelHasMembers answers an owner who wants to delete a private channel they do not belong to while
+// somebody active in the space still belongs to it: such a channel is managed by its members.
+func ChannelHasMembers() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelHasMembers, Message: "an active member still belongs to the channel"}
 }
 
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.

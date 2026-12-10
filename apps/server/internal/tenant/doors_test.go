@@ -77,6 +77,25 @@ var doors = map[string][]string{
 	},
 }
 
+// glimpses are the queries that read a conversation for somebody who does not belong to it. InSpace has
+// checked the membership in the space, but a private channel stays invisible to who is not in it, owners
+// included (docs/specification.md 3.3). These return numbers and the few columns an owner needs to judge an
+// orphaned channel, never what was said there or by whom (3.5); each caller is listed here.
+var glimpses = map[string][]string{
+	// The private channels an owner does not belong to, as a list.
+	"ListPrivateChannelsOutside": {
+		"internal/chat/private_channels.go: ListPrivateChannels",
+	},
+	// One of them, for its deletion by an owner.
+	"LockPrivateChannelOutside": {
+		"internal/chat/private_channels.go: DeletePrivateChannel",
+	},
+	// How many private channels go with a member who is removed or deactivated, for the member detail.
+	"CountPrivateChannelsLeftBehind": {
+		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
+	},
+}
+
 // openings are the kinds of access that let a member into a deleted space without the role of owner. Their
 // transactions are read-only; what a caller reads there is still theirs to check, so each is listed here.
 var openings = map[string][]string{
@@ -156,7 +175,9 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if _, door := doors[selector.Sel.Name]; door {
+				_, door := doors[selector.Sel.Name]
+				_, glimpse := glimpses[selector.Sel.Name]
+				if door || glimpse {
 					caller := relative + ": " + name
 					if !slices.Contains(found[selector.Sel.Name], caller) {
 						found[selector.Sel.Name] = append(found[selector.Sel.Name], caller)
@@ -176,6 +197,14 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reaches tenant data without a membership check: make sure that is meant, then list it here.",
 				door, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	for glimpse, want := range glimpses {
+		got := found[glimpse]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reads a conversation past its membership: make sure it shows nothing that was said there, then list it here.",
+				glimpse, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	}
 	for opening, want := range openings {

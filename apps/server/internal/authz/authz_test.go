@@ -33,6 +33,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false},
 		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false},
 		{"manage channels", authz.ManageChannels, open, true, true, false},
+		{"clean up private channels of others", authz.CleanUpPrivateChannels, open, true, false, false},
 		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true},
 		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false},
 		{"an action nobody defined", authz.Action(999), open, false, false, false},
@@ -155,6 +156,21 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 		}
 		if !actor.SeesEmail(actor.ID) {
 			t.Errorf("%s does not see their own address", role)
+		}
+	}
+}
+
+// docs/specification.md 3.5: before somebody goes, whoever may remove them learns how many private channels
+// go with them, and so does the member before leaving.
+func TestThePrivateChannelsLeftBehindAreForManagersAndTheMemberItself(t *testing.T) {
+	other := uuid.New()
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
+		actor := member(role)
+		if got := actor.SeesPrivateChannelsLeftBehind(other); got != want {
+			t.Errorf("%q sees what somebody else leaves behind: %t, want %t", role, got, want)
+		}
+		if !actor.SeesPrivateChannelsLeftBehind(actor.ID) {
+			t.Errorf("%q does not see what they leave behind themselves", role)
 		}
 	}
 }

@@ -17,6 +17,7 @@ import {
   type SpaceSeed,
   signUp,
 } from "./support/app.ts";
+import { addToChannel, createChannel, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/keycloak.ts";
 import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
@@ -412,6 +413,63 @@ test("if an action fails on an outdated version, the list then shows the server'
   await expect(memberRow(page, ben)).toHaveCount(0);
   await expect(page.getByTestId("member-row")).toHaveCount(1);
   await expect(page.getByTestId("toast-status-changed")).toHaveCount(0);
+});
+
+test("removing, leaving and deactivating name the private channels that go along beforehand", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { ben, space, bensPage } = await spaceWithMember(page, newSession);
+  // Ben's tab reloads its conversations after every change to the members; while he is deactivated, the server answers
+  // with 404 until his tab has the new list of Spaces.
+  guard.allowStatus(404, CONVERSATION_LIST_PATH);
+  // Ben alone in two private channels, and in a third together with Anna: only the first two depend on him.
+  await createChannel(bensPage, space, "versteck", { private: true });
+  await createChannel(bensPage, space, "keller", { private: true });
+  const shared = await createChannel(bensPage, space, "runde", { private: true });
+  await addToChannel(bensPage, shared, await ownMemberId(page, space));
+
+  // Anna is told before removing him; she cancels.
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.getByTestId("member-remove").click();
+  const dialog = page.getByTestId("alert-dialog");
+  await expect(dialog).toContainText(ben.name);
+  await expect(dialog).toContainText("Damit werden auch 2 private Channels gelöscht, die kein anderes Mitglied haben.");
+  await cancelAlert(page);
+
+  // Ben is told before leaving; he stays.
+  await ownMemberRow(bensPage).getByTestId("member-menu").click();
+  await bensPage.getByTestId("member-leave").click();
+  await expect(bensPage.getByTestId("alert-dialog")).toContainText("2 private Channels gelöscht");
+  await cancelAlert(bensPage);
+
+  // Deactivating asks only because of the channels it leaves without an active member.
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.getByTestId("member-deactivate").click();
+  await expect(dialog).toContainText("2 private Channels haben danach kein aktives Mitglied mehr.");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-status-changed")).toBeVisible();
+  await expect(memberRow(page, ben)).toHaveAttribute("data-status", "deactivated");
+
+  // A deactivated member still takes the channels only he belongs to along.
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.getByTestId("member-remove").click();
+  await expect(dialog).toContainText("2 private Channels gelöscht");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+  await expect(memberRow(page, ben)).toHaveCount(0);
+});
+
+test("a dialog without private channels to name says nothing about them", async ({ page, newSession }) => {
+  const { ben } = await spaceWithMember(page, newSession);
+
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.getByTestId("member-remove").click();
+  const dialog = page.getByTestId("alert-dialog");
+  await expect(dialog).toContainText(ben.name);
+  await expect(dialog).not.toContainText("private Channels");
+  await cancelAlert(page);
 });
 
 test("a deactivated member loses access and gets it back on activation", async ({

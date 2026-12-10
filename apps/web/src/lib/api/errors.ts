@@ -17,6 +17,7 @@ interface ErrorPolicy {
 
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  channel_has_members: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },

@@ -35,6 +35,12 @@ const members = (count: number) => (plural.select(count) === "one" ? `${count} M
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
+// Was mit einem Mitglied geht, das entfernt wird oder den Space verlässt: die privaten Channels, zu denen sonst niemand
+// gehört.
+const deletesPrivateChannels = (count: number) =>
+  plural.select(count) === "one"
+    ? `Damit wird auch ${count} privater Channel gelöscht, der kein anderes Mitglied hat.`
+    : `Damit werden auch ${count} private Channels gelöscht, die kein anderes Mitglied haben.`;
 const hits = (count: number) => `${count} Treffer`;
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
@@ -125,6 +131,8 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    channel_has_members:
+      "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
@@ -951,12 +959,23 @@ export const de = {
     confirmRemove: {
       title: (name: string) => `${name} entfernen?`,
       text: "Die Person verliert sofort den Zugang zu diesem Space. Ihre Nachrichten bleiben erhalten.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Entfernen",
     },
     confirmLeave: {
       title: (space: string) => `${space} verlassen?`,
       text: "Du verlierst den Zugang zu diesem Space. Zurück kommst du nur mit einer neuen Einladung.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Verlassen",
+    },
+    confirmDeactivate: {
+      title: (name: string) => `${name} deaktivieren?`,
+      text: "Die Person verliert den Zugang zu diesem Space, bis jemand sie wieder aktiviert.",
+      privateChannels: (count: number) =>
+        plural.select(count) === "one"
+          ? `${count} privater Channel hat danach kein aktives Mitglied mehr.`
+          : `${count} private Channels haben danach kein aktives Mitglied mehr.`,
+      confirm: "Deaktivieren",
     },
     confirmDemote: {
       title: (role: string) => `Eigene Rolle auf ${role} herabstufen?`,

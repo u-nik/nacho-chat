@@ -1217,6 +1217,54 @@ paths:
                 $ref: "#/components/schemas/Conversation"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/private-channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listPrivateChannels
+      tags: [conversations]
+      summary: Private channels the owner does not belong to
+      description: |
+        Owners only; everyone else gets `forbidden`. The private channels of the Space that the owner does not
+        belong to, by name, with what it takes to judge whether one is still in use: ID, name, creation time,
+        how many members it has, how many of them are active in the Space, and when the newest message of its
+        history was written. Nothing else: no topic, no description, no member names, no content. The owner
+        neither joins nor reads such a channel; whoever needs into it asks a member. A channel without an
+        active member (`activeMemberCount` 0) can be deleted (`deletePrivateChannel`).
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the private channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrivateChannelList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/private-channels/{conversationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    delete:
+      operationId: deletePrivateChannel
+      tags: [conversations]
+      summary: Delete an orphaned private channel
+      description: |
+        Owners only; everyone else gets `forbidden`. Deletes a channel of `listPrivateChannels` that has no
+        member who is active in the Space. A channel with an active member is managed by its members
+        (`channel_has_members`). What the list does not contain is `not_found`: a public channel, a direct
+        message, a private channel the owner belongs to (`deleteConversation` deletes that) and a deleted one.
+        As with `deleteConversation`, the channel is gone for everyone immediately and a job removes its
+        messages; the audit log records who deleted it and that it was orphaned.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, channel_has_members, internal]
+      responses:
+        "204":
+          description: The channel is deleted.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/direct-conversations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -3951,6 +3999,20 @@ components:
         joinedAt:
           type: string
           format: date-time
+        privateChannelsAsOnlyMember:
+          type: integer
+          minimum: 0
+          description: |
+            How many private channels have no member but this one: removing the member, or the member leaving,
+            deletes them with everything in them. Only in `getMember`, for owners and admins and in the
+            member's own entry, and not for a removed member. A number without names.
+        privateChannelsAsOnlyActiveMember:
+          type: integer
+          minimum: 0
+          description: |
+            How many private channels have no member but this one who is active in the Space: deactivating the
+            member leaves them without an active member, and owners can then delete them
+            (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
     MemberList:
       type: object
       required: [items, nextCursor]
@@ -4258,6 +4320,43 @@ components:
         createdAt:
           type: string
           format: date-time
+    PrivateChannel:
+      type: object
+      description: |
+        A private channel as an owner who does not belong to it sees it: no topic, no description, no member
+        names, no content.
+      required: [id, name, createdAt, memberCount, activeMemberCount, lastMessageAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        memberCount:
+          type: integer
+          description: Members of the channel, deactivated ones included.
+        activeMemberCount:
+          type: integer
+          description: Members of the channel who are active in the Space. With 0, the channel is orphaned.
+        lastMessageAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the newest message of its history was written; replies in threads do not count. `null` without messages.
+    PrivateChannelList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PrivateChannel"
+        nextCursor:
+          type: string
+          nullable: true
     ConversationList:
       type: object
       required: [items, nextCursor]
