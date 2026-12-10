@@ -207,7 +207,6 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       if (isComposing(event.nativeEvent) || field.listKey(event)) {
         return;
       }
-      // Enter picks from the list even where it does not send: the list is open, the person is choosing.
       if (isSubmitKey(event.nativeEvent, sendsOnEnter)) {
         event.preventDefault();
         submit();

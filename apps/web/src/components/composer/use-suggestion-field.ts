@@ -152,6 +152,7 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
         setDismissedText(text);
         return true;
       }
+      // Enter picks from the list even where it does not send: the list is open, the person is choosing.
       const enter = isSubmitKey(event.nativeEvent);
       if ((event.key === "Tab" && !event.shiftKey) || enter) {
         const chosen = items.find((entry) => suggestionKey(entry) === active);
