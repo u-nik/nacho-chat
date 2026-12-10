@@ -49,7 +49,7 @@ const (
 )
 
 // ScheduledSendArgs sends a scheduled message at its time, as if its author sent it then (docs/specification.md
-// 3.18). The job is inserted in the transaction that schedules the message or gives it a new time; the row names
+// 3.19). The job is inserted in the transaction that schedules the message or gives it a new time; the row names
 // the job that is due, and any other does nothing.
 type ScheduledSendArgs struct {
 	SpaceID            uuid.UUID `json:"spaceId"`
@@ -210,7 +210,7 @@ func replyRoot(ctx context.Context, scope *tenant.Scope, conversationID, rootID 
 	return nil
 }
 
-// CreateScheduledMessage stores a message that the server sends at its time (docs/specification.md 3.18). It
+// CreateScheduledMessage stores a message that the server sends at its time (docs/specification.md 3.19). It
 // checks what sending checks; clientId names it, and the same one arriving again returns the stored one with
 // created false.
 func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.ScheduledMessageCreate) (openapi.ScheduledMessage, bool, error) {

@@ -1,6 +1,6 @@
 -- +goose Up
 
--- A message a member has written for later (specification 3.18): the server sends it at send_at as if the member
+-- A message a member has written for later (specification 3.19): the server sends it at send_at as if the member
 -- sent it then, into the conversation or as a reply to thread_root_id. client_id is the identifier the sent
 -- message carries, so that a repeated run of the job sends nothing twice. Only the author sees the row. state is
 -- pending until the time; if sending fails, the row stays as failed with the reason in failure, and nothing is
