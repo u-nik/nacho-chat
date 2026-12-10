@@ -413,8 +413,8 @@ func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
 			t.Errorf("/me with %.20q as typed = %+v", plain, got.Message)
 		}
 	}
-	// One that takes nothing still takes nothing, and says which field brought something.
-	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"plainText: invalid"}) {
+	// One that takes nothing still takes nothing; wrong arguments are always a mistake in the text.
+	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"text: invalid"}) {
 		t.Errorf("/who with text only as typed: status %d, body %q", got.status, got.body)
 	}
 

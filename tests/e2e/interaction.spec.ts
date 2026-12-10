@@ -15,6 +15,7 @@ import {
 } from "./support/app.ts";
 import {
   bodyAt,
+  changeChannel,
   conversationLink,
   createChannel,
   expectConversation,
@@ -1387,6 +1388,22 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await expect(both.last()).toHaveAttribute("data-hidden", "true");
   bensPage.off("request", noteLookup);
   expect(lookups).toEqual([[target.id, secret.id].sort()]);
+
+  // Once a referenced channel becomes private, the reference says so at once. Only the lookup that asked for it loads
+  // again; those of the other messages know nothing that changed.
+  const third = await createChannel(page, space, `drittes-${unique()}`);
+  await postMessages(page, main, [`Neu: <#${third.id}>`]);
+  const turned = bodyAt(bensPage, 4).getByTestId("mention");
+  await expect(turned).toHaveText(`#${third.name}`);
+  lookups.length = 0;
+  bensPage.on("request", noteLookup);
+  await changeChannel(page, third, { private: true });
+  await expect(turned).toHaveAttribute("data-hidden", "true");
+  // A reference that Markdown decodes first is not looked up; it shows from Ben's own list.
+  await postMessages(page, main, [`Siehe &lt;#${main.id}&gt;`]);
+  await expect(bodyAt(bensPage, 5).getByTestId("mention")).toHaveText(`#${main.name}`);
+  bensPage.off("request", noteLookup);
+  expect(lookups).toEqual([[third.id]]);
 
   await reference.click();
   await expect(bensPage.getByTestId("conversation-name")).toHaveText(target.name);

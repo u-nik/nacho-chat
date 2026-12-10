@@ -156,9 +156,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`). Translation happens only in
   `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); no component builds or reads IDs itself. They are rendered
   through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
-  person's list does not know are looked up together, one call per message (`conversationQueries.references`).
-  Nothing is translated inside code (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments
-  know no mentions receives the text as typed (`commandText`).
+  person's list does not know are looked up together, one call per message (`conversationQueries.references`). Its
+  key is its own, not under the lists of channels: those reload with every change to any public channel in the whole
+  Space, a lookup only with a change to one of its channels (`referencesTo`). Nothing is translated inside code
+  (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text
+  as typed (`commandText`).
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`

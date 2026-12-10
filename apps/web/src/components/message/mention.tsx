@@ -39,13 +39,14 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
   });
   const own = listed?.find((entry) => entry.id === conversationId);
   // Every reference of the message computes the same groups and so shares the same call. One the text holds only
-  // after Markdown has decoded it (`&lt;#…&gt;`) is in none of them and is looked up alone.
+  // after Markdown has decoded it (`&lt;#…&gt;`) is in none of them: it shows from the person's list or stays unknown,
+  // without a call of its own, so that a message stays one call however it is written.
   const lookup =
     listed === undefined || own !== undefined
       ? NONE
       : (channelLookups(scope.channels, new Set(listed.map((entry) => entry.id)), LIMITS.pageSizeMax).find((ids) =>
           ids.includes(conversationId),
-        ) ?? [conversationId]);
+        ) ?? NONE);
   const { data: found } = useQuery({
     ...conversationQueries.references(scope.spaceId, lookup),
     enabled: lookup.length > 0,
