@@ -11,7 +11,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson, signIn } from "./support/keycloak.ts";
 
 // Under these names the stand-ins below keep what the page did on the window.
 const PROMPTS = "nachoE2eInstallPrompts";
@@ -272,4 +272,26 @@ test("a mention in a reply counts on the icon, though the counters of the Space 
   await postReply(bensPage, benInChannel, root, `Und du, <@${annasId}>?`);
   await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(1);
   await expect(railItem(page, space.slug)).toHaveAttribute("data-threads", "1");
+});
+
+test("whoever signs in after an expired session does not see the number of the account before", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowSignedOut();
+  await recordBadges(page);
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  // Something is unread for Ben: a tab clears the icon only once nothing is, so that cannot be what clears it here.
+  await openProfile(bensPage);
+  await postMessages(page, await openDirect(page, space, [await ownMemberId(bensPage, space)]), ["Noch da?"]);
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-unread", "1");
+
+  // Anna's session ends without a sign-out; Ben signs in on her browser.
+  await page.context().clearCookies();
+  await page.goto("/");
+  await signIn(page, ben);
+  await expectShell(page, ben);
+  await expect(railItem(page, space.slug)).toHaveAttribute("data-unread", "1");
+  expect(await shownBadges(page)).toEqual([0]);
 });

@@ -93,6 +93,7 @@ function knowing(indexes, overrides = {}) {
     started: true,
     floor: null,
     known: indexes.map((index) => ({ id: n(index), at: at(index) })),
+    badged: false,
     ...overrides,
   };
 }
@@ -553,6 +554,7 @@ test("the page reports what it heard: a push does not show it as new", async () 
       { id: n(4), at: null },
       { id: n(2), at: null },
     ],
+    badged: false,
   });
   for (const data of [
     null,
@@ -632,7 +634,7 @@ test("if someone else signs in, nothing the device knew and shows belongs to the
 
   // The session expired without a sign-out; now Bob is at the device.
   await worker.dispatch("message", { data: { type: "account", accountId: BOB } });
-  assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [] });
+  assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [], badged: false });
   assert.deepEqual(worker.made.closed, [n(2)]);
 });
 
@@ -1181,15 +1183,44 @@ test("without the Badging API the worker asks for nothing beyond what it shows",
   assert.deepEqual(worker.made.fetched, [LIST, detail(1)]);
 });
 
-test("sign-out and another account clear the icon", async () => {
-  const worker = world({ badge: true, state: knowing([1], { account: ADA }) });
+test("sign-out and another account take away the number the worker has put on the icon, and only that", async () => {
+  // After a push the worker remembers that the icon shows its number.
+  const worker = world({
+    badge: true,
+    state: knowing([], { account: ADA }),
+    routes: {
+      [LIST]: { items: [ref(1, "direct")], nextCursor: null },
+      [detail(1)]: note(1),
+      [BADGE]: { items: [ref(1, "direct")], nextCursor: null },
+    },
+  });
+  await worker.dispatch("push");
+  assert.equal(worker.state().badged, true);
   await worker.dispatch("message", { data: { type: "forget" } });
-  assert.deepEqual(worker.made.badges, [0]);
+  assert.deepEqual(worker.made.badges, [1, 0]);
 
-  const other = world({ badge: true, state: knowing([1], { account: ADA }) });
-  // The same account keeps its number.
+  // The same account keeps the number; another one does not see it.
+  const other = world({ badge: true, state: knowing([1], { account: ADA, badged: true }) });
   await other.dispatch("message", { data: { type: "account", accountId: ADA } });
   assert.deepEqual(other.made.badges, []);
   await other.dispatch("message", { data: { type: "account", accountId: BOB } });
   assert.deepEqual(other.made.badges, [0]);
+  assert.equal(other.state().badged, false);
+
+  // A number the page has set is the page's to take away: the worker does not touch the icon.
+  const untouched = world({ badge: true, state: knowing([1], { account: ADA }) });
+  await untouched.dispatch("message", { data: { type: "account", accountId: BOB } });
+  await untouched.dispatch("message", { data: { type: "forget" } });
+  assert.deepEqual(untouched.made.badges, []);
+
+  // Once a push has found nothing unread, there is nothing left to take away.
+  const empty = world({
+    badge: true,
+    state: knowing([], { account: ADA, badged: true }),
+    routes: { [LIST]: { items: [], nextCursor: null }, [BADGE]: { items: [], nextCursor: null } },
+  });
+  await empty.dispatch("push");
+  assert.equal(empty.state().badged, false);
+  await empty.dispatch("message", { data: { type: "forget" } });
+  assert.deepEqual(empty.made.badges, [0]);
 });

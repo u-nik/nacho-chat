@@ -14,6 +14,7 @@ import { useNotificationSetup } from "@/components/notifications/use-notificatio
 import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
+import { showAppBadge } from "@/lib/browser-notifications";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -39,7 +40,12 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location, preload, matches }) => {
     try {
       const slug = matches.find((match) => match.routeId === "/_app/s/$slug")?.params.slug;
+      const before = readDeviceAccount();
       const account = await loadStart(context.queryClient, shownSpaceId(slug, location.pathname === "/"));
+      if (before !== null && before !== account.id) {
+        // The account before did not sign out here (its session expired): the number on the app's icon was its own.
+        void showAppBadge(0);
+      }
       writeDeviceAccount(account.id);
     } catch (error) {
       // Preloading while hovering over a link must not send anyone to sign-in.

@@ -33,8 +33,8 @@ export function useAppBadge(): void {
     }
   }, [installed, counts, queryClient]);
 
-  // Every answer counts, even with the same number: the service worker clears the icon when another account appears at
-  // the device (public/sw.js), and it may do so only after this window has set the number.
+  // Every answer counts, even with the same number: when another account appears at the device, the service worker
+  // takes away a number it set (public/sw.js), and it may do so only after this window has set the new one.
   useEffect(() => {
     if (installed && count !== undefined && dataUpdatedAt > 0) {
       void showAppBadge(count);

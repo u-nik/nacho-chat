@@ -221,13 +221,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
   whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
   (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
-  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps,
-  never content; what it does, it does one after another (`inTurn`), and it paces what it shows for the pages. It orders
-  nothing by the message ID: notifications do not arise in that order. The page and the worker change together, but each
-  understands the other of the previous build: the worker keeps accepting what such a page sends (it reports with `seen`
-  and shows its notifications itself), and a page whose request is not confirmed in time reports with `seen` too and has
-  the browser fetch the current worker (`registration.update()`). The browser asks for permission only on a click by the
-  person.
+  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps
+  and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
+  and it paces what it shows for the pages. It orders nothing by the message ID: notifications do not arise in that
+  order. The page and the worker change together, but each understands the other of the previous build: the worker keeps
+  accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
+  is not confirmed in time reports with `seen` too and has the browser fetch the current worker
+  (`registration.update()`). The browser asks for permission only on a click by the person.
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's

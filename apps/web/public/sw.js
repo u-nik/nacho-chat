@@ -51,10 +51,11 @@ self.addEventListener("activate", (event) => {
 // What this device knows. `known`: the notifications it has shown or that an open page has reported to it, oldest
 // first, each with the moment it was created, if known. `floor`: whatever was not created later than this is old and
 // is no longer shown. `started`: a push has already read here once what there is. `account`: whom all of this belongs
-// to. Notifications do not arise in the order of their messages; a single marker ("up to here") would therefore skip
-// whatever arrives later for an older message.
+// to. `badged`: the worker has put a number on the app's icon that it has not taken away yet. Notifications do not
+// arise in the order of their messages; a single marker ("up to here") would therefore skip whatever arrives later for
+// an older message.
 function fresh() {
-  return { account: null, started: false, floor: null, known: [] };
+  return { account: null, started: false, floor: null, known: [], badged: false };
 }
 
 // Nobody has checked what is in storage: only what has the right shape is read.
@@ -71,6 +72,7 @@ function stateOf(value) {
     started: given.started === true,
     floor: isMoment(given.floor) ? given.floor : null,
     known: known.slice(-KNOWN),
+    badged: given.badged === true,
   };
 }
 
@@ -205,15 +207,17 @@ function isList(value) {
 }
 
 // Nothing depends on the badge: where the browser lacks it or refuses it (iOS without the permission for
-// notifications), the icon stays as it is.
+// notifications), the icon stays as it is. Returns whether the icon now shows the count.
 async function setBadge(count) {
   if (typeof self.navigator.setAppBadge !== "function") {
-    return;
+    return false;
   }
   try {
     await (count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge());
+    return true;
   } catch {
     // The app's counters show the same.
+    return false;
   }
 }
 
@@ -231,30 +235,45 @@ async function updateBadge() {
   } catch {
     return;
   }
-  await setBadge(badgeCount(isList(list) ? list.items : []));
+  const count = badgeCount(isList(list) ? list.items : []);
+  if (await setBadge(count)) {
+    await changeState((state) => ({ ...state, badged: count > 0 }));
+  }
+}
+
+// Sign-out and another account take away the number the worker has put on the icon; the page takes away any number in
+// both cases (src/lib/queries/session.ts, src/routes/_app.tsx). The worker touches the icon only for its own: in
+// Chromium's headless shell, on which the browser tests run, the call from a worker ends the page's process.
+async function unbadge(badged) {
+  if (badged) {
+    await setBadge(0);
+  }
 }
 
 // The person has signed out: whatever this device knew about their account and still shows disappears, the number
 // on the icon too.
 async function forget() {
   drop();
+  const { badged } = await readState();
   await changeState(() => null);
   await closeAll();
-  await setBadge(0);
+  await unbadge(badged);
 }
 
 // A page says who is signed in. If it is someone other than last time (the session expired without a sign-out),
 // nothing the device knows and shows belongs to this account.
 async function meet(accountId) {
   let other = false;
+  let badged = false;
   await changeState((state) => {
     other = state.account !== null && state.account !== accountId;
+    badged = other && state.badged;
     return { ...(other ? fresh() : state), account: accountId };
   });
   if (other) {
     drop();
     await closeAll();
-    await setBadge(0);
+    await unbadge(badged);
   }
 }
 
