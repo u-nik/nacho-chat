@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { $api } from "@/lib/api/client";
-import { type HistoryRow, historyMessages, historyRows } from "@/lib/messages";
+import { type History, type HistoryRow, historyMessages, historyRows, latestPage } from "@/lib/messages";
 import { isSending, pendingOutgoing } from "@/lib/outbox";
+import { trimUnlessShown } from "@/lib/queries/changes";
 import { reportMutationError } from "@/lib/queries/client";
 import { adoptThread, dropThreadFollow } from "@/lib/queries/sync";
 import { showRepliesAt, threadQueries } from "@/lib/queries/threads";
@@ -82,6 +83,14 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     () => historyRows(replies, outgoing, { unreadAfterSeq, ownMemberId }),
     [replies, outgoing, unreadAfterSeq, ownMemberId],
   );
+
+  // With the view, the pages go that only paging needed: the newest stays. A slice that no longer reaches the end has
+  // none of use to the next view, which opens at the end or at a linked reply (useThreadOpening).
+  const shed = useEffectEvent(() => {
+    const repliesKey = threadQueries.replies(spaceId, conversationId, rootId).queryKey;
+    void trimUnlessShown<History>(queryClient, repliesKey, (slice) => (atEnd ? latestPage(slice) : null));
+  });
+  useEffect(() => () => shed(), []);
 
   const { fetchNextPage, fetchPreviousPage, refetch, isFetching, isError } = query;
   const loadOlder = useCallback(() => void fetchPreviousPage(), [fetchPreviousPage]);

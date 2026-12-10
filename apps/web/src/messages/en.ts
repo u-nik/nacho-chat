@@ -450,6 +450,7 @@ export const en: Messages = {
     loadFailed: "The history could not be loaded any further.",
     threadMarksFailed: "New replies in threads you follow could not be marked.",
     newMessages: "New messages",
+    jumpToLatest: "Jump to latest",
     unreadDivider: "New",
     announce: (author, text) => `${author}: ${text}`,
   },

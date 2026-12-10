@@ -27,6 +27,7 @@ import {
   deleteChannel,
   editMessage,
   expectConversation,
+  fillWith,
   history,
   joinChannel,
   mainChannel,
@@ -82,6 +83,97 @@ async function setFocused(page: Page, focused: boolean): Promise<void> {
 /** The positions of the messages currently in the document, in their order there. */
 async function shownSeqs(page: Page): Promise<number[]> {
   return page.getByTestId("message").evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute("data-seq"))));
+}
+
+// What the web client keeps of a history at most: 20 pages of 50 messages (apps/web/src/constants/chat.ts).
+const HISTORY_PAGE = 50;
+const HISTORY_KEPT = 20 * HISTORY_PAGE;
+// One turn of the wheel in the long history. Less than the rows before which the page loads more are high: a turn never
+// runs into the edge of what is loaded.
+const WHEEL_STEP = 240;
+
+/** What the page holds of the open history and where the messages stand that are completely in view. */
+interface HistoryView {
+  /** The first and the last message the page holds. */
+  first: number;
+  last: number;
+  /** This many messages are in the document. */
+  rendered: number;
+  /** The height of the view. */
+  height: number;
+  /** The messages in view from top to bottom, with their distance from the top of the view. */
+  shown: { seq: number; y: number }[];
+}
+
+async function historyView(page: Page): Promise<HistoryView> {
+  return history(page).evaluate((section) => {
+    const box = section.querySelector('[data-testid="history-scroller"]')?.getBoundingClientRect();
+    if (box === undefined) {
+      throw new Error("the history has no scroller");
+    }
+    const messages = [...section.querySelectorAll('[data-testid="message"]')];
+    const shown: { seq: number; y: number }[] = [];
+    for (const message of messages) {
+      const rect = message.getBoundingClientRect();
+      if (rect.top >= box.top && rect.bottom <= box.bottom) {
+        shown.push({ seq: Number(message.getAttribute("data-seq")), y: rect.top - box.top });
+      }
+    }
+    return {
+      first: Number(section.getAttribute("data-first-seq")),
+      last: Number(section.getAttribute("data-last-seq")),
+      rendered: messages.length,
+      height: box.height,
+      shown,
+    };
+  });
+}
+
+/** Where a message of the open history comes to rest, as its distance from the top of the page. */
+async function restingY(page: Page, seq: number): Promise<number> {
+  const y = async () => (await messageAt(page, seq).boundingBox())?.y ?? Number.NaN;
+  let last = await y();
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = await y();
+      return Math.abs(last - before);
+    })
+    .toBe(0);
+  return last;
+}
+
+/**
+ * Turns the wheel over the long history by this much (negative: back) and waits until nothing loads any more; with
+ * `loading`, a load the test holds back may still be running. A message that is in view before and after has to move
+ * by exactly that much: anything else means the history jumped, while scrolling or when a page came at one end or
+ * went at the other. Returns the view afterwards; the next turn starts from it, so nothing that moves the history in
+ * between goes unseen.
+ */
+async function turnWheel(page: Page, from: HistoryView, deltaY: number, loading = false): Promise<HistoryView> {
+  // Room for the message itself: a row with name and date above it.
+  const staysInView = from.shown.filter((entry) => entry.y - deltaY >= 0 && entry.y - deltaY <= from.height - 100);
+  const followed = staysInView[Math.floor(staysInView.length / 2)];
+  if (followed === undefined) {
+    throw new Error(`no message of ${JSON.stringify(from.shown)} stays in view after a turn by ${deltaY}`);
+  }
+  const offBy = (view: HistoryView) => {
+    const now = view.shown.find((entry) => entry.seq === followed.seq);
+    return now === undefined ? Number.POSITIVE_INFINITY : Math.abs(now.y - (followed.y - deltaY));
+  };
+  await page.mouse.wheel(0, deltaY);
+  const where = `message ${followed.seq} after a turn by ${deltaY}, held ${from.first} to ${from.last}`;
+  await expect.poll(async () => offBy(await historyView(page)), where).toBeLessThanOrEqual(2);
+  if (!loading) {
+    await expect(page.getByTestId("history-loading-older")).toHaveCount(0);
+    await expect(page.getByTestId("history-loading-newer")).toHaveCount(0);
+  }
+  const after = await historyView(page);
+  expect(offBy(after), `${where}, holds ${after.first} to ${after.last}`).toBeLessThanOrEqual(2);
+  // Pages without a gap, never more than the limit, and only the rows around the view in the document.
+  expect(after.last - after.first + 1).toBeLessThanOrEqual(HISTORY_KEPT);
+  expect(after.rendered).toBeLessThan(2 * HISTORY_PAGE);
+  return after;
 }
 
 test("a message shows up in the history of the other person immediately, in the order of the server", { tag: "@stores" }, async ({
@@ -963,6 +1055,57 @@ test("a permalink opens the history at its message", async ({ page, newSession, 
   await expect(bensPage.getByTestId("message-history")).toHaveCount(0);
 });
 
+test("a history that stops before its end leads there even with nothing unread, shows what loads next to it, and keeps the focus", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  // Anna writes everything herself: nothing is unread for her.
+  const posted = await postMessages(page, main, numbered(120));
+  const target = posted[19];
+  if (target === undefined) {
+    throw new Error("the messages were not created");
+  }
+  // The test holds back what the page loads after what is loaded, so that the notice about it stays.
+  const release = await holdReads(page, MESSAGE_LIST_PATH, (url) => url.searchParams.has("after"));
+  await page.goto(target.permalink);
+  await expectConversation(page, main.name);
+  const section = history(page);
+  await expect(section).toHaveAttribute("data-at-end", "false");
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+  const jump = page.getByTestId("history-jump-latest");
+  await expect(jump).toBeVisible();
+  await expect(page.getByTestId("new-messages")).toHaveCount(0);
+
+  // Close to the end of what is loaded, the next page loads below it; the notice about it stands above the button.
+  // Short rows put the end of what is loaded close to the linked message already; otherwise a little scrolling does.
+  const loading = page.getByTestId("history-loading-newer");
+  await page.getByTestId("history-scroller").hover();
+  await expect(async () => {
+    if (!(await loading.isVisible())) {
+      await page.mouse.wheel(0, 64);
+    }
+    await expect(loading).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await expect(section).toHaveAttribute("data-at-bottom", "false");
+  await expect(jump).toBeVisible();
+  const notice = await loading.boundingBox();
+  const button = await jump.boundingBox();
+  expect((notice?.y ?? Number.NaN) + (notice?.height ?? Number.NaN)).toBeLessThanOrEqual(button?.y ?? Number.NaN);
+  await release();
+  await expect(loading).toHaveCount(0);
+
+  // With the keyboard: the end comes, the button goes, and the history has the focus it had.
+  await jump.focus();
+  await page.keyboard.press("Enter");
+  await expect(messageAt(page, 120)).toBeInViewport();
+  await expect(section).toHaveAttribute("data-at-end", "true");
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect(jump).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
+});
+
 test("a long history loads more upwards and keeps the position while doing so", async ({ page, newSession, guard }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await postMessages(page, main, numbered(150));
@@ -1042,6 +1185,155 @@ test("a long history loads more upwards and keeps the position while doing so", 
   await expect(bodyAt(page, 151)).toHaveText("Von Ben");
   await expect(view).toHaveAttribute("data-at-bottom", "true");
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+});
+
+test("scrolling back through thousands of messages and forward again, the page keeps a bounded part of the history and its place", async ({
+  page,
+  newSession,
+}) => {
+  test.setTimeout(300_000);
+  const total = 3000;
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // Nobody shows the conversation while it fills.
+  await openView(page, "members");
+  await openView(bensPage, "members");
+  await fillWith([page, bensPage], main, total - 1);
+  // With her own message Anna has read everything: the history opens at its end. Her page starts afresh: while nobody
+  // showed the history, events added every message to what it held of it (5.12).
+  await postMessages(page, main, [`Nachricht ${total}`]);
+  await page.reload();
+  await expect(page.getByTestId("members")).toBeVisible();
+  await openConversation(page, main.name);
+  const section = history(page);
+  await expect(section).toHaveAttribute("data-last-seq", String(total));
+  await expect(section).toHaveAttribute("data-first-seq", String(total - HISTORY_PAGE + 1));
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await page.getByTestId("history-scroller").hover();
+
+  // Two pages back the history still reaches its end. Whoever leaves it there and comes back finds its newest page
+  // only: what scrolling loaded went with the view.
+  let view = await historyView(page);
+  while (view.first > total - 3 * HISTORY_PAGE + 1) {
+    view = await turnWheel(page, view, -WHEEL_STEP);
+  }
+  await expect(section).toHaveAttribute("data-at-end", "true");
+  await openView(page, "members");
+  await openConversation(page, main.name);
+  await expect(section).toHaveAttribute("data-first-seq", String(total - HISTORY_PAGE + 1));
+  await expect(section).toHaveAttribute("data-last-seq", String(total));
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await page.getByTestId("history-scroller").hover();
+
+  // Back to the start. From the 21st page on, every page that comes at the top drops one at the bottom.
+  view = await historyView(page);
+  while (view.first > 1 || (view.shown[0]?.seq ?? 0) > 12) {
+    view = await turnWheel(page, view, -WHEEL_STEP);
+  }
+  // The rows at the top get their height only once they are drawn, which can push the view down once; another turn
+  // of the wheel then reaches the start, as in the test with 150 messages above.
+  await expect(async () => {
+    await page.mouse.wheel(0, -100_000);
+    await expect(page.getByTestId("history-start")).toBeInViewport({ timeout: 1_000 });
+  }).toPass();
+  await expect(messageAt(page, 1)).toBeInViewport();
+  await expect(section).toHaveAttribute("data-first-seq", "1");
+  await expect(section).toHaveAttribute("data-last-seq", String(HISTORY_KEPT));
+  // Without its newest pages the history is not at the end. Nothing is unread, and still a button leads there: the way
+  // by scrolling would load page by page.
+  await expect(section).toHaveAttribute("data-at-end", "false");
+  await expect(page.getByTestId("history-jump-latest")).toBeVisible();
+  await expect(page.getByTestId("new-messages")).toHaveCount(0);
+
+  // At the very bottom of what is loaded, the next page comes below and drops one at the top. The view neither moves
+  // nor follows to that page's end, as it would follow a new message at the end of the conversation.
+  let release = await holdReads(page, MESSAGE_LIST_PATH);
+  await page.mouse.wheel(0, 1_000_000);
+  await expect(page.getByTestId("history-loading-newer")).toBeVisible();
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect(messageAt(page, HISTORY_KEPT)).toBeInViewport();
+  const edge = await restingY(page, HISTORY_KEPT);
+  await release();
+  await expect(section).toHaveAttribute("data-last-seq", String(HISTORY_KEPT + HISTORY_PAGE));
+  await expect(section).toHaveAttribute("data-first-seq", String(HISTORY_PAGE + 1));
+  expect(Math.abs((await restingY(page, HISTORY_KEPT)) - edge)).toBeLessThanOrEqual(2);
+  await expect(section).toHaveAttribute("data-at-bottom", "false");
+
+  // The page that went left message 51 as the first row, which carries the date from now on and is higher for it.
+  // Whoever comes close to it from below, while the page before it is still on its way, sees nothing move by that.
+  release = await holdReads(page, MESSAGE_LIST_PATH);
+  await page.getByTestId("history-scroller").evaluate((scroller) => scroller.scrollTo(0, 5 * 240));
+  await expect.poll(async () => (await historyView(page)).shown[0]?.seq ?? 0).toBeLessThan(3 * HISTORY_PAGE);
+  await expect(messageAt(page, HISTORY_PAGE + 1)).toHaveCount(0);
+  view = await historyView(page);
+  for (let turn = 0; turn < 4; turn++) {
+    view = await turnWheel(page, view, -WHEEL_STEP, true);
+  }
+  await expect(messageAt(page, HISTORY_PAGE + 1)).toHaveCount(1);
+  await expect(page.getByTestId("history-loading-older")).toBeVisible();
+  // The page before it arrives: the row gives the date back, and again nothing moves.
+  const close = view.shown[0];
+  if (close === undefined) {
+    throw new Error("no message is in view");
+  }
+  const near = await restingY(page, close.seq);
+  await release();
+  await expect(section).toHaveAttribute("data-first-seq", "1");
+  await expect(section).toHaveAttribute("data-last-seq", String(HISTORY_KEPT));
+  expect(Math.abs((await restingY(page, close.seq)) - near)).toBeLessThanOrEqual(2);
+
+  // Forward again, to shortly before the end. Now every page that comes at the bottom drops one at the top.
+  view = await historyView(page);
+  while (view.last < total - 2 * HISTORY_PAGE) {
+    view = await turnWheel(page, view, WHEEL_STEP);
+  }
+  expect(view.first).toBeGreaterThan(total - 2 * HISTORY_PAGE - HISTORY_KEPT);
+  await expect(section).toHaveAttribute("data-at-end", "false");
+  await expect(section).toHaveAttribute("data-at-bottom", "false");
+
+  // A message that arrives now does not join what is loaded, and the history stays where it is; the button says so.
+  const reading = view.shown[0];
+  if (reading === undefined) {
+    throw new Error("no message is in view");
+  }
+  await expect(page.getByTestId("history-jump-latest")).toBeVisible();
+  await postMessages(bensPage, main, ["Inzwischen von Ben"]);
+  await expect(page.getByTestId("new-messages")).toBeVisible();
+  await expect(page.getByTestId("history-jump-latest")).toHaveCount(0);
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "1");
+  await expect(section).toHaveAttribute("data-last-seq", String(view.last));
+  const still = (await historyView(page)).shown[0];
+  expect(still?.seq).toBe(reading.seq);
+  expect(Math.abs((still?.y ?? Number.NaN) - reading.y)).toBeLessThanOrEqual(2);
+
+  // The button loads the end afresh: one page, with the message, and there it is read. While that page is on its way,
+  // Anna writes from another device: the page is a message short when it arrives. The view goes to its end; the test
+  // holds back what follows until the view rests there, as on a slow connection. Then the view follows that too.
+  const newest = await holdResponses(page, MESSAGE_LIST_PATH);
+  await page.getByTestId("new-messages").click();
+  await expect.poll(() => newest.waiting()).toBe(1);
+  await postMessages(page, main, ["Von Anna, anderswo"]);
+  let rest = false;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).searchParams.has("after")) {
+      rest = true;
+    }
+  });
+  const releaseRest = await holdReads(page, MESSAGE_LIST_PATH, (url) => url.searchParams.has("after"));
+  await newest.release();
+  await expect(messageAt(page, total + 1)).toBeInViewport({ ratio: 1 });
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect.poll(() => rest).toBe(true);
+  await restingY(page, total + 1);
+  await releaseRest();
+  await expect(bodyAt(page, total + 1)).toHaveText("Inzwischen von Ben");
+  await expect(bodyAt(page, total + 2)).toHaveText("Von Anna, anderswo");
+  await expect(messageAt(page, total + 2)).toBeInViewport({ ratio: 1 });
+  await expect(section).toHaveAttribute("data-at-end", "true");
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect(section).toHaveAttribute("data-first-seq", String(total + 1 - HISTORY_PAGE + 1));
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+  await expect(page.getByTestId("new-messages")).toHaveCount(0);
+  await expect(page.getByTestId("history-jump-latest")).toHaveCount(0);
 });
 
 test("an edit that arrives while the page with its message is loading shows up in the history afterwards", async ({

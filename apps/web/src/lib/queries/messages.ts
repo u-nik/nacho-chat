@@ -6,10 +6,9 @@ import type { paths } from "@/lib/api/schema";
 import {
   coversSeq,
   findMessage,
+  HISTORY_WINDOW,
   type History,
   type HistoryParam,
-  newerParam,
-  olderParam,
   openingSeq,
   startParam,
 } from "@/lib/messages";
@@ -57,7 +56,8 @@ export function isHistoryKey(queryKey: QueryKey): boolean {
 }
 
 export const messageQueries = {
-  // A conversation's history: a slice that grows in both directions. `start` counts only while nothing is loaded.
+  // A conversation's history: a slice that grows in both directions, up to its limit of pages (HISTORY_WINDOW).
+  // `start` counts only while nothing is loaded.
   history: (spaceId: string, conversationId: string, start: HistoryParam = {}) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
@@ -67,8 +67,7 @@ export const messageQueries = {
         return page;
       },
       initialPageParam: start,
-      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
-      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
+      ...HISTORY_WINDOW,
       // Events keep the slice current; it reloads after a gap or an interruption (src/lib/realtime), not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),

@@ -476,6 +476,7 @@ export const de = {
     loadFailed: "Der Verlauf konnte nicht weiter geladen werden.",
     threadMarksFailed: "Neue Antworten in Threads, denen du folgst, konnten nicht markiert werden.",
     newMessages: "Neue Nachrichten",
+    jumpToLatest: "Zur neuesten Nachricht",
     unreadDivider: "Neu",
     announce: (author: string, text: string) => `${author}: ${text}`,
   },

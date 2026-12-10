@@ -23,7 +23,7 @@ import { useReadState } from "./use-read-state";
 import { useUnreadReplies } from "./use-unread-replies";
 
 const STATUS_PILL =
-  "absolute left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
+  "flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
 
 interface HistoryListProps {
   space: Space;
@@ -81,6 +81,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
+  const unread = conversation.membership?.unreadCount ?? 0;
+  // The way to the end: to what is new, and also without anything unread when the newest messages are not loaded,
+  // since scrolling there would load page by page. Once there, the button goes and the history takes its focus.
+  const jumpOffered = scroll.positioned && !scroll.atBottom && (unread > 0 || !history.atEnd);
+  const jumpButton = useFocusHandover(jumpOffered, scrollerRef);
 
   // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
@@ -104,7 +109,6 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     lastAuthor(history.messages, ownMemberId) ??
     conversation.participants.find((participant) => participant.id === ownMemberId) ??
     account;
-  const unread = conversation.membership?.unreadCount ?? 0;
   const archived = conversation.archivedAt !== null;
 
   return (
@@ -189,31 +193,40 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
         )}
       </div>
       {history.loadingOlder && (
-        <p role="status" className={`${STATUS_PILL} top-2`} data-testid="history-loading-older">
+        <p
+          role="status"
+          className={`absolute top-2 left-1/2 -translate-x-1/2 ${STATUS_PILL}`}
+          data-testid="history-loading-older"
+        >
           <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
           {texts.loadingOlder}
         </p>
       )}
-      {history.loadingNewer && (
-        <p role="status" className={`${STATUS_PILL} bottom-2`} data-testid="history-loading-newer">
-          <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
-          {texts.loadingNewer}
-        </p>
-      )}
-      {scroll.positioned && !scroll.atBottom && unread > 0 && (
-        <Button
-          size="sm"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
-          onClick={() => {
-            history.readOn();
-            scroll.jumpToEnd();
-          }}
-          data-testid="new-messages"
-        >
-          <ArrowDown aria-hidden="true" />
-          {texts.newMessages}
-        </Button>
-      )}
+      {/* One above the other: what loads below and the way to the end. */}
+      <div className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+        {history.loadingNewer && (
+          <p role="status" className={STATUS_PILL} data-testid="history-loading-newer">
+            <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+            {texts.loadingNewer}
+          </p>
+        )}
+        {jumpOffered && (
+          <Button
+            ref={jumpButton}
+            size="sm"
+            variant={unread > 0 ? "primary" : "secondary"}
+            className="pointer-events-auto rounded-full shadow-raised"
+            onClick={() => {
+              history.readOn();
+              scroll.jumpToEnd();
+            }}
+            data-testid={unread > 0 ? "new-messages" : "history-jump-latest"}
+          >
+            <ArrowDown aria-hidden="true" />
+            {unread > 0 ? texts.newMessages : texts.jumpToLatest}
+          </Button>
+        )}
+      </div>
       {history.error !== null && (
         <div
           className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"

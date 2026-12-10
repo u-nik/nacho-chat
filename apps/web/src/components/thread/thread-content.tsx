@@ -167,7 +167,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
               </Button>
             </div>
           )}
-          <ol className="flex flex-col" data-testid="thread-replies">
+          <ol ref={scroll.listRef} className="flex flex-col" data-testid="thread-replies">
             {thread.rows.map((row) => (
               <li key={row.key}>
                 {row.startsDay && (

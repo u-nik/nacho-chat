@@ -212,6 +212,39 @@ export async function postReplies(
   return replies;
 }
 
+/**
+ * Fills a conversation through the API with this many numbered messages, or the thread of `root` with replies. The
+ * people of the pages write at once, each one message after the other and as fast as the rate limit lets them: beyond
+ * its burst, the server names the wait (`Retry-After`). Who wrote which message is open.
+ */
+export async function fillWith(
+  authors: Page[],
+  conversation: Conversation,
+  count: number,
+  root?: Message,
+): Promise<void> {
+  const messages = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages`;
+  const path = root === undefined ? messages : `${messages}/${root.id}/replies`;
+  let written = 0;
+  const write = async (author: Page) => {
+    while (written < count) {
+      written += 1;
+      // A repeated attempt carries the same ID: the server stores the message once.
+      const data = { clientId: randomUUID(), body: `Nachricht ${written}` };
+      for (;;) {
+        const response = await author.request.post(path, { headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1" }, data });
+        if (response.status() !== 429) {
+          expect(response.ok(), `POST ${path} responds with ${response.status()}`).toBe(true);
+          break;
+        }
+        const seconds = Number(response.headers()["retry-after"]);
+        await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(seconds) ? seconds : 1) * 1000));
+      }
+    }
+  };
+  await Promise.all(authors.map(write));
+}
+
 /** Reads a thread up to this reply as the person of the page, as another device of theirs would. */
 export async function readThread(
   page: Page,

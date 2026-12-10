@@ -1,4 +1,4 @@
-import { HISTORY_PAGE_SIZE, MESSAGE_GROUP_MS } from "../constants/chat.ts";
+import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import type { OutgoingMessage } from "./outbox.ts";
 import { emojiKey } from "./reactions.ts";
@@ -98,6 +98,24 @@ export function olderParam(pages: readonly HistoryPage[]): HistoryParam | undefi
 // what is loaded.
 export function newerParam(pages: readonly HistoryPage[]): HistoryParam {
   return { after: historyBounds(pages)?.last ?? 0 };
+}
+
+// How a section pages, a conversation's history and a thread's replies alike: it holds at most `maxPages` pages, and a
+// page loaded at one end drops the one at the other. Both cursors come from what is loaded and so still fit afterwards.
+export const HISTORY_WINDOW = {
+  maxPages: HISTORY_PAGES_MAX,
+  getNextPageParam: (_lastPage: HistoryPage, pages: HistoryPage[]): HistoryParam => newerParam(pages),
+  getPreviousPageParam: (_firstPage: HistoryPage, pages: HistoryPage[]): HistoryParam | undefined => olderParam(pages),
+};
+
+// What a section that reaches the end keeps while nobody shows it: its newest messages as one page, fetched like the
+// end. The same section if it is no more than that.
+export function latestPage(history: History): History {
+  const messages = historyMessages(history);
+  if (history.pages.length === 1 && messages.length <= HISTORY_PAGE_SIZE) {
+    return history;
+  }
+  return { pages: [{ ...history.pages.at(-1), items: messages.slice(-HISTORY_PAGE_SIZE) }], pageParams: [{}] };
 }
 
 // Whether the section contains a sequence number or, for an empty history, nothing is missing at all.
@@ -361,6 +379,21 @@ export function prependOf(former: HistoryRow | null, rows: readonly HistoryRow[]
   }
   const resized = now.grouped !== former.grouped || now.startsDay !== former.startsDay;
   return { count: index, resized: resized ? former.key : null };
+}
+
+// The row that is first now because the rows before it were dropped, if that gives it a date or header and so changes
+// its height; otherwise null.
+export function resizedByTrim(former: readonly HistoryRow[], rows: readonly HistoryRow[]): string | null {
+  const first = rows[0];
+  if (first === undefined) {
+    return null;
+  }
+  const index = former.findIndex((row) => row.key === first.key);
+  const before = former[index];
+  if (index <= 0 || before === undefined) {
+    return null;
+  }
+  return before.grouped !== first.grouped || before.startsDay !== first.startsDay ? first.key : null;
 }
 
 // Other people's messages added at the end since `sinceSeq`: what to announce to screen readers.

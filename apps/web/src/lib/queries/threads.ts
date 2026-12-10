@@ -3,15 +3,7 @@ import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import {
-  aroundBefore,
-  aroundParam,
-  coversSeq,
-  findMessage,
-  type HistoryParam,
-  newerParam,
-  olderParam,
-} from "@/lib/messages";
+import { aroundBefore, aroundParam, coversSeq, findMessage, HISTORY_WINDOW, type HistoryParam } from "@/lib/messages";
 import type { OutgoingMessage } from "@/lib/outbox";
 import type { MessageList } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
@@ -50,8 +42,9 @@ export const threadQueries = {
       // Events keep it current (src/lib/realtime); it reloads after an interruption, not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),
-  // A thread's replies: a slice that grows in both directions, like a conversation's history. It starts at the end
-  // unless a reply's permalink has moved it (openThread); events append new replies at the end.
+  // A thread's replies: a slice that grows in both directions, like a conversation's history and up to the same limit
+  // of pages (HISTORY_WINDOW). It starts at the end unless a reply's permalink has moved it (openThread); events append
+  // new replies at the end.
   replies: (spaceId: string, conversationId: string, messageId: string) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", REPLIES_PATH, { params: { path: { spaceId, conversationId, messageId } } })
@@ -59,9 +52,7 @@ export const threadQueries = {
       queryFn: ({ client, pageParam, signal }) =>
         fetchRepliesPage(client, spaceId, conversationId, messageId, pageParam, signal),
       initialPageParam: {} as HistoryParam,
-      // Only for reloading: it fetches the pages from the oldest on and attaches each to the one before.
-      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
-      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
+      ...HISTORY_WINDOW,
       staleTime: Number.POSITIVE_INFINITY,
     }),
   // The threads the person follows in the Space, newest reply first.

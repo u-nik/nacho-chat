@@ -10,6 +10,7 @@ import {
   reloadAfterFetch,
   reloadShownOrDrop,
   reloadUnder,
+  trimUnlessShown,
 } from "../../src/lib/queries/changes.ts";
 
 const KEY = ["get", "/list", { params: { path: { spaceId: "s" } } }];
@@ -600,4 +601,77 @@ test("a read that started after the change went out keeps running and is followe
   await turn();
   assert.deepEqual(queryClient.getQueryData(KEY), { tone: "dark" });
   hide();
+});
+
+// Keeps the last entry of a list; a list of one is all there is to keep.
+function lastOnly(list) {
+  return list.n.length <= 1 ? list : { n: list.n.slice(-1) };
+}
+
+test("a query nobody shows keeps what the trim leaves of it; one that is shown stays whole", async () => {
+  const queryClient = client();
+  const hide = show(queryClient, () => ({ n: [1, 2, 3] }));
+  await turn();
+  await trimUnlessShown(queryClient, KEY, lastOnly);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
+  await trimUnlessShown(queryClient, KEY, () => null);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
+
+  hide();
+  await trimUnlessShown(queryClient, KEY, lastOnly);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [3] });
+  // Nothing more to trim: the data stays the same object, and the stamp does not move.
+  const kept = queryClient.getQueryData(KEY);
+  const stamp = cacheStamp(queryClient, KEY);
+  await trimUnlessShown(queryClient, KEY, lastOnly);
+  assert.equal(queryClient.getQueryData(KEY), kept);
+  assert.equal(cacheStamp(queryClient, KEY), stamp);
+});
+
+test("a query nobody shows goes if nothing of it is of use; where nothing is, nothing happens", async () => {
+  const queryClient = client();
+  await trimUnlessShown(queryClient, KEY, lastOnly);
+  await trimUnlessShown(queryClient, KEY, () => null);
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+  queryClient.setQueryData(KEY, { n: [1, 2] });
+  await trimUnlessShown(queryClient, KEY, () => null);
+  assert.equal(queryClient.getQueryState(KEY), undefined);
+});
+
+test("a query that was to reload keeps that mark when it is trimmed", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: [1, 2] });
+  await queryClient.invalidateQueries({ queryKey: KEY, exact: true, refetchType: "none" });
+  await trimUnlessShown(queryClient, KEY, lastOnly);
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [2] });
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+});
+
+test("a fetch under way for a query nobody shows ends before the query is trimmed", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: [1] });
+  // A loader reloads the query for a view that does not come: its response brings everything again.
+  const response = pending();
+  const loader = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => response.promise, staleTime: 0 });
+  await turn();
+  const trimmed = trimUnlessShown(queryClient, KEY, lastOnly);
+  await turn();
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [1] });
+  response.answer({ n: [1, 2, 3] });
+  await loader;
+  await trimmed;
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [3] });
+});
+
+test("a view that shows the query again before the trim keeps it whole", async () => {
+  const queryClient = client();
+  const hide = show(queryClient, () => ({ n: [1, 2, 3] }));
+  await turn();
+  // A view goes and its successor comes in the same moment (another link into the same conversation).
+  hide();
+  const trimmed = trimUnlessShown(queryClient, KEY, () => null);
+  const hideAgain = show(queryClient, () => ({ n: [1, 2, 3] }));
+  await trimmed;
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
+  hideAgain();
 });

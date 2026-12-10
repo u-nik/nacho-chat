@@ -3,6 +3,10 @@ import { LIMITS } from "./limits.ts";
 // One page of the history: as many messages as the server returns without a limit given.
 export const HISTORY_PAGE_SIZE = LIMITS.pageSizeDefault;
 
+// This many pages of a conversation's history or of a thread's replies stay loaded: loading one at an end drops the one
+// at the other end, so that a tab's memory does not follow how far someone scrolls (specification 5.12).
+export const HISTORY_PAGES_MAX = 20;
+
 // Consecutive messages of the same person sit under one header as long as they follow this closely.
 export const MESSAGE_GROUP_MS = 5 * 60 * 1000;
 

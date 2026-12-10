@@ -19,6 +19,7 @@ import {
   conversationLink,
   createChannel,
   expectConversation,
+  fillWith,
   history,
   joinChannel,
   mainChannel,
@@ -71,6 +72,9 @@ const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const THREAD_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/threads$/;
 // The replies of a thread.
 const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/replies$/;
+// What the web client keeps of a thread's replies at most: 20 pages of 50 (apps/web/src/constants/chat.ts).
+const REPLIES_PAGE = 50;
+const REPLIES_KEPT = 20 * REPLIES_PAGE;
 // The conversations of a member in a Space.
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 // The counters of the account, which the page asks for again after `threads.changed`.
@@ -84,6 +88,53 @@ async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<v
   const id = await entry.getAttribute("id");
   expect(id).toBeTruthy();
   await expect(input).toHaveAttribute("aria-activedescendant", id ?? "");
+}
+
+/** The replies of the open thread that are in the document, and where the topmost one in view stands. */
+interface RepliesView {
+  count: number;
+  first: number;
+  last: number;
+  /** The first reply that is not above the view, with its distance from the top of the view. */
+  top: { seq: number; y: number };
+}
+
+async function repliesView(page: Page): Promise<RepliesView> {
+  return thread(page)
+    .getByTestId("thread-scroller")
+    .evaluate((scroller) => {
+      const edge = scroller.getBoundingClientRect().top;
+      const replies = [...scroller.querySelectorAll('[data-testid="thread-replies"] [data-testid="message"]')];
+      const seqOf = (reply: Element | undefined) => Number(reply?.getAttribute("data-seq"));
+      const top = replies.find((reply) => reply.getBoundingClientRect().bottom > edge);
+      return {
+        count: replies.length,
+        first: seqOf(replies[0]),
+        last: seqOf(replies.at(-1)),
+        top: { seq: seqOf(top), y: (top?.getBoundingClientRect().top ?? Number.NaN) - edge },
+      };
+    });
+}
+
+/** Where this reply of the open thread stands, as its distance from the top of the view. */
+async function replyY(page: Page, seq: number): Promise<number> {
+  const edge = (await thread(page).getByTestId("thread-scroller").boundingBox())?.y ?? Number.NaN;
+  return ((await replyAt(page, seq).boundingBox())?.y ?? Number.NaN) - edge;
+}
+
+/**
+ * Loads a page of older replies through the button above them and checks that the reply that was at the top of the
+ * view is still where it was. Returns the replies afterwards.
+ */
+async function loadOlderReplies(page: Page): Promise<RepliesView> {
+  const button = thread(page).getByTestId("thread-load-older");
+  await button.scrollIntoViewIfNeeded();
+  const before = await repliesView(page);
+  await button.click();
+  const first = Math.max(1, before.first - REPLIES_PAGE);
+  await expect(thread(page).getByTestId("thread-scroller")).toHaveAttribute("data-first-seq", String(first));
+  await expect.poll(async () => Math.abs((await replyY(page, before.top.seq)) - before.top.y)).toBeLessThanOrEqual(2);
+  return repliesView(page);
 }
 
 async function widthOf(locator: Locator): Promise<number> {
@@ -871,8 +922,8 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(scroller).toHaveAttribute("data-first-seq", "36");
   await expect(scroller).toHaveAttribute("data-at-end", "false");
 
-  // And forward again to the thread without a link: what is loaded now ends far before the end of the thread, and
-  // the thread still opens at its end, on the newest page instead of paging there from the linked reply.
+  // And forward again to the thread without a link: what was loaded around the linked reply went with its view, and
+  // the thread opens at its end, on the newest page instead of paging there from the linked reply.
   await bensPage.goForward();
   await expect(thread(bensPage)).toHaveCount(0);
   await bensPage.goForward();
@@ -1140,6 +1191,122 @@ test("a reply sent from the middle of a long thread stays in reach if neither th
   await expect(replyAt(bensPage, 121).getByTestId("message-body")).toHaveText("Dazu noch etwas");
   await expect(replyAt(bensPage, 121)).toHaveAttribute("data-own", "true");
   await expect(replyAt(bensPage, 121)).toBeInViewport();
+});
+
+test("a long thread keeps a bounded part of its replies: more loads at either end without the view moving, and a reply leads to the end", async ({
+  page,
+  newSession,
+}) => {
+  test.setTimeout(240_000);
+  const total = REPLIES_KEPT + 2 * REPLIES_PAGE;
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  // Nobody shows the conversation while its thread fills.
+  await openView(page, "members");
+  await openView(bensPage, "members");
+  await fillWith([page, bensPage], main, total - 1, root);
+  // With her own reply Anna has read the thread: it opens at its end.
+  await postReplies(page, main, root, ["Die vorerst letzte"]);
+  await openConversation(page, main.name);
+
+  // The test counts how often the page asks for replies: a page per load, and never the whole range again.
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && REPLY_LIST_PATH.test(url.pathname)) {
+      asked.push(url.search);
+    }
+  });
+  await openThread(page, messageAt(page, 1));
+  const scroller = thread(page).getByTestId("thread-scroller");
+  await expect(scroller).toHaveAttribute("data-last-seq", String(total));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
+  expect(asked).toHaveLength(1);
+
+  // Up to 20 pages everything stays, and the thread reaches its end.
+  let replies = await repliesView(page);
+  while (replies.count < REPLIES_KEPT) {
+    replies = await loadOlderReplies(page);
+  }
+  expect(replies).toMatchObject({ first: total - REPLIES_KEPT + 1, last: total });
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  expect(asked).toHaveLength(20);
+
+  // Whoever closes the thread there and opens it again finds its newest page only, without asking the server: what
+  // paging loaded went with the view.
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await openThread(page, messageAt(page, 1));
+  await expect(scroller).toHaveAttribute("data-last-seq", String(total));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(page, total)).toBeInViewport();
+  expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
+  expect(asked).toHaveLength(20);
+
+  // Back to the start of the thread: 22 pages, of which 20 stay. The 21st drops the newest page: from then on the
+  // thread no longer reaches its end, and nothing loads it back by itself.
+  replies = await repliesView(page);
+  while (replies.count < REPLIES_KEPT) {
+    replies = await loadOlderReplies(page);
+  }
+  replies = await loadOlderReplies(page);
+  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: REPLIES_PAGE + 1, last: total - REPLIES_PAGE });
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  replies = await loadOlderReplies(page);
+  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: 1, last: REPLIES_KEPT });
+  await expect(thread(page).getByTestId("thread-load-older")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  expect(asked).toHaveLength(41);
+
+  // A reply that arrives now does not join what is loaded, and the page does not load the range again for it.
+  await postReplies(bensPage, main, root, ["Inzwischen von Ben"]);
+  await expect(thread(page).getByTestId("thread-replies-count")).toHaveAttribute("data-count", String(total + 1));
+  await expect(scroller).toHaveAttribute("data-last-seq", String(REPLIES_KEPT));
+
+  // At the bottom of what is loaded, the next page comes and drops one at the top. The reply being read stays put.
+  const release = await holdReads(page, REPLY_LIST_PATH);
+  await scroller.hover();
+  await page.mouse.wheel(0, 1_000_000);
+  await expect(thread(page).getByTestId("thread-loading-newer")).toBeVisible();
+  await expect(replyAt(page, REPLIES_KEPT)).toBeInViewport();
+  const reading = await replyY(page, REPLIES_KEPT);
+  await release();
+  await expect(scroller).toHaveAttribute("data-last-seq", String(REPLIES_KEPT + REPLIES_PAGE));
+  await expect(scroller).toHaveAttribute("data-first-seq", String(REPLIES_PAGE + 1));
+  await expect.poll(async () => Math.abs((await replyY(page, REPLIES_KEPT)) - reading)).toBeLessThanOrEqual(2);
+  expect((await repliesView(page)).count).toBe(REPLIES_KEPT);
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  expect(asked).toHaveLength(42);
+  expect(asked.at(-1)).toContain(`after=${REPLIES_KEPT}`);
+
+  // On to the end, page by page: there the thread reaches its end again, with Ben's reply.
+  for (const last of [total, total + 1]) {
+    await page.mouse.wheel(0, 1_000_000);
+    await expect(scroller).toHaveAttribute("data-last-seq", String(last));
+  }
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  expect((await repliesView(page)).count).toBeLessThanOrEqual(REPLIES_KEPT);
+  expect(asked).toHaveLength(44);
+
+  // One page of older replies drops the end once more. A reply written from there loads the end first and shows it.
+  await loadOlderReplies(page);
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await threadInput(page).fill("Antwort von weiter oben");
+  await threadInput(page).press("Enter");
+  await expect(threadInput(page)).toHaveValue("");
+  const own = replyAt(page, total + 2);
+  await expect(own).toHaveAttribute("data-own", "true");
+  await expect(own.getByTestId("message-body")).toHaveText("Antwort von weiter oben");
+  await expect(own).toBeInViewport();
+  await expect(thread(page).getByTestId("outgoing-message")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  // What is loaded now is the end, not the range from before with a reply attached.
+  expect((await repliesView(page)).count).toBeLessThanOrEqual(REPLIES_PAGE + 2);
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({
