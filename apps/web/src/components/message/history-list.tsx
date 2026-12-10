@@ -85,7 +85,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   // The way to the end: to what is new, and also without anything unread when the newest messages are not loaded,
   // since scrolling there would load page by page. Once there, the button goes and the history takes its focus.
   const jumpOffered = scroll.positioned && !scroll.atBottom && (unread > 0 || !history.atEnd);
-  const jumpUsed = useFocusHandover(jumpOffered, scrollerRef);
+  const jumpButton = useFocusHandover(jumpOffered, scrollerRef);
 
   // Whoever sends keeps reading at the end: the view jumps there, even from older history.
   const onSent = useEffectEvent(() => {
@@ -212,11 +212,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
         )}
         {jumpOffered && (
           <Button
+            ref={jumpButton}
             size="sm"
             variant={unread > 0 ? "primary" : "secondary"}
             className="pointer-events-auto rounded-full shadow-raised"
-            onClick={(event) => {
-              jumpUsed(event.currentTarget);
+            onClick={() => {
               history.readOn();
               scroll.jumpToEnd();
             }}
