@@ -5822,13 +5822,13 @@ components:
       description: |
         Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
         members, their roles, their status or their display names in the Space (`members.changed`), or its
-        groups or who belongs to them (`groups.changed`, also when a member leaves the Space and thereby its
-        groups). The client reloads what it shows of it; with `members.changed` also the list of its
-        conversations, because with a member of the Space, members of its channels come and go as well, and
-        direct messages show the names and status of their participants. Goes to all members of the Space.
-        Restoring a deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every
-        active member hears `memberships.changed` instead. A new display name also comes as `member.updated`;
-        from the next release on, only that way.
+        groups or who belongs to them (`groups.changed`). The client reloads what it shows of it; with
+        `members.changed` also the list of its conversations, because with a member of the Space, members of its
+        channels come and go as well, and direct messages show the names and status of their participants, and
+        the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
+        Goes to all members of the Space. Restoring a deleted Space reports no `space.changed`: nobody is
+        connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
+        name also comes as `member.updated`; from the next release on, only that way.
       required: [type, spaceId]
       properties:
         type:

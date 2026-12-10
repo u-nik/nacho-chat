@@ -332,11 +332,11 @@ export function applyMessage(
     applyRoot(queryClient, spaceId, message);
     return;
   }
-  // A group mention counts as a mention of its members (specification 3.21); without the Space's groups, only the server
-  // knows whether the person is one of them.
-  const throughGroup = own
-    ? false
-    : mentionedThroughGroups(queryClient.getQueryData(groupQueries.list(spaceId).queryKey), message.groupMentions);
+  // A group mention counts as a mention of its members (specification 3.21); without the Space's groups as they are now,
+  // only the server knows whether the person is one of them. A list an event has marked as outdated does not count.
+  const groupsKey = groupQueries.list(spaceId).queryKey;
+  const groups = queryClient.getQueryState(groupsKey)?.isInvalidated ? undefined : queryClient.getQueryData(groupsKey);
+  const throughGroup = own ? false : mentionedThroughGroups(groups, message.groupMentions);
   const mentioned =
     message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
   if (throughGroup === null && !mentioned) {

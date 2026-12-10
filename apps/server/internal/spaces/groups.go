@@ -414,14 +414,11 @@ func (s *Service) RemoveGroupMember(ctx context.Context, actor Actor, spaceID, g
 }
 
 // leaveGroups takes somebody who leaves the space or is removed from it out of all its groups. The caller
-// holds the lock of the space.
+// holds the lock of the space. The space hears members.changed for it, which makes browsers reload the groups
+// as well: a second event would have every browser of the space load them twice.
 func leaveGroups(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) error {
-	left, err := scope.Queries.RemoveMemberFromGroups(ctx, dbgen.RemoveMemberFromGroupsParams{SpaceID: scope.Space.ID, MemberID: memberID})
-	if err != nil {
+	if _, err := scope.Queries.RemoveMemberFromGroups(ctx, dbgen.RemoveMemberFromGroupsParams{SpaceID: scope.Space.ID, MemberID: memberID}); err != nil {
 		return fmt.Errorf("remove member from groups: %w", err)
-	}
-	if left > 0 {
-		groupsChanged(scope.Outbox, scope.Space.ID)
 	}
 	return nil
 }

@@ -243,14 +243,14 @@ function reloadThread(queryClient: QueryClient, queryKey: QueryKey): void {
 
 // A mention notified the person in a conversation. If it was a reply in a thread they do not follow, through a group
 // (specification 3.21), the thread learns of it only by reloading (`noticeSeq`), and only then reports that they have
-// read it. The event names no thread: every thread of the conversation the person has loaded without following it
-// reloads; a thread they follow knows its read state already.
+// read it. The event names no thread: every thread of the conversation the person has loaded or is loading without
+// following it reloads; a thread they follow knows its read state already.
 function mentionArrived(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   for (const query of queryClient
     .getQueryCache()
     .findAll({ queryKey: threadKeys.detailsIn(spaceId, conversationId) })) {
-    const thread = queryClient.getQueryData<Thread>(query.queryKey);
-    if (thread !== undefined && !thread.following) {
+    // A thread whose first fetch is still running may have been answered before the notification existed.
+    if (queryClient.getQueryData<Thread>(query.queryKey)?.following !== true) {
       reloadThread(queryClient, query.queryKey);
     }
   }

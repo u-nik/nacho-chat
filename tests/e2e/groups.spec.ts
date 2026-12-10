@@ -281,9 +281,14 @@ test("a group mention in a reply notifies who does not follow the thread, withou
   await expect(thread(bensPage).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
   await expect.poll(() => notifiedMessages(bensPage)).not.toContain(first.id);
 
-  // With the thread open, the next one is read as it arrives.
+  // With the thread open, the next one is read as it arrives: only the notice tells the thread to report it, and the
+  // notice exists only once the notification job has run.
+  const reported = bensPage.waitForRequest(
+    (request) => request.method() === "PUT" && request.url().endsWith(`/messages/${root?.id}/thread/read-state`),
+  );
   const second = await reply(`<@&${design.id}> und jetzt?`);
   await expect(thread(bensPage).getByTestId("thread-replies").getByTestId("message")).toHaveCount(2);
+  await reported;
   await expect.poll(() => notifiedMessages(bensPage)).not.toContain(second.id);
   await expect(thread(bensPage).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
 });

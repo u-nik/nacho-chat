@@ -700,8 +700,8 @@ func TestAGroupMentionTellsEveryMemberInPages(t *testing.T) {
 	}
 }
 
-// Every member of the space hears that its groups changed, and nobody outside it; whoever leaves the space
-// and thereby its groups makes it news as well.
+// Every member of the space hears that its groups changed, and nobody outside it. Whoever leaves the space and
+// thereby its groups makes the members news: the browsers reload the groups with them.
 func TestTheSpaceHearsOfItsGroups(t *testing.T) {
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
@@ -721,20 +721,14 @@ func TestTheSpaceHearsOfItsGroups(t *testing.T) {
 	bobTab.hears(t, "groups.changed")
 	l.quiet(t, all...)
 
-	// bob leaves: his connections stop listening first, the others hear of the member and of the group.
+	// bob leaves: his connections stop listening first, the others hear of the member, once.
 	if got := a.call(t, bob, http.MethodDelete, memberPath(acme, bobMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("leave: status %d, body %q", got.status, got.body)
 	}
 	bobTab.hears(t, "memberships.changed")
-	adaTab.hears(t, "groups.changed", "members.changed")
-	l.quiet(t, all...)
-	// Leaving with no group to leave tells nothing of groups.
-	cy := a.person(t, "cy")
-	cyMember := a.join(t, ada, acme, cy, "member")
-	adaTab.hears(t, "members.changed")
-	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, cyMember.Id), nil); got.status != http.StatusNoContent {
-		t.Fatalf("remove: status %d, body %q", got.status, got.body)
-	}
 	adaTab.hears(t, "members.changed")
 	l.quiet(t, adaTab, eveTab)
+	if got := a.groupMembers(t, ada, acme, design.Id); len(got) != 0 {
+		t.Errorf("after bob left the group lists %v", got)
+	}
 }
