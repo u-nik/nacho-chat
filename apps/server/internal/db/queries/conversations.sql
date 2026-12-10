@@ -178,7 +178,7 @@ update conversations
 set member_count = member_count - 1
 where space_id = @space_id
   and id = any (@ids::uuid[])
-returning id, kind, member_count;
+returning id, kind, member_count, deleted_at;
 
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
@@ -261,8 +261,8 @@ where space_id = @space_id
 -- they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
 -- member_count counts everybody in it, active_member_count those of them who are active in the Space,
 -- last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
--- and CountPrivateChannelsLeftBehind are the only ones that read a conversation for somebody who does not
--- belong to it; a test in internal/tenant pins who calls them.
+-- and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
+-- internal/tenant pins who calls them.
 select c.id, c.name::text as name, c.created_at, c.member_count,
        (select count(*)
         from conversation_members cm

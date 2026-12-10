@@ -50,13 +50,6 @@ func (a *app) setStatus(t *testing.T, who *person, space openapi.Space, member u
 	}
 }
 
-func (a *app) addToChannel(t *testing.T, who *person, space openapi.Space, channel, member uuid.UUID) {
-	t.Helper()
-	if got := a.call(t, who, http.MethodPut, conversationMemberPath(space, channel, member), nil); got.status != http.StatusCreated {
-		t.Fatalf("add to channel: status %d, body %q", got.status, got.body)
-	}
-}
-
 // docs/specification.md 3.5: owners see the private channels they do not belong to, with what it takes to
 // judge them and nothing of what was said there; admins and members do not see them at all.
 func TestOwnersListThePrivateChannelsTheyDoNotBelongTo(t *testing.T) {
@@ -68,7 +61,7 @@ func TestOwnersListThePrivateChannelsTheyDoNotBelongTo(t *testing.T) {
 	danMember := a.join(t, ada, acme, dan, "member")
 
 	hideout := a.channel(t, bob, acme, "hideout", object{"private": true, "topic": "plans", "description": "only for us"})
-	a.addToChannel(t, bob, acme, hideout.Id, danMember.Id)
+	a.joinChannel(t, bob, acme, hideout.Id, danMember.Id)
 	a.say(t, bob, acme, hideout.Id, "first")
 	newest := a.say(t, dan, acme, hideout.Id, "between us")
 	attic := a.channel(t, dan, acme, "attic", object{"private": true})
@@ -138,7 +131,7 @@ func TestOwnersDeleteOnlyPrivateChannelsWithoutAnActiveMember(t *testing.T) {
 	hideout := a.channel(t, bob, acme, "hideout", object{"private": true})
 	a.say(t, bob, acme, hideout.Id, "soon gone")
 	attic := a.channel(t, bob, acme, "attic", object{"private": true})
-	a.addToChannel(t, bob, acme, attic.Id, danMember.Id)
+	a.joinChannel(t, bob, acme, attic.Id, danMember.Id)
 	own := a.channel(t, ada, acme, "own", object{"private": true})
 	town := a.channel(t, bob, acme, "town", nil)
 	direct := into[openapi.Conversation](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/direct-conversations"),
@@ -206,6 +199,17 @@ func TestOwnersDeleteOnlyPrivateChannelsWithoutAnActiveMember(t *testing.T) {
 			t.Error("the deleted channel is still among the conversations of its member")
 		}
 	}
+	// Whoever removes its last member before the job has run deletes it no second time.
+	if got := a.call(t, cy, http.MethodDelete, memberPath(acme, bobMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the last member of the deleted channel: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, `select count(*) from audit_events where space_id = $1 and action = 'channel.deleted'
+		and target_id = $2`, acme.Id, hideout.Id); n != 1 {
+		t.Errorf("%d entries in the audit log for the channel after its last member went, want 1", n)
+	}
+	if got := a.jobs(t, "conversation_purge"); len(got) != 1 {
+		t.Errorf("jobs to remove the channel after its last member went: %v, want 1", got)
+	}
 	a.startWorker(t)
 	eventually(t, "the removal of the channel", func() bool {
 		return a.count(t, "select count(*) from conversations where id = $1", hideout.Id) == 0
@@ -230,9 +234,9 @@ func TestTheMemberDetailCountsThePrivateChannelsLeftBehind(t *testing.T) {
 	// alone counts for nothing: it stays when he goes.
 	a.channel(t, bob, acme, "hideout", object{"private": true})
 	attic := a.channel(t, bob, acme, "attic", object{"private": true})
-	a.addToChannel(t, bob, acme, attic.Id, danMember.Id)
+	a.joinChannel(t, bob, acme, attic.Id, danMember.Id)
 	cellar := a.channel(t, bob, acme, "cellar", object{"private": true})
-	a.addToChannel(t, bob, acme, cellar.Id, eveMember.Id)
+	a.joinChannel(t, bob, acme, cellar.Id, eveMember.Id)
 	a.channel(t, bob, acme, "town", nil)
 	a.setStatus(t, ada, acme, eveMember.Id, "deactivated")
 
@@ -247,9 +251,13 @@ func TestTheMemberDetailCountsThePrivateChannelsLeftBehind(t *testing.T) {
 			t.Errorf("%s sees %v and %v, want 1 private channel bob is alone in and 2 he is the only active one in", name, onlyMember, onlyActiveMember)
 		}
 	}
-	// Plain members do not learn it of others, and the list carries it for nobody.
+	// Plain members do not learn it of others, nor an admin of an owner, whom they cannot remove; the list
+	// carries it for nobody.
 	if onlyMember, onlyActiveMember := counts(dan, bobMember.Id); onlyMember != nil || onlyActiveMember != nil {
 		t.Errorf("another member sees %v and %v", onlyMember, onlyActiveMember)
+	}
+	if onlyMember, onlyActiveMember := counts(cy, acme.Membership.MemberId); onlyMember != nil || onlyActiveMember != nil {
+		t.Errorf("an admin sees %v and %v of an owner", onlyMember, onlyActiveMember)
 	}
 	raw := a.call(t, ada, http.MethodGet, spacePath(acme, "/members"), nil)
 	var list struct {

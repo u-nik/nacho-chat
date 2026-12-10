@@ -186,7 +186,7 @@ func TestAnswersFormAThreadNextToTheConversation(t *testing.T) {
 	}
 }
 
-// joinChannel makes who a member of a public channel.
+// joinChannel puts member into a channel, as who: oneself into a public one, or somebody else.
 func (a *app) joinChannel(t *testing.T, who *person, space openapi.Space, conversation, member uuid.UUID) {
 	t.Helper()
 	joined := a.call(t, who, http.MethodPut, conversationPath(space, conversation, "/members/", member.String()), nil)

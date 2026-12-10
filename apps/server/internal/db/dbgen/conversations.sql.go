@@ -216,7 +216,7 @@ update conversations
 set member_count = member_count - 1
 where space_id = $1
   and id = any ($2::uuid[])
-returning id, kind, member_count
+returning id, kind, member_count, deleted_at
 `
 
 type DecrementConversationMemberCountsParams struct {
@@ -228,6 +228,7 @@ type DecrementConversationMemberCountsRow struct {
 	ID          uuid.UUID
 	Kind        string
 	MemberCount int32
+	DeletedAt   *time.Time
 }
 
 func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg DecrementConversationMemberCountsParams) ([]DecrementConversationMemberCountsRow, error) {
@@ -239,7 +240,12 @@ func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg Dec
 	var items []DecrementConversationMemberCountsRow
 	for rows.Next() {
 		var i DecrementConversationMemberCountsRow
-		if err := rows.Scan(&i.ID, &i.Kind, &i.MemberCount); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.MemberCount,
+			&i.DeletedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -768,8 +774,8 @@ type ListPrivateChannelsOutsideRow struct {
 // they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
 // member_count counts everybody in it, active_member_count those of them who are active in the Space,
 // last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
-// and CountPrivateChannelsLeftBehind are the only ones that read a conversation for somebody who does not
-// belong to it; a test in internal/tenant pins who calls them.
+// and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
+// internal/tenant pins who calls them.
 func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivateChannelsOutsideParams) ([]ListPrivateChannelsOutsideRow, error) {
 	rows, err := q.db.Query(ctx, listPrivateChannelsOutside,
 		arg.SpaceID,

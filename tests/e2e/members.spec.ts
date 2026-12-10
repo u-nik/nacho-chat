@@ -472,6 +472,33 @@ test("a dialog without private channels to name says nothing about them", async 
   await cancelAlert(page);
 });
 
+test("another click while the member is still being looked up asks only once, and focus returns to the menu", async ({
+  page,
+  newSession,
+}) => {
+  const { ben } = await spaceWithMember(page, newSession);
+  let lookups = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && MEMBER_PATH.test(new URL(request.url()).pathname)) {
+      lookups += 1;
+    }
+  });
+  const release = await holdReads(page, MEMBER_PATH);
+
+  const menu = memberRow(page, ben).getByTestId("member-menu");
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await release();
+
+  await cancelAlert(page);
+  await expect(menu).toBeFocused();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+  expect(lookups).toBe(1);
+  await expect(memberRow(page, ben)).toHaveCount(1);
+});
+
 test("a deactivated member loses access and gets it back on activation", async ({
   page,
   newSession,

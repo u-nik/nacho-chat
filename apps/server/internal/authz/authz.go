@@ -136,13 +136,6 @@ func (m Member) SeesEmail(target uuid.UUID) bool {
 	return m.manages() || m.ID == target
 }
 
-// SeesPrivateChannelsLeftBehind answers whether m learns, for the member target, how many private channels
-// would lose their last member or their last active one with them: whoever may remove or deactivate
-// members, and the member itself before leaving. It is a number without names.
-func (m Member) SeesPrivateChannelsLeftBehind(target uuid.UUID) bool {
-	return m.manages() || m.ID == target
-}
-
 // CanRenameChannel answers whether m may rename a channel or make it private: whoever manages the space,
 // and the member who created the channel. createdBy is nil for a channel nobody created.
 func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {

@@ -77,10 +77,11 @@ var doors = map[string][]string{
 	},
 }
 
-// glimpses are the queries that read a conversation for somebody who does not belong to it. InSpace has
-// checked the membership in the space, but a private channel stays invisible to who is not in it, owners
-// included (docs/specification.md 3.3). These return numbers and the few columns an owner needs to judge an
-// orphaned channel, never what was said there or by whom (3.5); each caller is listed here.
+// glimpses are the queries of the owners' cleanup of private channels and of the warning before a member
+// goes (docs/specification.md 3.5): they read a private channel for somebody who does not belong to it,
+// although it stays invisible to them otherwise, owners included (3.3). They return numbers and the few
+// columns an owner needs to judge an orphaned channel, never what was said there or by whom. Each caller is
+// listed here and checks the right itself.
 var glimpses = map[string][]string{
 	// The private channels an owner does not belong to, as a list.
 	"ListPrivateChannelsOutside": {
@@ -90,7 +91,8 @@ var glimpses = map[string][]string{
 	"LockPrivateChannelOutside": {
 		"internal/chat/private_channels.go: DeletePrivateChannel",
 	},
-	// How many private channels go with a member who is removed or deactivated, for the member detail.
+	// How many private channels go with a member who is removed or deactivated, for the member detail; only
+	// for whoever may remove that member.
 	"CountPrivateChannelsLeftBehind": {
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
 	},

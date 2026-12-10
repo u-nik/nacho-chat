@@ -110,10 +110,11 @@ findings:
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
-  belong to the member. A third list (`glimpses`) holds the callers of the queries that read a private channel for
-  somebody who does not belong to it, for the owners' cleanup (specification 3.5): they return numbers and the
-  columns of that list, never what was said there or by whom. The application's database user must not bypass
-  Row-Level Security; migrations run under a separate user.
+  belong to the member. A third list (`glimpses`) holds the callers of the queries of the owners' cleanup of private
+  channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
+  does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
+  each caller checks the right itself. The application's database user must not bypass Row-Level Security; migrations
+  run under a separate user.
 - Anything that changes members, roles, invitations, or the deletion of a Space calls `Scope.Lock` first and checks
   permissions only after that. The same applies to everything that changes who belongs to a conversation or what kind of
   channel it is. Always lock in the order account, Space, conversation, then member, invitation, or message. Sending,

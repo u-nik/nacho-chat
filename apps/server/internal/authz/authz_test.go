@@ -160,21 +160,6 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 	}
 }
 
-// docs/specification.md 3.5: before somebody goes, whoever may remove them learns how many private channels
-// go with them, and so does the member before leaving.
-func TestThePrivateChannelsLeftBehindAreForManagersAndTheMemberItself(t *testing.T) {
-	other := uuid.New()
-	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, "guest": false} {
-		actor := member(role)
-		if got := actor.SeesPrivateChannelsLeftBehind(other); got != want {
-			t.Errorf("%q sees what somebody else leaves behind: %t, want %t", role, got, want)
-		}
-		if !actor.SeesPrivateChannelsLeftBehind(actor.ID) {
-			t.Errorf("%q does not see what they leave behind themselves", role)
-		}
-	}
-}
-
 // docs/specification.md 3.5: who created a channel renames it and closes it off, next to who manages
 // the space.
 func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {

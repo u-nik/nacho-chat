@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
@@ -32,6 +33,18 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const texts = messages.members;
   const target = (member: Member) => ({ params: { path: { spaceId: space.id, memberId: member.id } } });
   const nameOf = (member: Member) => memberLabel(member, texts.deletedAccount);
+
+  // The lookup before a confirmation (current) runs once at a time: another click meanwhile does nothing. It does not
+  // disable the rows, because the menu hands focus back to its button as it closes, and the confirmation returns it
+  // there. If the page shows another Space or none by the time it ends, it asks nothing.
+  const lookup = useRef(false);
+  const shown = useRef<string | undefined>(space.id);
+  useEffect(() => {
+    shown.current = space.id;
+    return () => {
+      shown.current = undefined;
+    };
+  }, [space.id]);
 
   const membersKey = memberQueries.list(space.id).queryKey;
   const spacesKey = spaceQueries.list().queryKey;
@@ -102,14 +115,29 @@ export function useMemberActions(space: Space): MemberActionHandlers {
 
   // The member as the server sees them now, with how many private channels go along with them or are left without an
   // active member: the confirmation says so before anyone goes. If it cannot be read, nothing is asked and nothing
-  // happens; the error appears under the action's title.
+  // happens; the error appears under the action's title. It is not retried: whoever clicked waits for the answer.
   const current = async (member: Member, failed: string): Promise<Member | undefined> => {
-    try {
-      return await queryClient.fetchQuery({ ...memberQueries.one(space.id, member.id), staleTime: 0 });
-    } catch (error) {
-      reportMutationError(failed, error);
-      reload();
+    if (lookup.current) {
       return undefined;
+    }
+    lookup.current = true;
+    const spaceId = space.id;
+    try {
+      const fresh = await queryClient.fetchQuery({
+        ...memberQueries.one(spaceId, member.id),
+        staleTime: 0,
+        retry: false,
+        networkMode: "always",
+      });
+      return shown.current === spaceId ? fresh : undefined;
+    } catch (error) {
+      if (shown.current === spaceId) {
+        reportMutationError(failed, error);
+        reload();
+      }
+      return undefined;
+    } finally {
+      lookup.current = false;
     }
   };
 

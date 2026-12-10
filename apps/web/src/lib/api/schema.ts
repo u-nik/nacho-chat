@@ -2508,8 +2508,9 @@ export interface components {
             joinedAt: string;
             /**
              * @description How many private channels have no member but this one: removing the member, or the member leaving,
-             *     deletes them with everything in them. Only in `getMember`, for owners and admins and in the
-             *     member's own entry, and not for a removed member. A number without names.
+             *     deletes them with everything in them. Only in `getMember`, for whoever may remove the member (an
+             *     owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
+             *     member. A number without names.
              */
             privateChannelsAsOnlyMember?: number;
             /**

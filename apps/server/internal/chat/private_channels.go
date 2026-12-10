@@ -22,7 +22,8 @@ import (
 // (docs/specification.md 3.3). Without a way past that, a channel whose only member is deactivated would
 // stay for good, with its name taken. Owners therefore see these channels as a list with what it takes to
 // judge them, and nothing of what was said there, and they delete those that have no active member left
-// (3.5). These are the only entry points that read a conversation for somebody who does not belong to it.
+// (3.5). The queries of this cleanup read a conversation for somebody who does not belong to it; a test in
+// internal/tenant pins who calls them.
 
 // ListPrivateChannels returns a page of the private channels of the space that the owner does not belong
 // to, by name.
@@ -115,13 +116,18 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 	})
 }
 
-// PrivateChannelsLeftBehind says how many private channels the member is the only one in, and how many
-// they are the only active member of: what removing them deletes, and what deactivating them leaves
-// without an active member. The caller has checked that the acting member may know (authz).
-func PrivateChannelsLeftBehind(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID) (onlyMember, onlyActiveMember int, err error) {
-	counts, err := queries.CountPrivateChannelsLeftBehind(ctx, dbgen.CountPrivateChannelsLeftBehindParams{SpaceID: spaceID, MemberID: memberID})
-	if err != nil {
-		return 0, 0, fmt.Errorf("count private channels left behind: %w", err)
+// PrivateChannelsLeftBehind says, for whoever may remove the member (and so also for the member before
+// leaving), how many private channels the member is the only one in, and how many they are the only active
+// member of: what removing them deletes, and what deactivating them leaves without an active member. Numbers
+// without names. For anybody else, and for a member who is gone already, both are nil.
+func PrivateChannelsLeftBehind(ctx context.Context, scope *tenant.Scope, member openapi.Member) (onlyMember, onlyActiveMember *int, err error) {
+	if member.Status == openapi.MemberStatusRemoved || !scope.Member.CanRemove(member.Id, authz.Role(member.Role)) {
+		return nil, nil, nil
 	}
-	return int(counts.OnlyMember), int(counts.OnlyActiveMember), nil
+	counts, err := scope.Queries.CountPrivateChannelsLeftBehind(ctx, dbgen.CountPrivateChannelsLeftBehindParams{SpaceID: scope.Space.ID, MemberID: member.Id})
+	if err != nil {
+		return nil, nil, fmt.Errorf("count private channels left behind: %w", err)
+	}
+	only, onlyActive := int(counts.OnlyMember), int(counts.OnlyActiveMember)
+	return &only, &onlyActive, nil
 }
