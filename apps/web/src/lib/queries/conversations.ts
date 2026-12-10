@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, type QueryFilters, queryOptions } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
@@ -59,11 +59,11 @@ export const conversationQueries = {
     ),
   // Which of these channels the person can see, in one call: whatever the answer leaves out is private or no longer
   // exists, and the server says no more (specification 3.5, 3.9). At most a page of IDs (`channelLookups`). The answer
-  // stays for the session; an event about channels reloads it like every list of them.
+  // stays for the session: only a change to one of these channels (`referencesTo`) or an interruption reloads it. Its
+  // key is not that of the lists of channels, which every change to any public channel reloads in the whole Space.
   references: (spaceId: string, ids: readonly string[]) =>
     queryOptions({
-      queryKey: $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { id: [...ids] } } })
-        .queryKey,
+      queryKey: [...conversationKeys.references(spaceId), [...ids]] as const,
       queryFn: async ({ signal }) => {
         const { data } = await api.GET(CHANNELS_PATH, {
           params: { path: { spaceId }, query: { id: [...ids], limit: ids.length } },
@@ -72,8 +72,8 @@ export const conversationQueries = {
         if (data === undefined) {
           throw clientError("unknown", "Response without body");
         }
-        // A pod of the previous release does not know `id` and lists the Space's first channels instead: that says
-        // nothing about the ones asked for.
+        // A pod of a release without `id` lists the Space's first channels instead: that says nothing about the ones
+        // asked for. Once every release knows `id`, this no longer happens (specification 9).
         if (data.items.some((channel) => !ids.includes(channel.id))) {
           throw clientError("unknown", "Channels that were not asked for");
         }
@@ -98,17 +98,26 @@ export const conversationQueries = {
 export const conversationKeys = {
   // The lists of all Spaces: after an interruption, none that nobody is showing is valid any more.
   lists: () => ["get", CONVERSATIONS_PATH] as const,
-  // The public channels of a Space under every search, and every lookup of references.
+  // The public channels of a Space under every search.
   channels: (spaceId: string) => $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId } } }).queryKey,
-  // Every lookup of references in a Space (`conversationQueries.references`): an empty list of IDs is the start of
-  // every list.
-  references: (spaceId: string) =>
-    $api.queryOptions("get", CHANNELS_PATH, { params: { path: { spaceId }, query: { id: [] } } }).queryKey,
+  // Every lookup of references in a Space (`conversationQueries.references`).
+  references: (spaceId: string) => ["references", spaceId] as const,
   // The members of all conversations: a member's name and status appear in every conversation the member belongs to.
   memberLists: () => ["get", MEMBERS_PATH] as const,
   // All conversations loaded individually.
   details: () => ["get", CONVERSATION_PATH] as const,
 };
+
+// The lookups of references that asked for this channel: only their answer changes with it.
+export function referencesTo(spaceId: string, conversationId: string): QueryFilters {
+  return {
+    queryKey: conversationKeys.references(spaceId),
+    predicate: (query) => {
+      const ids = query.queryKey[2];
+      return Array.isArray(ids) && ids.includes(conversationId);
+    },
+  };
+}
 
 // A channel's name as far as the cache knows it: from the person's own list, loaded individually, or found by a lookup
 // of the references in a message (that is how a message that refers to the channel shows it).

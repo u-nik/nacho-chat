@@ -200,14 +200,6 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	plainName, plain := "", (*string)(nil)
-	if body.PlainText != nil {
-		var typed string
-		if plainName, typed, err = parse("plainText", *body.PlainText); err != nil {
-			return openapi.CommandResult{}, err
-		}
-		plain = &typed
-	}
 	// Who cannot see the conversation learns nothing about commands either.
 	conversation, err := s.chat.GetConversation(ctx, actor.AccountID, spaceID, conversationID)
 	if err != nil {
@@ -217,16 +209,22 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	if !ok {
 		return openapi.CommandResult{}, apierror.UnknownCommand()
 	}
-	// Both texts are the same input: one that names another command is no such pair.
-	if plain != nil && plainName != name {
-		return openapi.CommandResult{}, invalidField("plainText", apierror.FieldInvalid)
-	}
-	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed.
-	if known.args != mentionArgs && plain != nil {
-		args = *plain
+	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed. A command that
+	// reads ids leaves plainText aside, also its length: a name can be longer than the id in its place.
+	field := "text"
+	if known.args != mentionArgs && body.PlainText != nil {
+		field = "plainText"
+		var typedName string
+		if typedName, args, err = parse(field, *body.PlainText); err != nil {
+			return openapi.CommandResult{}, err
+		}
+		// Both texts are the same input: one that names another command is no such pair.
+		if typedName != name {
+			return openapi.CommandResult{}, invalidField(field, apierror.FieldInvalid)
+		}
 	}
 	if known.args == noArgs && args != "" {
-		return openapi.CommandResult{}, invalidText(apierror.FieldInvalid)
+		return openapi.CommandResult{}, invalidField(field, apierror.FieldInvalid)
 	}
 	space, err := s.spaces.Get(ctx, actor, spaceID)
 	if err != nil {

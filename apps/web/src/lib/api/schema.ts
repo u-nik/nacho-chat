@@ -2531,8 +2531,9 @@ export interface components {
              * @description The same input as it is in the field, with names instead of identifiers. The server takes the
              *     arguments from this text for a command whose arguments name no members and channels (`mentions` in
              *     the list of commands, such as `/topic`) and from `text` for every other one, so that a client does
-             *     not need the list to send a command. Without it, `text` applies to every command. It is checked
-             *     like `text` and must start with the same command.
+             *     not need the list to send a command. Without it, `text` applies to every command. Where it is
+             *     read, it is checked like `text` and must start with the same command; a command that reads `text`
+             *     leaves it aside, since a name can be longer than the identifier in its place.
              */
             plainText?: string;
             /**

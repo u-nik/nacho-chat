@@ -18,7 +18,8 @@ const (
 	Search Class = "search"
 	// Reactions: setting and removing an emoji.
 	Reactions Class = "reactions"
-	// Members: the member list of a space and the search in it, asked with every keystroke of a mention.
+	// Members: the member list of a space and the search in it, asked again whenever the typing of a mention
+	// rests.
 	Members Class = "members"
 	// MemberPages: the pages of the member list after the first. A client reads the list to the end to
 	// search in the browser, up to a hundred pages for the largest space, and reads it again when it changes.

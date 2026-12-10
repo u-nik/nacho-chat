@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
-import { conversationKeys, conversationQueries } from "@/lib/queries/conversations";
+import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
@@ -63,6 +63,8 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   }
   // Every public channel is listed under "Browse channels", including one the person does not belong to.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+  // A message's reference to it shows its name, or that the person cannot see it.
+  void queryClient.invalidateQueries(referencesTo(spaceId, conversationId));
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;

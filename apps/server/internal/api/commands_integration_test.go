@@ -399,15 +399,22 @@ func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
 	if said.Message == nil || said.Message.Body != "greets "+mention(bobMember.Id) || !slices.Equal(refNames(said.Message.Mentions), []string{"Bob"}) {
 		t.Errorf("/me = %+v", said.Message)
 	}
-	if got := a.ran(t, bob, acme, general.Id, "/join "+channelRef(dev.Id), typed("/join #engineering")); got.ConversationId == nil || *got.ConversationId != dev.Id {
+	// As typed, the channel would be one that does not exist.
+	if got := a.ran(t, bob, acme, general.Id, "/join "+channelRef(dev.Id), typed("/join #nowhere")); got.ConversationId == nil || *got.ConversationId != dev.Id {
 		t.Errorf("/join = %+v", got)
 	}
 	opened := a.ran(t, ada, acme, general.Id, "/dm "+mention(bobMember.Id)+" hi", typed("/dm @Bob hi"))
 	if opened.ConversationId == nil || opened.Message == nil || opened.Message.Body != "hi" {
 		t.Errorf("/dm = %+v", opened)
 	}
-	// One that takes nothing still takes nothing.
-	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+	// It leaves the input as typed aside, even one that would be too long: names are longer than their ids.
+	for _, plain := range []string{"/me " + strings.Repeat("x", 10101), "/topic waves", "me"} {
+		if got := a.ran(t, ada, acme, general.Id, "/me waves", typed(plain)); got.Message == nil || got.Message.Body != "waves" {
+			t.Errorf("/me with %.20q as typed = %+v", plain, got.Message)
+		}
+	}
+	// One that takes nothing still takes nothing, and says which field brought something.
+	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"plainText: invalid"}) {
 		t.Errorf("/who with text only as typed: status %d, body %q", got.status, got.body)
 	}
 

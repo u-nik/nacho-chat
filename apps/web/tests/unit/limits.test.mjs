@@ -68,3 +68,9 @@ test("a direct message names the others: one fewer than the participants it may 
   assert.equal(memberIds.minItems, 1);
   assert.equal(memberIds.maxItems, DIRECT_OTHERS_MAX);
 });
+
+test("the references of a message are looked up a page of channels at a time", () => {
+  const { parameters } = spec.paths["/api/v1/spaces/{spaceId}/channels"].get;
+  const ids = parameters.find((parameter) => parameter.name === "id");
+  assert.equal(ids.schema.maxItems, LIMITS.pageSizeMax);
+});

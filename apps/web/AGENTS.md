@@ -170,7 +170,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `src/lib/use-settled.ts`, `SEARCH_SETTLE_MS`): a burst of typing is one call, and the query function passes its
   `signal` on, so that React Query aborts the call for the previous input. It keeps showing the previous matches while
   typing continues (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter
-  must not insert anything unrelated to what was typed.
+  must not insert anything unrelated to what was typed. "Browse channels" is the exception: its search goes into the
+  address first and waits for that (`CHANNEL_SEARCH_DELAY_MS`).
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
   `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs.
 - Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise

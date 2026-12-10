@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
 import type { ComponentProps } from "react";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { LIMITS } from "@/constants/limits";
 import { channelLookups } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -34,17 +34,18 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
     enabled: false,
     select: (list: ConversationList) =>
       list.items
-        .filter((entry) => scope.channels.includes(entry.id))
+        .filter((entry) => entry.id === conversationId || scope.channels.includes(entry.id))
         .map((entry) => ({ id: entry.id, name: entry.name })),
   });
   const own = listed?.find((entry) => entry.id === conversationId);
-  // Every reference of the message computes the same groups and so shares the same call.
+  // Every reference of the message computes the same groups and so shares the same call. One the text holds only
+  // after Markdown has decoded it (`&lt;#…&gt;`) is in none of them and is looked up alone.
   const lookup =
     listed === undefined || own !== undefined
       ? NONE
       : (channelLookups(scope.channels, new Set(listed.map((entry) => entry.id)), LIMITS.pageSizeMax).find((ids) =>
           ids.includes(conversationId),
-        ) ?? NONE);
+        ) ?? [conversationId]);
   const { data: found } = useQuery({
     ...conversationQueries.references(scope.spaceId, lookup),
     enabled: lookup.length > 0,
@@ -62,7 +63,7 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
         data-known="false"
         data-hidden="true"
       >
-        <Lock aria-hidden="true" className="size-4 shrink-0 self-center" />
+        <ConversationIcon kind="private" className="size-4 shrink-0 self-center" />
         {texts.hiddenChannel}
       </span>
     );
