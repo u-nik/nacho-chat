@@ -1178,8 +1178,12 @@ test("scrolling back through thousands of messages and forward again, the page k
   while (view.first > 1 || (view.shown[0]?.seq ?? 0) > 12) {
     view = await turnWheel(page, view, -WHEEL_STEP);
   }
-  await page.mouse.wheel(0, -100_000);
-  await expect(page.getByTestId("history-start")).toBeInViewport();
+  // The rows at the top get their height only once they are drawn, which can push the view down once; another turn
+  // of the wheel then reaches the start, as in the test with 150 messages above.
+  await expect(async () => {
+    await page.mouse.wheel(0, -100_000);
+    await expect(page.getByTestId("history-start")).toBeInViewport({ timeout: 1_000 });
+  }).toPass();
   await expect(messageAt(page, 1)).toBeInViewport();
   await expect(section).toHaveAttribute("data-first-seq", "1");
   await expect(section).toHaveAttribute("data-last-seq", String(HISTORY_KEPT));
@@ -1251,13 +1255,25 @@ test("scrolling back through thousands of messages and forward again, the page k
   expect(Math.abs((still?.y ?? Number.NaN) - reading.y)).toBeLessThanOrEqual(2);
 
   // The button loads the end afresh: one page, with the message, and there it is read. While that page is on its way,
-  // Anna writes from another device: the page is a message short when it arrives, and the view still ends up at the
-  // end and follows what comes after it.
+  // Anna writes from another device: the page is a message short when it arrives. The view goes to its end; the test
+  // holds back what follows until the view rests there, as on a slow connection. Then the view follows that too.
   const newest = await holdResponses(page, MESSAGE_LIST_PATH);
   await page.getByTestId("new-messages").click();
   await expect.poll(() => newest.waiting()).toBe(1);
   await postMessages(page, main, ["Von Anna, anderswo"]);
+  let rest = false;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).searchParams.has("after")) {
+      rest = true;
+    }
+  });
+  const releaseRest = await holdReads(page, MESSAGE_LIST_PATH, (url) => url.searchParams.has("after"));
   await newest.release();
+  await expect(messageAt(page, total + 1)).toBeInViewport({ ratio: 1 });
+  await expect(section).toHaveAttribute("data-at-bottom", "true");
+  await expect.poll(() => rest).toBe(true);
+  await restingY(page, total + 1);
+  await releaseRest();
   await expect(bodyAt(page, total + 1)).toHaveText("Inzwischen von Ben");
   await expect(bodyAt(page, total + 2)).toHaveText("Von Anna, anderswo");
   await expect(messageAt(page, total + 2)).toBeInViewport({ ratio: 1 });
