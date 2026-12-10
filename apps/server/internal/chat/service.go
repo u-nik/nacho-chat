@@ -333,11 +333,9 @@ func conversationChanged(ctx context.Context, queries *dbgen.Queries, outbox *te
 		return nil
 	}
 	outbox.Emit(events.ToSpace(conversation.SpaceID), event)
-	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
-		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
-	})
+	guests, err := guestsOf(ctx, queries, conversation)
 	if err != nil {
-		return fmt.Errorf("list guests of channel: %w", err)
+		return err
 	}
 	for _, guest := range guests {
 		outbox.Emit(events.ToMember(conversation.SpaceID, guest), event)
@@ -381,7 +379,7 @@ func TellGuestsAbout(ctx context.Context, queries *dbgen.Queries, outbox *tenant
 	return nil
 }
 
-// guestsOf returns the active guests of a conversation, for tellGuestsOf.
+// guestsOf returns the active guests of a conversation, whom an event for it reaches on their own subject.
 func guestsOf(ctx context.Context, queries *dbgen.Queries, conversation dbgen.Conversation) ([]uuid.UUID, error) {
 	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
 		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
