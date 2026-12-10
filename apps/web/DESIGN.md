@@ -6,7 +6,7 @@ what they are for. `npm run lint` checks the mechanically checkable rules with `
 This reflects milestone M4: the app shell of Space rail, sidebar and content, plus forms, lists, dialogs, menus and
 toasts for Spaces, members, invitations and the profile, and the chat views with history, composer, channels and direct
 messages, the thread column, reactions, mentions, suggestion lists, quick switcher and shortcuts dialog; since M4 files
-on the composer and in messages, search, notifications and pictures as avatar and icon; since v0.15 the layout for
+on the composer and in messages, search, notifications and pictures as avatar and icon; since v0.27 the layout for
 smartphones and touch screens. New tokens and roles go here and into `globals.css` first, then into the components.
 
 ## Colors

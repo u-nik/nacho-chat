@@ -13,7 +13,7 @@ sending, editing and deleting, read states and counters, and the events for them
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
-the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.15
+the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
 the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
 `src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
 Switch, Checkbox, Textarea and NativeSelect. This document describes the target. Whatever it names but nobody needs up to
