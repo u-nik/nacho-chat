@@ -27,6 +27,8 @@ func TestLinks(t *testing.T) {
 		{"in angle brackets", "<https://example.com/auto>", []string{"https://example.com/auto"}},
 		{"the first three", "https://a.example https://b.example https://c.example https://d.example", []string{"https://a.example", "https://b.example", "https://c.example"}},
 		{"the same twice", "https://a.example and https://a.example and https://b.example", []string{"https://a.example", "https://b.example"}},
+		{"the same in other case", "https://A.example/Path and https://a.EXAMPLE/Path", []string{"https://a.example/Path"}},
+		{"an address and a name that IDNA does not take", "<https://[2606:4700::1111]/> https://foo_bar.example.com/", []string{"https://[2606:4700::1111]/", "https://foo_bar.example.com/"}},
 		{"in the order they stand", "[x](https://b.example) https://a.example <https://c.example>", []string{"https://b.example", "https://a.example", "https://c.example"}},
 		{"in inline code", "run `curl https://inside.example` or see https://outside.example", []string{"https://outside.example"}},
 		{"in inline code of two backticks", "``a ` https://inside.example`` https://outside.example", []string{"https://outside.example"}},

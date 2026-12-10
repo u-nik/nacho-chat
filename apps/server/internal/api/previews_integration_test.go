@@ -437,6 +437,9 @@ func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
 	inChannel := a.say(t, ada, acme, doomed.Id, "<"+pages.url("/again")+">")
 	a.settled(t, second.Id)
 	a.settled(t, inChannel.Id)
+	// A second message of the channel shows the same picture: the purge notes it once.
+	again := a.say(t, ada, acme, doomed.Id, "once more <"+pages.url("/again")+">")
+	a.settled(t, again.Id)
 	var shared, channelKey string
 	if a.owner == nil {
 		a.owner = a.database.Owner(t)
@@ -463,7 +466,7 @@ func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
 	eventually(t, "the removal of the channel", func() bool {
 		return a.count(t, "select count(*) from conversations where id = $1", doomed.Id) == 0
 	})
-	if n := a.count(t, "select count(*) from link_previews where message_id = any($1)", []uuid.UUID{first.Id, inChannel.Id}); n != 0 {
+	if n := a.count(t, "select count(*) from link_previews where message_id = any($1)", []uuid.UUID{first.Id, inChannel.Id, again.Id}); n != 0 {
 		t.Errorf("%d previews outlive their message", n)
 	}
 	if n := a.count(t, "select count(*) from link_preview_images_removed where object_key = any($1)", []string{shared, channelKey}); n != 2 {
@@ -552,5 +555,32 @@ func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
 	a.settled(t, sent.Id)
 	if states := a.previewStates(t, sent.Id); states != "ready" {
 		t.Errorf("after the edit: %q", states)
+	}
+}
+
+// A link that a job holds is left alone by a second job for the same message, queued by an edit: the page
+// is fetched once. Once the first job has been away long enough, another one takes the link over.
+func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
+	a := newApp(t)
+	pages := a.site(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	sent := a.say(t, ada, acme, channel.Id, "<"+pages.url("/article")+">")
+	// As if another job had just taken the link.
+	a.sql(t, "update link_previews set claimed_by = -1, claimed_at = now() where message_id = $1", sent.Id)
+	a.startWorker(t)
+	eventually(t, "the job to finish", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'link_preview' and state = 'completed'") == 1
+	})
+	if a.previewStates(t, sent.Id) != "pending" || pages.hitsOf("/article") != 0 {
+		t.Fatalf("a link another job holds: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
+	}
+	// That job has been away for longer than a run takes; an edit that keeps the link brings another.
+	a.sql(t, "update link_previews set claimed_at = now() - interval '3 minutes' where message_id = $1", sent.Id)
+	a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, sent.Id), object{"body": "Read <" + pages.url("/article") + ">"})
+	a.settled(t, sent.Id)
+	if a.previewStates(t, sent.Id) != "ready" || pages.hitsOf("/article") != 1 {
+		t.Errorf("after the holder went away: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
 	}
 }

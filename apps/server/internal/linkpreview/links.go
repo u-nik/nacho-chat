@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"golang.org/x/net/idna"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 )
 
 // MaxURLLength is how long a link may be to get a preview, in bytes.
@@ -58,11 +58,13 @@ func previewable(raw string, own func(host string) bool) (string, bool) {
 		return "", false
 	}
 	// The host as net/http connects to it: a name in full-width letters is the same host as in ASCII.
-	host, err := idna.Lookup.ToASCII(address.Hostname())
+	host, ok := outbound.ASCIIHost(address.Hostname())
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if err != nil || host == "" || (own != nil && own(host)) {
+	if !ok || host == "" || (own != nil && own(host)) {
 		return "", false
 	}
+	// The same page in other case is the same link: fetched once, and taken over for the day.
+	address.Host = strings.ToLower(address.Host)
 	// Ports and the rest are the guard's to judge when the page is fetched (internal/outbound): such a link
 	// is a link all the same, and it shows nothing.
 	return address.String(), true

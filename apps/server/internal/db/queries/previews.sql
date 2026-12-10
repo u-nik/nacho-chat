@@ -54,13 +54,17 @@ where space_id = @space_id
   and message_id = @message_id
   and link_previews.position = sqlc.arg('position');
 
--- name: ListPendingPreviews :many
-select *
-from link_previews
+-- name: ClaimPendingPreviews :many
+-- The previews of a message that wait for a fetch and that no other job holds: one that this job holds
+-- already, after a pause or an attempt that failed, or one whose job has been away since stale.
+update link_previews
+set claimed_by = @job_id,
+    claimed_at = @now
 where space_id = @space_id
   and message_id = @message_id
   and state = 'pending'
-order by link_previews.position;
+  and (claimed_by is null or claimed_by = @job_id or claimed_at < @stale)
+returning *;
 
 -- name: FindPreviewResult :one
 -- An earlier fetch of the same address in the Space, no older than since: something to show first.
@@ -133,14 +137,20 @@ where space_id = @space_id
   and removed_at < @removed_before;
 
 -- name: NotePreviewImagesOfConversationRemoved :exec
--- Before a deleted channel goes for good: the pictures of its previews are noted for removal.
+-- Before a deleted channel goes for good: the pictures of its previews are noted for removal, each once,
+-- also where several previews share one. The previews are held, so that a job noting a picture at this
+-- moment is waited for and its picture noted as well.
+with shown as (
+    select l.space_id, l.image_key
+    from link_previews l
+             join messages m on m.space_id = l.space_id and m.id = l.message_id
+    where l.space_id = @space_id
+      and m.conversation_id = @conversation_id
+      and l.image_key is not null
+    for share of l)
 insert into link_preview_images_removed (space_id, object_key)
-select l.space_id, l.image_key
-from link_previews l
-         join messages m on m.space_id = l.space_id and m.id = l.message_id
-where l.space_id = @space_id
-  and m.conversation_id = @conversation_id
-  and l.image_key is not null
+select distinct shown.space_id, shown.image_key
+from shown
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
 
 -- name: SpacesWithPreviewImagesToRemove :many

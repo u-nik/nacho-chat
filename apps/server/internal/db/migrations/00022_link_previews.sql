@@ -9,7 +9,8 @@ alter table spaces add column link_previews boolean not null default true;
 -- stays so that an edit does not bring the preview back. The texts and the picture are what the page
 -- said about itself; image_key is the picture in object storage, under the prefix of the Space.
 -- fetched_at is when the page was fetched; a preview that took over the result of another one keeps its
--- moment, so that a result is taken over for at most 24 hours after the fetch. The rows go with their
+-- moment, so that a result is taken over for at most 24 hours after the fetch. claimed_by names the job
+-- that fetches a waiting preview: a second job for the same message leaves it alone. The rows go with their
 -- message; a picture whose row goes is noted in link_preview_images_removed first.
 create table link_previews (
     space_id     uuid        not null references spaces (id) on delete cascade,
@@ -24,6 +25,9 @@ create table link_previews (
     image_width  integer,
     image_height integer,
     fetched_at   timestamptz,
+    -- The job that fetches a waiting preview, and since when: one at a time, until it is done or gone.
+    claimed_by   bigint,
+    claimed_at   timestamptz,
     created_at   timestamptz not null default now(),
     primary key (space_id, message_id, position),
     foreign key (space_id, message_id) references messages (space_id, id) on delete cascade

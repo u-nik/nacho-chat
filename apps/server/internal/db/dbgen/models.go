@@ -127,6 +127,8 @@ type LinkPreview struct {
 	ImageWidth  *int32
 	ImageHeight *int32
 	FetchedAt   *time.Time
+	ClaimedBy   *int64
+	ClaimedAt   *time.Time
 	CreatedAt   time.Time
 }
 

@@ -163,6 +163,10 @@ func TestANameThatLeadsInsideIsRefused(t *testing.T) {
 		"http://127.0.0.1:" + port + "/",       // the address itself
 		"http://[::ffff:7f00:1]:" + port + "/", // the same, written as IPv6
 	} {
+		// Nothing about the address itself is wrong: it is refused where it leads, when connecting.
+		if err := client.check(mustURL(t, raw)); err != nil {
+			t.Errorf("%s refused before connecting: %v", raw, err)
+		}
 		_, err := get(client, mustURL(t, raw), 1024, false)
 		if !errors.Is(err, ErrRefused) {
 			t.Errorf("%s: %v", raw, err)
@@ -349,6 +353,7 @@ func TestThroughAProxyAnAddressWrittenAsANumberIsStillChecked(t *testing.T) {
 	for raw, refused := range map[string]bool{
 		"http://10.0.0.1/":          true,
 		"http://[::1]/":             true,
+		"http://[2606:4700::1111]/": false,
 		"http://169.254.169.254/":   true,
 		"http://example.com/":       false,
 		"http://8.8.8.8/":           false,
@@ -369,6 +374,8 @@ func TestAnInternationalNameIsJudgedAsItIsCalled(t *testing.T) {
 		"https://bücher.example/":        true,
 		"http://１２７.０.０.１/":              true, // full-width digits, through the proxy
 		"https://bucher.example/":        false,
+		"https://foo_bar.example.com/":   false, // ASCII names go as they are, as net/http sends them
+		"https://ab--cd.example/":        false,
 	} {
 		if err := client.check(mustURL(t, raw)); refused != errors.Is(err, ErrRefused) {
 			t.Errorf("%s: refused %v, got %v", raw, refused, err)

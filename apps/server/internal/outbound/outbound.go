@@ -30,6 +30,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/net/idna"
@@ -182,7 +183,7 @@ func (c *Client) Collect(ch chan<- prometheus.Metric) { c.calls.Collect(ch) }
 func normalized(hosts []string) []string {
 	var out []string
 	for _, host := range hosts {
-		if ascii, err := idna.Lookup.ToASCII(strings.TrimSpace(host)); err == nil {
+		if ascii, ok := ASCIIHost(strings.TrimSpace(host)); ok {
 			host = ascii
 		}
 		if host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), "."); host != "" {
@@ -202,15 +203,27 @@ func below(host string, names []string) bool {
 	return false
 }
 
-// hostOf is the host of an address as the lists compare it and as net/http connects to it: in the ASCII
-// form of internationalized names (IDNA), lower case, without a final dot. A name in full-width letters is
-// the same host as in ASCII. Empty if the name has no such form.
+// hostOf is the host of an address as the lists compare it and as net/http connects to it: lower case,
+// without a final dot, and a name outside ASCII in its ASCII form (IDNA), as net/http converts it. A name in
+// full-width letters is the same host as in ASCII. Empty if such a name has no ASCII form.
 func hostOf(address *url.URL) string {
-	host, err := idna.Lookup.ToASCII(address.Hostname())
-	if err != nil {
+	host, ok := ASCIIHost(address.Hostname())
+	if !ok {
 		return ""
 	}
 	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// ASCIIHost is a host name as net/http connects to it: one outside ASCII in its ASCII form (IDNA), any
+// other as it is. False if a name outside ASCII has no such form.
+func ASCIIHost(host string) (string, bool) {
+	for i := range len(host) {
+		if host[i] >= utf8.RuneSelf {
+			ascii, err := idna.Lookup.ToASCII(host)
+			return ascii, err == nil
+		}
+	}
+	return host, true
 }
 
 // check reports whether an address may be called at all, before anything is resolved: ErrRefused if not.

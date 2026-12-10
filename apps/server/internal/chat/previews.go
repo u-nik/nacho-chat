@@ -48,6 +48,8 @@ const (
 	previewImageHeight     = 540
 	linkPreviewTimeout     = time.Minute
 	linkPreviewAttempts    = 5
+	// claimLifetime is how long a job holds a waiting preview without being heard of: longer than a run.
+	claimLifetime = 2 * linkPreviewTimeout
 
 	statePending = "pending"
 	stateReady   = "ready"
@@ -120,7 +122,8 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 		case !found:
 			waiting = true
 		case row.State == statePending && s.previews && scope.Space.LinkPreviews:
-			// Still waiting, perhaps for a job the queue gave up: the edit brings it another.
+			// Still waiting, perhaps for a job the queue gave up: the edit brings it another, which leaves it
+			// alone while a job still holds it.
 			waiting = true
 		}
 		if err := scope.Queries.InsertPreview(ctx, row); err != nil {
@@ -336,8 +339,14 @@ func (w *LinkPreviewWorker) Work(ctx context.Context, job *river.Job[LinkPreview
 	switchedOn := false
 	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		switchedOn = scope.Space.LinkPreviews && scope.Space.DeletedAt == nil
+		// Another job for the same message, queued by an edit, leaves what this one holds alone: a page is
+		// fetched once, and a result is not overwritten by a second, later one.
+		now := w.service.now()
+		stale := now.Add(-claimLifetime)
 		var err error
-		pending, err = scope.Queries.ListPendingPreviews(ctx, dbgen.ListPendingPreviewsParams{SpaceID: args.SpaceID, MessageID: args.MessageID})
+		pending, err = scope.Queries.ClaimPendingPreviews(ctx, dbgen.ClaimPendingPreviewsParams{
+			SpaceID: args.SpaceID, MessageID: args.MessageID, JobID: &job.ID, Now: &now, Stale: &stale,
+		})
 		return err
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {

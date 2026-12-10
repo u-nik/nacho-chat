@@ -12,8 +12,71 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimPendingPreviews = `-- name: ClaimPendingPreviews :many
+update link_previews
+set claimed_by = $1,
+    claimed_at = $2
+where space_id = $3
+  and message_id = $4
+  and state = 'pending'
+  and (claimed_by is null or claimed_by = $1 or claimed_at < $5)
+returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
+`
+
+type ClaimPendingPreviewsParams struct {
+	JobID     *int64
+	Now       *time.Time
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Stale     *time.Time
+}
+
+// The previews of a message that wait for a fetch and that no other job holds: one that this job holds
+// already, after a pause or an attempt that failed, or one whose job has been away since stale.
+func (q *Queries) ClaimPendingPreviews(ctx context.Context, arg ClaimPendingPreviewsParams) ([]LinkPreview, error) {
+	rows, err := q.db.Query(ctx, claimPendingPreviews,
+		arg.JobID,
+		arg.Now,
+		arg.SpaceID,
+		arg.MessageID,
+		arg.Stale,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LinkPreview
+	for rows.Next() {
+		var i LinkPreview
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.MessageID,
+			&i.Position,
+			&i.Url,
+			&i.State,
+			&i.Title,
+			&i.Description,
+			&i.SiteName,
+			&i.ImageKey,
+			&i.ImageWidth,
+			&i.ImageHeight,
+			&i.FetchedAt,
+			&i.ClaimedBy,
+			&i.ClaimedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findPreviewResult = `-- name: FindPreviewResult :one
-select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
+select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 from link_previews
 where space_id = $1
   and url = $2
@@ -46,6 +109,8 @@ func (q *Queries) FindPreviewResult(ctx context.Context, arg FindPreviewResultPa
 		&i.ImageWidth,
 		&i.ImageHeight,
 		&i.FetchedAt,
+		&i.ClaimedBy,
+		&i.ClaimedAt,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -87,7 +152,7 @@ func (q *Queries) ForgetRemovedPreviewImages(ctx context.Context, arg ForgetRemo
 }
 
 const getPreview = `-- name: GetPreview :one
-select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
+select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 from link_previews
 where space_id = $1
   and message_id = $2
@@ -116,6 +181,8 @@ func (q *Queries) GetPreview(ctx context.Context, arg GetPreviewParams) (LinkPre
 		&i.ImageWidth,
 		&i.ImageHeight,
 		&i.FetchedAt,
+		&i.ClaimedBy,
+		&i.ClaimedAt,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -159,54 +226,6 @@ func (q *Queries) InsertPreview(ctx context.Context, arg InsertPreviewParams) er
 		arg.FetchedAt,
 	)
 	return err
-}
-
-const listPendingPreviews = `-- name: ListPendingPreviews :many
-select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
-from link_previews
-where space_id = $1
-  and message_id = $2
-  and state = 'pending'
-order by link_previews.position
-`
-
-type ListPendingPreviewsParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-}
-
-func (q *Queries) ListPendingPreviews(ctx context.Context, arg ListPendingPreviewsParams) ([]LinkPreview, error) {
-	rows, err := q.db.Query(ctx, listPendingPreviews, arg.SpaceID, arg.MessageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LinkPreview
-	for rows.Next() {
-		var i LinkPreview
-		if err := rows.Scan(
-			&i.SpaceID,
-			&i.MessageID,
-			&i.Position,
-			&i.Url,
-			&i.State,
-			&i.Title,
-			&i.Description,
-			&i.SiteName,
-			&i.ImageKey,
-			&i.ImageWidth,
-			&i.ImageHeight,
-			&i.FetchedAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listPreviewImagesToRemove = `-- name: ListPreviewImagesToRemove :many
@@ -255,7 +274,7 @@ func (q *Queries) ListPreviewImagesToRemove(ctx context.Context, arg ListPreview
 }
 
 const listShownPreviews = `-- name: ListShownPreviews :many
-select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
+select space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 from link_previews
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -291,6 +310,8 @@ func (q *Queries) ListShownPreviews(ctx context.Context, arg ListShownPreviewsPa
 			&i.ImageWidth,
 			&i.ImageHeight,
 			&i.FetchedAt,
+			&i.ClaimedBy,
+			&i.ClaimedAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -425,13 +446,17 @@ func (q *Queries) NotePreview(ctx context.Context, arg NotePreviewParams) (int64
 }
 
 const notePreviewImagesOfConversationRemoved = `-- name: NotePreviewImagesOfConversationRemoved :exec
+with shown as (
+    select l.space_id, l.image_key
+    from link_previews l
+             join messages m on m.space_id = l.space_id and m.id = l.message_id
+    where l.space_id = $1
+      and m.conversation_id = $2
+      and l.image_key is not null
+    for share of l)
 insert into link_preview_images_removed (space_id, object_key)
-select l.space_id, l.image_key
-from link_previews l
-         join messages m on m.space_id = l.space_id and m.id = l.message_id
-where l.space_id = $1
-  and m.conversation_id = $2
-  and l.image_key is not null
+select distinct shown.space_id, shown.image_key
+from shown
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
@@ -440,7 +465,9 @@ type NotePreviewImagesOfConversationRemovedParams struct {
 	ConversationID uuid.UUID
 }
 
-// Before a deleted channel goes for good: the pictures of its previews are noted for removal.
+// Before a deleted channel goes for good: the pictures of its previews are noted for removal, each once,
+// also where several previews share one. The previews are held, so that a job noting a picture at this
+// moment is waited for and its picture noted as well.
 func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, arg NotePreviewImagesOfConversationRemovedParams) error {
 	_, err := q.db.Exec(ctx, notePreviewImagesOfConversationRemoved, arg.SpaceID, arg.ConversationID)
 	return err
@@ -552,7 +579,7 @@ const takePreviewsOfMessage = `-- name: TakePreviewsOfMessage :many
 delete from link_previews
 where space_id = $1
   and message_id = $2
-returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, created_at
+returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 `
 
 type TakePreviewsOfMessageParams struct {
@@ -583,6 +610,8 @@ func (q *Queries) TakePreviewsOfMessage(ctx context.Context, arg TakePreviewsOfM
 			&i.ImageWidth,
 			&i.ImageHeight,
 			&i.FetchedAt,
+			&i.ClaimedBy,
+			&i.ClaimedAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
