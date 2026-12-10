@@ -1,0 +1,26 @@
+import type { components } from "../lib/api/schema";
+
+type AuditAction = components["schemas"]["AuditAction"];
+
+// The actions of the audit log by what they concern, in the order of the filter. Every action of the API description
+// is in exactly one group (tests/unit/audit.test.mjs).
+export const AUDIT_GROUPS = {
+  space: ["space.created", "space.updated", "space.deleted", "space.restored", "space.exported"],
+  members: [
+    "member.joined",
+    "member.role_changed",
+    "member.deactivated",
+    "member.reactivated",
+    "member.removed",
+    "member.left",
+  ],
+  invitations: ["invitation.created", "invitation.renewed", "invitation.revoked"],
+  channels: ["channel.created", "channel.updated", "channel.deleted", "channel.member_added", "channel.member_removed"],
+  groups: ["group.created", "group.updated", "group.deleted", "group.member_added", "group.member_removed"],
+  content: ["message.deleted", "message.file_removed", "file.blocked"],
+  integrations: ["bot.created", "bot.updated", "bot.removed", "token.created", "token.revoked"],
+} as const satisfies Record<string, readonly AuditAction[]>;
+
+export type AuditGroup = keyof typeof AUDIT_GROUPS;
+
+export const AUDIT_ACTIONS: readonly AuditAction[] = Object.values(AUDIT_GROUPS).flat();

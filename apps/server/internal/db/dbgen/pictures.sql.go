@@ -22,6 +22,22 @@ func (q *Queries) DeleteAccountAvatar(ctx context.Context, accountID uuid.UUID) 
 	return err
 }
 
+const deleteMemberAvatar = `-- name: DeleteMemberAvatar :exec
+delete from member_avatars
+where space_id = $1
+  and member_id = $2
+`
+
+type DeleteMemberAvatarParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+func (q *Queries) DeleteMemberAvatar(ctx context.Context, arg DeleteMemberAvatarParams) error {
+	_, err := q.db.Exec(ctx, deleteMemberAvatar, arg.SpaceID, arg.MemberID)
+	return err
+}
+
 const deleteSpaceIcon = `-- name: DeleteSpaceIcon :exec
 delete from space_icons
 where space_id = $1
@@ -52,16 +68,15 @@ func (q *Queries) GetAccountAvatar(ctx context.Context, accountID uuid.UUID) (Ge
 }
 
 const getMemberAvatar = `-- name: GetMemberAvatar :one
-select v.id, v.media_type, v.data
+select coalesce(o.id, v.id)::uuid as id,
+       coalesce(o.media_type, v.media_type)::text as media_type,
+       coalesce(o.data, v.data)::bytea as data
 from memberships m
-join account_avatars v on v.account_id = m.account_id
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+left join account_avatars v on v.account_id = m.account_id
 where m.space_id = $1
   and m.id = $2
-union all
-select p.id, p.media_type, p.data
-from bot_pictures p
-where p.space_id = $1
-  and p.member_id = $2
+  and (o.id is not null or v.id is not null)
 `
 
 type GetMemberAvatarParams struct {
@@ -75,8 +90,8 @@ type GetMemberAvatarRow struct {
 	Data      []byte
 }
 
-// The image of the account behind a member of the Space, including a former one: messages still point to it. A
-// bot has no account; its picture is its own.
+// The image a member of the Space shows: their own in the Space, otherwise that of their account, including for a
+// former member: messages still point to them.
 func (q *Queries) GetMemberAvatar(ctx context.Context, arg GetMemberAvatarParams) (GetMemberAvatarRow, error) {
 	row := q.db.QueryRow(ctx, getMemberAvatar, arg.SpaceID, arg.MemberID)
 	var i GetMemberAvatarRow
@@ -108,7 +123,8 @@ update accounts
 set avatar_id  = $1,
     updated_at = now()
 where id = $2
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone, notify_sound
 `
 
 type NoteAccountAvatarParams struct {
@@ -127,6 +143,8 @@ type NoteAccountAvatarRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
+	NotifySound   bool
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -145,8 +163,30 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
+		&i.NotifySound,
 	)
 	return i, err
+}
+
+const noteMemberAvatar = `-- name: NoteMemberAvatar :exec
+update memberships
+set avatar_id  = $1,
+    updated_at = now()
+where space_id = $2
+  and id = $3
+`
+
+type NoteMemberAvatarParams struct {
+	AvatarID *uuid.UUID
+	SpaceID  uuid.UUID
+	ID       uuid.UUID
+}
+
+// Like NoteAccountAvatar, for the image of a member in the Space.
+func (q *Queries) NoteMemberAvatar(ctx context.Context, arg NoteMemberAvatarParams) error {
+	_, err := q.db.Exec(ctx, noteMemberAvatar, arg.AvatarID, arg.SpaceID, arg.ID)
+	return err
 }
 
 const noteSpaceIcon = `-- name: NoteSpaceIcon :one
@@ -154,7 +194,7 @@ update spaces
 set icon_image_id = $1,
     updated_at    = now()
 where id = $2
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, members_may_manage_bots
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 `
 
 type NoteSpaceIconParams struct {
@@ -186,6 +226,8 @@ func (q *Queries) NoteSpaceIcon(ctx context.Context, arg NoteSpaceIconParams) (S
 		&i.FileQuota,
 		&i.SearchLanguage,
 		&i.IconImageID,
+		&i.LinkPreviews,
+		&i.MembersMayManageGroups,
 		&i.MembersMayManageBots,
 	)
 	return i, err
@@ -212,6 +254,36 @@ type SetAccountAvatarParams struct {
 func (q *Queries) SetAccountAvatar(ctx context.Context, arg SetAccountAvatarParams) error {
 	_, err := q.db.Exec(ctx, setAccountAvatar,
 		arg.AccountID,
+		arg.ID,
+		arg.MediaType,
+		arg.Data,
+	)
+	return err
+}
+
+const setMemberAvatar = `-- name: SetMemberAvatar :exec
+insert into member_avatars (space_id, member_id, id, media_type, data)
+values ($1, $2, $3, $4, $5)
+on conflict (space_id, member_id) do update
+    set id         = excluded.id,
+        media_type = excluded.media_type,
+        data       = excluded.data,
+        created_at = now()
+`
+
+type SetMemberAvatarParams struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+}
+
+// One image per member and Space; a new one replaces the old one.
+func (q *Queries) SetMemberAvatar(ctx context.Context, arg SetMemberAvatarParams) error {
+	_, err := q.db.Exec(ctx, setMemberAvatar,
+		arg.SpaceID,
+		arg.MemberID,
 		arg.ID,
 		arg.MediaType,
 		arg.Data,

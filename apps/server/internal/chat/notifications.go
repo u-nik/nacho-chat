@@ -90,14 +90,30 @@ type notificationCursor struct {
 	ID uuid.UUID `json:"i"`
 }
 
+// notificationKinds is how many kinds a list may be filtered by: there are no more.
+const notificationKinds = 4
+
 // ListNotifications returns what the account was told about and has not read, across its spaces, the
-// latest notification first. It names messages only; what a notification shows comes from
-// GetNotification, in the space of the message.
-func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cursor *string, limit *int) (openapi.NotificationRefList, error) {
+// latest notification first; with kinds, only those of these kinds. It names messages only; what a
+// notification shows comes from GetNotification, in the space of the message.
+func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cursor *string, limit *int, kinds *[]openapi.NotificationKind) (openapi.NotificationRefList, error) {
 	list := openapi.NotificationRefList{Items: []openapi.NotificationRef{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
+	}
+	// Empty, not nil: the query takes no array as all kinds.
+	only := []string{}
+	if kinds != nil {
+		if len(*kinds) > notificationKinds {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "kind", Code: apierror.FieldInvalid}})
+		}
+		for _, kind := range *kinds {
+			if !kind.Valid() {
+				return list, apierror.InvalidFields([]apierror.FieldError{{Field: "kind", Code: apierror.FieldInvalid}})
+			}
+			only = append(only, string(kind))
+		}
 	}
 	// Before everything: later than any notification, behind any id.
 	position := notificationCursor{At: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), ID: uuid.Max}
@@ -108,7 +124,7 @@ func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cu
 	if year := position.At.Year(); year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
-	query := dbgen.ListOwnNotificationsParams{BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size) + 1}
+	query := dbgen.ListOwnNotificationsParams{BeforeAt: position.At, BeforeID: position.ID, Kinds: only, MaxRows: int32(size) + 1}
 	err = s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		rows, err := work.Queries.ListOwnNotifications(ctx, query)
 		if err != nil {
@@ -131,7 +147,8 @@ func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cu
 }
 
 // GetNotification returns what the notification about a message shows to the member who was told about
-// it: who wrote where, and the beginning of the text. For anybody else there is none, nor for a message
+// it: who wrote where, with their picture, and the beginning of the text; and up to where marking it as
+// read sets the read state. For anybody else there is none, nor for a message
 // that is deleted or a conversation the member has left. language is what the browser prefers; it applies
 // unless the account has chosen one.
 func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
@@ -189,6 +206,9 @@ func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spa
 			Title:          notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name),
 			Body:           notificationBody(reads, shown, channels),
 			Permalink:      shown.Permalink,
+			AvatarUrl:      shown.Author.AvatarUrl,
+			Seq:            shown.Seq,
+			ThreadRootId:   shown.ThreadRootId,
 			CreatedAt:      note.CreatedAt,
 		}
 		return nil

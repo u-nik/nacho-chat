@@ -375,7 +375,8 @@ tasks:
             exit 1
           fi
         silent: true
-      - npx playwright install chromium
+      # WebKit for the phone projects (tests/e2e/phone.spec.ts).
+      - npx playwright install chromium webkit
       - npx playwright test {{.CLI_ARGS}}
 
   # --- Installations (docs/specification.md 7.5) -----------------------------------------------------

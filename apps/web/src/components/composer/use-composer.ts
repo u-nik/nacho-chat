@@ -1,58 +1,44 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  type KeyboardEvent,
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import {
   commandText,
+  copiedMentions,
   encodeMentions,
-  insertAt,
+  insertMention,
+  mentionedGroups,
+  mentionedMembers,
+  NO_MENTIONS,
   splitMentions,
   submissionOf,
-  type Trigger,
-  triggerAt,
-  usedPicks,
-  withPick,
+  trackMentions,
 } from "@/lib/mentions";
 import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
 import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
-import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { useEnterSends } from "./use-enter-sends";
 import { useRunCommand } from "./use-run-command";
+import { useScheduleMessage } from "./use-schedule-message";
 import { useSendMessage } from "./use-send-message";
-import { useSuggestions } from "./use-suggestions";
-
-// The suggestion list above the field, as long as something at the caret opens it.
-interface OpenSuggestions {
-  kind: Trigger["kind"];
-  items: Suggestion[];
-  activeKey: string | null;
-  setActiveKey: (key: string) => void;
-  pick: (suggestion: Suggestion) => void;
-  dismiss: () => void;
-}
+import { type OpenSuggestions, useSuggestionField } from "./use-suggestion-field";
 
 interface Composer {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
   change: (text: string, caret: number) => void;
-  // The caret is somewhere else without the text having changed.
-  moveCaret: (caret: number | null) => void;
-  setFocused: (focused: boolean) => void;
+  // Part of the text was copied or cut: pasted, its names mean the same people again.
+  copy: (start: number, end: number) => void;
+  // What the text area takes over from the suggestion lists.
+  fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"];
+  onIds: (list: string | null, active: string | null) => void;
   submit: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   insertEmoji: (emoji: string) => void;
@@ -64,12 +50,26 @@ interface Composer {
   broadcast: boolean;
   // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
+  // Enter sends; otherwise it starts a new line, and only the button sends.
+  enterSends: boolean;
   suggestions: OpenSuggestions | null;
+  // Something is on its way that the field holds until the server has it (a command, a message for later): text and
+  // files stay as they are until then.
+  locked: boolean;
   command: {
     running: boolean;
     error: unknown;
     reply: CommandReply | null;
     dismissReply: () => void;
+  };
+  // "Send later": the text and the files go out at `at`.
+  schedule: {
+    // Whether the text can be scheduled at all: like sending, but not a command.
+    available: boolean;
+    run: (at: Date, onDone?: () => void) => void;
+    running: boolean;
+    error: unknown;
+    dismiss: () => void;
   };
 }
 
@@ -82,28 +82,29 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const place: DraftPlace = threadRootId === null ? conversationId : { conversationId, threadRootId };
   const [draft, setDraft] = useState<Draft>(() => readDraft(account.id, place));
-  const { text, picks } = draft;
-  // Where the caret is; null while something is selected or the field does not have focus.
-  const [caret, setCaret] = useState<number | null>(null);
-  const [focused, setFocused] = useState(false);
-  // The text at which the person closed the list with Escape: it stays closed until the text changes.
-  const [dismissedText, setDismissedText] = useState<string | null>(null);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  // After inserting, the caret sits behind what was inserted; it can be set only once the new text is in the field.
-  const pendingCaret = useRef<number | null>(null);
+  const { text, mentions } = draft;
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
+  const sendsOnEnter = useEnterSends();
   useAutosize(inputRef);
 
-  const store = (next: Draft) => {
+  const keep = (next: Draft) => {
     setDraft(next);
     writeDraft(account.id, place, next);
+  };
+  const store = (next: Draft) => {
+    keep(next);
     typing(next.text);
   };
 
-  const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", picks: [] }));
+  const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", mentions: NO_MENTIONS }));
+  // The files leave the field only once the server has the scheduled message: after an error everything is still there.
+  const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
+    attachments.take();
+    store({ text: "", mentions: NO_MENTIONS });
+  });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
   const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: listWanted });
@@ -118,24 +119,35 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
 
   // What the server would receive: this decides whether the text may go out. An ID is longer than the name it stands
   // for.
-  const body = useMemo(
-    () => encodeMentions(storedText(text), usedPicks(text, picks), broadcast),
-    [text, picks, broadcast],
-  );
-  const running = command.running || queued;
+  const body = useMemo(() => storedText(encodeMentions(text, mentions.ranges, broadcast)), [text, mentions, broadcast]);
+  const commandRunning = command.running || queued;
+  const running = commandRunning || scheduler.running;
   // A command carries no files: they stay on the field and do not hold it up.
-  const isCommand = submissionOf(body).kind === "command";
+  const submission = submissionOf(body);
+  const isCommand = submission.kind === "command";
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
     : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
 
-  const trigger = useMemo(
-    () => (focused && caret !== null && text !== dismissedText ? triggerAt(text, caret) : null),
-    [focused, caret, text, dismissedText],
-  );
-  const items = useSuggestions(space, conversation, trigger);
-  const keys = items.map(suggestionKey);
-  const active = activeKey !== null && keys.includes(activeKey) ? activeKey : (keys[0] ?? null);
+  const field = useSuggestionField({
+    space,
+    conversation,
+    inputRef,
+    text,
+    ranges: mentions.ranges,
+    commands: true,
+    insert: (range, inserted, pick) => {
+      // What is on its way no longer changes the emoji picker either.
+      if (running) {
+        return null;
+      }
+      const insertion = insertMention(mentions, text, range, inserted, pick);
+      store({ text: insertion.text, mentions: insertion.mentions });
+      command.forget();
+      scheduler.forget();
+      return insertion.caret;
+    },
+  });
 
   // Whoever switched here by keyboard keeps writing here. This means the conversation's composer, not a thread's.
   useEffect(() => {
@@ -149,41 +161,12 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     });
   }, [conversationId, threadRootId]);
 
-  useLayoutEffect(() => {
-    const input = inputRef.current;
-    if (input !== null && pendingCaret.current !== null) {
-      input.setSelectionRange(pendingCaret.current, pendingCaret.current);
-      pendingCaret.current = null;
-    }
-  });
-
-  const replace = (range: Pick<Trigger, "start" | "end">, inserted: string, pick: Draft["picks"][number] | null) => {
-    // What is on its way no longer changes the emoji picker either.
-    if (running) {
-      return;
-    }
-    const insertion = insertAt(text, range, inserted);
-    pendingCaret.current = insertion.caret;
-    setCaret(insertion.caret);
-    store({ text: insertion.text, picks: pick === null ? picks : withPick(picks, pick) });
-    command.forget();
-    inputRef.current?.focus();
-  };
-
-  const pick = (suggestion: Suggestion) => {
-    if (trigger !== null) {
-      const insert = insertOf(suggestion);
-      replace(trigger, insert.text, insert.pick);
-    }
-  };
-
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));
 
   const runQueued = useEffectEvent(() => {
     setQueued(false);
-    const submission = submissionOf(body);
     if (submission.kind === "command" && bodyProblem(body) === null) {
       runCommand(submission.text);
     }
@@ -198,7 +181,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     if (!canSend) {
       return;
     }
-    const submission = submissionOf(body);
+    scheduler.dismiss();
     if (submission.kind === "command") {
       if (listPending) {
         setQueued(true);
@@ -207,67 +190,48 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       }
       return;
     }
-    const used = usedPicks(text, picks);
     command.clear();
     send(
       submission.body,
       {
-        mentions: used.filter((entry) => entry.kind === "member"),
+        mentions: mentionedMembers(submission.body, mentions.ranges),
         mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
+        groupMentions: mentionedGroups(submission.body, mentions.ranges),
       },
       attachments.take(),
     );
-    store({ text: "", picks: [] });
+    store({ text: "", mentions: NO_MENTIONS });
   };
-
-  const open = trigger !== null && items.length > 0;
 
   return {
     inputRef,
     text,
     change: (next, at) => {
-      setCaret(at);
-      // The picks are remembered until the text goes out or the field is empty: whoever cuts a name and pastes it
-      // elsewhere still mentions. `usedPicks` decides which of them are in the text when sending.
-      store({ text: next, picks: next === "" ? [] : picks });
+      field.changed(at);
+      // The names keep their IDs while the text around them changes; one whose text changes loses its ID.
+      store({ text: next, mentions: trackMentions(mentions, text, next, at) });
       if (next !== text) {
         command.forget();
+        scheduler.forget();
       }
     },
-    moveCaret: setCaret,
-    setFocused,
+    copy: (start, end) => {
+      // Copying is not typing.
+      const copied = copiedMentions(mentions, start, end);
+      if (copied !== mentions) {
+        keep({ text, mentions: copied });
+      }
+    },
+    fieldProps: field.fieldProps,
+    onIds: field.onIds,
     submit,
     onKeyDown: (event) => {
       // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
       // list.
-      if (isComposing(event.nativeEvent)) {
+      if (isComposing(event.nativeEvent) || field.listKey(event)) {
         return;
       }
-      if (open) {
-        const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : null;
-        if (step !== null) {
-          event.preventDefault();
-          setActiveKey(steppedKey(keys, active, step));
-          return;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setDismissedText(text);
-          return;
-        }
-        const enter = isSubmitKey(event.nativeEvent);
-        if ((event.key === "Tab" && !event.shiftKey) || enter) {
-          const chosen = items.find((entry) => suggestionKey(entry) === active);
-          // A command that is already complete runs with Enter instead of being inserted once more.
-          const typed = chosen?.kind === "command" && trigger?.query.toLowerCase() === chosen.name.toLowerCase();
-          if (chosen !== undefined && !(enter && typed)) {
-            event.preventDefault();
-            pick(chosen);
-            return;
-          }
-        }
-      }
-      if (isSubmitKey(event.nativeEvent)) {
+      if (isSubmitKey(event.nativeEvent, sendsOnEnter)) {
         event.preventDefault();
         submit();
       }
@@ -275,28 +239,34 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     insertEmoji: (emoji) => {
       const input = inputRef.current;
       const at = input?.selectionStart ?? text.length;
-      replace({ start: at, end: input?.selectionEnd ?? at }, emoji, null);
+      field.place({ start: at, end: input?.selectionEnd ?? at }, emoji, null);
     },
     attachments,
     canSend,
     broadcast,
     remaining: remainingNearLimit(body),
-    suggestions:
-      open && trigger !== null
-        ? {
-            kind: trigger.kind,
-            items,
-            activeKey: active,
-            setActiveKey,
-            pick,
-            dismiss: () => setDismissedText(text),
-          }
-        : null,
+    enterSends: sendsOnEnter,
+    suggestions: field.suggestions,
+    locked: running,
     command: {
-      running,
+      running: commandRunning,
       error: command.error,
       reply: command.reply,
       dismissReply: command.clear,
+    },
+    schedule: {
+      available: canSend && !isCommand,
+      // The text goes out as it would on sending now: with the IDs of the mentions, and `//` as a literal `/`.
+      run: (at, onDone) => {
+        if (!canSend || submission.kind !== "message") {
+          return;
+        }
+        command.clear();
+        scheduler.schedule(submission.body, at, outgoingAttachments(attachments.items), onDone);
+      },
+      running: scheduler.running,
+      error: scheduler.error,
+      dismiss: scheduler.dismiss,
     },
   };
 }

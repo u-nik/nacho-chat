@@ -11,6 +11,7 @@ import { spaceQueries } from "@/lib/queries/spaces";
 import { adoptConversation } from "@/lib/queries/sync";
 import { spaceBySlug } from "@/lib/spaces";
 import { type SwitcherGroups, type SwitcherItem, switcherGroups } from "@/lib/switcher";
+import { useSettled } from "@/lib/use-settled";
 import { useLocale, useMessages } from "@/messages";
 
 interface Switcher {
@@ -25,7 +26,8 @@ interface Switcher {
 }
 
 // The quick switcher's targets for what is typed, and the way there. The cache knows the person's conversations and
-// Spaces; the server searches people and further channels in the Space shown. Outside a Space, the Spaces remain.
+// Spaces; the server searches people and further channels in the Space shown, once the typing rests. Of what it found
+// before, only what still matches what is typed stays (`switcherGroups`). Outside a Space, the Spaces remain.
 export function useSwitcher(query: string, onDone: () => void): Switcher {
   const messages = useMessages();
   const locale = useLocale();
@@ -38,18 +40,21 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
   const spaceId = space?.id ?? "";
   const wanted = query.trim();
   const searching = space !== null && wanted !== "";
+  const asked = useSettled(wanted);
+  // The typing has not rested yet: the server has not been asked for what is typed.
+  const waiting = asked !== wanted;
 
   // Read only: the sidebar holds the list of the person's conversations.
   const own = useQuery({ ...conversationQueries.list(spaceId), enabled: false }).data?.items;
   const memberSearch = useQuery({
-    ...memberQueries.search(spaceId, wanted),
-    enabled: searching,
+    ...memberQueries.search(spaceId, asked),
+    enabled: space !== null && asked !== "",
     // While typing continues, the previous matches stay until the new ones are there.
     placeholderData: keepPreviousData,
   });
   const channelSearch = useInfiniteQuery({
-    ...conversationQueries.channels(spaceId, wanted),
-    enabled: searching,
+    ...conversationQueries.channels(spaceId, asked),
+    enabled: space !== null && asked !== "",
     placeholderData: keepPreviousData,
   });
   const members = memberSearch.data?.items;
@@ -95,7 +100,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
   return {
     groups,
     busy: direct.isPending,
-    searching: searching && (memberSearch.isFetching || channelSearch.isFetching),
+    searching: searching && (waiting || memberSearch.isFetching || channelSearch.isFetching),
     error: searching ? (memberSearch.error ?? channelSearch.error) : null,
     pick: (item) => {
       if (item.kind === "space") {

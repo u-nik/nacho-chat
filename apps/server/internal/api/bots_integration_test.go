@@ -31,7 +31,7 @@ import (
 // allScopes are every scope a token can be given.
 var allScopes = []string{
 	"spaces:read", "members:read", "conversations:read", "conversations:write", "messages:read", "messages:write",
-	"reactions:write", "files:read", "files:write",
+	"reactions:write", "pins:write", "files:read", "files:write",
 }
 
 func botPath(space openapi.Space, bot uuid.UUID, rest ...string) string {

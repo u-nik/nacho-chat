@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { showsMember, withConsequence, withMember } from "../../src/lib/members.ts";
+
+function ref(id, name, avatarUrl = null) {
+  return { id, name, avatarUrl, status: "active" };
+}
+
+function message(id, author, overrides = {}) {
+  return {
+    id,
+    conversationId: "c1",
+    author,
+    mentions: [],
+    thread: null,
+    ...overrides,
+  };
+}
+
+// A history as the cache holds it: pages of a slice that grows in both directions.
+function history(...messages) {
+  return { pages: [{ items: messages, nextCursor: null }], pageParams: [{}] };
+}
+
+const BOB = {
+  id: "m2",
+  name: "Robert",
+  displayName: "",
+  avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p2",
+  spaceAvatar: false,
+};
+
+test("finds the member as author, mention, thread participant, list entry and participant of a direct message", () => {
+  const ada = ref("m1", "Ada");
+  const bob = ref("m2", "Bob");
+  assert.ok(showsMember(history(message("n1", bob)), "m2"));
+  assert.ok(showsMember(history(message("n1", ada, { mentions: [bob] })), "m2"));
+  const thread = { replyCount: 1, lastReplySeq: 2, lastReplyAt: "2030-03-05T12:00:00Z", participants: [bob] };
+  assert.ok(showsMember(history(message("n1", ada, { thread })), "m2"));
+  assert.ok(showsMember({ pages: [{ items: [{ ...bob, role: "member", displayName: "" }] }] }, "m2"));
+  assert.ok(showsMember({ items: [{ id: "c1", name: "", participants: [ada, bob] }] }, "m2"));
+  assert.equal(showsMember(history(message("n1", ada)), "m2"), false);
+  assert.equal(showsMember(undefined, "m2"), false);
+});
+
+test("an ID alone is not the member: messages, conversations and accounts carry other IDs, and no picture", () => {
+  assert.equal(showsMember({ id: "m2", name: "general" }, "m2"), false);
+  assert.equal(showsMember({ id: "m2", body: "hello" }, "m2"), false);
+});
+
+test("replaces name and picture wherever the member appears and keeps everything else", () => {
+  const ada = ref("m1", "Ada");
+  const bob = ref("m2", "Bob");
+  const thread = { replyCount: 1, lastReplySeq: 2, lastReplyAt: "2030-03-05T12:00:00Z", participants: [ada, bob] };
+  const first = message("n1", bob);
+  const second = message("n2", ada, { mentions: [bob], thread });
+  const cached = history(first, second);
+  const next = withMember(cached, BOB);
+  const renamed = { ...bob, name: "Robert", avatarUrl: BOB.avatarUrl };
+  assert.deepEqual(
+    next,
+    history(
+      message("n1", renamed),
+      message("n2", ada, { mentions: [renamed], thread: { ...thread, participants: [ada, renamed] } }),
+    ),
+  );
+  assert.equal(next.pageParams, cached.pageParams, "what does not show the member stays the same object");
+  assert.equal(next.pages[0].items[1].author, ada);
+  assert.equal(next.pages[0].items[1].thread.participants[0], ada);
+});
+
+test("a Member gets the display name as well, a MemberRef does not get one", () => {
+  const member = { id: "m2", role: "member", status: "active", name: "Bob", displayName: "Bob", avatarUrl: null };
+  assert.deepEqual(withMember({ items: [member] }, { ...BOB, name: "Bobby", displayName: "Bobby" }), {
+    items: [{ ...member, name: "Bobby", displayName: "Bobby", avatarUrl: BOB.avatarUrl }],
+  });
+  const reference = ref("m2", "Bob");
+  const next = withMember([reference], { ...BOB, displayName: "Bobby" });
+  assert.equal("displayName" in next[0], false);
+});
+
+test("a Member also learns whether the picture is one of their own in the Space, a MemberRef does not", () => {
+  const member = { id: "m2", role: "member", status: "active", name: "Robert", displayName: "", spaceAvatar: false };
+  const own = { ...BOB, avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p3", spaceAvatar: true };
+  const cached = { pages: [{ items: [{ ...member, avatarUrl: BOB.avatarUrl }] }] };
+  assert.deepEqual(withMember(cached, own), {
+    pages: [{ items: [{ ...member, avatarUrl: own.avatarUrl, spaceAvatar: true }] }],
+  });
+  const next = withMember([ref("m2", "Robert", BOB.avatarUrl)], own);
+  assert.deepEqual(next, [ref("m2", "Robert", own.avatarUrl)]);
+  // Back to the picture of the account: the flag goes along, even where the address alone would not show it.
+  const shown = { items: [{ ...member, avatarUrl: BOB.avatarUrl, spaceAvatar: true }] };
+  assert.deepEqual(withMember(shown, BOB), { items: [{ ...member, avatarUrl: BOB.avatarUrl, spaceAvatar: false }] });
+});
+
+test("without a change, the data stays the same object, so that nothing renders anew", () => {
+  const cached = history(message("n1", ref("m2", "Robert", BOB.avatarUrl)), message("n2", ref("m1", "Ada")));
+  assert.equal(withMember(cached, BOB), cached);
+  const other = history(message("n1", ref("m1", "Ada")));
+  assert.equal(withMember(other, BOB), other);
+  assert.equal(withMember(undefined, BOB), undefined);
+});
+
+test("a picture taken away is taken away everywhere", () => {
+  const cached = { items: [{ id: "c1", name: "", participants: [ref("m2", "Robert", "/old")] }] };
+  assert.deepEqual(withMember(cached, { ...BOB, avatarUrl: null }), {
+    items: [{ id: "c1", name: "", participants: [ref("m2", "Robert", null)] }],
+  });
+});
+
+const deletes = (count) => `This also deletes ${count} private channels.`;
+
+test("a confirmation names the private channels that go along", () => {
+  assert.equal(withConsequence("Remove?", 2, deletes), "Remove? This also deletes 2 private channels.");
+});
+
+test("without private channels or without a number, the confirmation stays as it is", () => {
+  assert.equal(withConsequence("Remove?", 0, deletes), "Remove?");
+  assert.equal(withConsequence("Remove?", undefined, deletes), "Remove?");
+});

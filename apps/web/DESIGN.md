@@ -6,8 +6,8 @@ what they are for. `npm run lint` checks the mechanically checkable rules with `
 This reflects milestone M4: the app shell of Space rail, sidebar and content, plus forms, lists, dialogs, menus and
 toasts for Spaces, members, invitations and the profile, and the chat views with history, composer, channels and direct
 messages, the thread column, reactions, mentions, suggestion lists, quick switcher and shortcuts dialog; since M4 files
-on the composer and in messages, search, notifications and pictures as avatar and icon. New tokens and roles go here and
-into `globals.css` first, then into the components.
+on the composer and in messages, search, notifications and pictures as avatar and icon; since v0.27 the layout for
+smartphones and touch screens. New tokens and roles go here and into `globals.css` first, then into the components.
 
 ## Colors
 
@@ -91,10 +91,14 @@ A text role sets size, line height, weight and letter spacing together. Only the
 | `text-label`   | 14 / 20 px, medium           | Buttons, labels, navigation           |
 | `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
 | `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
+| `text-entry`   | 16 / 24 px                   | Text fields on a touch screen         |
 
 The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
 sync.
+
+On a touch screen (`pointer-coarse:`), text fields, selects and the composer use `text-entry`: Safari on iOS zooms into
+any field whose text is smaller than 16 px and does not zoom back out.
 
 Font families are the system's (`font-sans`, `font-mono`). A custom font would go into the repository as a file, not
 come from a third-party server: the Content-Security-Policy allows only the app's own origin.
@@ -123,20 +127,49 @@ Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not ex
 | 40 px (`h-10`, `size-10`) | Controls (icon only: `iconLg`); avatar and icon of a Space         |
 | 48 px (`h-12`, `size-12`) | The large variant of a button; large avatar, large icon of a Space |
 | 16 px (`size-4`)          | Icons in text, buttons and menus                                   |
+| 44 px (`touch`)           | The smallest target for a finger                                   |
 
+On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 44 px (`--spacing-touch`, the classes
+`h-touch`, `min-h-touch`, `min-w-touch`, `size-touch`). Buttons, input fields, menu and list items, the links of the
+sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
+checkbox) gets an invisible area of that size around it with `touch-target`. With a mouse, the sizes above apply
+unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
 starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two columns is a line
 in `border` with an 8 px wide area to grab; on hover and while dragging, it takes on `control`. The content keeps at
 least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a column of
 at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding and two
-buttons, in `max-w-xl`. Below the `md` breakpoint, the sidebar sits above the content instead of beside it, its
-navigation then lies in one row, and an open thread replaces the conversation. The quick switcher is a dialog in
-`max-w-lg` in the upper third of the window.
+buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window.
+
+The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
+on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
+`pl-safe`; the viewport has `viewport-fit=cover`). With `interactive-widget=resizes-content`, Chrome on Android makes the
+layout smaller for the on-screen keyboard; Safari on iOS does not, and there the visual viewport sets the height. Zoom
+stays allowed: columns, histories and composers keep pinch-zoom; only the edge between two columns keeps the finger for
+itself (on a touch screen a 20 px strip, the library's target for a finger). A sheet that rises from the composer
+(suggestions) reaches at most to the top of its column, and its list scrolls.
+
+Below the `md` breakpoint (768 px), the layout is narrow:
+
+- Space rail and sidebar are one drawer from the left (Sheet, `w-80`, at most the width minus 48 px). The views open it
+  with the menu button at the start of their header; it closes on choosing a conversation or view, on Escape and on
+  the back gesture. The rail's counters are in the drawer: while something waits in one of the Spaces, a dot in
+  `accent` sits on the menu button, and its label names what.
+- An open thread lies over the conversation as a layer of the full width; the conversation stays in place beneath it.
+- The columns cannot be dragged.
+- Page margins are 16 px (`px-4`) instead of 24 px.
+- Suggestion lists at the composer lie above it across its full width, and the emoji picker opens as a sheet from the
+  bottom (`bottom-viewport`, at most 85% of the height, `rounded-t-surface`).
+
+Below the `sm` breakpoint (640 px), a dialog fills the visible area (`fill-viewport`, without radius, border and shadow).
+A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons. Nothing scrolls
+sideways from 320 px on.
 
 With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, at the top edge of its row
 and halfway above it, so that they cover no text; while invisible, they accept no click. Without a mouse (`pointer-fine`
-does not match), they always sit next to the text.
+does not match), they always sit next to the text. On a touch screen in the narrow layout, only the menu button stays
+there; react and reply are in the menu, which a long press on the message also opens. Nothing depends on hover.
 
 ## Radii and shadows
 
@@ -155,7 +188,7 @@ Tailwind's other radii and shadows are disabled.
   restyled per component.
 - Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
   `src/components/motion/` and respect `useReducedMotion`.
-- Dialogs and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
+- Dialogs, sheets and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
 - Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a

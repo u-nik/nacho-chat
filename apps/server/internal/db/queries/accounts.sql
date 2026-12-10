@@ -16,7 +16,8 @@ on conflict (keycloak_id) do update
 returning id;
 
 -- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+       emoji_skin_tone, notify_sound
 from accounts
 where id = @id;
 
@@ -30,16 +31,19 @@ where id = @id
 -- name: UpdateAccountProfile :one
 -- Returns no row if version is no longer the state that was read.
 update accounts
-set name           = coalesce(sqlc.narg('name'), name),
-    locale         = coalesce(sqlc.narg('locale'), locale),
-    notify_browser = coalesce(sqlc.narg('notify_browser'), notify_browser),
-    notify_push    = coalesce(sqlc.narg('notify_push'), notify_push),
-    notify_email   = coalesce(sqlc.narg('notify_email'), notify_email),
-    version        = version + 1,
-    updated_at     = now()
+set name            = coalesce(sqlc.narg('name'), name),
+    locale          = coalesce(sqlc.narg('locale'), locale),
+    notify_browser  = coalesce(sqlc.narg('notify_browser'), notify_browser),
+    notify_push     = coalesce(sqlc.narg('notify_push'), notify_push),
+    notify_email    = coalesce(sqlc.narg('notify_email'), notify_email),
+    emoji_skin_tone = coalesce(sqlc.narg('emoji_skin_tone'), emoji_skin_tone),
+    notify_sound    = coalesce(sqlc.narg('notify_sound'), notify_sound),
+    version         = version + 1,
+    updated_at      = now()
 where id = @id
   and version = @version
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id;
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone, notify_sound;
 
 -- name: UpdateAccountEmail :exec
 update accounts
@@ -51,6 +55,17 @@ where id = @id
 
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
+
+-- name: ListAccountsWithEmail :many
+-- The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
+-- in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
+-- there is one at most, unless the copy of a changed address is not yet up to date.
+select id
+from accounts
+where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+  and deleted_at is null
+order by id
+limit 10;
 
 -- name: LockAccount :one
 -- Serializes what changes the number of Spaces of an account (create, join, restore), and the deletion of the

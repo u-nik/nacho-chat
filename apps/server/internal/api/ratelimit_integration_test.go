@@ -42,6 +42,10 @@ func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 	if edit := a.call(t, ada, http.MethodPatch, conversationPath(acme, channel.Id, "/messages/", first.Id.String()), object{"body": "eins!"}); !edit.failed(t, http.StatusTooManyRequests, "rate_limited") {
 		t.Errorf("edit with an empty bucket: status %d, body %q", edit.status, edit.body)
 	}
+	// So does taking a file off a message.
+	if removal := a.call(t, ada, http.MethodDelete, filePath(acme, uuid.New()), nil); !removal.failed(t, http.StatusTooManyRequests, "rate_limited") {
+		t.Errorf("removing a file with an empty bucket: status %d, body %q", removal.status, removal.body)
+	}
 
 	// Mia has her own bucket, and Ada may still search.
 	a.say(t, mia, acme, channel.Id, "hallo")
@@ -89,6 +93,34 @@ func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 	}
 	if braked := a.call(t, ada, http.MethodGet, following, nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
 		t.Errorf("following page beyond its bucket: status %d, body %q", braked.status, braked.body)
+	}
+}
+
+// The audit log counts in the buckets of the member list: its first page in members, the pages after it in
+// member_pages. Refreshing it or opening it again reloads every page loaded so far, and that must not use up
+// what the pickers and mentions draw on (docs/specification.md 5.7).
+func TestTheAuditLogCountsInTheBucketsOfTheMemberList(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	a.channel(t, ada, acme, "news", nil)
+	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+		ratelimit.Members:     {Burst: 1, Every: time.Hour},
+		ratelimit.MemberPages: {Burst: 1, Every: time.Hour},
+	}, nil))
+
+	first := into[openapi.AuditEventList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/audit-events?limit=1"), nil), http.StatusOK)
+	if first.NextCursor == nil {
+		t.Fatal("a page of one holds the whole log")
+	}
+	following := spacePath(acme, "/audit-events?limit=1&cursor=", *first.NextCursor)
+	if page := a.call(t, ada, http.MethodGet, following, nil); page.status != http.StatusOK {
+		t.Fatalf("second page: status %d, body %q", page.status, page.body)
+	}
+	for _, path := range []string{following, spacePath(acme, "/audit-events"), spacePath(acme, "/members")} {
+		if braked := a.call(t, ada, http.MethodGet, path, nil); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") {
+			t.Errorf("%s after a first and a following page of the log: status %d, body %q", path, braked.status, braked.body)
+		}
 	}
 }
 

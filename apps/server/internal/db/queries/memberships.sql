@@ -28,17 +28,17 @@ values (@space_id, @id, @account_id, @role, 'active');
 
 -- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.id = @id;
 
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name, kind
+select id, account_id, role, status, display_name, avatar_id, kind
 from memberships
 where space_id = @space_id
   and id = @id
@@ -53,11 +53,11 @@ for no key update;
 -- status, if not empty, only lets through members with this status; outside, if set, only those who do not
 -- belong to this conversation.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
   and (@status::text = '' or m.status = @status::text)
@@ -80,6 +80,29 @@ join accounts a on a.id = m.account_id
 where m.account_id = nacho_account()
   and m.status = 'active'
 order by m.space_id
+limit @max_rows;
+
+-- name: ListInvitingMembers :many
+-- The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+-- Space lets them (authz.Invite).
+select id
+from memberships
+where space_id = @space_id
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and @members_may_invite::boolean))
+order by id
+limit @max_rows;
+
+-- name: ListActiveMemberAccounts :many
+-- A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+-- page. An account whose deletion has begun is left out.
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = @space_id
+  and m.status = 'active'
+  and m.id > @after_id
+order by m.id
 limit @max_rows;
 
 -- name: SetMemberAway :execrows

@@ -6,6 +6,7 @@ package urls
 import (
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -41,6 +42,14 @@ func (p *Public) OriginAllowed(origin string) bool {
 // policy.
 func (p *Public) WebSocketOrigin() string {
 	return "wss://" + p.base.Host
+}
+
+// Owns reports whether host is the application's or lies below it: a link there leads into the
+// installation itself and gets no preview (docs/specification.md 3.20).
+func (p *Public) Owns(host string) bool {
+	own := strings.ToLower(p.base.Hostname())
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host == own || strings.HasSuffix(host, "."+own)
 }
 
 // Absolute turns a path of the application into a full URL, for redirects to and from Keycloak and later
@@ -85,6 +94,13 @@ func FileContent(spaceID, fileID string, thumbnail bool) string {
 	return address
 }
 
+// PreviewImage is where a browser asks for the picture of a link preview, like FileContent. picture names
+// the picture, so that a browser keeps a new one apart from an old one at the same place.
+func PreviewImage(spaceID, conversationID, messageID string, position int, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/conversations/" + url.PathEscape(conversationID) +
+		"/messages/" + url.PathEscape(messageID) + "/previews/" + strconv.Itoa(position) + "/image?v=" + url.QueryEscape(picture)
+}
+
 // AccountAvatar, MemberAvatar and SpaceIcon are where a browser asks for a picture: routes of the API, given
 // relative to the application, which check who asks. picture names the picture that counts at the moment;
 // with it in the address a browser may keep what it gets, and a new picture has a new address.
@@ -98,6 +114,17 @@ func MemberAvatar(spaceID, memberID, picture string) string {
 
 func SpaceIcon(spaceID, picture string) string {
 	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+// InvitationIcon and AccountInvitationIcon are where somebody who is invited asks for the icon of the space:
+// no member yet, they do not get it from SpaceIcon. The one names the invitation by the token of its link,
+// the other, for an invitation to the address of the account, by its id.
+func InvitationIcon(token, picture string) string {
+	return "/api/v1/invitations/" + url.PathEscape(token) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+func AccountInvitationIcon(invitationID, picture string) string {
+	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The

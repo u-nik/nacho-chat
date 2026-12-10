@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  idlePace,
+  asksToShow,
+  BADGE_KINDS,
+  badgeCount,
   isWorkerGo,
+  isWorkerTaken,
   keyBytes,
   NOTIFICATION_LEVELS,
-  notificationOptions,
-  offered,
   parseWorkerRequest,
+  parseWorkerVerdict,
+  playsSound,
   pushStep,
+  QUIET_VERDICT,
   sameKey,
-  showsNotification,
-  taken,
   wantsPush,
 } from "../../src/lib/notifications.ts";
 
@@ -19,36 +21,41 @@ test("the levels go from loud to quiet", () => {
   assert.deepEqual(NOTIFICATION_LEVELS, ["all", "mentions", "muted"]);
 });
 
-test("a notification is shown only by a window that may, should and that nobody is sitting in front of", () => {
-  assert.equal(showsNotification("granted", true, false), true);
-  assert.equal(showsNotification("granted", true, true), false);
-  assert.equal(showsNotification("granted", false, false), false);
+test("the page asks the service worker to show a notification only where the browser may show one", () => {
+  assert.equal(asksToShow("granted"), true);
   for (const access of ["default", "denied", "unsupported"]) {
-    assert.equal(showsNotification(access, true, false), false);
+    assert.equal(asksToShow(access), false);
   }
 });
 
-test("an open page shows at most one notification per interval, the newest", () => {
-  // The first one starts at once.
-  let step = offered(idlePace(), "n1");
-  assert.equal(step.start, true);
-  let turn = taken(step.pace);
-  assert.equal(turn.item, "n1");
-  assert.deepEqual(turn.pace, { waiting: null, busy: true });
-  // What arrives while its interval runs waits; the newer one replaces the older one.
-  step = offered(turn.pace, "n2");
-  assert.equal(step.start, false);
-  step = offered(step.pace, "n3");
-  assert.equal(step.start, false);
-  // After the interval the newest one comes, and its interval starts.
-  turn = taken(step.pace);
-  assert.equal(turn.item, "n3");
-  assert.equal(turn.pace.busy, true);
-  // If nothing is waiting after an interval, the pacing rests, and the next one starts at once again.
-  turn = taken(turn.pace);
-  assert.equal(turn.item, null);
-  assert.deepEqual(turn.pace, idlePace());
-  assert.equal(offered(turn.pace, "n4").start, true);
+test("from the service worker the page reads only whether it showed the notification and the sound is due", () => {
+  assert.deepEqual(parseWorkerVerdict({ shown: true, sound: true }), { shown: true, sound: true });
+  assert.deepEqual(parseWorkerVerdict({ shown: true, sound: "yes" }), { shown: true, sound: false });
+  assert.deepEqual(parseWorkerVerdict({ shown: true }), { shown: true, sound: false });
+  // Without a notification there is no sound, whatever the worker says about it.
+  for (const data of [null, undefined, "shown", 5, {}, { shown: false, sound: true }, { shown: "true", sound: true }]) {
+    assert.deepEqual(parseWorkerVerdict(data), QUIET_VERDICT);
+  }
+});
+
+test("the page recognizes the worker's confirmation that it took the notification, and only that", () => {
+  assert.equal(isWorkerTaken({ type: "taken" }), true);
+  for (const data of [null, undefined, "taken", { type: "go" }, { shown: true, sound: true }]) {
+    assert.equal(isWorkerTaken(data), false);
+  }
+  // A confirmation is no verdict: nothing was shown yet.
+  assert.deepEqual(parseWorkerVerdict({ type: "taken" }), QUIET_VERDICT);
+});
+
+test("the page plays the sound for what the worker showed at its request, if the person wants it and used the page", () => {
+  const shown = { shown: true, sound: true };
+  assert.equal(playsSound(shown, true), true);
+  // A browser that does not say whether the page was used tries: it refuses on its own if not.
+  assert.equal(playsSound(shown, undefined), true);
+  // The browser would refuse in a page nobody has used yet.
+  assert.equal(playsSound(shown, false), false);
+  assert.equal(playsSound({ shown: true, sound: false }, true), false);
+  assert.equal(playsSound(QUIET_VERDICT, true), false);
 });
 
 test("Web Push needs the browser's permission and the switch in the profile", () => {
@@ -84,24 +91,6 @@ test("a subscription is valid only for the key it was registered with", () => {
   assert.equal(sameKey(new Uint8Array([4, 1, 2, 3, 0]).buffer, key), false);
   assert.equal(sameKey(null, key), false);
   assert.equal(sameKey(undefined, key), false);
-});
-
-test("a notification replaces the one for the same message and carries what its click opens", () => {
-  const notification = {
-    spaceId: "s1",
-    conversationId: "c1",
-    messageId: "n1",
-    kind: "mention",
-    title: "Ada in #general",
-    body: "Hallo zusammen",
-    permalink: "https://app.example/s/space/c/c1/m/n1",
-    createdAt: "2030-03-05T12:00:00Z",
-  };
-  assert.deepEqual(notificationOptions(notification), {
-    body: "Hallo zusammen",
-    tag: "n1",
-    data: { spaceId: "s1", conversationId: "c1", messageId: "n1", url: "https://app.example/s/space/c/c1/m/n1" },
-  });
 });
 
 test("from the service worker the page reads only the request to open a message", () => {
@@ -140,4 +129,15 @@ test("what a run of the Web Push subscription does follows from browser, wish an
   assert.equal(pushStep({ ...input, unknown: true, serverKey: undefined }), "failed");
   assert.equal(pushStep({ ...input, serverKey: undefined }), "wait");
   assert.equal(pushStep({ ...input, serverKey: null }), "unavailable");
+});
+
+test("the app's icon counts unread direct messages and mentions, not replies in threads or other messages", () => {
+  assert.deepEqual(BADGE_KINDS, ["direct", "mention"]);
+  assert.equal(badgeCount([]), 0);
+  assert.equal(
+    badgeCount([{ kind: "direct" }, { kind: "mention" }, { kind: "thread" }, { kind: "message" }, { kind: "direct" }]),
+    3,
+  );
+  // A direct message that mentions the person has one notification: it counts once.
+  assert.equal(badgeCount([{ kind: "mention" }]), 1);
 });

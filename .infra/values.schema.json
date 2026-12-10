@@ -892,6 +892,11 @@
         "creation"
       ]
     },
+    "appName": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^([^\\s\\p{Z}\\p{Cc}]([^\\p{Cc}\\p{Zl}\\p{Zp}]*[^\\s\\p{Z}\\p{Cc}])?)?$"
+    },
     "smtp": {
       "type": "object",
       "properties": {
@@ -948,6 +953,56 @@
       "required": [
         "enabled"
       ]
+    },
+    "linkPreviews": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "outbound": {
+      "type": "object",
+      "properties": {
+        "allowHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+          }
+        },
+        "denyHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+          }
+        },
+        "internalHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+          }
+        },
+        "blockedRanges": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9a-fA-F:]+)/[0-9]{1,3}$"
+          }
+        },
+        "proxy": {
+          "type": "string",
+          "pattern": "^(https?://[^/\\s]+/?)?$"
+        }
+      },
+      "additionalProperties": false
     },
     "objectStore": {
       "type": "object",

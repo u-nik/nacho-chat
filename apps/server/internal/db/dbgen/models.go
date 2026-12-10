@@ -24,6 +24,8 @@ type Account struct {
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
 	DeletedAt     *time.Time
+	EmojiSkinTone string
+	NotifySound   bool
 }
 
 type AccountAvatar struct {
@@ -62,18 +64,8 @@ type Bot struct {
 	SpaceID     uuid.UUID
 	MemberID    uuid.UUID
 	Description string
-	PictureID   *uuid.UUID
 	Version     int32
 	CreatedAt   time.Time
-}
-
-type BotPicture struct {
-	SpaceID   uuid.UUID
-	MemberID  uuid.UUID
-	ID        uuid.UUID
-	MediaType string
-	Data      []byte
-	CreatedAt time.Time
 }
 
 type Conversation struct {
@@ -106,25 +98,26 @@ type ConversationMember struct {
 }
 
 type File struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	ConversationID  *uuid.UUID
-	UploaderID      uuid.UUID
-	Name            string
-	Size            int64
-	MediaType       string
-	ObjectKey       string
-	Status          string
-	Unscanned       bool
-	Width           *int32
-	Height          *int32
-	ThumbnailKey    *string
-	ThumbnailWidth  *int32
-	ThumbnailHeight *int32
-	MessageID       *uuid.UUID
-	Position        *int32
-	DeletedAt       *time.Time
-	CreatedAt       time.Time
+	SpaceID            uuid.UUID
+	ID                 uuid.UUID
+	ConversationID     *uuid.UUID
+	UploaderID         uuid.UUID
+	Name               string
+	Size               int64
+	MediaType          string
+	ObjectKey          string
+	Status             string
+	Unscanned          bool
+	Width              *int32
+	Height             *int32
+	ThumbnailKey       *string
+	ThumbnailWidth     *int32
+	ThumbnailHeight    *int32
+	MessageID          *uuid.UUID
+	Position           *int32
+	DeletedAt          *time.Time
+	CreatedAt          time.Time
+	ScheduledMessageID *uuid.UUID
 }
 
 type Invitation struct {
@@ -142,6 +135,45 @@ type Invitation struct {
 	CreatedAt     time.Time
 }
 
+type LinkPreview struct {
+	SpaceID     uuid.UUID
+	MessageID   uuid.UUID
+	Position    int16
+	Url         string
+	State       string
+	Title       string
+	Description string
+	SiteName    string
+	ImageKey    *string
+	ImageWidth  *int32
+	ImageHeight *int32
+	FetchedAt   *time.Time
+	ClaimedBy   *int64
+	ClaimedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+type LinkPreviewBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
+}
+
+type LinkPreviewImagesRemoved struct {
+	SpaceID   uuid.UUID
+	ObjectKey string
+	RemovedAt time.Time
+}
+
+type MemberAvatar struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedAt time.Time
+}
+
 type Membership struct {
 	SpaceID     uuid.UUID
 	ID          uuid.UUID
@@ -152,6 +184,7 @@ type Membership struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Away        bool
+	AvatarID    *uuid.UUID
 	Kind        string
 }
 
@@ -164,6 +197,7 @@ type Mention struct {
 	Seq            int64
 	AuthorID       uuid.UUID
 	MemberID       *uuid.UUID
+	GroupID        *uuid.UUID
 }
 
 type Message struct {
@@ -205,6 +239,7 @@ type Notification struct {
 	MailClaim      *int64
 	MailClaimedAt  *time.Time
 	CreatedAt      time.Time
+	NotFollowing   bool
 }
 
 type OwnConversation struct {
@@ -231,6 +266,14 @@ type OwnThread struct {
 	Unread   int64
 }
 
+type PinnedMessage struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MessageID      uuid.UUID
+	PinnedBy       uuid.UUID
+	PinnedAt       time.Time
+}
+
 type PushSubscription struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
@@ -244,6 +287,23 @@ type Reaction struct {
 	Emoji     string
 	MemberID  uuid.UUID
 	CreatedAt time.Time
+	EmojiKey  *string
+}
+
+type ScheduledMessage struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	AuthorID       uuid.UUID
+	ClientID       uuid.UUID
+	Body           string
+	SendAt         time.Time
+	State          string
+	Failure        *string
+	JobID          *int64
+	Version        int32
+	CreatedAt      time.Time
 }
 
 type Session struct {
@@ -279,6 +339,8 @@ type Space struct {
 	FileQuota                int64
 	SearchLanguage           string
 	IconImageID              *uuid.UUID
+	LinkPreviews             bool
+	MembersMayManageGroups   bool
 	MembersMayManageBots     bool
 }
 
@@ -297,4 +359,23 @@ type ThreadSubscription struct {
 	ConversationID uuid.UUID
 	LastReadSeq    int64
 	CreatedAt      time.Time
+}
+
+type UserGroup struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Handle      string
+	Name        string
+	Description string
+	CreatedBy   uuid.UUID
+	Version     int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type UserGroupMember struct {
+	SpaceID  uuid.UUID
+	GroupID  uuid.UUID
+	MemberID uuid.UUID
+	AddedAt  time.Time
 }

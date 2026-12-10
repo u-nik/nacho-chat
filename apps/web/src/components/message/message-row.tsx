@@ -1,40 +1,58 @@
 import { MessageSquareReply, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
+import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
 import { Button } from "@/components/ui/button";
+import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
+import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
-import { canDeleteMessage, canEditMessage } from "@/lib/permissions";
+import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
+import { pinOf } from "@/lib/pins";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { Conversation, FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
+import { MessageLinkPreviews } from "./message-link-previews";
 import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
+import { PinnedMark } from "./pinned-mark";
 import { ThreadSummary } from "./thread-summary";
+import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
 
 interface MessageRowProps {
   row: MessageRowData;
   space: Space;
+  // The conversation the message is in: the suggestion lists of the editing field need it.
+  conversation: Conversation;
   // In an archived channel every message stays as it is.
   archived: boolean;
   // The message at which a permalink opened the history; it is highlighted only briefly.
   anchor: boolean;
   highlighted: boolean;
+  // How many replies in this message's thread the person has not read; 0 if they do not follow it.
+  unreadReplies: number;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
+  // The names in it that stand for someone.
+  editRanges: readonly MentionRange[] | null;
   // The same text as the server would store it.
   editBody: string | null;
   saving: boolean;
   editError: unknown;
   handlers: MessageActionHandlers;
 }
+
+// On a phone (a finger in a narrow window) only the menu button stays next to the text: reacting and replying are in the
+// menu.
+const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 
 const ACTIONS = cn(
   "flex shrink-0 gap-1 self-start",
@@ -49,10 +67,13 @@ const ACTIONS = cn(
 export const MessageRow = memo(function MessageRow({
   row,
   space,
+  conversation,
   archived,
   anchor,
   highlighted,
+  unreadReplies,
   editText,
+  editRanges,
   editBody,
   saving,
   editError,
@@ -66,7 +87,22 @@ export const MessageRow = memo(function MessageRow({
   const deleted = message.deletedAt !== null;
   const actor = { memberId: ownMemberId, role: space.membership.role };
   const menuRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const { openThread } = handlers;
+  const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
+
+  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page.
+  useEffect(() => {
+    const row = rowRef.current;
+    return removable && row !== null ? keepFocusIn(row) : undefined;
+  }, [removable]);
+  const wide = useWideLayout();
+  const coarse = useCoarsePointer();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reacting, setReacting] = useState(false);
+  // On a touch screen, holding the message opens its menu.
+  const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
+  const pin = pinOf(message);
 
   // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
@@ -80,7 +116,7 @@ export const MessageRow = memo(function MessageRow({
   if (deleted) {
     return (
       <div
-        className="flex gap-3 px-6 py-1 text-muted"
+        className="flex gap-3 px-4 md:px-6 py-1 text-muted"
         data-testid="message"
         data-message-id={message.id}
         data-seq={message.seq}
@@ -95,7 +131,7 @@ export const MessageRow = memo(function MessageRow({
             {messages.message.deleted}
           </p>
           {/* The replies to a deleted message stay reachable. */}
-          {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
+          {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
         </div>
       </div>
     );
@@ -104,11 +140,20 @@ export const MessageRow = memo(function MessageRow({
   // A message with a file does without text.
   const body =
     message.body === "" ? null : (
-      <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
+      <MessageBody
+        body={message.body}
+        space={space}
+        mentions={message.mentions}
+        mentionsAll={message.mentionsAll}
+        groupMentions={message.groupMentions}
+      />
     );
+  const removeFile = removable ? (file: FileAttachment) => handlers.removeFile(message, file) : null;
   return (
     <div
-      className="group relative flex gap-3 px-6 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised"
+      ref={rowRef}
+      className="group relative flex gap-3 px-4 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      {...longPress}
       data-testid="message"
       data-message-id={message.id}
       data-seq={message.seq}
@@ -119,6 +164,7 @@ export const MessageRow = memo(function MessageRow({
       data-grouped={grouped}
       data-anchor={anchor}
       data-highlighted={highlighted}
+      data-pinned={pin !== null}
     >
       {grouped ? (
         <span className="flex h-6 w-10 shrink-0 items-center justify-end text-caption text-muted pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
@@ -128,6 +174,7 @@ export const MessageRow = memo(function MessageRow({
         <Avatar name={message.author.name} src={message.author.avatarUrl} />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        {pin !== null && <PinnedMark pin={pin} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
             <span className="truncate text-label" data-testid="message-author">
@@ -139,13 +186,20 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
+            space={space}
+            conversation={conversation}
             text={editText}
+            ranges={editRanges ?? NO_MENTIONS.ranges}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0}
+            attachments={message.attachments}
+            onRemoveFile={removeFile}
             saving={saving}
             error={editError}
             takeFocus={() => handlers.takeEditFocus(message)}
-            onChange={(text) => handlers.changeEdit(message, text)}
+            onChange={(text, caret) => handlers.changeEdit(message, text, caret)}
+            onInsert={(range, inserted, pick) => handlers.insertEdit(message, range, inserted, pick)}
+            onCopy={(start, end) => handlers.copyEdit(message, start, end)}
             onSave={(text) => handlers.saveEdit(message, text)}
             onCancel={handlers.cancelEdit}
           />
@@ -167,9 +221,19 @@ export const MessageRow = memo(function MessageRow({
             )}
           </>
         )}
-        <MessageAttachments attachments={message.attachments} />
+        {/* While editing, the field lists the files. */}
+        {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
+        <MessageLinkPreviews
+          message={message}
+          onRemove={
+            archived || message.author.id !== ownMemberId
+              ? null
+              : // The card with the focused button goes: focus moves to the message's menu.
+                (preview) => handlers.removePreview(message, preview, () => menuRef.current?.focus())
+          }
+        />
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
-        {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
+        {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
       </div>
       {!editing && (
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
@@ -180,6 +244,9 @@ export const MessageRow = memo(function MessageRow({
             <EmojiPicker
               label={messages.reactions.add}
               variant="secondary"
+              className={IN_MENU_ON_PHONE}
+              open={reacting}
+              onOpenChange={setReacting}
               onPick={(emoji) => handlers.react(message, emoji)}
               testId="message-react"
             >
@@ -192,6 +259,7 @@ export const MessageRow = memo(function MessageRow({
               size="icon"
               aria-label={messages.thread.reply}
               title={messages.thread.reply}
+              className={IN_MENU_ON_PHONE}
               onClick={() => openThread(message)}
               data-testid="message-thread"
             >
@@ -204,8 +272,13 @@ export const MessageRow = memo(function MessageRow({
             canEdit={!archived && canEditMessage(actor, message.author.id)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
+            canPin={!archived}
             handlers={handlers}
             triggerRef={menuRef}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            onReact={!wide && !archived ? () => setReacting(true) : null}
+            canCopyText={coarse}
           />
         </div>
       )}

@@ -1,13 +1,17 @@
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
+import { type EmojiEntry, inSkinTone, searchEmoji } from "./emoji.ts";
 import type { MentionPick } from "./mentions.ts";
-import { pickText } from "./mentions.ts";
+import { BROADCAST, pickText } from "./mentions.ts";
 
 type Schemas = components["schemas"];
+type EmojiSkinTone = Schemas["EmojiSkinTone"];
 
 // An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
   | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean }
+  // A group of the Space (3.21): typed and shown by its handle.
+  | { kind: "group"; id: string; handle: string; name: string; memberCount: number }
   // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
@@ -18,6 +22,7 @@ export type Suggestion =
 export function suggestionKey(suggestion: Suggestion): string {
   switch (suggestion.kind) {
     case "member":
+    case "group":
     case "channel":
       return `${suggestion.kind}:${suggestion.id}`;
     case "broadcast":
@@ -29,12 +34,10 @@ export function suggestionKey(suggestion: Suggestion): string {
   }
 }
 
-const SCOPES = ["channel", "here"] as const;
-
 // `@channel` and `@here`, as far as what was typed matches them.
 export function broadcastSuggestions(query: string): Suggestion[] {
   const wanted = query.toLowerCase();
-  return SCOPES.filter((scope) => scope.startsWith(wanted)).map((scope) => ({ kind: "broadcast", scope }));
+  return BROADCAST.filter((scope) => scope.startsWith(wanted)).map((scope) => ({ kind: "broadcast", scope }));
 }
 
 // The previous matches while the response for what is typed now is pending: whoever's name contains what was typed
@@ -58,6 +61,46 @@ export function memberSuggestions(
       avatarUrl: member.avatarUrl,
       bot: member.kind === "bot",
     }));
+}
+
+type Group = Pick<Schemas["Group"], "id" | "handle" | "name" | "memberCount">;
+
+// Groups whose handle or name contains what was typed, case-insensitively; a handle that starts with it comes first.
+// `mayMention` says which of them the person may mention in this conversation (a large one needs the right for
+// `@channel`).
+export function groupSuggestions(
+  groups: readonly Group[],
+  query: string,
+  mayMention: (group: Group) => boolean,
+): Suggestion[] {
+  const wanted = query.toLowerCase();
+  const found = groups.filter(
+    (group) =>
+      mayMention(group) && (group.handle.toLowerCase().includes(wanted) || group.name.toLowerCase().includes(wanted)),
+  );
+  const starts = (group: Group) => (group.handle.toLowerCase().startsWith(wanted) ? 0 : 1);
+  return [...found]
+    .sort((left, right) => starts(left) - starts(right) || left.handle.localeCompare(right.handle))
+    .map((group) => ({
+      kind: "group",
+      id: group.id,
+      handle: group.handle,
+      name: group.name,
+      memberCount: group.memberCount,
+    }));
+}
+
+// The `@` list: members first, then groups, then `@channel` and `@here`, at most `max` entries. Groups keep up to
+// `groupMax` of the places, so that the members of a large Space do not push them out.
+export function mentionSuggestions(
+  members: readonly Suggestion[],
+  groups: readonly Suggestion[],
+  broadcast: readonly Suggestion[],
+  max: number,
+  groupMax: number,
+): Suggestion[] {
+  const kept = groups.slice(0, groupMax);
+  return [...members.slice(0, max - kept.length), ...kept, ...broadcast].slice(0, max);
 }
 
 type Channel = Pick<Schemas["Conversation"], "id" | "name" | "kind" | "archivedAt">;
@@ -92,6 +135,21 @@ export function channelSuggestions(
   return all.sort((left, right) => starts(left) - starts(right)).slice(0, limit);
 }
 
+// The emoji that match the keyword after the colon, each in the skin tone the account prefers; the list names them
+// without it.
+export function emojiSuggestions(
+  entries: readonly EmojiEntry[],
+  query: string,
+  tone: EmojiSkinTone,
+  limit: number,
+): Suggestion[] {
+  return searchEmoji(entries, query, limit).map((entry) => ({
+    kind: "emoji",
+    emoji: inSkinTone(entry, tone).emoji,
+    label: entry.label,
+  }));
+}
+
 // The commands whose name starts with what was typed.
 export function commandSuggestions(commands: readonly Schemas["Command"][], query: string): Suggestion[] {
   const wanted = query.toLowerCase();
@@ -120,6 +178,10 @@ export function insertOf(suggestion: Suggestion): SuggestionInsert {
     }
     case "channel": {
       const pick: MentionPick = { kind: "channel", id: suggestion.id, name: suggestion.name };
+      return { text: pickText(pick), pick };
+    }
+    case "group": {
+      const pick: MentionPick = { kind: "group", id: suggestion.id, name: suggestion.handle };
       return { text: pickText(pick), pick };
     }
     case "broadcast":

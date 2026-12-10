@@ -13,6 +13,10 @@ var operationScopes = map[string]openapi.Scope{
 	"ListMembers":     openapi.MembersRead,
 	"GetMember":       openapi.MembersRead,
 	"GetMemberAvatar": openapi.MembersRead,
+	// Who is in a group, so that a bot can mention it; changing groups is administration.
+	"ListGroups":       openapi.MembersRead,
+	"GetGroup":         openapi.MembersRead,
+	"ListGroupMembers": openapi.MembersRead,
 
 	"ListConversations":       openapi.ConversationsRead,
 	"ListChannels":            openapi.ConversationsRead,
@@ -24,23 +28,31 @@ var operationScopes = map[string]openapi.Scope{
 	"UpdateConversation":       openapi.ConversationsWrite,
 	"DeleteConversation":       openapi.ConversationsWrite,
 	"PutConversationMember":    openapi.ConversationsWrite,
+	"AddConversationMembers":   openapi.ConversationsWrite,
 	"DeleteConversationMember": openapi.ConversationsWrite,
 
-	"ListMessages":   openapi.MessagesRead,
-	"GetMessage":     openapi.MessagesRead,
-	"ListReplies":    openapi.MessagesRead,
-	"GetThread":      openapi.MessagesRead,
-	"ListReactions":  openapi.MessagesRead,
-	"SearchMessages": openapi.MessagesRead,
-	"ListThreads":    openapi.MessagesRead,
+	"ListMessages":        openapi.MessagesRead,
+	"GetMessage":          openapi.MessagesRead,
+	"ListReplies":         openapi.MessagesRead,
+	"GetThread":           openapi.MessagesRead,
+	"ListReactions":       openapi.MessagesRead,
+	"SearchMessages":      openapi.MessagesRead,
+	"ListThreads":         openapi.MessagesRead,
+	"ListPins":            openapi.MessagesRead,
+	"GetLinkPreviewImage": openapi.MessagesRead,
 
 	"CreateMessage": openapi.MessagesWrite,
 	"UpdateMessage": openapi.MessagesWrite,
 	"DeleteMessage": openapi.MessagesWrite,
 	"CreateReply":   openapi.MessagesWrite,
+	// Taking a preview off is changing one's own message.
+	"DeleteLinkPreview": openapi.MessagesWrite,
 
 	"PutReaction":    openapi.ReactionsWrite,
 	"DeleteReaction": openapi.ReactionsWrite,
+
+	"PutPin":    openapi.PinsWrite,
+	"DeletePin": openapi.PinsWrite,
 
 	"GetFile":        openapi.FilesRead,
 	"GetFileContent": openapi.FilesRead,

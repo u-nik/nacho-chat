@@ -8,6 +8,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -135,35 +136,45 @@ func TestOperationsListTheCodesOfTheirKind(t *testing.T) {
 // Clients read the limits from x-limits instead of repeating them; the numbers there are the ones enforced.
 func TestLimitsMatchTheDescription(t *testing.T) {
 	enforced := map[string]int{
-		"spacesPerAccount":          spaces.MaxSpacesPerAccount,
-		"spacesCreatedPerDay":       spaces.MaxSpacesCreatedPerDay,
-		"invitationsPerSpaceAndDay": spaces.MaxInvitationsPerSpaceAndDay,
-		"emailInvitationDays":       spaces.EmailInvitationDays,
-		"pageSizeDefault":           page.DefaultLimit,
-		"pageSizeMax":               page.MaxLimit,
-		"channelNameLength":         chat.MaxChannelNameLength,
-		"channelTopicLength":        chat.MaxChannelTopicLength,
-		"channelDescriptionLength":  chat.MaxChannelDescriptionLength,
-		"directConversationMembers": chat.MaxDirectConversationMembers,
-		"messageLength":             chat.MaxMessageLength,
-		"mentionsPerMessage":        chat.MaxMentionsPerMessage,
-		"reactionsPerMessage":       chat.MaxReactionsPerMessage,
-		"presenceWatchMembers":      realtime.MaxWatchedMembers,
-		"fileSize":                  chat.MaxFileSize,
-		"fileNameLength":            chat.MaxFileNameLength,
-		"searchQueryLength":         chat.MaxSearchQueryLength,
-		"attachmentsPerMessage":     chat.MaxAttachmentsPerMessage,
-		"uploadsPerMemberAndHour":   chat.MaxUploadsPerMemberAndHour,
-		"channelsPerSpace":          chat.MaxChannelsPerSpace,
-		"pictureBytes":              pictures.MaxBytes,
-		"pictureSourceSide":         pictures.MaxSourceSide,
-		"pictureSide":               pictures.Side,
-		"botsPerSpace":              spaces.MaxBotsPerSpace,
-		"botNameLength":             validate.MaxNameLength,
-		"botDescriptionLength":      spaces.MaxBotDescriptionLength,
-		"tokensPerBot":              spaces.MaxTokensPerBot,
-		"tokenNameLength":           spaces.MaxTokenNameLength,
-		"connectionsPerToken":       realtime.MaxConnectionsPerToken,
+		"spacesPerAccount":           spaces.MaxSpacesPerAccount,
+		"spacesCreatedPerDay":        spaces.MaxSpacesCreatedPerDay,
+		"invitationsPerSpaceAndDay":  spaces.MaxInvitationsPerSpaceAndDay,
+		"emailInvitationDays":        spaces.EmailInvitationDays,
+		"pageSizeDefault":            page.DefaultLimit,
+		"pageSizeMax":                page.MaxLimit,
+		"channelNameLength":          chat.MaxChannelNameLength,
+		"channelTopicLength":         chat.MaxChannelTopicLength,
+		"channelDescriptionLength":   chat.MaxChannelDescriptionLength,
+		"directConversationMembers":  chat.MaxDirectConversationMembers,
+		"messageLength":              chat.MaxMessageLength,
+		"mentionsPerMessage":         chat.MaxMentionsPerMessage,
+		"reactionsPerMessage":        chat.MaxReactionsPerMessage,
+		"pinsPerConversation":        chat.MaxPinsPerConversation,
+		"presenceWatchMembers":       realtime.MaxWatchedMembers,
+		"fileSize":                   chat.MaxFileSize,
+		"fileNameLength":             chat.MaxFileNameLength,
+		"searchQueryLength":          chat.MaxSearchQueryLength,
+		"attachmentsPerMessage":      chat.MaxAttachmentsPerMessage,
+		"uploadsPerMemberAndHour":    chat.MaxUploadsPerMemberAndHour,
+		"channelsPerSpace":           chat.MaxChannelsPerSpace,
+		"scheduledMessagesPerMember": chat.MaxScheduledMessagesPerMember,
+		"scheduleMinSeconds":         chat.ScheduleMinSeconds,
+		"scheduleMaxDays":            chat.ScheduleMaxDays,
+		"pictureBytes":               pictures.MaxBytes,
+		"pictureSourceSide":          pictures.MaxSourceSide,
+		"pictureSide":                pictures.Side,
+		"groupsPerSpace":             spaces.MaxGroupsPerSpace,
+		"membersPerGroup":            spaces.MaxMembersPerGroup,
+		"groupHandleLength":          spaces.MaxGroupHandleLength,
+		"groupDescriptionLength":     spaces.MaxGroupDescriptionLength,
+		"groupMentionsPerMessage":    chat.MaxGroupMentionsPerMessage,
+		"groupMentionFreeMembers":    chat.GroupMentionFreeMembers,
+		"botsPerSpace":               spaces.MaxBotsPerSpace,
+		"botNameLength":              validate.MaxNameLength,
+		"botDescriptionLength":       spaces.MaxBotDescriptionLength,
+		"tokensPerBot":               spaces.MaxTokensPerBot,
+		"tokenNameLength":            spaces.MaxTokenNameLength,
+		"connectionsPerToken":        realtime.MaxConnectionsPerToken,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {
@@ -171,6 +182,19 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 	}
 	if description.CursorMaxLength != page.MaxCursorLength {
 		t.Errorf("the description takes cursors of up to %d characters, the lists take %d", description.CursorMaxLength, page.MaxCursorLength)
+	}
+}
+
+// The actions of the audit log in the description are exactly those the server records: the web client has a
+// sentence for every one of them in each language (tests/unit/audit.test.mjs), so none reaches an owner as a
+// bare code. That the filter takes every one of them is TestTheFilterTakesEveryAction in internal/spaces.
+func TestAuditActionsMatchTheDescription(t *testing.T) {
+	described := slices.Clone(LoadDescription(t).AuditActions)
+	recorded := slices.Clone(audit.Actions)
+	sort.Strings(described)
+	sort.Strings(recorded)
+	if !slices.Equal(described, recorded) {
+		t.Errorf("the description names the actions %v, the server records %v", described, recorded)
 	}
 }
 
@@ -222,7 +246,7 @@ func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
 	}
 	for _, scope := range []openapi.Scope{
 		openapi.SpacesRead, openapi.MembersRead, openapi.ConversationsRead, openapi.ConversationsWrite, openapi.MessagesRead,
-		openapi.MessagesWrite, openapi.ReactionsWrite, openapi.FilesRead, openapi.FilesWrite,
+		openapi.MessagesWrite, openapi.ReactionsWrite, openapi.PinsWrite, openapi.FilesRead, openapi.FilesWrite,
 	} {
 		if !used[scope] {
 			t.Errorf("no operation needs the scope %q; a token given it could do nothing with it", scope)

@@ -185,6 +185,43 @@ func (q *Queries) GetInvitationForEmail(ctx context.Context, arg GetInvitationFo
 	return i, err
 }
 
+const getInvitedSpaceIcon = `-- name: GetInvitedSpaceIcon :one
+select c.id, c.media_type, c.data
+from invitations i
+join spaces s on s.id = i.space_id
+join space_icons c on c.space_id = i.space_id
+where i.id = $1
+  and i.kind = 'email'
+  and lower(i.email) = lower($2::text collate "pg_c_utf8")
+  and i.revoked_at is null
+  and i.uses = 0
+  and i.expires_at > now()
+  and s.deleted_at is null
+  and not exists (select 1 from memberships m
+                  where m.space_id = i.space_id and m.account_id = $3 and m.status = 'active')
+`
+
+type GetInvitedSpaceIconParams struct {
+	ID        uuid.UUID
+	Email     string
+	AccountID *uuid.UUID
+}
+
+type GetInvitedSpaceIconRow struct {
+	ID        uuid.UUID
+	MediaType string
+	Data      []byte
+}
+
+// The image of the Space behind an open invitation to the address of an account, under the conditions of
+// ListInvitationsForEmail: whoever is offered the invitation there gets the image here, and nobody else.
+func (q *Queries) GetInvitedSpaceIcon(ctx context.Context, arg GetInvitedSpaceIconParams) (GetInvitedSpaceIconRow, error) {
+	row := q.db.QueryRow(ctx, getInvitedSpaceIcon, arg.ID, arg.Email, arg.AccountID)
+	var i GetInvitedSpaceIconRow
+	err := row.Scan(&i.ID, &i.MediaType, &i.Data)
+	return i, err
+}
+
 const getOpenInvitation = `-- name: GetOpenInvitation :one
 select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
 from invitations
@@ -245,7 +282,8 @@ func (q *Queries) InvitationIsFor(ctx context.Context, arg InvitationIsForParams
 }
 
 const listInvitationsForEmail = `-- name: ListInvitationsForEmail :many
-select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon
+select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon,
+       s.icon_image_id as space_icon_image_id
 from invitations i
 join spaces s on s.id = i.space_id
 where i.kind = 'email'
@@ -270,11 +308,12 @@ type ListInvitationsForEmailParams struct {
 }
 
 type ListInvitationsForEmailRow struct {
-	ID            uuid.UUID
-	InvitedByName string
-	ExpiresAt     time.Time
-	SpaceName     string
-	SpaceIcon     string
+	ID               uuid.UUID
+	InvitedByName    string
+	ExpiresAt        time.Time
+	SpaceName        string
+	SpaceIcon        string
+	SpaceIconImageID *uuid.UUID
 }
 
 // Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
@@ -300,6 +339,7 @@ func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitatio
 			&i.ExpiresAt,
 			&i.SpaceName,
 			&i.SpaceIcon,
+			&i.SpaceIconImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -468,7 +508,7 @@ func (q *Queries) RenewEmailInvitation(ctx context.Context, arg RenewEmailInvita
 	return i, err
 }
 
-const revokeInvitation = `-- name: RevokeInvitation :execrows
+const revokeInvitation = `-- name: RevokeInvitation :one
 update invitations
 set revoked_at = now()
 where space_id = $1
@@ -476,6 +516,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+returning email
 `
 
 type RevokeInvitationParams struct {
@@ -483,12 +524,12 @@ type RevokeInvitationParams struct {
 	ID      uuid.UUID
 }
 
-func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeInvitation, arg.SpaceID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Returns no row if the invitation is no longer open; email is the invited address, empty for a link.
+func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (*string, error) {
+	row := q.db.QueryRow(ctx, revokeInvitation, arg.SpaceID, arg.ID)
+	var email *string
+	err := row.Scan(&email)
+	return email, err
 }
 
 const upsertEmailInvitation = `-- name: UpsertEmailInvitation :one

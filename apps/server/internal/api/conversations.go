@@ -82,7 +82,7 @@ func (s *Server) ListChannels(ctx context.Context, request openapi.ListChannelsR
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListChannels(ctx, who.Principal(), request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query)
+	list, err := s.chat.ListChannels(ctx, who.Principal(), request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query, request.Params.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +173,29 @@ func (s *Server) DeleteConversation(ctx context.Context, request openapi.DeleteC
 		return nil, err
 	}
 	return openapi.DeleteConversation204Response{}, nil
+}
+
+func (s *Server) ListPrivateChannels(ctx context.Context, request openapi.ListPrivateChannelsRequestObject) (openapi.ListPrivateChannelsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListPrivateChannels(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListPrivateChannels200JSONResponse(list), nil
+}
+
+func (s *Server) DeletePrivateChannel(ctx context.Context, request openapi.DeletePrivateChannelRequestObject) (openapi.DeletePrivateChannelResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.DeletePrivateChannel(ctx, who.AccountID, request.SpaceId, request.ConversationId); err != nil {
+		return nil, err
+	}
+	return openapi.DeletePrivateChannel204Response{}, nil
 }
 
 func (s *Server) ListConversationMembers(ctx context.Context, request openapi.ListConversationMembersRequestObject) (openapi.ListConversationMembersResponseObject, error) {

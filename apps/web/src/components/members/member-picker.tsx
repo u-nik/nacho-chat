@@ -9,6 +9,7 @@ import { isComposing } from "@/lib/composer";
 import { offeredMembers } from "@/lib/participants";
 import { memberQueries } from "@/lib/queries/members";
 import { stillMatching } from "@/lib/suggestions";
+import { useSettled } from "@/lib/use-settled";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { BotBadge } from "./bot-badge";
@@ -18,6 +19,10 @@ interface MemberPickerProps {
   space: Space;
   // Only those who do not belong to this conversation yet.
   outside?: string;
+  // The person themselves can be chosen too (a group); otherwise they are left out.
+  withSelf?: boolean;
+  // Whoever is known to be chosen already elsewhere (a group's loaded members) is not offered.
+  excluded?: readonly string[];
   selected: readonly Member[];
   onToggle: (member: Member) => void;
   // The maximum is reached: nobody more can be added to the selection.
@@ -28,12 +33,14 @@ interface MemberPickerProps {
   noneTestId: string;
 }
 
-// A selection from the active members of the Space, without the person themselves. The search runs on the server, and
-// the list pages further on request: a large Space is never loaded in full. Whoever is selected appears at the top,
-// even if the search no longer finds them.
+// A selection from the active members of the Space, without the person themselves unless `withSelf`. The search runs on
+// the server once the typing rests, and the list pages further on request: a large Space is never loaded in full.
+// Whoever is selected appears at the top, even if the search no longer finds them.
 export function MemberPicker({
   space,
   outside,
+  withSelf = false,
+  excluded,
   selected,
   onToggle,
   full = false,
@@ -45,17 +52,23 @@ export function MemberPicker({
   const texts = messages.memberPicker;
   const [search, setSearch] = useState("");
   const query = search.trim();
+  const asked = useSettled(query);
+  // The typing has not rested yet: the server has not been asked for what is typed.
+  const waiting = asked !== query;
   const id = useId();
   const found = useInfiniteQuery({
-    ...memberQueries.choices(space.id, query, outside),
+    ...memberQueries.choices(space.id, asked, outside),
     // While typing continues, the previous matches stay, as far as they still match, until the new ones are there.
     placeholderData: keepPreviousData,
   });
   const loaded = found.data?.pages.flatMap((page) => page.items) ?? [];
-  const current = found.isPlaceholderData ? stillMatching(loaded, query) : loaded;
-  const shown = [...selected, ...offeredMembers(current, space.membership.memberId, selected)];
+  const current = found.isPlaceholderData || waiting ? stillMatching(loaded, query) : loaded;
+  const shown = [
+    ...selected,
+    ...offeredMembers(current, withSelf ? null : space.membership.memberId, selected, excluded),
+  ];
   // The response to the current search is there.
-  const settled = found.isSuccess && !found.isPlaceholderData;
+  const settled = found.isSuccess && !found.isPlaceholderData && !waiting;
 
   const field = (
     <Input
@@ -140,7 +153,8 @@ export function MemberPicker({
           <Button
             variant="secondary"
             size="sm"
-            disabled={disabled || found.isFetchingNextPage}
+            // Further pages belong to what was asked; whoever is still typing asks anew first.
+            disabled={disabled || found.isFetchingNextPage || waiting}
             onClick={() => void found.fetchNextPage()}
             data-testid="member-picker-more"
           >
@@ -148,7 +162,7 @@ export function MemberPicker({
           </Button>
         </div>
       )}
-      {found.isFetching && !found.isFetchingNextPage && (
+      {(waiting || (found.isFetching && !found.isFetchingNextPage)) && (
         <p role="status" className="text-caption text-muted" data-testid="member-picker-pending">
           {texts.searching}
         </p>

@@ -1,4 +1,4 @@
-import { AtSign } from "lucide-react";
+import { AtSign, UsersRound } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
@@ -28,6 +28,19 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
           <Avatar name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
           <span className="truncate">{suggestion.name}</span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
+        </>
+      );
+    case "group":
+      return (
+        <>
+          <span className="flex size-8 shrink-0 items-center justify-center">
+            <UsersRound aria-hidden="true" />
+          </span>
+          {/* The handle is what gets inserted: it keeps its room before the description does. */}
+          <span className="max-w-2/3 shrink-0 truncate">@{suggestion.handle}</span>
+          <span className="min-w-0 truncate text-caption text-muted">
+            {texts.group(suggestion.name, suggestion.memberCount)}
+          </span>
         </>
       );
     case "broadcast":
@@ -87,6 +100,8 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
       shouldFilter={false}
       value={activeKey ?? ""}
       onValueChange={onActiveKey}
+      // Focus stays in the text field, even on a click or a tap into the list.
+      onMouseDown={(event) => event.preventDefault()}
       data-testid="suggestions"
       data-kind={kind}
     >

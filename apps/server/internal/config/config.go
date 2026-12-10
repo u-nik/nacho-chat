@@ -9,12 +9,15 @@ import (
 	"log/slog"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
@@ -109,6 +112,12 @@ type API struct {
 	RateLimitFactor int
 	// Installation is who may register and who may create Spaces.
 	Installation installation.Settings
+	// AppName is the name under which browsers install the app of this installation; empty for the product
+	// name the web client was built with (docs/specification.md 3.16).
+	AppName string
+	// LinkPreviews is the switch of the installation for link previews: api notes the links of a message
+	// only with it.
+	LinkPreviews bool
 }
 
 type Realtime struct {
@@ -155,6 +164,24 @@ type Worker struct {
 	ClamdAddress string
 	// Installation is who may register, which the e-mail of an invitation tells, and who may create Spaces.
 	Installation installation.Settings
+	// LinkPreviews is the switch of the installation for link previews; Outbound is how worker calls the
+	// pages (docs/specification.md 3.20).
+	LinkPreviews bool
+	Outbound     Outbound
+}
+
+// Outbound is what the installation sets about calls to addresses from users (internal/outbound).
+type Outbound struct {
+	// AllowHosts, if not empty, are the only hosts called; DenyHosts are never called. Each counts with
+	// everything below it.
+	AllowHosts []string
+	DenyHosts  []string
+	// InternalHosts may lead into the refused ranges, exactly these names.
+	InternalHosts []string
+	// BlockedRanges are refused besides the built-in ranges: the pod and service ranges of the cluster.
+	BlockedRanges []netip.Prefix
+	// Proxy carries every call, nil for none.
+	Proxy *url.URL
 }
 
 type Migrate struct {
@@ -474,6 +501,65 @@ func (r *reader) objectStore() ObjectStore {
 	return cfg
 }
 
+// switchOn reads a switch that is on unless it says false.
+func (r *reader) switchOn(name string) bool {
+	switch r.optional(name, "true") {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	r.fail(name, "expected true or false")
+	return false
+}
+
+// hosts reads a list of host names, separated by commas.
+func (r *reader) hosts(name string) []string {
+	var hosts []string
+	for host := range strings.SplitSeq(r.optional(name, ""), ",") {
+		if host = strings.TrimSpace(host); host == "" {
+			continue
+		}
+		// A host as it stands in an address: no scheme, no port, no path.
+		if host != strings.ToLower(host) || strings.ContainsAny(host, " /:@*?#") {
+			r.fail(name, "expected host names in lower case, separated by commas")
+			continue
+		}
+		hosts = append(hosts, host)
+	}
+	return hosts
+}
+
+// outbound reads how worker calls addresses from users.
+func (r *reader) outbound() Outbound {
+	const rangesName, proxyName = "NACHO_OUTBOUND_BLOCKED_RANGES", "NACHO_OUTBOUND_PROXY"
+	cfg := Outbound{
+		AllowHosts:    r.hosts("NACHO_OUTBOUND_ALLOW_HOSTS"),
+		DenyHosts:     r.hosts("NACHO_OUTBOUND_DENY_HOSTS"),
+		InternalHosts: r.hosts("NACHO_OUTBOUND_INTERNAL_HOSTS"),
+	}
+	for entry := range strings.SplitSeq(r.optional(rangesName, ""), ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			r.fail(rangesName, "expected address ranges such as 10.0.0.0/8, separated by commas")
+			continue
+		}
+		cfg.BlockedRanges = append(cfg.BlockedRanges, prefix.Masked())
+	}
+	if raw := r.optional(proxyName, ""); raw != "" {
+		proxy, err := url.Parse(raw)
+		if err != nil || (proxy.Scheme != "http" && proxy.Scheme != "https") || proxy.Host == "" || (proxy.Path != "" && proxy.Path != "/") {
+			r.fail(proxyName, "expected the address of an HTTP proxy, http://host:port")
+		} else {
+			cfg.Proxy = proxy
+		}
+	}
+	return cfg
+}
+
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
@@ -489,7 +575,31 @@ func LoadAPI() (API, error) {
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	cfg.Installation = r.installation()
+	cfg.AppName = r.appName()
+	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	return cfg, r.err()
+}
+
+// appNameLength is how many characters the name of the app may have: it stands under an icon and in the title
+// of a window.
+const appNameLength = 40
+
+// appName reads the name under which browsers install the app; without the variable, the product name of the
+// build applies. It is one line: no control characters and no line or paragraph separators, and no space of any
+// kind at either end. The values schema of the chart says the same (.infra/values.schema.json).
+func (r *reader) appName() string {
+	const name = "NACHO_APP_NAME"
+	value := r.optional(name, "")
+	if value == "" {
+		return ""
+	}
+	breaks := func(c rune) bool { return unicode.IsControl(c) || unicode.In(c, unicode.Zl, unicode.Zp) }
+	if !utf8.ValidString(value) || value != strings.TrimSpace(value) || strings.ContainsFunc(value, breaks) ||
+		utf8.RuneCountInString(value) > appNameLength {
+		r.fail(name, fmt.Sprintf("expected one line of at most %d characters without spaces at either end", appNameLength))
+		return ""
+	}
+	return value
 }
 
 func LoadRealtime() (Realtime, error) {
@@ -525,6 +635,8 @@ func LoadWorker() (Worker, error) {
 		Push:         r.push(),
 		ClamdAddress: r.address("NACHO_CLAMD_ADDRESS"),
 		Installation: r.installation(),
+		LinkPreviews: r.switchOn("NACHO_LINK_PREVIEWS"),
+		Outbound:     r.outbound(),
 	}
 	return cfg, r.err()
 }

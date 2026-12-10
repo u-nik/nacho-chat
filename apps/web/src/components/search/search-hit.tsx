@@ -35,7 +35,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
         <Link
           to="/s/$slug/c/$conversationId/m/$messageId"
           params={{ slug: space.slug, conversationId: message.conversationId, messageId: message.id }}
-          className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-muted hover:text-foreground"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-muted hover:text-foreground pointer-coarse:min-h-touch"
           data-testid="search-hit-link"
         >
           {conversation !== undefined && conversationName !== null && (
@@ -65,6 +65,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             space={space}
             mentions={message.mentions}
             mentionsAll={message.mentionsAll}
+            groupMentions={message.groupMentions}
             matches={matches}
             // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"

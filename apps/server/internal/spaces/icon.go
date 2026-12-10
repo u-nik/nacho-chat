@@ -107,15 +107,3 @@ func (s *Service) Icon(ctx context.Context, actor Actor, spaceID uuid.UUID) (pic
 	})
 	return picture, err
 }
-
-// MemberAvatar returns the picture of the account behind a member, for the members of the space. A member
-// that has been removed keeps showing it: messages keep pointing at them.
-func (s *Service) MemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (pictures.Picture, error) {
-	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		row, err := scope.Queries.GetMemberAvatar(ctx, dbgen.GetMemberAvatarParams{SpaceID: spaceID, MemberID: memberID})
-		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
-		return err
-	})
-	return picture, err
-}

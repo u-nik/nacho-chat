@@ -38,9 +38,10 @@ const maxBodyBytes = 64 << 10
 // under. Their body is read by the operation itself, after the session is checked; one byte more than a
 // picture may have lets it tell a picture that is too large from one that just fits.
 var largerBodies = map[string]int64{
-	"PUT /api/v1/account/avatar":                        pictures.MaxBytes + 1,
-	"PUT /api/v1/spaces/{spaceId}/icon":                 pictures.MaxBytes + 1,
-	"PUT /api/v1/spaces/{spaceId}/bots/{botId}/picture": pictures.MaxBytes + 1,
+	"PUT /api/v1/account/avatar":                             pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/icon":                      pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/members/{memberId}/avatar": pictures.MaxBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/bots/{botId}/picture":      pictures.MaxBytes + 1,
 }
 
 func limitBody(next http.Handler) http.Handler {
@@ -80,15 +81,25 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateReply":            ratelimit.Messages,
 	"UpdateMessage":          ratelimit.Messages,
 	"DeleteMessage":          ratelimit.Messages,
+	"DeleteFile":             ratelimit.Messages,
+	"CreateScheduledMessage": ratelimit.Messages,
+	"UpdateScheduledMessage": ratelimit.Messages,
+	"DeleteScheduledMessage": ratelimit.Messages,
+	"DeleteLinkPreview":      ratelimit.Messages,
 	"RunCommand":             ratelimit.Commands,
 	"SearchMessages":         ratelimit.Search,
 	"PutReaction":            ratelimit.Reactions,
 	"DeleteReaction":         ratelimit.Reactions,
+	"PutPin":                 ratelimit.Reactions,
+	"DeletePin":              ratelimit.Reactions,
 	"ListMembers":            ratelimit.Members,
+	"ListAuditEvents":        ratelimit.Members,
 	"PutAccountAvatar":       ratelimit.Pictures,
 	"DeleteAccountAvatar":    ratelimit.Pictures,
 	"PutSpaceIcon":           ratelimit.Pictures,
 	"DeleteSpaceIcon":        ratelimit.Pictures,
+	"PutMemberAvatar":        ratelimit.Pictures,
+	"DeleteMemberAvatar":     ratelimit.Pictures,
 	"PutBotPicture":          ratelimit.Pictures,
 	"DeleteBotPicture":       ratelimit.Pictures,
 	"PutNotificationLevel":   ratelimit.Notifications,
@@ -107,8 +118,8 @@ var followingPages = map[ratelimit.Class]ratelimit.Class{
 }
 
 // followingPage tells a page after the first of a plain list: one with a cursor and without a search. An
-// empty cursor starts from the front, and a search is asked with every keystroke; both stay in the bucket of
-// the list itself.
+// empty cursor starts from the front, and a search is asked again whenever the typing rests; both stay in
+// the bucket of the list itself.
 func followingPage(r *http.Request) bool {
 	query := r.URL.Query()
 	return query.Get("cursor") != "" && query.Get("query") == ""

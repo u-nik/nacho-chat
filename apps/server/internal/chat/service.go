@@ -38,8 +38,16 @@ const (
 	MaxMessageLength             = 10000
 	MaxMentionsPerMessage        = 50
 	MaxReactionsPerMessage       = 20
+	MaxPinsPerConversation       = 100
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
+	// MaxGroupMentionsPerMessage is how many groups a text may mention; they do not count toward
+	// MaxMentionsPerMessage. A group with more active members than GroupMentionFreeMembers is a broadcast:
+	// mentioning it in a channel needs the right of @channel (docs/specification.md 3.21).
+	MaxGroupMentionsPerMessage = 5
+	GroupMentionFreeMembers    = 50
+	// MaxMembersPerGroup bounds a user group; internal/spaces enforces it.
+	MaxMembersPerGroup = 1000
 )
 
 // Kinds of a conversation as the database stores them.
@@ -56,6 +64,9 @@ const statusActive = "active"
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
+	// JobDeleteTx takes back a job that is no longer needed: the one of a scheduled message that got a new time
+	// or was deleted.
+	JobDeleteTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
 type Service struct {
@@ -64,6 +75,10 @@ type Service struct {
 	public  *urls.Public
 	store   Store
 	now     func() time.Time
+	// previews is the switch of the installation for link previews; fetcher calls their pages, in worker
+	// only (LinkPreviews).
+	previews bool
+	fetcher  Fetcher
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {
@@ -84,20 +99,17 @@ func nameTaken(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "conversations_name_key"
 }
 
-// memberKindBot is how the database marks a bot among the members of a space (docs/specification.md 3.22).
-const memberKindBot = "bot"
-
 func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberRef shows a member next to a message or in a list. avatar is the picture of their account, picture
-// that of a bot; nil without one.
-func memberRef(spaceID, id uuid.UUID, kind, name, status string, avatar, picture *uuid.UUID) openapi.MemberRef {
+// memberKindBot is how the database marks a bot among the members of a space (docs/specification.md 3.22).
+const memberKindBot = "bot"
+
+// memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot. avatar
+// is the picture they show in the space, their own there or that of their account, nil without one.
+func memberRef(spaceID, id uuid.UUID, kind, name, status string, avatar *uuid.UUID) openapi.MemberRef {
 	ref := openapi.MemberRef{Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status)}
-	if avatar == nil {
-		avatar = picture
-	}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
@@ -125,8 +137,9 @@ func mentionCounts(ctx context.Context, queries *dbgen.Queries, spaceID, memberI
 }
 
 // conversationView shows a conversation to one member: own is their membership in it, nil without one,
-// mentions in how many of the messages they have not read they are mentioned.
-func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions int64) openapi.Conversation {
+// mentions in how many of the messages they have not read they are mentioned, pins how many of its messages
+// are pinned. Only members see the last two.
+func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64) openapi.Conversation {
 	view := openapi.Conversation{
 		Id:           conversation.ID,
 		Etag:         etag.Of(conversation.Version),
@@ -149,7 +162,9 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 		view.Participants = participants
 	}
 	if own != nil {
+		pinCount := int(pins)
 		view.Membership = &openapi.ConversationMembership{
+			PinCount:          &pinCount,
 			JoinedAt:          own.JoinedAt,
 			LastReadSeq:       own.LastReadSeq,
 			UnreadCount:       unread(conversation.LastSeq, own.LastReadSeq),
@@ -238,7 +253,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID, row.PictureID))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID))
 	}
 	return found, nil
 }
@@ -249,14 +264,17 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	var mentions map[uuid.UUID]int64
+	var mentions, pins map[uuid.UUID]int64
 	if own != nil {
 		mentions, err = mentionCounts(ctx, scope.Queries, scope.Space.ID, scope.Member.ID, []uuid.UUID{conversation.ID})
 		if err != nil {
 			return openapi.Conversation{}, err
 		}
+		if pins, err = pinCounts(ctx, scope.Queries, scope.Space.ID, []uuid.UUID{conversation.ID}); err != nil {
+			return openapi.Conversation{}, err
+		}
 	}
-	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID]), nil
+	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID]), nil
 }
 
 // conversationChanged tells everybody who can see the conversation to load it again: the whole space for

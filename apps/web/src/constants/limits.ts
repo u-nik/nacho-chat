@@ -9,6 +9,7 @@ export const LIMITS = {
   messageLength: 10000,
   mentionsPerMessage: 50,
   reactionsPerMessage: 20,
+  pinsPerConversation: 100,
   presenceWatchMembers: 200,
   channelNameLength: 80,
   channelTopicLength: 250,
@@ -19,10 +20,19 @@ export const LIMITS = {
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
   channelsPerSpace: 1000,
+  scheduledMessagesPerMember: 100,
+  scheduleMinSeconds: 60,
+  scheduleMaxDays: 120,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
   pictureSide: 256,
   searchQueryLength: 200,
+  groupsPerSpace: 200,
+  membersPerGroup: 1000,
+  groupHandleLength: 80,
+  groupDescriptionLength: 1000,
+  groupMentionsPerMessage: 5,
+  groupMentionFreeMembers: 50,
   botsPerSpace: 50,
   botNameLength: 80,
   botDescriptionLength: 250,
@@ -45,6 +55,7 @@ export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
 export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;
+export const GROUP_HANDLE_INPUT_MAX_LENGTH = LIMITS.groupHandleLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

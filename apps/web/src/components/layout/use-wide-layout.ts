@@ -1,15 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { useMediaQuery } from "./use-media-query";
 
 // Tailwind's `md` breakpoint: from here on the columns sit side by side.
 const WIDE = "(min-width: 48rem)";
 
-function subscribe(onChange: () => void): () => void {
-  const media = window.matchMedia(WIDE);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-
-// Whether the window is wide enough for columns side by side; below that, one sits above or instead of the other.
+// Whether the window is wide enough for columns side by side. Below that, the app has one column: the Space rail and
+// the sidebar are in a drawer, the thread lies over the conversation. Crossing the width changes the arrangement, not
+// what is mounted.
 export function useWideLayout(): boolean {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(WIDE).matches);
+  return useMediaQuery(WIDE);
 }

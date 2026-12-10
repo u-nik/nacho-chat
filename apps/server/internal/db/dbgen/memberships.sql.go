@@ -131,10 +131,10 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.id = $2
 `
@@ -155,7 +155,7 @@ type GetMemberRow struct {
 	AccountEmail string
 	Kind         string
 	AvatarID     *uuid.UUID
-	PictureID    *uuid.UUID
+	SpaceAvatar  bool
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -172,7 +172,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.AccountEmail,
 		&i.Kind,
 		&i.AvatarID,
-		&i.PictureID,
+		&i.SpaceAvatar,
 	)
 	return i, err
 }
@@ -210,6 +210,50 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 	return i, err
 }
 
+const listActiveMemberAccounts = `-- name: ListActiveMemberAccounts :many
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = $1
+  and m.status = 'active'
+  and m.id > $2
+order by m.id
+limit $3
+`
+
+type ListActiveMemberAccountsParams struct {
+	SpaceID uuid.UUID
+	AfterID uuid.UUID
+	MaxRows int32
+}
+
+type ListActiveMemberAccountsRow struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+// A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+// page. An account whose deletion has begun is left out.
+func (q *Queries) ListActiveMemberAccounts(ctx context.Context, arg ListActiveMemberAccountsParams) ([]ListActiveMemberAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveMemberAccounts, arg.SpaceID, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveMemberAccountsRow
+	for rows.Next() {
+		var i ListActiveMemberAccountsRow
+		if err := rows.Scan(&i.ID, &i.AccountID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllOwnMemberships = `-- name: ListAllOwnMemberships :many
 select space_id, id, status
 from memberships
@@ -245,13 +289,51 @@ func (q *Queries) ListAllOwnMemberships(ctx context.Context) ([]ListAllOwnMember
 	return items, nil
 }
 
+const listInvitingMembers = `-- name: ListInvitingMembers :many
+select id
+from memberships
+where space_id = $1
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and $2::boolean))
+order by id
+limit $3
+`
+
+type ListInvitingMembersParams struct {
+	SpaceID          uuid.UUID
+	MembersMayInvite bool
+	MaxRows          int32
+}
+
+// The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+// Space lets them (authz.Invite).
+func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.MembersMayInvite, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind, a.avatar_id, b.picture_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
   and ($2::text = '' or m.status = $2::text)
@@ -286,7 +368,7 @@ type ListMembersRow struct {
 	AccountEmail string
 	Kind         string
 	AvatarID     *uuid.UUID
-	PictureID    *uuid.UUID
+	SpaceAvatar  bool
 	SortName     string
 }
 
@@ -325,7 +407,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.AccountEmail,
 			&i.Kind,
 			&i.AvatarID,
-			&i.PictureID,
+			&i.SpaceAvatar,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -467,7 +549,7 @@ func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]L
 }
 
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name, kind
+select id, account_id, role, status, display_name, avatar_id, kind
 from memberships
 where space_id = $1
   and id = $2
@@ -485,6 +567,7 @@ type LockMemberRow struct {
 	Role        string
 	Status      string
 	DisplayName string
+	AvatarID    *uuid.UUID
 	Kind        string
 }
 
@@ -499,6 +582,7 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Role,
 		&i.Status,
 		&i.DisplayName,
+		&i.AvatarID,
 		&i.Kind,
 	)
 	return i, err

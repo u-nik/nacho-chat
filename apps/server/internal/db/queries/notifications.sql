@@ -17,8 +17,8 @@ where space_id = @space_id
 -- conversation, whom it names and, when it addresses everyone (everyone), each member for whom it is not
 -- muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
 -- the last one of the previous page. named_only only lets through whom the message names: they get their turn
--- first, so that the limit of the job hits none of them.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+-- first, so that the limit of the job hits none of them. last_read_seq says whether the member has read it.
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
@@ -44,27 +44,41 @@ order by cm.member_id
 limit @max_rows;
 
 -- name: ListThreadNotificationCandidates :many
--- Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
--- has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
--- through.
-select ts.member_id, a.id as account_id, a.notify_push, a.notify_email,
+-- Whom a reply concerns, except whoever wrote it: who follows the thread, and whom the reply mentions, as long as
+-- they still belong to its conversation and have not muted it. Whoever a reply names already follows the thread
+-- (3.8); whom it mentions through a group does not (follows is false), and the notification counts as unread
+-- until they read the thread (3.14). named_only only lets those through whom it mentions. last_read_seq is the
+-- read state of the member in the thread, 0 for whoever does not follow it.
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+       coalesce((select ts.last_read_seq from thread_subscriptions ts
+                 where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id),
+                0)::bigint as last_read_seq,
        exists (select 1 from mentions x
-               where x.space_id = ts.space_id and x.message_id = @message_id and x.member_id = ts.member_id) as named,
+               where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
+       exists (select 1 from thread_subscriptions ts
+               where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id) as follows,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
-from thread_subscriptions ts
+from (select ts.member_id
+      from thread_subscriptions ts
+      where ts.space_id = @space_id
+        and ts.root_id = @root_id
+      union
+      select x.member_id
+      from mentions x
+      where x.space_id = @space_id
+        and x.message_id = @message_id
+        and x.member_id is not null) concerned
 join conversation_members cm
-  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
-join memberships ms on ms.space_id = ts.space_id and ms.id = ts.member_id and ms.status = 'active'
+  on cm.space_id = @space_id and cm.conversation_id = @conversation_id and cm.member_id = concerned.member_id
+join memberships ms on ms.space_id = cm.space_id and ms.id = cm.member_id and ms.status = 'active'
 join accounts a on a.id = ms.account_id
-where ts.space_id = @space_id
-  and ts.root_id = @root_id
-  and ts.member_id <> @author_id
-  and ts.member_id > @after_id
+where cm.member_id <> @author_id
+  and cm.member_id > @after_id
   and cm.notification_level is distinct from 'muted'
   and (not @named_only::boolean
-       or ts.member_id in (select x.member_id from mentions x
+       or cm.member_id in (select x.member_id from mentions x
                            where x.space_id = @space_id and x.message_id = @message_id))
-order by ts.member_id
+order by cm.member_id
 limit @max_rows;
 
 -- name: HoldConversation :one
@@ -79,8 +93,9 @@ where space_id = @space_id
 for key share;
 
 -- name: HoldMessage :one
--- Like HoldConversation, for the message; nothing if it has been deleted in the meantime.
-select id
+-- Like HoldConversation, for the message; nothing if it has been deleted in the meantime. Its text tells
+-- whether it has been edited since the members were read.
+select id, body
 from messages
 where space_id = @space_id
   and conversation_id = @conversation_id
@@ -89,7 +104,8 @@ where space_id = @space_id
 for key share;
 
 -- name: AddNotifications :many
--- One row per member for the message, all for the same reason; whoever already has one is skipped by the
+-- One row per member for the message, all for the same reason; not_following marks a reply's notification for
+-- members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
 -- query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 -- conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 -- for each other.
@@ -98,8 +114,10 @@ for key share;
 -- for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 -- waits and then sees that the member is no longer active; if the query comes first, the removal waits and
 -- also deletes what the query created.
-insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending)
-select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending
+insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
+                           not_following)
+select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending,
+       @not_following
 from conversation_members cm
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
@@ -115,10 +133,76 @@ order by cm.member_id
 on conflict do nothing
 returning member_id;
 
+-- name: GetThreadNotice :one
+-- The latest reply of the thread that notified the member, who does not follow it, through a group and that they
+-- have not read: 0 if there is none (replies count from 1).
+select coalesce(max(seq), 0)::bigint as notice_seq
+from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and thread_root_id = @root_id
+  and not_following;
+
+-- name: DeleteThreadNotices :execrows
+-- The member has read the thread up to seq without following it: what notified them there through a group is
+-- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
+delete from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and thread_root_id = @root_id
+  and not_following
+  and seq <= @seq;
+
 -- name: DeleteNotificationsOfMessage :exec
 delete from notifications
 where space_id = @space_id
   and message_id = @message_id;
+
+-- name: ForgetMentionNotifications :exec
+-- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names): a
+-- notification that only the mention gave them goes, one that another reason still gives them takes that reason
+-- (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
+-- the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
+-- conversation.
+with left_over as (
+    select n.member_id,
+           case
+               when n.thread_root_id is not null then
+                   case when exists (select 1
+                                     from thread_subscriptions ts
+                                     where ts.space_id = n.space_id
+                                       and ts.root_id = n.thread_root_id
+                                       and ts.member_id = n.member_id)
+                        then 'thread' end
+               when @everyone::boolean then 'mention'
+               when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
+                   then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+           end as reason
+    from notifications n
+    join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
+    left join conversation_members cm
+      on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
+    where n.space_id = @space_id
+      and n.message_id = @message_id
+      and n.kind = 'mention'
+      and not (n.member_id = any (@named_ids::uuid[]))
+),
+dropped as (
+    delete from notifications n
+    using left_over l
+    where n.space_id = @space_id
+      and n.message_id = @message_id
+      and n.member_id = l.member_id
+      and l.reason is null
+)
+update notifications n
+set kind = l.reason
+from left_over l
+where n.space_id = @space_id
+  and n.message_id = @message_id
+  and n.member_id = l.member_id
+  and l.reason is not null
+  and l.reason <> n.kind;
 
 -- name: GetNotification :one
 select kind, conversation_id, thread_root_id, created_at
@@ -131,10 +215,12 @@ where space_id = @space_id
 -- What the account of the transaction was notified about and which of it it has not read, across all its
 -- Spaces, the newest notification first: ordered by when it was created, not by the message. An older
 -- message can get its notification later than a newer one.
--- before_at and before_id are the last entry of the previous page.
+-- before_at and before_id are the last entry of the previous page; kinds names the kinds listed, empty for
+-- all of them.
 select space_id, conversation_id, message_id, kind, created_at
 from own_notifications
 where (created_at, message_id) < (@before_at::timestamptz, @before_id::uuid)
+  and (coalesce(cardinality(@kinds::text[]), 0) = 0 or kind = any(@kinds::text[]))
 order by created_at desc, message_id desc
 limit @max_rows;
 
@@ -185,7 +271,8 @@ where n.space_id = @space_id
   and n.mail_claim = @job_id
   and cm.notification_level is distinct from 'muted'
   and case when n.thread_root_id is null then n.seq > cm.last_read_seq
-           else ts.root_id is not null and n.seq > ts.last_read_seq end
+           when ts.root_id is not null then n.seq > ts.last_read_seq
+           else n.not_following end
 group by n.conversation_id, c.kind, c.name, n.kind
 order by min(n.created_at), n.conversation_id, n.kind
 limit @max_rows;
@@ -273,3 +360,25 @@ limit @max_rows;
 delete from notifications
 where space_id = @space_id
   and member_id = @member_id;
+
+-- name: DeleteNotificationsOfMemberIn :exec
+-- Whoever leaves a channel no longer sees their notifications from it; they go with them.
+delete from notifications
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id;
+
+-- name: DeleteNotificationsLeftIn :exec
+-- Like DeleteThreadSubscriptionsLeftIn, for the notifications of members who no longer belong to the
+-- conversation.
+delete from notifications n
+where n.space_id = @space_id
+  and n.conversation_id = @conversation_id
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = n.space_id
+                    and cm.conversation_id = n.conversation_id
+                    and cm.member_id = n.member_id);
+
+-- name: ForgetLeftChannels :one
+-- Across all Spaces; the schema answers this through a function of its own.
+select nacho_forget_left_channels(@max_rows)::integer as removed;

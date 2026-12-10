@@ -18,10 +18,13 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
+import { Route as AppSSlugGroupsRouteImport } from './routes/_app/s/$slug/groups'
 import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
 import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
@@ -73,9 +76,19 @@ const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugAuditLogRoute = AppSSlugAuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugGroupsRoute = AppSSlugGroupsRouteImport.update({
+  id: '/groups',
+  path: '/groups',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
 const AppSSlugIntegrationsRoute = AppSSlugIntegrationsRouteImport.update({
@@ -91,6 +104,11 @@ const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
 const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
   id: '/members',
   path: '/members',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugScheduledRoute = AppSSlugScheduledRouteImport.update({
+  id: '/scheduled',
+  path: '/scheduled',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
 const AppSSlugSearchRoute = AppSSlugSearchRouteImport.update({
@@ -135,10 +153,13 @@ export interface FileRoutesByFullPath {
   '/account': typeof AppAccountRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -154,10 +175,13 @@ export interface FileRoutesByTo {
   '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -175,10 +199,13 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/_app/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/_app/s/$slug/threads': typeof AppSSlugThreadsRoute
@@ -197,10 +224,13 @@ export interface FileRouteTypes {
     | '/account'
     | '/s/$slug'
     | '/invitations/$token'
+    | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/groups'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
     | '/s/$slug/threads'
@@ -216,10 +246,13 @@ export interface FileRouteTypes {
     | '/account'
     | '/'
     | '/invitations/$token'
+    | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/groups'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
     | '/s/$slug/threads'
@@ -236,10 +269,13 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/s/$slug'
     | '/_app/invitations/$token'
+    | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
+    | '/_app/s/$slug/groups'
     | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
+    | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
     | '/_app/s/$slug/settings'
     | '/_app/s/$slug/threads'
@@ -321,11 +357,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugIndexRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/audit-log': {
+      id: '/_app/s/$slug/audit-log'
+      path: '/audit-log'
+      fullPath: '/s/$slug/audit-log'
+      preLoaderRoute: typeof AppSSlugAuditLogRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/channels': {
       id: '/_app/s/$slug/channels'
       path: '/channels'
       fullPath: '/s/$slug/channels'
       preLoaderRoute: typeof AppSSlugChannelsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/groups': {
+      id: '/_app/s/$slug/groups'
+      path: '/groups'
+      fullPath: '/s/$slug/groups'
+      preLoaderRoute: typeof AppSSlugGroupsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/integrations': {
@@ -347,6 +397,13 @@ declare module '@tanstack/react-router' {
       path: '/members'
       fullPath: '/s/$slug/members'
       preLoaderRoute: typeof AppSSlugMembersRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/scheduled': {
+      id: '/_app/s/$slug/scheduled'
+      path: '/scheduled'
+      fullPath: '/s/$slug/scheduled'
+      preLoaderRoute: typeof AppSSlugScheduledRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/search': {
@@ -412,10 +469,13 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
   )
 
 interface AppSSlugRouteRouteChildren {
+  AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
+  AppSSlugGroupsRoute: typeof AppSSlugGroupsRoute
   AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
   AppSSlugThreadsRoute: typeof AppSSlugThreadsRoute
@@ -424,10 +484,13 @@ interface AppSSlugRouteRouteChildren {
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
+  AppSSlugGroupsRoute: AppSSlugGroupsRoute,
   AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,
   AppSSlugThreadsRoute: AppSSlugThreadsRoute,

@@ -71,23 +71,32 @@ func (q *Queries) AddMentions(ctx context.Context, arg AddMentionsParams) error 
 }
 
 const addReaction = `-- name: AddReaction :execrows
-insert into reactions (space_id, message_id, emoji, member_id)
-values ($1, $2, $3, $4)
-on conflict do nothing
+insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
+select $1, $2, $3, $4::text, $5
+where not exists (
+    select 1 from reactions
+    where space_id = $1
+      and message_id = $2
+      and member_id = $5
+      and coalesce(emoji_key, nacho_emoji_key(emoji)) = $4::text
+)
 `
 
 type AddReactionParams struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
 	Emoji     string
+	EmojiKey  string
 	MemberID  uuid.UUID
 }
 
+// No row if the member already reacts with this key, under whichever spelling.
 func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addReaction,
 		arg.SpaceID,
 		arg.MessageID,
 		arg.Emoji,
+		arg.EmojiKey,
 		arg.MemberID,
 	)
 	if err != nil {
@@ -97,7 +106,7 @@ func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64
 }
 
 const countReactionEmoji = `-- name: CountReactionEmoji :one
-select count(distinct emoji)
+select count(distinct coalesce(emoji_key, nacho_emoji_key(emoji)))
 from reactions
 where space_id = $1
   and message_id = $2
@@ -108,7 +117,7 @@ type CountReactionEmojiParams struct {
 	MessageID uuid.UUID
 }
 
-// How many different emoji the message carries.
+// How many different emoji the message carries; two spellings of one count once.
 func (q *Queries) CountReactionEmoji(ctx context.Context, arg CountReactionEmojiParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countReactionEmoji, arg.SpaceID, arg.MessageID)
 	var count int64
@@ -252,6 +261,29 @@ func (q *Queries) DeleteReactionsOfMessage(ctx context.Context, arg DeleteReacti
 	return err
 }
 
+const deleteThreadSubscriptionsLeftIn = `-- name: DeleteThreadSubscriptionsLeftIn :exec
+delete from thread_subscriptions ts
+where ts.space_id = $1
+  and ts.conversation_id = $2
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = ts.space_id
+                    and cm.conversation_id = ts.conversation_id
+                    and cm.member_id = ts.member_id)
+`
+
+type DeleteThreadSubscriptionsLeftInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// What members who no longer belong to the conversation still follow there: rows from before leaving a
+// channel removed them. Before everyone is added to the channel at once. No index leads to the
+// subscriptions of a conversation: the statement reads those of the Space, once per such change.
+func (q *Queries) DeleteThreadSubscriptionsLeftIn(ctx context.Context, arg DeleteThreadSubscriptionsLeftInParams) error {
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsLeftIn, arg.SpaceID, arg.ConversationID)
+	return err
+}
+
 const deleteThreadSubscriptionsOfMember = `-- name: DeleteThreadSubscriptionsOfMember :exec
 delete from thread_subscriptions
 where space_id = $1
@@ -267,6 +299,51 @@ type DeleteThreadSubscriptionsOfMemberParams struct {
 func (q *Queries) DeleteThreadSubscriptionsOfMember(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberParams) error {
 	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMember, arg.SpaceID, arg.MemberID)
 	return err
+}
+
+const deleteThreadSubscriptionsOfMemberIn = `-- name: DeleteThreadSubscriptionsOfMemberIn :exec
+delete from thread_subscriptions
+where space_id = $1
+  and conversation_id = $2
+  and member_id = $3
+`
+
+type DeleteThreadSubscriptionsOfMemberInParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
+func (q *Queries) DeleteThreadSubscriptionsOfMemberIn(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberInParams) error {
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMemberIn, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	return err
+}
+
+const dropRepeatedReactions = `-- name: DropRepeatedReactions :execrows
+delete from reactions r
+using reactions earlier
+where r.space_id = $1
+  and r.message_id = any ($2::uuid[])
+  and earlier.space_id = r.space_id
+  and earlier.message_id = r.message_id
+  and earlier.member_id = r.member_id
+  and coalesce(earlier.emoji_key, nacho_emoji_key(earlier.emoji)) = coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+  and (earlier.created_at, earlier.emoji) < (r.created_at, r.emoji)
+`
+
+type DropRepeatedReactionsParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// Of the reactions a member gave to a message under two spellings of one emoji, the earlier stays.
+func (q *Queries) DropRepeatedReactions(ctx context.Context, arg DropRepeatedReactionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropRepeatedReactions, arg.SpaceID, arg.MessageIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const followThread = `-- name: FollowThread :execrows
@@ -432,6 +509,32 @@ func (q *Queries) GetMessageByClientID(ctx context.Context, arg GetMessageByClie
 	return i, err
 }
 
+const getReactionSpelling = `-- name: GetReactionSpelling :one
+select emoji
+from reactions
+where space_id = $1
+  and message_id = $2
+  and coalesce(emoji_key, nacho_emoji_key(emoji)) = $3::text
+order by created_at, emoji
+limit 1
+`
+
+type GetReactionSpellingParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	EmojiKey  string
+}
+
+// The spelling under which the message carries the emoji with this key: that of whoever reacted first. Every
+// other reaction with the key takes it over. Rows without a key are from before the key existed or from a pod
+// of the previous release; nacho_emoji_key reads theirs.
+func (q *Queries) GetReactionSpelling(ctx context.Context, arg GetReactionSpellingParams) (string, error) {
+	row := q.db.QueryRow(ctx, getReactionSpelling, arg.SpaceID, arg.MessageID, arg.EmojiKey)
+	var emoji string
+	err := row.Scan(&emoji)
+	return emoji, err
+}
+
 const getThreadSubscription = `-- name: GetThreadSubscription :one
 select last_read_seq
 from thread_subscriptions
@@ -453,35 +556,68 @@ func (q *Queries) GetThreadSubscription(ctx context.Context, arg GetThreadSubscr
 	return last_read_seq, err
 }
 
-const hasReactionEmoji = `-- name: HasReactionEmoji :one
+const hasUnkeyedReactions = `-- name: HasUnkeyedReactions :one
 select exists (
     select 1 from reactions
     where space_id = $1
       and message_id = $2
-      and emoji = $3
+      and emoji_key is null
 )
 `
 
-type HasReactionEmojiParams struct {
+type HasUnkeyedReactionsParams struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
-	Emoji     string
 }
 
-// Whether the message already carries this emoji, from whoever.
-func (q *Queries) HasReactionEmoji(ctx context.Context, arg HasReactionEmojiParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasReactionEmoji, arg.SpaceID, arg.MessageID, arg.Emoji)
+// Whether the message still carries a reaction without a key.
+func (q *Queries) HasUnkeyedReactions(ctx context.Context, arg HasUnkeyedReactionsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnkeyedReactions, arg.SpaceID, arg.MessageID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
 }
 
+const keyReactions = `-- name: KeyReactions :execrows
+update reactions r
+set emoji     = first.emoji,
+    emoji_key = first.emoji_key
+from (
+    select distinct on (x.message_id, x.emoji_key) x.message_id, x.emoji_key, x.emoji
+    from (
+        select message_id, emoji, created_at, coalesce(emoji_key, nacho_emoji_key(emoji)) as emoji_key
+        from reactions
+        where space_id = $1
+          and message_id = any ($2::uuid[])
+    ) x
+    order by x.message_id, x.emoji_key, x.created_at, x.emoji
+) first
+where r.space_id = $1
+  and r.message_id = first.message_id
+  and coalesce(r.emoji_key, nacho_emoji_key(r.emoji)) = first.emoji_key
+  and (r.emoji_key is null or r.emoji <> first.emoji)
+`
+
+type KeyReactionsParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// Gives every reaction of the messages its key and the spelling that arrived first for it on its message.
+// DropRepeatedReactions runs before: afterwards no member has two rows that would become the same.
+func (q *Queries) KeyReactions(ctx context.Context, arg KeyReactionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, keyReactions, arg.SpaceID, arg.MessageIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listMemberRefs = `-- name: ListMemberRefs :many
-select m.id, m.status, m.kind, a.avatar_id, b.picture_id,
+select m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = $1
   and m.id = any ($2::uuid[])
 `
@@ -492,12 +628,11 @@ type ListMemberRefsParams struct {
 }
 
 type ListMemberRefsRow struct {
-	ID        uuid.UUID
-	Status    string
-	Kind      string
-	AvatarID  *uuid.UUID
-	PictureID *uuid.UUID
-	Name      string
+	ID       uuid.UUID
+	Status   string
+	Kind     string
+	AvatarID *uuid.UUID
+	Name     string
 }
 
 // Names for member IDs, for example for the authors of a page of the message history.
@@ -515,12 +650,67 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 			&i.Status,
 			&i.Kind,
 			&i.AvatarID,
-			&i.PictureID,
 			&i.Name,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMentionCountChanges = `-- name: ListMentionCountChanges :many
+select cm.member_id
+from conversation_members cm
+where cm.space_id = $1
+  and cm.conversation_id = $2
+  and cm.member_id <> $3
+  and cm.last_read_seq < $4
+  and ($5::boolean or cm.member_id = any ($6::uuid[]))
+  and not (cm.member_id = any ($7::uuid[]))
+order by cm.member_id
+limit $8
+`
+
+type ListMentionCountChangesParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	Seq            int64
+	Everyone       bool
+	MemberIds      []uuid.UUID
+	ExceptIds      []uuid.UUID
+	MaxRows        int32
+}
+
+// Whose number of unread mentions in the conversation an edit of a message of the history changes: members of the
+// conversation for whom it is unread and who did not write it, among member_ids or, with everyone, all of them;
+// except_ids counted it before the edit as well as after. max_rows is one more than the caller tells one by one.
+func (q *Queries) ListMentionCountChanges(ctx context.Context, arg ListMentionCountChangesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMentionCountChanges,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.Seq,
+		arg.Everyone,
+		arg.MemberIds,
+		arg.ExceptIds,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var member_id uuid.UUID
+		if err := rows.Scan(&member_id); err != nil {
+			return nil, err
+		}
+		items = append(items, member_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -654,49 +844,99 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 	return items, nil
 }
 
+const listMessagesWithUnkeyedReactions = `-- name: ListMessagesWithUnkeyedReactions :many
+select distinct message_id
+from reactions
+where space_id = $1
+  and message_id > $2
+  and emoji_key is null
+order by message_id
+limit $3
+`
+
+type ListMessagesWithUnkeyedReactionsParams struct {
+	SpaceID uuid.UUID
+	After   uuid.UUID
+	MaxRows int32
+}
+
+// The next messages of a Space after @after that carry a reaction without a key, in the order of their ID. No
+// index holds them (migration 00018): the query walks the reactions of the Space, and @after keeps a run from
+// walking the same ones again.
+func (q *Queries) ListMessagesWithUnkeyedReactions(ctx context.Context, arg ListMessagesWithUnkeyedReactionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMessagesWithUnkeyedReactions, arg.SpaceID, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var message_id uuid.UUID
+		if err := rows.Scan(&message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactions = `-- name: ListReactions :many
-select r.emoji, r.created_at, m.id, m.status, m.kind, a.avatar_id, b.picture_id,
+with shown as (
+    select x.member_id, x.created_at, x.emoji_key,
+           first_value(x.emoji) over (partition by x.emoji_key order by x.created_at, x.emoji) as emoji,
+           row_number() over (partition by x.emoji_key, x.member_id order by x.created_at, x.emoji) as nth
+    from (
+        select member_id, created_at, emoji, coalesce(emoji_key, nacho_emoji_key(emoji))::text as emoji_key
+        from reactions
+        where space_id = $1
+          and message_id = $6
+    ) x
+)
+select s.emoji::text as emoji, s.emoji_key, s.created_at, m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
-from reactions r
-join memberships m on m.space_id = r.space_id and m.id = r.member_id
+from shown s
+join memberships m on m.space_id = $1 and m.id = s.member_id
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
-where r.space_id = $1
-  and r.message_id = $2
-  and (r.created_at, r.member_id, r.emoji) > ($3::timestamptz, $4::uuid, $5::text)
-order by r.created_at, r.member_id, r.emoji
-limit $6
+where s.nth = 1
+  and (s.created_at, s.member_id, s.emoji_key) > ($2::timestamptz, $3::uuid, $4::text)
+order by s.created_at, s.member_id, s.emoji_key
+limit $5
 `
 
 type ListReactionsParams struct {
 	SpaceID     uuid.UUID
-	MessageID   uuid.UUID
 	AfterAt     time.Time
 	AfterMember uuid.UUID
-	AfterEmoji  string
+	AfterKey    string
 	MaxRows     int32
+	MessageID   uuid.UUID
 }
 
 type ListReactionsRow struct {
 	Emoji     string
+	EmojiKey  string
 	CreatedAt time.Time
 	ID        uuid.UUID
 	Status    string
 	Kind      string
 	AvatarID  *uuid.UUID
-	PictureID *uuid.UUID
 	Name      string
 }
 
-// Who reacted how, in the order of the reactions.
+// Who reacted how, in the order of the reactions. Like SummarizeReactions, it shows two spellings of an emoji
+// as the one that arrived first and a member who gave both once, with the earlier of the two. The page goes
+// by the key of the emoji: the spelling shown can change between two pages.
 func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([]ListReactionsRow, error) {
 	rows, err := q.db.Query(ctx, listReactions,
 		arg.SpaceID,
-		arg.MessageID,
 		arg.AfterAt,
 		arg.AfterMember,
-		arg.AfterEmoji,
+		arg.AfterKey,
 		arg.MaxRows,
+		arg.MessageID,
 	)
 	if err != nil {
 		return nil, err
@@ -707,12 +947,12 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 		var i ListReactionsRow
 		if err := rows.Scan(
 			&i.Emoji,
+			&i.EmojiKey,
 			&i.CreatedAt,
 			&i.ID,
 			&i.Status,
 			&i.Kind,
 			&i.AvatarID,
-			&i.PictureID,
 			&i.Name,
 		); err != nil {
 			return nil, err
@@ -863,8 +1103,9 @@ type ListThreadFollowersParams struct {
 	RootID  uuid.UUID
 }
 
-// Who follows the thread and still belongs to its conversation: whoever has left it keeps the row but hears
-// nothing more of what happens there.
+// Who follows the thread and still belongs to its conversation. Whoever leaves a channel loses the row
+// (DeleteThreadSubscriptionsOfMemberIn); the join covers the rows from before that was so, until
+// left_channel_cleanup has removed them.
 func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listThreadFollowers, arg.SpaceID, arg.RootID)
 	if err != nil {
@@ -895,17 +1136,19 @@ join conversation_members cm
   on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = ts.member_id
 where ts.space_id = $1
   and ts.member_id = $2
-  and (coalesce(r.last_reply_at, r.created_at), r.id) < ($3::timestamptz, $4::uuid)
+  and ($3::uuid is null or ts.conversation_id = $3)
+  and (coalesce(r.last_reply_at, r.created_at), r.id) < ($4::timestamptz, $5::uuid)
 order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
-limit $5
+limit $6
 `
 
 type ListThreadsOfMemberParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
-	BeforeAt time.Time
-	BeforeID uuid.UUID
-	MaxRows  int32
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	BeforeAt       time.Time
+	BeforeID       uuid.UUID
+	MaxRows        int32
 }
 
 type ListThreadsOfMemberRow struct {
@@ -914,12 +1157,14 @@ type ListThreadsOfMemberRow struct {
 	MovedAt     time.Time
 }
 
-// The threads the member follows, the newest reply first; only from conversations it still belongs to.
-// before_at and before_id are the last entry of the previous page.
+// The threads the member follows, the newest reply first; only from conversations it still belongs to, and
+// with conversation_id only those of that conversation. before_at and before_id are the last entry of the
+// previous page.
 func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemberParams) ([]ListThreadsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listThreadsOfMember,
 		arg.SpaceID,
 		arg.MemberID,
+		arg.ConversationID,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.MaxRows,
@@ -1002,6 +1247,43 @@ func (q *Queries) LockMessage(ctx context.Context, arg LockMessageParams) (Messa
 		&i.SearchIndexed,
 	)
 	return i, err
+}
+
+const lockMessagesForReactionKeys = `-- name: LockMessagesForReactionKeys :many
+select id
+from messages
+where space_id = $1
+  and id = any ($2::uuid[])
+order by id
+for no key update
+`
+
+type LockMessagesForReactionKeysParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// Locks the messages whose reactions the job reaction_keys rewrites, in the order of their ID: whoever reacts
+// to one of them right now is waited for, and waits in turn. A message removed in the meantime drops out; its
+// reactions went with it.
+func (q *Queries) LockMessagesForReactionKeys(ctx context.Context, arg LockMessagesForReactionKeysParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockMessagesForReactionKeys, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markMessageDeleted = `-- name: MarkMessageDeleted :one
@@ -1117,23 +1399,24 @@ const removeReaction = `-- name: RemoveReaction :execrows
 delete from reactions
 where space_id = $1
   and message_id = $2
-  and emoji = $3
-  and member_id = $4
+  and member_id = $3
+  and coalesce(emoji_key, nacho_emoji_key(emoji)) = $4::text
 `
 
 type RemoveReactionParams struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
-	Emoji     string
 	MemberID  uuid.UUID
+	EmojiKey  string
 }
 
+// Takes back the reaction of the member with this key, under whichever spelling it is stored.
 func (q *Queries) RemoveReaction(ctx context.Context, arg RemoveReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, removeReaction,
 		arg.SpaceID,
 		arg.MessageID,
-		arg.Emoji,
 		arg.MemberID,
+		arg.EmojiKey,
 	)
 	if err != nil {
 		return 0, err
@@ -1169,15 +1452,41 @@ func (q *Queries) SetThreadReadSeq(ctx context.Context, arg SetThreadReadSeqPara
 	return result.RowsAffected(), nil
 }
 
+const spacesWithUnkeyedReactions = `-- name: SpacesWithUnkeyedReactions :many
+select nacho_spaces_with_unkeyed_reactions($1)
+`
+
+func (q *Queries) SpacesWithUnkeyedReactions(ctx context.Context, maxRows int32) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, spacesWithUnkeyedReactions, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var nacho_spaces_with_unkeyed_reactions uuid.UUID
+		if err := rows.Scan(&nacho_spaces_with_unkeyed_reactions); err != nil {
+			return nil, err
+		}
+		items = append(items, nacho_spaces_with_unkeyed_reactions)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const summarizeReactions = `-- name: SummarizeReactions :many
-select message_id, emoji, count(*)::bigint as count,
+select message_id,
+       (array_agg(emoji order by created_at, emoji))[1]::text as emoji,
+       count(distinct member_id)::bigint as count,
        bool_or(member_id = $1)::boolean as reacted,
        min(created_at)::timestamptz as first_at
 from reactions
 where space_id = $2
   and message_id = any ($3::uuid[])
-group by message_id, emoji
-order by message_id, min(created_at), emoji
+group by message_id, coalesce(emoji_key, nacho_emoji_key(emoji))
+order by message_id, min(created_at), coalesce(emoji_key, nacho_emoji_key(emoji))
 `
 
 type SummarizeReactionsParams struct {
@@ -1195,7 +1504,9 @@ type SummarizeReactionsRow struct {
 }
 
 // Per message and emoji: how many reacted and whether the member is among them; in the order in which the
-// emoji first appeared on the message.
+// emoji first appeared on the message. Two spellings of an emoji are one entry, under the spelling that
+// arrived first, and a member who gave both counts once: until the job reaction_keys has merged them, rows
+// from before the key existed can still carry either.
 func (q *Queries) SummarizeReactions(ctx context.Context, arg SummarizeReactionsParams) ([]SummarizeReactionsRow, error) {
 	rows, err := q.db.Query(ctx, summarizeReactions, arg.MemberID, arg.SpaceID, arg.MessageIds)
 	if err != nil {
@@ -1235,7 +1546,7 @@ type TouchMessageParams struct {
 	ID      uuid.UUID
 }
 
-// Something about the message has changed that is not in its row (a reaction).
+// Something about the message has changed that is not in its row (a reaction, one of its files).
 func (q *Queries) TouchMessage(ctx context.Context, arg TouchMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, touchMessage, arg.SpaceID, arg.ID)
 	var i Message

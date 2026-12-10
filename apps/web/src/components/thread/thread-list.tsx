@@ -69,7 +69,7 @@ export function ThreadList({ space }: { space: Space }) {
               : root.body === ""
                 ? messages.files.count(root.attachments.length)
                 : summarize(
-                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges).text,
+                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text,
                     THREAD_SUMMARY_LENGTH,
                   );
           return (

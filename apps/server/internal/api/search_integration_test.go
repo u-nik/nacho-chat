@@ -124,6 +124,17 @@ func TestTheSearchFindsByWordsWhatSomebodyMayRead(t *testing.T) {
 			t.Errorf("the search for %q, a part of an id, finds %v", part, got)
 		}
 	}
+	// Nor by the id of a group it mentions.
+	design := a.group(t, ada, acme, "design", nil)
+	a.say(t, ada, acme, general.Id, "Ask "+groupMention(design.Id)+" about the colours")
+	if got := a.found(t, ada, acme, "colours"); len(got) != 1 {
+		t.Fatalf("the message with a group mention is found %d times", len(got))
+	}
+	for _, part := range []string{design.Id.String(), design.Id.String()[:8], design.Id.String()[24:]} {
+		if got := a.found(t, ada, acme, part); len(got) != 0 {
+			t.Errorf("the search for %q, a part of the id of a group, finds %v", part, got)
+		}
+	}
 
 	// What an edit takes out of a text is not found any more, what it puts in is; a deleted message is gone.
 	edited := a.say(t, ada, acme, general.Id, "The draft is attached")

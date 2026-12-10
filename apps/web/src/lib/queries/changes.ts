@@ -1,7 +1,8 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
-// The cache counts alongside what arrived for a key while nothing was stored there yet (an event for a history that is
-// loading for the first time).
+// The cache counts alongside what arrived for a key and could not be written there: nothing was stored yet (an event for
+// a history that is loading for the first time), or what is stored does not show it (a new name for a page being
+// fetched).
 function heardKey(queryKey: QueryKey): QueryKey {
   return ["heard", ...queryKey];
 }
@@ -48,6 +49,101 @@ export function reloadAfterFetch(queryClient: QueryClient, queryKey: QueryKey): 
   void settled.then(() => queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false }));
 }
 
+// A query that nobody shows and nothing is fetching goes, instead of being shown as it was the next time.
+function dropUnlessShown(queryClient: QueryClient, queryKey: QueryKey): void {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query !== undefined && !query.isActive() && query.state.fetchStatus === "idle") {
+    queryClient.removeQueries({ queryKey, exact: true });
+  }
+}
+
+// For a query that must not be shown again as it was once it is out of date (a conversation's followed threads): whoever
+// shows it reloads it, after a fetch in flight, whose answer may be from before; if nobody shows it, now or when the
+// request ends with its view, it goes. `replace` gives up a refetch in flight instead of awaiting it: it may hang.
+export function reloadShownOrDrop(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  { replace = false }: { replace?: boolean } = {},
+): void {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query === undefined) {
+    return;
+  }
+  const reload = (cancelRefetch: boolean) =>
+    queryClient
+      .invalidateQueries({ queryKey, exact: true }, { cancelRefetch })
+      .then(() => dropUnlessShown(queryClient, queryKey));
+  // A first fetch cannot be replaced, and what a loader fetches for a view yet to come is left to it.
+  const replaceable = replace && query.state.data !== undefined && query.isActive();
+  if (query.state.fetchStatus !== "idle" && !replaceable) {
+    const settled = Promise.resolve(query.promise).then(
+      () => undefined,
+      () => undefined,
+    );
+    // Several changes during one fetch share the reload that follows it.
+    void settled.then(() => reload(false));
+  } else if (query.isActive()) {
+    void reload(replaceable);
+  } else {
+    queryClient.removeQueries({ queryKey, exact: true });
+  }
+}
+
+// Writes what a change returned (`response`) into the cache, which stood at `stampBefore` (`cacheStamp`) when the change
+// went out. A read that is under way may answer with the older state and overwrite the response when it lands: the
+// query reloads after it, and the read keeps running. If nothing is under way but the cache has learned something since
+// the change went out, a reload after a reconnect for example, that may be newer than the response: the query reloads.
+export function adoptResponse(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  response: unknown,
+  stampBefore: string,
+): void {
+  const learned = cacheStamp(queryClient, queryKey) !== stampBefore;
+  const reading = queryClient.getQueryState(queryKey)?.fetchStatus === "fetching";
+  queryClient.setQueryData(queryKey, response);
+  if (reading) {
+    reloadAfterFetch(queryClient, queryKey);
+  } else if (learned) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }
+}
+
+// A query that nobody shows any more keeps only what `trim` leaves of its data. If `trim` leaves nothing (null),
+// nothing of it is of use to the next view: it goes and loads fresh then.
+export async function trimUnlessShown<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  trim: (data: T) => T | null,
+): Promise<void> {
+  // A fetch still in flight (a loader reloading the query for whoever comes next) writes all it fetched when it ends:
+  // only then is there something to trim.
+  await fetchSettled(queryClient, queryKey);
+  const query = queryClient.getQueryCache().find<T>({ queryKey, exact: true });
+  // Someone shows it again, or a fetch is waiting for the network.
+  if (query === undefined || query.isActive() || query.state.fetchStatus !== "idle") {
+    return;
+  }
+  const data = query.state.data;
+  if (data === undefined) {
+    return;
+  }
+  const kept = trim(data);
+  if (kept === null) {
+    queryClient.removeQueries({ queryKey, exact: true, type: "inactive" });
+    return;
+  }
+  if (kept === data) {
+    return;
+  }
+  // Writing by hand would remove a "stale" mark; the query still loads the next time it is shown.
+  const stale = query.state.isInvalidated;
+  queryClient.setQueryData<T>(queryKey, kept);
+  if (stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+  }
+}
+
 // What may have changed under these prefixes without an event saying so: what nobody shows is dropped and loads fresh
 // the next time it is shown; what is visible reloads. If a loader is fetching some of it right now, its fetch stays,
 // because discarding would abort it, and afterwards the query counts as stale.
@@ -84,5 +180,15 @@ export async function fetchSettled(queryClient: QueryClient, queryKey: QueryKey)
     );
     awaited = running;
     running = runningFetch(queryClient, queryKey);
+  }
+}
+
+// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
+// showing the query right now, or an event's reload waits for its turn), it stays that way.
+export function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
+  const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
+  write();
+  if (stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
   }
 }

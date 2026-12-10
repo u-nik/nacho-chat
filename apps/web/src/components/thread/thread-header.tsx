@@ -16,7 +16,7 @@ export function ThreadHeader({ context, onClose, children }: ThreadHeaderProps) 
   const texts = useMessages().thread;
   return (
     <header
-      className="flex min-h-16 shrink-0 items-center gap-2 border-b border-border px-6 py-3"
+      className="flex min-h-16 shrink-0 items-center gap-2 border-b border-border px-4 md:px-6 py-3"
       data-testid="thread-header"
     >
       <div className="flex min-w-0 flex-1 flex-col justify-center">

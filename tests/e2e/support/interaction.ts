@@ -61,6 +61,32 @@ export async function pickEmoji(page: Page, query: string, emoji: string): Promi
   await expect(picker).toBeHidden();
 }
 
+/** An emoji the open picker offers, in the skin tone it is shown in. */
+export function emojiOption(page: Page, emoji: string): Locator {
+  return page.getByTestId("emoji-picker").locator(`[data-testid="emoji-option"][data-emoji="${emoji}"]`);
+}
+
+/** Chooses the preferred skin tone in the header of the open emoji picker and waits until it is saved. */
+export async function chooseSkinTone(page: Page, tone: string): Promise<void> {
+  const control = page.getByTestId("emoji-picker").getByTestId("emoji-skin-tone");
+  await control.click();
+  await page.locator(`[data-testid="emoji-skin-tone-option"][data-tone="${tone}"]`).click();
+  await expect(control).toHaveAttribute("data-tone", tone);
+}
+
+/**
+ * Waits until the page has done what it put off at this moment: the effects of the last render and the timers they
+ * set. A layer that closes hands focus on that way; only afterwards does a test see where focus stays.
+ */
+export async function afterDeferredWork(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      }),
+  );
+}
+
 /** Reacts to a message through the emoji picker on it. */
 export async function react(page: Page, message: Locator, query: string, emoji: string): Promise<void> {
   await message.hover();

@@ -47,7 +47,8 @@ const (
 // scopeOrder is the order in which a token's scopes are stored and shown: that of the API description.
 var scopeOrder = []openapi.Scope{
 	openapi.SpacesRead, openapi.MembersRead, openapi.ConversationsRead, openapi.ConversationsWrite,
-	openapi.MessagesRead, openapi.MessagesWrite, openapi.ReactionsWrite, openapi.FilesRead, openapi.FilesWrite,
+	openapi.MessagesRead, openapi.MessagesWrite, openapi.ReactionsWrite, openapi.PinsWrite, openapi.FilesRead,
+	openapi.FilesWrite,
 }
 
 // botRow is what the queries for one bot and for a page of them have in common.
@@ -55,9 +56,10 @@ type botRow struct {
 	ID          uuid.UUID
 	Name        string
 	Description string
-	PictureID   *uuid.UUID
-	Version     int32
-	CreatedAt   time.Time
+	// AvatarID is the bot's picture: its picture as a member of the space, the only one it has.
+	AvatarID  *uuid.UUID
+	Version   int32
+	CreatedAt time.Time
 }
 
 func botView(spaceID uuid.UUID, row botRow) openapi.Bot {
@@ -68,8 +70,8 @@ func botView(spaceID uuid.UUID, row botRow) openapi.Bot {
 		Description: row.Description,
 		CreatedAt:   row.CreatedAt,
 	}
-	if row.PictureID != nil {
-		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.PictureID.String())
+	if row.AvatarID != nil {
+		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
 		view.AvatarUrl = &address
 	}
 	return view
@@ -84,7 +86,7 @@ func loadBot(ctx context.Context, queries *dbgen.Queries, spaceID, botID uuid.UU
 	if err != nil {
 		return botRow{}, fmt.Errorf("load bot: %w", err)
 	}
-	return botRow{ID: row.ID, Name: row.Name, Description: row.Description, PictureID: row.PictureID, Version: row.Version, CreatedAt: row.CreatedAt}, nil
+	return botRow{ID: row.ID, Name: row.Name, Description: row.Description, AvatarID: row.AvatarID, Version: row.Version, CreatedAt: row.CreatedAt}, nil
 }
 
 // mayManageBots refuses whoever may not manage the bots of the space. It comes before anything is looked up,
@@ -98,26 +100,26 @@ func mayManageBots(scope *tenant.Scope) error {
 
 // lockBot takes the lock of the space, checks the right to manage bots as of the lock and locks the bot. A
 // member that is no bot, or a bot that was removed, is not_found.
-func lockBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID) error {
+func lockBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID) (dbgen.LockMemberRow, error) {
 	if err := scope.Lock(ctx); err != nil {
-		return err
+		return dbgen.LockMemberRow{}, err
 	}
 	if err := mayManageBots(scope); err != nil {
-		return err
+		return dbgen.LockMemberRow{}, err
 	}
 	return lockedBot(ctx, scope, botID)
 }
 
 // lockedBot is lockBot for a caller that holds the lock of the space and has checked the right.
-func lockedBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID) error {
+func lockedBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID) (dbgen.LockMemberRow, error) {
 	target, err := lockedMember(ctx, scope, botID)
 	if err != nil {
-		return err
+		return dbgen.LockMemberRow{}, err
 	}
 	if target.Kind != kindBot {
-		return apierror.NotFound()
+		return dbgen.LockMemberRow{}, apierror.NotFound()
 	}
-	return nil
+	return target, nil
 }
 
 type botCursor struct {
@@ -153,7 +155,7 @@ func (s *Service) ListBots(ctx context.Context, actor Actor, spaceID uuid.UUID, 
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, botView(spaceID, botRow{
-				ID: row.ID, Name: row.Name, Description: row.Description, PictureID: row.PictureID,
+				ID: row.ID, Name: row.Name, Description: row.Description, AvatarID: row.AvatarID,
 				Version: row.Version, CreatedAt: row.CreatedAt,
 			}))
 		}
@@ -256,7 +258,7 @@ func (s *Service) UpdateBot(ctx context.Context, actor Actor, spaceID, botID uui
 
 	var view openapi.Bot
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if err := lockBot(ctx, scope, botID); err != nil {
+		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
 		}
 		current, err := loadBot(ctx, scope.Queries, spaceID, botID)
@@ -299,6 +301,10 @@ func (s *Service) UpdateBot(ctx context.Context, actor Actor, spaceID, botID uui
 			return err
 		}
 		membersChanged(scope.Outbox, spaceID)
+		// Whoever shows the bot next to its messages shows its new name (docs/specification.md 5.8).
+		if next.Name != current.Name {
+			memberUpdated(scope.Outbox, spaceID, botID)
+		}
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		view = botView(spaceID, row)
 		return err
@@ -322,11 +328,16 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err := s.channels.MemberLeaving(ctx, change, botID); err != nil {
 			return err
 		}
-		if err := lockedBot(ctx, scope, botID); err != nil {
+		target, err := lockedBot(ctx, scope, botID)
+		if err != nil {
 			return err
 		}
 		current, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		if err != nil {
+			return err
+		}
+		// Its picture belongs to the membership, as a person's own one in the space does (forgetMemberAvatar).
+		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
 			return err
 		}
 		err = scope.Queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
@@ -353,7 +364,15 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err := s.channels.MemberLeft(ctx, change, botID); err != nil {
 			return err
 		}
+		// Somebody may have put the bot into a group, so that mentioning the group reaches it.
+		if err := leaveGroups(ctx, scope, botID); err != nil {
+			return err
+		}
 		membersChanged(scope.Outbox, spaceID)
+		// Its picture went with the membership: whoever shows it shows its initials.
+		if target.AvatarID != nil {
+			memberUpdated(scope.Outbox, spaceID, botID)
+		}
 		return nil
 	})
 }
@@ -364,26 +383,28 @@ func tokenEnded(outbox *tenant.Outbox, tokenID uuid.UUID) {
 }
 
 // noteBotPicture says at the bot which picture counts, nil for none, and lets change store or remove the
-// picture itself.
+// picture itself. A bot lives in one space only: its picture is the one it has as a member there, in the
+// table of the members' pictures, and whoever manages bots sets it instead of the member itself
+// (noteMemberAvatar).
 func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botID uuid.UUID, picture *uuid.UUID, change func(*tenant.Scope) error) (openapi.Bot, error) {
 	var view openapi.Bot
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if err := lockBot(ctx, scope, botID); err != nil {
+		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
 		}
 		current, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		if err != nil {
 			return err
 		}
-		if picture == nil && current.PictureID == nil {
+		if picture == nil && current.AvatarID == nil {
 			view = botView(spaceID, current)
 			return nil
 		}
+		if err := scope.Queries.NoteMemberAvatar(ctx, dbgen.NoteMemberAvatarParams{SpaceID: spaceID, ID: botID, AvatarID: picture}); err != nil {
+			return fmt.Errorf("note picture of bot: %w", err)
+		}
 		if err := change(scope); err != nil {
 			return err
-		}
-		if err := scope.Queries.NoteBotPicture(ctx, dbgen.NoteBotPictureParams{SpaceID: spaceID, MemberID: botID, PictureID: picture}); err != nil {
-			return fmt.Errorf("note picture of bot: %w", err)
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action: audit.BotUpdated, Actor: scope.Member.ID, TargetType: audit.TargetMember, Target: botID,
@@ -392,7 +413,9 @@ func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botI
 		if err != nil {
 			return err
 		}
+		// The list of the bots shows the picture, and so does whatever shows the bot as a member.
 		membersChanged(scope.Outbox, spaceID)
+		memberUpdated(scope.Outbox, spaceID, botID)
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		view = botView(spaceID, row)
 		return err
@@ -407,7 +430,7 @@ func (s *Service) SetBotPicture(ctx context.Context, actor Actor, spaceID, botID
 		return openapi.Bot{}, err
 	}
 	return s.noteBotPicture(ctx, actor, spaceID, botID, &picture.ID, func(scope *tenant.Scope) error {
-		err := scope.Queries.SetBotPicture(ctx, dbgen.SetBotPictureParams{
+		err := scope.Queries.SetMemberAvatar(ctx, dbgen.SetMemberAvatarParams{
 			SpaceID: spaceID, MemberID: botID, ID: picture.ID, MediaType: picture.ContentType, Data: picture.Data,
 		})
 		if err != nil {
@@ -420,7 +443,7 @@ func (s *Service) SetBotPicture(ctx context.Context, actor Actor, spaceID, botID
 // RemoveBotPicture takes the picture of a bot away: its initials show again.
 func (s *Service) RemoveBotPicture(ctx context.Context, actor Actor, spaceID, botID uuid.UUID) (openapi.Bot, error) {
 	return s.noteBotPicture(ctx, actor, spaceID, botID, nil, func(scope *tenant.Scope) error {
-		if err := scope.Queries.DeleteBotPicture(ctx, dbgen.DeleteBotPictureParams{SpaceID: spaceID, MemberID: botID}); err != nil {
+		if err := scope.Queries.DeleteMemberAvatar(ctx, dbgen.DeleteMemberAvatarParams{SpaceID: spaceID, MemberID: botID}); err != nil {
 			return fmt.Errorf("remove picture of bot: %w", err)
 		}
 		return nil
@@ -519,7 +542,7 @@ func (s *Service) CreateBotToken(ctx context.Context, actor Actor, spaceID, botI
 
 	var created openapi.CreatedBotToken
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if err := lockBot(ctx, scope, botID); err != nil {
+		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
 		}
 		count, err := scope.Queries.CountValidBotTokens(ctx, dbgen.CountValidBotTokensParams{SpaceID: spaceID, MemberID: botID})
@@ -554,7 +577,7 @@ func (s *Service) CreateBotToken(ctx context.Context, actor Actor, spaceID, botI
 // RevokeBotToken ends a token at once, and with it the connections opened with it.
 func (s *Service) RevokeBotToken(ctx context.Context, actor Actor, spaceID, botID, tokenID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if err := lockBot(ctx, scope, botID); err != nil {
+		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
 		}
 		revoked, err := scope.Queries.RevokeBotToken(ctx, dbgen.RevokeBotTokenParams{SpaceID: spaceID, MemberID: botID, ID: tokenID})

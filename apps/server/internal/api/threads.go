@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
@@ -96,7 +97,7 @@ func (s *Server) ListThreads(ctx context.Context, request openapi.ListThreadsReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListThreads(ctx, who.Principal(), request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListThreads(ctx, who.Principal(), request.SpaceId, request.Params.ConversationId, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -157,4 +158,67 @@ func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReact
 		return nil, err
 	}
 	return openapi.DeleteReaction204Response{}, nil
+}
+
+func (s *Server) ListPins(ctx context.Context, request openapi.ListPinsRequestObject) (openapi.ListPinsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListPins(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListPins200JSONResponse(list), nil
+}
+
+func (s *Server) PutPin(ctx context.Context, request openapi.PutPinRequestObject) (openapi.PutPinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.PinMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutPin200JSONResponse(message), nil
+}
+
+func (s *Server) DeletePin(ctx context.Context, request openapi.DeletePinRequestObject) (openapi.DeletePinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.UnpinMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+		return nil, err
+	}
+	return openapi.DeletePin204Response{}, nil
+}
+
+func (s *Server) DeleteLinkPreview(ctx context.Context, request openapi.DeleteLinkPreviewRequestObject) (openapi.DeleteLinkPreviewResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.RemoveLinkPreview(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteLinkPreview200JSONResponse(message), nil
+}
+
+func (s *Server) GetLinkPreviewImage(ctx context.Context, request openapi.GetLinkPreviewImageRequestObject) (openapi.GetLinkPreviewImageResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	address, lifetime, err := s.chat.LinkPreviewImage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	// As for the preview of a file: the redirect is the same for a while and only for this browser.
+	return openapi.GetLinkPreviewImage303Response{Headers: openapi.GetLinkPreviewImage303ResponseHeaders{
+		Location:     address,
+		CacheControl: "private, max-age=" + strconv.Itoa(int(lifetime.Seconds())),
+	}}, nil
 }

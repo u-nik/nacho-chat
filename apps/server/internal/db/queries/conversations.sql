@@ -120,7 +120,7 @@ limit @max_rows;
 
 -- name: ListPublicChannels :many
 -- All public channels of a Space by name, including archived ones; with the read state where the member
--- belongs.
+-- belongs. A non-empty `channel_ids` narrows them to those IDs.
 select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
@@ -129,6 +129,7 @@ where c.space_id = @space_id
   and c.kind = 'public'
   and c.deleted_at is null
   and (@search::text = '' or position(@search::text in c.name) > 0)
+  and (coalesce(cardinality(@channel_ids::uuid[]), 0) = 0 or c.id = any(@channel_ids::uuid[]))
   and (c.name collate name_order, c.id) > (@after_name::text, @after_id::uuid)
 order by c.name collate name_order, c.id
 limit @max_rows;
@@ -190,17 +191,16 @@ update conversations
 set member_count = member_count - 1
 where space_id = @space_id
   and id = any (@ids::uuid[])
-returning id, kind, member_count;
+returning id, kind, member_count, deleted_at;
 
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
-select m.id, m.status, m.role, cm.joined_at, m.kind, a.avatar_id, b.picture_id,
+select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
@@ -209,22 +209,20 @@ limit @max_rows;
 
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
-select cm.conversation_id, m.id, m.status, m.kind, a.avatar_id, b.picture_id,
+select cm.conversation_id, m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where cm.space_id = @space_id
   and cm.conversation_id = any (@conversation_ids::uuid[])
 order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
-select m.id, m.status, m.role, m.kind, a.avatar_id, b.picture_id,
+select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
-left join bots b on b.space_id = m.space_id and b.member_id = m.id
 where m.space_id = @space_id
   and m.id = @id;
 
@@ -270,3 +268,77 @@ from conversations
 where space_id = @space_id
   and kind in ('public', 'private')
   and deleted_at is null;
+
+-- name: ListPrivateChannelsOutside :many
+-- The private channels of a Space that the member does not belong to, by name, for its owners (3.5): what
+-- they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
+-- member_count counts everybody in it, active_member_count those of them who are active in the Space,
+-- last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
+-- and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
+-- internal/tenant pins who calls them.
+select c.id, c.name::text as name, c.created_at, c.member_count,
+       (select count(*)
+        from conversation_members cm
+        join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+        where cm.space_id = c.space_id
+          and cm.conversation_id = c.id
+          and m.status = 'active')::integer as active_member_count,
+       newest.created_at as last_message_at
+from conversations c
+left join messages newest
+       on newest.space_id = c.space_id and newest.conversation_id = c.id
+      and newest.thread_root_id is null and newest.seq = c.last_seq
+where c.space_id = @space_id
+  and c.kind = 'private'
+  and c.deleted_at is null
+  and not exists (select 1
+                  from conversation_members own
+                  where own.space_id = c.space_id
+                    and own.conversation_id = c.id
+                    and own.member_id = @member_id)
+  and (c.name collate name_order, c.id) > (@after_name::text, @after_id::uuid)
+order by c.name collate name_order, c.id
+limit @max_rows;
+
+-- name: LockPrivateChannelOutside :one
+-- A private channel the member does not belong to, locked for its deletion by an owner (3.5), with how many
+-- of its members are active in the Space. Nothing else of it is read.
+select c.id,
+       (select count(*)
+        from conversation_members cm
+        join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+        where cm.space_id = c.space_id
+          and cm.conversation_id = c.id
+          and m.status = 'active')::integer as active_member_count
+from conversations c
+where c.space_id = @space_id
+  and c.id = @id
+  and c.kind = 'private'
+  and c.deleted_at is null
+  and not exists (select 1
+                  from conversation_members own
+                  where own.space_id = c.space_id
+                    and own.conversation_id = c.id
+                    and own.member_id = @member_id)
+for update of c;
+
+-- name: CountPrivateChannelsLeftBehind :one
+-- Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
+-- and in how many nobody else is active in the Space, which their deactivation leaves without an active
+-- member (3.5). Numbers only, for whoever is about to remove or deactivate them, and for the member before
+-- leaving.
+select (count(*) filter (where c.member_count = 1))::integer as only_member,
+       (count(*) filter (where not exists (
+           select 1
+           from conversation_members other
+           join memberships m on m.space_id = other.space_id and m.id = other.member_id
+           where other.space_id = c.space_id
+             and other.conversation_id = c.id
+             and other.member_id <> @member_id
+             and m.status = 'active')))::integer as only_active_member
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+where cm.space_id = @space_id
+  and cm.member_id = @member_id
+  and c.kind = 'private'
+  and c.deleted_at is null;

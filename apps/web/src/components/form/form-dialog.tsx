@@ -14,6 +14,9 @@ interface FormDialogProps {
   testId: string;
   // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
   fallbackFocus?: () => HTMLElement | null;
+  // Decides where focus goes on closing instead of the element that opened the dialog (`preventDefault`), for example
+  // when that element is disabled after saving.
+  onCloseAutoFocus?: (event: Event) => void;
   // Mounted only on opening: every new dialog starts with an empty state.
   children: ReactNode;
 }
@@ -34,6 +37,7 @@ export function FormDialog({
   description,
   testId,
   fallbackFocus,
+  onCloseAutoFocus,
   children,
 }: FormDialogProps) {
   const messages = useMessages();
@@ -73,7 +77,26 @@ export function FormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void requestClose())}>
-      <DialogContent closeLabel={messages.common.close} fallbackFocus={fallbackFocus} data-testid={testId}>
+      <DialogContent
+        closeLabel={messages.common.close}
+        fallbackFocus={fallbackFocus}
+        // `data-autofocus` instead of React's autoFocus, which loses against the menu that opened the dialog.
+        onOpenAutoFocus={(event) => {
+          const preferred =
+            event.currentTarget instanceof HTMLElement
+              ? event.currentTarget.querySelector<HTMLElement>("[data-autofocus]")
+              : null;
+          preferred?.focus();
+          if (preferred !== null && document.activeElement === preferred) {
+            event.preventDefault();
+            if (preferred instanceof HTMLInputElement) {
+              preferred.select();
+            }
+          }
+        }}
+        onCloseAutoFocus={(event) => onCloseAutoFocus?.(event)}
+        data-testid={testId}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

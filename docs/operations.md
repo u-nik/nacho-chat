@@ -292,6 +292,51 @@ kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-a
 
 The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
 
+The name under which browsers install the app (specification 3.16, 7.1) is the product name, Nacho, unless the
+installation sets its own; it also ends the window title:
+
+```yaml
+appName: Example Chat   # one line, at most 40 characters
+```
+
+An app that is already installed takes a new name when the browser next reads the manifest, which on some systems
+happens only after a while or never: there, whoever installed it installs it anew.
+
+## Link previews
+
+For the first three links of a message, `worker` fetches the page and shows its title, description, site name and
+picture under the message (specification 3.20). These are the only calls of the installation to addresses that members
+write, and they go through one guard (`internal/outbound`): only `http` and `https` on ports 80 and 443, no credentials
+in the address, and never to an address inside the cluster or a private network, which the guard checks at the moment
+it connects. At most three redirects, five seconds, 1 MiB of a page and 5 MiB of a picture per call; at most 60 pages per
+Space and minute. `worker` already reaches the internet: its NetworkPolicy does not restrict outgoing traffic (7.1).
+
+```yaml
+linkPreviews:
+  enabled: true                 # false: no previews in the whole installation
+outbound:
+  allowHosts: []                # if not empty, the only hosts called (and the names below them)
+  denyHosts: [intern.example.com]
+  internalHosts: []             # hosts that may lie in a private network, exactly these names
+  blockedRanges: [34.118.224.0/20]   # the cluster's pod and service ranges where they are public addresses
+  proxy: ""                     # http://proxy.internal:3128 for every call
+```
+
+- A cluster without a way to the internet switches previews off (`linkPreviews.enabled: false`) or names a proxy. With
+  a proxy, the proxy resolves names and connects: the guard still checks scheme, port, host lists and addresses written
+  as numbers, but the proxy itself must refuse addresses inside the network.
+- The installation's own hosts (application, files, Keycloak) are never called; nothing needs to be listed for them.
+- Private, loopback, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to the internet are
+  refused for IPv4 and IPv6. Clusters whose pods or services have public addresses name these ranges in `blockedRanges`.
+- `internalHosts` opens the private network for exactly the names listed, for example an intranet whose pages members
+  share. Locally it names the page server of the browser tests (`dev/manifests/pages.yaml`).
+- A Space switches previews off in its settings; then nothing is fetched for its new links.
+- `nacho_outbound_requests_total` counts the calls per purpose and result (`ok`, `refused`, `status`, `too_large`,
+  `timeout`, `error`). The log names host, status and result of every call, never path or query.
+- The pictures lie in the object storage under the prefix of their Space and do not count toward its quota. When a
+  preview goes (with its message, its link or because its author removed it), its picture stays for 30 days like a
+  deleted file (7.4).
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:

@@ -28,7 +28,7 @@ func (s *Server) ListNotifications(ctx context.Context, request openapi.ListNoti
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListNotifications(ctx, who.AccountID, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListNotifications(ctx, who.AccountID, request.Params.Cursor, request.Params.Limit, request.Params.Kind)
 	if err != nil {
 		return nil, err
 	}

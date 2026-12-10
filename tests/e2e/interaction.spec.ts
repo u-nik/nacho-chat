@@ -1,8 +1,14 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page, Request, Route } from "@playwright/test";
 import {
   apiError,
+  controlEvents,
+  confirmAlert,
   createSpace,
+  errorToast,
   expectInSpace,
+  expectLayersClosed,
+  expectShell,
+  holdReads,
   holdResponses,
   memberRow,
   openView,
@@ -11,19 +17,25 @@ import {
 } from "./support/app.ts";
 import {
   bodyAt,
+  changeChannel,
   conversationLink,
   createChannel,
   expectConversation,
+  fillWith,
   history,
   joinChannel,
   mainChannel,
+  memberOption,
   messageAt,
+  numbered,
   openConversation,
   openDirect,
   openMessageMenu,
   ownMemberId,
   postMessages,
+  postReplies,
   railUnread,
+  readThread,
   removeFromChannel,
   sendMessage,
   spaceWithTwo,
@@ -31,6 +43,9 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
+  afterDeferredWork,
+  chooseSkinTone,
+  emojiOption,
   inHistory,
   openThread,
   pickEmoji,
@@ -43,8 +58,10 @@ import {
   suggestion,
   switcherItem,
   thread,
+  threadInput,
 } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
+import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 import { unique } from "./support/unique.ts";
 
 // The request that runs a slash command.
@@ -53,6 +70,19 @@ const COMMAND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/commands$
 const COMMAND_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/commands$/;
 // The members of a Space: their list and the search in it.
 const MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+// The threads a member follows, of a Space or of one of its conversations.
+const THREAD_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/threads$/;
+// The replies of a thread.
+const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/replies$/;
+// What the web client keeps of a thread's replies at most: 20 pages of 50 (apps/web/src/constants/chat.ts).
+const REPLIES_PAGE = 50;
+const REPLIES_KEPT = 20 * REPLIES_PAGE;
+// The conversations of a member in a Space.
+const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
+// The counters of the account, which the page asks for again after `threads.changed`.
+const UNREAD_PATH = "/api/v1/account/unread";
+// The public channels of a Space: browsing, searching and looking up references.
+const CHANNELS_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 
 /** The entry is selected in the suggestion list, and the input names it as the active one to assistive technology. */
 async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
@@ -60,6 +90,53 @@ async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<v
   const id = await entry.getAttribute("id");
   expect(id).toBeTruthy();
   await expect(input).toHaveAttribute("aria-activedescendant", id ?? "");
+}
+
+/** The replies of the open thread that are in the document, and where the topmost one in view stands. */
+interface RepliesView {
+  count: number;
+  first: number;
+  last: number;
+  /** The first reply that is not above the view, with its distance from the top of the view. */
+  top: { seq: number; y: number };
+}
+
+async function repliesView(page: Page): Promise<RepliesView> {
+  return thread(page)
+    .getByTestId("thread-scroller")
+    .evaluate((scroller) => {
+      const edge = scroller.getBoundingClientRect().top;
+      const replies = [...scroller.querySelectorAll('[data-testid="thread-replies"] [data-testid="message"]')];
+      const seqOf = (reply: Element | undefined) => Number(reply?.getAttribute("data-seq"));
+      const top = replies.find((reply) => reply.getBoundingClientRect().bottom > edge);
+      return {
+        count: replies.length,
+        first: seqOf(replies[0]),
+        last: seqOf(replies.at(-1)),
+        top: { seq: seqOf(top), y: (top?.getBoundingClientRect().top ?? Number.NaN) - edge },
+      };
+    });
+}
+
+/** Where this reply of the open thread stands, as its distance from the top of the view. */
+async function replyY(page: Page, seq: number): Promise<number> {
+  const edge = (await thread(page).getByTestId("thread-scroller").boundingBox())?.y ?? Number.NaN;
+  return ((await replyAt(page, seq).boundingBox())?.y ?? Number.NaN) - edge;
+}
+
+/**
+ * Loads a page of older replies through the button above them and checks that the reply that was at the top of the
+ * view is still where it was. Returns the replies afterwards.
+ */
+async function loadOlderReplies(page: Page): Promise<RepliesView> {
+  const button = thread(page).getByTestId("thread-load-older");
+  await button.scrollIntoViewIfNeeded();
+  const before = await repliesView(page);
+  await button.click();
+  const first = Math.max(1, before.first - REPLIES_PAGE);
+  await expect(thread(page).getByTestId("thread-scroller")).toHaveAttribute("data-first-seq", String(first));
+  await expect.poll(async () => Math.abs((await replyY(page, before.top.seq)) - before.top.y)).toBeLessThanOrEqual(2);
+  return repliesView(page);
 }
 
 async function widthOf(locator: Locator): Promise<number> {
@@ -80,10 +157,7 @@ async function drag(page: Page, handle: Locator, by: number): Promise<void> {
   await page.mouse.up();
 }
 
-test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({
-  page,
-  newSession,
-}) => {
+test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({ page, newSession }) => {
   const { ben, bensPage } = await spaceWithTwo(page, newSession);
   const annas = await sendMessage(page, "Wer ist dabei?");
   const bens = messageAt(bensPage, 1);
@@ -129,6 +203,83 @@ test("a reaction appears for both at once, can be taken back, and shows who reac
   await reaction(annas, "🚀").click();
   await expect(annas.getByTestId("reactions")).toHaveCount(0);
   await expect(bens.getByTestId("reactions")).toHaveCount(0);
+});
+
+test("a pinned message is marked for both at once and listed in the column next to the history", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const first = await sendMessage(page, "Erster Punkt");
+  await sendMessage(page, "Zweiter Punkt");
+  await expect(bodyAt(bensPage, 2)).toHaveText("Zweiter Punkt");
+  const annasId = await ownMemberId(page, space);
+  const bensId = await ownMemberId(bensPage, space);
+  const annasButton = page.getByTestId("conversation-pins");
+  const bensButton = bensPage.getByTestId("conversation-pins");
+  await expect(bensButton).toHaveAttribute("data-count", "0");
+
+  // Anna pins her first message: nothing is posted, and Ben sees the mark and the number without reloading.
+  await openMessageMenu(page, first);
+  await page.getByTestId("message-pin").click();
+  await expect(first.getByTestId("message-pinned")).toHaveAttribute("data-pinned-by", annasId);
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-pinned", "true");
+  await expect(messageAt(bensPage, 1).getByTestId("message-pinned")).toHaveAttribute("data-pinned-by", annasId);
+  await expect(bensButton).toHaveAttribute("data-count", "1");
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-pinned", "false");
+  await expect(bensPage.getByTestId("message")).toHaveCount(2);
+
+  // Ben opens the list from the header and pins the second message as well: the newest pin comes first.
+  await bensButton.click();
+  await expect(bensButton).toHaveAttribute("aria-pressed", "true");
+  const bensColumn = bensPage.getByTestId("pins");
+  const bensPins = bensColumn.getByTestId("pin-link");
+  await expect(bensPins).toHaveCount(1);
+  await openMessageMenu(bensPage, messageAt(bensPage, 2));
+  await bensPage.getByTestId("message-pin").click();
+  await expect(bensPins).toHaveCount(2);
+  await expect(bensPins.first()).toContainText("Zweiter Punkt");
+  await expect(bensPins.first().getByTestId("pin-by")).toHaveAttribute("data-pinned-by", bensId);
+  await expect(annasButton).toHaveAttribute("data-count", "2");
+
+  // An entry leads to the message's permalink; the column stays open next to the history.
+  const firstId = await first.getAttribute("data-message-id");
+  await bensColumn.locator(`[data-testid="pin-link"][data-message-id="${firstId}"]`).click();
+  await expect(bensPage).toHaveURL(new RegExp(`/m/${firstId}\\?pins=true$`));
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-anchor", "true");
+  await expect(bensPins).toHaveCount(2);
+
+  // The keyboard shortcut opens the list, which then has focus, and closes it again; from inside the column, focus
+  // continues at the button.
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  const annasColumn = page.getByTestId("pins");
+  await expect(annasColumn).toBeFocused();
+  await expect(annasColumn.getByTestId("pin-link")).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await expect(annasColumn).toHaveCount(0);
+  await expect(annasButton).toBeFocused();
+
+  // Anna unpins the first message: the mark goes for both, and Ben's list keeps the second one.
+  await openMessageMenu(page, first);
+  await page.getByTestId("message-unpin").click();
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-pinned", "false");
+  await expect(messageAt(bensPage, 1).getByTestId("message-pinned")).toHaveCount(0);
+  await expect(bensPins).toHaveCount(1);
+  await expect(bensButton).toHaveAttribute("data-count", "1");
+
+  // Deleting a pinned message takes its pin with it.
+  await openMessageMenu(page, messageAt(page, 2));
+  await page.getByTestId("message-delete").click();
+  await confirmAlert(page);
+  await expect(messageAt(bensPage, 2)).toHaveAttribute("data-deleted", "true");
+  await expect(bensButton).toHaveAttribute("data-count", "0");
+  await expect(bensColumn.getByTestId("pins-empty")).toBeVisible();
+
+  // Closing from inside the column leads to the button in the header.
+  await bensColumn.getByTestId("pins-close").click();
+  await expect(bensColumn).toHaveCount(0);
+  await expect(bensButton).toBeFocused();
+  await expect(bensButton).toHaveAttribute("aria-pressed", "false");
 });
 
 test("replies appear in the thread, count for those who follow it, and drop when read", async ({
@@ -203,10 +354,415 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expect(rail).toHaveAttribute("data-threads", "0");
 });
 
-test("for whoever is removed from a channel, its thread stops counting at once", async ({
+test("new replies in a followed thread are marked on its message in the channel until the thread is read", async ({
   page,
   newSession,
 }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  const annas = messageAt(page, 1).getByTestId("thread-summary");
+
+  // Ben replies in the thread. Anna wrote the root message and follows the thread from the first reply on: without
+  // opening anything she sees on the message that there is something new for her, and how much.
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Um zehn");
+  await expect(annas).toHaveAttribute("data-replies", "1");
+  await expect(annas).toHaveAttribute("data-unread", "1");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("1 neu");
+  await replyInThread(bensPage, "Oder um elf");
+  await expect(annas).toHaveAttribute("data-unread", "2");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
+  // The channel itself still counts nothing.
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+
+  // The marks come from the server, not only from the events. After a reload Anna's is there again, and for Ben, who
+  // wrote the replies, nothing is new: asked once the threads he follows have loaded.
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(annas).toHaveAttribute("data-unread", "2");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveText("2 neu");
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  await expect(history(bensPage)).toHaveAttribute("data-thread-marks", "ready");
+  const bens = inHistory(bensPage, 1).getByTestId("thread-summary");
+  await expect(bens).toHaveAttribute("data-replies", "2");
+  await expect(bens).toHaveAttribute("data-unread", "0");
+  await expect(bens.getByTestId("thread-summary-unread")).toHaveCount(0);
+  await expect(thread(bensPage).getByTestId("thread-scroller")).toHaveAttribute("data-at-end", "true");
+
+  // Anna opens the thread and reads it to its end: the mark clears, here and for Ben nothing changes.
+  await annas.click();
+  await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Oder um elf");
+  await expect(inHistory(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-unread", "0");
+  await expect(inHistory(page, 1).getByTestId("thread-summary-unread")).toHaveCount(0);
+  await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+
+  // She closes the thread: it is read, not merely unmarked while it was open. The next reply marks the message again.
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(annas).toHaveAttribute("data-unread", "0");
+  await replyInThread(bensPage, "Elf passt");
+  await expect(annas).toHaveAttribute("data-replies", "3");
+  await expect(annas).toHaveAttribute("data-unread", "1");
+
+  // Whoever stops following sees the number of replies as before, and nothing marked: asked fresh from the server.
+  await annas.click();
+  await expect(replyAt(page, 3).getByTestId("message-body")).toHaveText("Elf passt");
+  await thread(page).getByTestId("thread-follow").click();
+  await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await replyInThread(bensPage, "Bis dann");
+  await expect(annas).toHaveAttribute("data-replies", "4");
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(annas).toHaveAttribute("data-replies", "4");
+  await expect(annas).toHaveAttribute("data-unread", "0");
+  await expect(annas.getByTestId("thread-summary-unread")).toHaveCount(0);
+});
+
+test("if the followed threads cannot be loaded, the history says so instead of marking nothing", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Um zehn");
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // From now on the list of the threads Anna follows here fails.
+  guard.allowStatus(500, THREAD_LIST_PATH);
+  let failing = true;
+  await page.route(
+    (url) => THREAD_LIST_PATH.test(url.pathname) && url.searchParams.has("conversationId"),
+    async (route) => {
+      if (failing) {
+        await route.fulfill(apiError(500, "internal"));
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await page.reload();
+  await expectConversation(page, main.name);
+  // The history is there with its messages; that their marks are missing is said below it.
+  await expect(page.getByTestId("thread-marks-error")).toBeVisible({ timeout: 20_000 });
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "failed");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+
+  // "Try again", by keyboard, loads them: the mark is there, the notice is gone, and the history has the focus its
+  // button had instead of letting it fall to the start of the document.
+  failing = false;
+  await page.getByTestId("thread-marks-retry").focus();
+  await page.keyboard.press("Enter");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
+
+  // The list fails once more, on the question Ben's next reply makes the page ask. This time Anna has the focus on
+  // "Try again" and does not use it: loading works again, another reply makes the page ask by itself, and the notice
+  // goes with the button she was on. The history takes that focus too.
+  failing = true;
+  await replyInThread(bensPage, "Oder um elf");
+  await expect(page.getByTestId("thread-marks-error")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("thread-marks-retry").focus();
+  failing = false;
+  await replyInThread(bensPage, "Oder um zwölf");
+  await expect(summary).toHaveAttribute("data-unread", "3");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
+});
+
+test("a reply that arrives while the followed threads load for the first time is still marked", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // Anna looks elsewhere in the Space and reads the thread on another device. The page hears of it, asks for the
+  // counters again, as it does on `threads.changed`, and drops the threads of the conversation, which nobody shows.
+  const asksForCounters = () => page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  await openView(page, "members");
+  const dropped = asksForCounters();
+  await readThread(page, main, root, 1);
+  await dropped;
+
+  // Back in the conversation its threads load for the first time. The server has answered that nothing is new; the
+  // answer is still on its way.
+  const first = await holdResponses(page, THREAD_LIST_PATH);
+  await openConversation(page, main.name);
+  await expect.poll(() => first.waiting()).toBe(1);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+
+  // Meanwhile Ben replies, and the page hears of it.
+  const heard = asksForCounters();
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await heard;
+  await first.release();
+  // The answer that was on its way does not count as the last word: the page asks again and marks the reply.
+  await expect(summary).toHaveAttribute("data-replies", "2");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+});
+
+test("the marks of a history that closes before its followed threads have loaded again are not kept", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // Ben replies again, and the page asks for the followed threads once more. Before the answer, Anna looks elsewhere
+  // in the Space: the question ends with the history.
+  const followed = (url: URL) => url.searchParams.has("conversationId");
+  const release = await holdReads(page, THREAD_LIST_PATH, followed);
+  const asked = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return request.method() === "GET" && THREAD_LIST_PATH.test(url.pathname) && followed(url);
+  });
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await asked;
+  await openView(page, "members");
+
+  // Back in the conversation, while the threads are on their way: the mark from before the reply is not shown from
+  // memory.
+  await openConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+  await expect(summary).toHaveAttribute("data-replies", "2");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await release();
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-unread", "2");
+});
+
+test("a conversation that opens right after its thread was read elsewhere marks nothing from memory", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // The page answers what all browsers hear at once after a random delay of its own. Here the delay is always the same,
+  // and from when the test says so, what waits for it waits until the test lets it run: whatever the page does at once
+  // has happened by then, and what it does after the delay has not.
+  await page.addInitScript(() => {
+    Math.random = () => 0.4375;
+    const spreadDelay = 0.4375 * 1000;
+    const later = window.setTimeout.bind(window);
+    const held: (() => void)[] = [];
+    const control = window as unknown as { holdSpread: boolean; heldSpread: () => number; releaseSpread: () => void };
+    control.holdSpread = false;
+    control.heldSpread = () => held.length;
+    control.releaseSpread = () => {
+      control.holdSpread = false;
+      for (const run of held.splice(0)) {
+        run();
+      }
+    };
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...rest: unknown[]) => {
+      if (control.holdSpread && timeout === spreadDelay && typeof handler === "function") {
+        held.push(() => handler(...rest));
+        return 0;
+      }
+      return later(handler, timeout, ...rest);
+    }) as typeof window.setTimeout;
+  });
+  await page.reload();
+  await expectConversation(page, main.name);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // Anna looks elsewhere in the Space; what the history marked stays behind, shown by nobody. She reads the thread on
+  // another device, and this page hears of it: what it does after the delay waits, so it has handled the event.
+  await openView(page, "members");
+  const release = await holdReads(page, THREAD_LIST_PATH, (url) => url.searchParams.has("conversationId"));
+  await page.evaluate(() => {
+    (window as unknown as { holdSpread: boolean }).holdSpread = true;
+  });
+  await readThread(page, main, root, 1);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { heldSpread: () => number }).heldSpread()))
+    .toBeGreaterThan(0);
+
+  // Back in the conversation while what the page does after its delay is still held: the marks went when the page
+  // heard, not when its delay was over.
+  await openConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await page.evaluate(() => (window as unknown as { releaseSpread: () => void }).releaseSpread());
+  await release();
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+});
+
+test("an answer that the person no longer belongs to the conversation shows no failure for its marks", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // From now on the threads of this conversation are answered as the server answers whoever no longer belongs to it,
+  // as after leaving a channel on another device before this page has heard of it. The main channel itself cannot be
+  // left; the answer stands in for one that can.
+  guard.allowStatus(403, THREAD_LIST_PATH);
+  await page.route(
+    (url) => THREAD_LIST_PATH.test(url.pathname) && url.searchParams.has("conversationId"),
+    (route) => route.fulfill(apiError(403, "forbidden")),
+  );
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await expect(summary).toHaveAttribute("data-replies", "2");
+
+  // The page asks again and hears that the person follows nothing here: no mark, and no failure to report.
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
+});
+
+test("followed threads asked for before an interruption are asked for again after it", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const side = await createChannel(page, space, `runde-${unique()}`);
+  await joinChannel(bensPage, space, side);
+  const [root] = await postMessages(page, side, ["Wer bringt Kuchen mit?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await postReplies(bensPage, side, root, ["Ich"]);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  // What the first hello reloads has been answered by now: none of it is held back below, and the interruption is
+  // the only one to ask again.
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // Anna opens the channel for the first time in this page. The server has answered that a reply is new to her; the
+  // answer is still on its way when the connection breaks.
+  const first = await holdResponses(page, THREAD_LIST_PATH);
+  await openConversation(page, side.name);
+  await expect.poll(() => first.waiting()).toBe(1);
+  await line.cut();
+  await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  // Meanwhile she reads the thread on another device: this page hears nothing of it.
+  await readThread(page, side, root, 1);
+  line.restore();
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open", { timeout: 30_000 });
+  await first.release();
+
+  // The answer from before the interruption is not the last word: the page asks again, and nothing is marked.
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary.getByTestId("thread-summary-unread")).toHaveCount(0);
+});
+
+test("leaving a channel and coming back on another device clears the marks of a history that stays in view", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const annasId = await ownMemberId(page, space);
+  const side = await createChannel(page, space, `runde-${unique()}`);
+  await joinChannel(bensPage, space, side);
+  await openConversation(page, side.name);
+  const [root] = await postMessages(page, side, ["Wer bringt Kuchen mit?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await postReplies(bensPage, side, root, ["Ich"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // On another device Anna leaves the channel and joins it again, before this page has asked for the new list of her
+  // conversations: for this page she never left, and its history stays in view.
+  const releaseList = await holdReads(page, CONVERSATION_LIST_PATH);
+  await removeFromChannel(page, side, annasId);
+  await joinChannel(page, space, side);
+  await releaseList();
+
+  // Whoever leaves follows nothing there any more: the mark goes, the number of replies stays.
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary.getByTestId("thread-summary-unread")).toHaveCount(0);
+});
+
+test("after an interruption a conversation does not open with the marks from before", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+
+  // Anna looks elsewhere in the Space; what the history marked stays behind, shown by nobody. Then the connection
+  // breaks, and she reads the thread on another device: this page does not hear of it.
+  await openView(page, "members");
+  await line.cut();
+  await expect(page.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  await readThread(page, main, root, 1);
+  line.restore();
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open", { timeout: 30_000 });
+
+  // Back in the conversation, while the threads she follows are still on their way: nothing is marked from memory.
+  const release = await holdReads(page, THREAD_LIST_PATH, (url) => url.searchParams.has("conversationId"));
+  await openConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
+  await expect(summary).toHaveAttribute("data-replies", "1");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await release();
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(summary).toHaveAttribute("data-unread", "0");
+});
+
+test("for whoever is removed from a channel, its thread stops counting at once", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -273,7 +829,7 @@ test("a reopened thread shows the new-messages divider before what was added sin
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
 });
 
-test("in a narrow window the thread is shown instead of the conversation", async ({ page }) => {
+test("in a narrow window the thread lies over the conversation, which stays in place", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -283,35 +839,37 @@ test("in a narrow window the thread is shown instead of the conversation", async
   await replyInThread(page, "Antwort");
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
+  await history(page).evaluate((element) => element.setAttribute("data-probe", "stayed"));
 
-  // Below the width for columns only the thread remains; it names itself in the window title.
+  // Below the width for columns the thread lies over the conversation; it names itself in the window title. The
+  // conversation stays in place beneath it, out of reach.
   await page.setViewportSize({ width: 600, height: 900 });
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expect(thread(page).getByTestId("thread-context")).toHaveText(main.name);
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("inert", "");
   await expect(page).toHaveTitle(`Thread in ${main.name} · ${space.name} · Nacho`);
 
   // Closing leads back to the conversation, the summary back into the thread.
   await thread(page).getByTestId("thread-close").click();
-  await expectConversation(page, main.name);
   await expect(thread(page)).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
+  await expect(page.getByTestId("conversation-name")).toHaveText(main.name);
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
-  await messageAt(page, 1).getByTestId("thread-summary").click();
+  await inHistory(page, 1).getByTestId("thread-summary").click();
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
 
-  // When the window is wide again, both are side by side.
+  // When the window is wide again, both are side by side, and the conversation is still the same.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectConversation(page, main.name);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
+  await expect(history(page)).toHaveAttribute("data-probe", "stayed");
 });
 
-test("the permalink of a reply opens its thread and highlights it", async ({
-  page,
-  newSession,
-  context,
-  baseURL,
-}) => {
+test("the permalink of a reply opens its thread and highlights it", async ({ page, newSession, context, baseURL }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await sendMessage(page, "Frage");
   await openThread(page, messageAt(page, 1));
@@ -347,6 +905,474 @@ test("the permalink of a reply opens its thread and highlights it", async ({
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(thread(bensPage)).toHaveAttribute("data-root-id", rootId ?? "");
   await expect(bensPage).toHaveURL(new RegExp(`/m/${rootId}\\?thread=${rootId}$`));
+});
+
+test("the permalink of an old reply opens a long thread at that reply, and the thread loads on from there", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(150, "Antwort"));
+  const linked = replies[59];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  expect(linked.seq).toBe(60);
+
+  // Ben follows the link to a reply far before the end of the thread: the thread opens at it, and it is highlighted.
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  await expect(thread(bensPage)).toHaveAttribute("data-root-id", root.id);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 60).getByTestId("message-body")).toHaveText("Antwort 60");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+  // What is loaded is the page around the reply, not the end of the thread.
+  await expect(scroller).toHaveAttribute("data-first-seq", "36");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await expect(replyAt(bensPage, 150)).toHaveCount(0);
+
+  // Older replies load on request, above what Ben has in front of him when he asks for them: the first reply that
+  // was loaded stays in view.
+  await thread(bensPage).getByTestId("thread-load-older").click();
+  await expect(scroller).toHaveAttribute("data-first-seq", "1");
+  await expect(thread(bensPage).getByTestId("thread-load-older")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+  await expect(replyAt(bensPage, 36)).toBeInViewport();
+  await expect(replyAt(bensPage, 1)).not.toBeInViewport();
+
+  // At the end of what is loaded the next replies load, below what Ben reads: the view does not jump to them.
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(scroller).toHaveAttribute("data-last-seq", "135");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await expect(replyAt(bensPage, 85)).toBeInViewport();
+  await expect(replyAt(bensPage, 135)).not.toBeInViewport();
+
+  // "Jump to latest" leads to the end of the thread, from wherever. Anna replies while the page with the newest
+  // replies is on its way to Ben: it is a reply short when it arrives, and the view still ends up at the end, with
+  // that reply.
+  await scroller.evaluate((element) => element.scrollTo(0, 0));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  const newest = await holdResponses(bensPage, REPLY_LIST_PATH);
+  await thread(bensPage).getByTestId("thread-jump-latest").focus();
+  await bensPage.keyboard.press("Enter");
+  await expect.poll(() => newest.waiting()).toBe(1);
+  await postReplies(page, main, root, ["Mittendrin"]);
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "151");
+  await newest.release();
+  await expect(scroller).toHaveAttribute("data-last-seq", "151");
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(bensPage, 151).getByTestId("message-body")).toHaveText("Mittendrin");
+  await expect(replyAt(bensPage, 151)).toBeInViewport();
+  await expect(replyAt(bensPage, 60)).toHaveCount(0);
+  // The button is gone, and the thread has the focus it had instead of letting it fall to the start of the document.
+  await expect(thread(bensPage).getByTestId("thread-jump-latest")).toHaveCount(0);
+  await expect(scroller).toBeFocused();
+  // From the end the thread follows what is added, as always.
+  await postReplies(page, main, root, ["Noch eine"]);
+  await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
+
+  // Ben closes the thread and opens it again from its message: without a link it opens at its end. The thread came
+  // with the address, so closing it gives way in its entry (3.16); opened from the message, it gets an entry of its own.
+  await thread(bensPage).getByTestId("thread-close").click();
+  await expect(thread(bensPage)).toHaveCount(0);
+  await expect(bensPage).not.toHaveURL(/[?&]reply=/);
+  await inHistory(bensPage, 1).getByTestId("thread-summary").click();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
+
+  // Back closes it again, and forward opens it once more: what was loaded around the linked reply went with its view,
+  // and the thread opens at its end, on the newest page instead of paging there from the linked reply.
+  await bensPage.goBack();
+  await expect(thread(bensPage)).toHaveCount(0);
+  await bensPage.goForward();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-first-seq", "103");
+  await expect(scroller).toHaveAttribute("data-last-seq", "152");
+  await expect(replyAt(bensPage, 152)).toBeInViewport();
+});
+
+test("the permalink of a reply near the end of its thread still shows it if the thread grows before the answer", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(40, "Antwort"));
+  const linked = replies[34];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+
+  // Ben follows the link to reply 35 of 40. While his question for the replies is on its way, the thread grows by
+  // more than a page.
+  const release = await holdReads(bensPage, REPLY_LIST_PATH);
+  const repliesAsked = (before: string | null) =>
+    bensPage.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return (
+        request.method() === "GET" && REPLY_LIST_PATH.test(url.pathname) && url.searchParams.get("before") === before
+      );
+    });
+  // Near the end the question is for the newest page, without a bound: a bound would stay with the slice and cut off
+  // newer replies when it loads again.
+  const asked = repliesAsked(null);
+  await bensPage.goto(linked.permalink);
+  await asked;
+  await postReplies(page, main, root, numbered(60, "Später"));
+  // The newest page no longer holds the linked reply: the page asks once more, by the reply's own bound.
+  const askedAgain = repliesAsked("61");
+  await release();
+  await askedAgain;
+
+  // The page in view is the one around the linked reply.
+  await expectConversation(bensPage, main.name);
+  await expect(replyAt(bensPage, 35)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(bensPage, 35).getByTestId("message-body")).toHaveText("Antwort 35");
+  await expect(replyAt(bensPage, 35)).toBeInViewport();
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(scroller).toHaveAttribute("data-first-seq", "11");
+  await expect(scroller).toHaveAttribute("data-last-seq", "60");
+});
+
+test("a thread that gets taller loads on once the end of what is loaded comes into view", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(150, "Antwort"));
+  const linked = replies[59];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+
+  // Ben reads close to the end of what is loaded, but not at it: far enough from it that a taller window does not
+  // push the view against the end, which would scroll it.
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight - 330;
+  });
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+
+  // His window gets taller by 300 pixels, which scrolls nothing: the end of what is loaded comes into view, and the
+  // next replies load below it.
+  const size = bensPage.viewportSize();
+  if (size === null) {
+    throw new Error("the page has no viewport size");
+  }
+  await bensPage.setViewportSize({ width: size.width, height: size.height + 300 });
+  await expect(scroller).toHaveAttribute("data-last-seq", "135");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+});
+
+test("whoever goes to the end of a thread while older replies are on their way stays there", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(130, "Antwort"));
+  const last = replies[129];
+  if (last === undefined) {
+    throw new Error("the last reply was not stored");
+  }
+  await bensPage.goto(last.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  const loadOlder = thread(bensPage).getByTestId("thread-load-older");
+  await expect(replyAt(bensPage, 130)).toHaveAttribute("data-highlighted", "true");
+  await expect(scroller).toHaveAttribute("data-first-seq", "81");
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+
+  // At the top Ben asks for older replies. They are on their way when he asks for the latest reply instead.
+  const older = (url: URL) => url.searchParams.has("before");
+  const releaseFirst = await holdReads(bensPage, REPLY_LIST_PATH, older);
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await loadOlder.click();
+  await expect(loadOlder).toBeDisabled();
+  await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await releaseFirst();
+  // The older replies are added above. He stays at the end he asked for, not where he waited for them.
+  await expect(scroller).toHaveAttribute("data-first-seq", "31");
+  await expect(replyAt(bensPage, 130)).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+
+  // Once more older replies are on their way. This time he scrolls to the end himself, and a reply arrives there:
+  // the position he held for the older replies is not the one a reply at the end puts him back to.
+  const releaseSecond = await holdReads(bensPage, REPLY_LIST_PATH, older);
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await loadOlder.click();
+  await expect(loadOlder).toBeDisabled();
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await postReplies(page, main, root, ["Antwort 131"]);
+  await expect(replyAt(bensPage, 131)).toBeInViewport();
+  await releaseSecond();
+  // The older replies arrive, and he is still at the end.
+  await expect(scroller).toHaveAttribute("data-first-seq", "1");
+  await expect(replyAt(bensPage, 131)).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+});
+
+test("older replies that arrive while the person reads further down leave what they read in place", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(130, "Antwort"));
+  const last = replies[129];
+  if (last === undefined) {
+    throw new Error("the last reply was not stored");
+  }
+  await bensPage.goto(last.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(scroller).toHaveAttribute("data-first-seq", "81");
+
+  // Ben asks for older replies at the top and, while they are on their way, scrolls down to reply 100.
+  const release = await holdReads(bensPage, REPLY_LIST_PATH, (url) => url.searchParams.has("before"));
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await thread(bensPage).getByTestId("thread-load-older").click();
+  await expect(thread(bensPage).getByTestId("thread-load-older")).toBeDisabled();
+  const reading = replyAt(bensPage, 100);
+  await reading.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const top = async () =>
+    reading.evaluate((element) => {
+      const view = element.closest('[data-testid="thread-scroller"]');
+      if (view === null) {
+        throw new Error("the reply is not in the thread");
+      }
+      return Math.round(element.getBoundingClientRect().top - view.getBoundingClientRect().top);
+    });
+  const before = await top();
+  await release();
+
+  // The older replies are there, above. Reply 100 is where it was in the view, not moved once by the page and once
+  // more by the browser.
+  await expect(scroller).toHaveAttribute("data-first-seq", "31");
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+  await expect(reading).toBeInViewport();
+});
+
+test("a reply sent from the middle of a long thread stays in reach if neither the way to its end nor the reply gets through", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(120, "Antwort"));
+  const linked = replies[29];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 30)).toHaveAttribute("data-highlighted", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "55");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+
+  // From now on nothing of the thread's replies gets through, neither reading them nor sending one.
+  guard.allowConsole(/net::ERR_FAILED/);
+  let readsFail = true;
+  let sendsFail = true;
+  await bensPage.route(
+    (url) => REPLY_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST" ? sendsFail : readsFail) {
+        await route.abort("failed");
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await threadInput(bensPage).fill("Dazu noch etwas");
+  await threadInput(bensPage).press("Enter");
+  // The reply is where Ben is, failed and with its retry, not waiting unseen at an end he cannot get to.
+  const outgoing = thread(bensPage).getByTestId("outgoing-message");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  await expect(outgoing.getByTestId("message-body")).toHaveText("Dazu noch etwas");
+  await expect(threadInput(bensPage)).toHaveValue("");
+  await expect(scroller).toHaveAttribute("data-last-seq", "55");
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+
+  // Reading works again. At the end of what is loaded the next replies load in front of the waiting reply: the view
+  // is no longer at the end of what is loaded, and the way to the latest reply stays on offer.
+  readsFail = false;
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(scroller).toHaveAttribute("data-last-seq", "105");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  await expect(thread(bensPage).getByTestId("thread-jump-latest")).toBeVisible();
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+
+  // "Try again" sends it from here: it no longer waits, and the thread counts one reply more. At its end the thread
+  // shows it as Ben's reply.
+  sendsFail = false;
+  await outgoing.getByTestId("outgoing-retry").click();
+  await expect(outgoing).toHaveCount(0);
+  await expect(inHistory(bensPage, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "121");
+  await scroller.evaluate((element) => element.scrollTo(0, 0));
+  await thread(bensPage).getByTestId("thread-jump-latest").click();
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(bensPage, 121).getByTestId("message-body")).toHaveText("Dazu noch etwas");
+  await expect(replyAt(bensPage, 121)).toHaveAttribute("data-own", "true");
+  await expect(replyAt(bensPage, 121)).toBeInViewport();
+});
+
+test("a long thread keeps a bounded part of its replies: more loads at either end without the view moving, and a reply leads to the end", async ({
+  page,
+  newSession,
+}) => {
+  test.setTimeout(240_000);
+  const total = REPLIES_KEPT + 2 * REPLIES_PAGE;
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  // Nobody shows the conversation while its thread fills.
+  await openView(page, "members");
+  await openView(bensPage, "members");
+  await fillWith([page, bensPage], main, total - 1, root);
+  // With her own reply Anna has read the thread: it opens at its end.
+  await postReplies(page, main, root, ["Die vorerst letzte"]);
+  await openConversation(page, main.name);
+
+  // The test counts how often the page asks for replies: a page per load, and never the whole range again.
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && REPLY_LIST_PATH.test(url.pathname)) {
+      asked.push(url.search);
+    }
+  });
+  await openThread(page, messageAt(page, 1));
+  const scroller = thread(page).getByTestId("thread-scroller");
+  await expect(scroller).toHaveAttribute("data-last-seq", String(total));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
+  expect(asked).toHaveLength(1);
+
+  // Up to 20 pages everything stays, and the thread reaches its end.
+  let replies = await repliesView(page);
+  while (replies.count < REPLIES_KEPT) {
+    replies = await loadOlderReplies(page);
+  }
+  expect(replies).toMatchObject({ first: total - REPLIES_KEPT + 1, last: total });
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  expect(asked).toHaveLength(20);
+
+  // Whoever closes the thread there and opens it again finds its newest page only, without asking the server: what
+  // paging loaded went with the view.
+  await thread(page).getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+  await openThread(page, messageAt(page, 1));
+  await expect(scroller).toHaveAttribute("data-last-seq", String(total));
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  await expect(replyAt(page, total)).toBeInViewport();
+  expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
+  expect(asked).toHaveLength(20);
+
+  // Back to the start of the thread: 22 pages, of which 20 stay. The 21st drops the newest page: from then on the
+  // thread no longer reaches its end, and nothing loads it back by itself.
+  replies = await repliesView(page);
+  while (replies.count < REPLIES_KEPT) {
+    replies = await loadOlderReplies(page);
+  }
+  replies = await loadOlderReplies(page);
+  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: REPLIES_PAGE + 1, last: total - REPLIES_PAGE });
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  replies = await loadOlderReplies(page);
+  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: 1, last: REPLIES_KEPT });
+  await expect(thread(page).getByTestId("thread-load-older")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  expect(asked).toHaveLength(41);
+
+  // A reply that arrives now does not join what is loaded, and the page does not load the range again for it.
+  await postReplies(bensPage, main, root, ["Inzwischen von Ben"]);
+  await expect(thread(page).getByTestId("thread-replies-count")).toHaveAttribute("data-count", String(total + 1));
+  await expect(scroller).toHaveAttribute("data-last-seq", String(REPLIES_KEPT));
+
+  // At the bottom of what is loaded, the next page comes and drops one at the top. The reply being read stays put.
+  const release = await holdReads(page, REPLY_LIST_PATH);
+  await scroller.hover();
+  await page.mouse.wheel(0, 1_000_000);
+  await expect(thread(page).getByTestId("thread-loading-newer")).toBeVisible();
+  await expect(replyAt(page, REPLIES_KEPT)).toBeInViewport();
+  const reading = await replyY(page, REPLIES_KEPT);
+  await release();
+  await expect(scroller).toHaveAttribute("data-last-seq", String(REPLIES_KEPT + REPLIES_PAGE));
+  await expect(scroller).toHaveAttribute("data-first-seq", String(REPLIES_PAGE + 1));
+  await expect.poll(async () => Math.abs((await replyY(page, REPLIES_KEPT)) - reading)).toBeLessThanOrEqual(2);
+  expect((await repliesView(page)).count).toBe(REPLIES_KEPT);
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  expect(asked).toHaveLength(42);
+  expect(asked.at(-1)).toContain(`after=${REPLIES_KEPT}`);
+
+  // On to the end, page by page: there the thread reaches its end again, with Ben's reply.
+  for (const last of [total, total + 1]) {
+    await page.mouse.wheel(0, 1_000_000);
+    await expect(scroller).toHaveAttribute("data-last-seq", String(last));
+  }
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  expect((await repliesView(page)).count).toBeLessThanOrEqual(REPLIES_KEPT);
+  expect(asked).toHaveLength(44);
+
+  // One page of older replies drops the end once more. A reply written from there loads the end first and shows it.
+  await loadOlderReplies(page);
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  await threadInput(page).fill("Antwort von weiter oben");
+  await threadInput(page).press("Enter");
+  await expect(threadInput(page)).toHaveValue("");
+  const own = replyAt(page, total + 2);
+  await expect(own).toHaveAttribute("data-own", "true");
+  await expect(own.getByTestId("message-body")).toHaveText("Antwort von weiter oben");
+  await expect(own).toBeInViewport();
+  await expect(thread(page).getByTestId("outgoing-message")).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-at-end", "true");
+  await expect(scroller).toHaveAttribute("data-at-bottom", "true");
+  // What is loaded now is the end, not the range from before with a reply attached.
+  expect((await repliesView(page)).count).toBeLessThanOrEqual(REPLIES_PAGE + 2);
 });
 
 test("a mention from the suggestion list goes out as an ID, is highlighted, and counts separately", async ({
@@ -401,14 +1427,17 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await expect(bodyAt(bensPage, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`<@${bensId}> schau mal bitte`]);
 
-  // The choice stays remembered as long as the field was not empty: whoever deletes the name and types it again by
-  // hand still mentions. Escape closes the list that opens on the way; Enter then sends.
+  // A name from the list keeps its ID while the text around it changes. Whoever deletes it and types it again by hand
+  // mentions nobody: names are not unique. Escape closes the list that opens on the way; Enter then sends.
   await input.pressSequentially(`@${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(input).toHaveValue(`@${ben.name} `);
-  await input.fill("Noch eine Frage an");
-  await input.pressSequentially(` @${ben.name}`);
+  await input.press("Home");
+  await input.pressSequentially("Frage an ");
+  await input.press("End");
+  await input.pressSequentially("und ");
+  await input.pressSequentially(`@${ben.name}`);
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
   await input.press("Escape");
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
@@ -416,14 +1445,121 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveAttribute("data-member-id", bensId);
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([
     `<@${bensId}> schau mal bitte`,
-    `Noch eine Frage an <@${bensId}>`,
+    `Frage an <@${bensId}> und @${ben.name}`,
   ]);
+});
+
+test("a mention added while editing comes from the suggestion list and reaches the other at once", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  // Ben allows notifications and is not looking; he is elsewhere in the Space, so the message stays unread.
+  await fakeBrowser(bensPage, { access: "granted", focused: false });
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  // The service worker shows the notifications (3.14); it records them here, and nobody sits in front of Ben's window.
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  await openView(bensPage, "members");
+  const link = conversationLink(bensPage, main.name);
+  await sendMessage(page, "Kurze Frage");
+  await expect(link).toHaveAttribute("data-unread", "1");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+
+  // The edit field offers members like the composer: Enter takes the name from the list and does not save.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await editor.press("End");
+  await editor.pressSequentially(` an @${ben.name}`);
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await expectActiveSuggestion(editor, suggestion(page, `member:${bensId}`));
+  await editor.press("Enter");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name} `);
+  // An edit is never a command: a / at the start opens nothing. Escape closes the list, not the edit.
+  await editor.press("Home");
+  await editor.press("/");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await editor.press("Backspace");
+  await editor.press("End");
+  await editor.pressSequentially("@");
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  await editor.press("Escape");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await editor.press("Backspace");
+  await editor.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-member-id", bensId);
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`Kurze Frage an <@${bensId}>`]);
+
+  // Ben's counter and his notification follow without a reload.
+  await expect(link).toHaveAttribute("data-mentions", "1");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "1");
+  await expect.poll(() => shownIn(worker)).toHaveLength(1);
+  const [shown] = await shownIn(worker);
+  expect(shown?.title).toBe(`${anna.name} in #${main.name} (${space.name})`);
+  expect(shown?.body).toBe(`Kurze Frage an @${ben.name}`);
+
+  // Opened again, the caret stands behind his name: a name already chosen opens no list, and Enter saves.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name}`);
+  await editor.press("Enter");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+
+  // Taking the name out again takes it off his counter.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  await editor.fill("Kurze Frage");
+  await editor.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("Kurze Frage");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "0");
+});
+
+test("typing a name quickly asks the server once, not once per letter", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const searched: string[] = [];
+  const noteSearch = (request: Request) => {
+    const url = new URL(request.url());
+    const query = url.searchParams.get("query");
+    if (request.method() === "GET" && MEMBERS_PATH.test(url.pathname) && query !== null) {
+      searched.push(query);
+    }
+  };
+  page.on("request", noteSearch);
+
+  // In the composer: `@` and the name in one go are one search, for the whole name.
+  const input = page.getByTestId("composer-input");
+  await input.pressSequentially(`@${ben.name}`);
+  await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
+  expect(searched).toEqual([ben.name]);
+  await input.press("Escape");
+  await input.fill("");
+
+  // In a picker the same: the selection of people for a direct message.
+  searched.length = 0;
+  await page.getByTestId("new-direct").click();
+  const picker = page.getByTestId("member-picker");
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  await page.getByTestId("member-search").pressSequentially(ben.name);
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  await expect(page.getByTestId("member-option")).toHaveCount(1);
+  await expect(memberOption(page, ben)).toBeVisible();
+  expect(searched).toEqual([ben.name]);
+  page.off("request", noteSearch);
 });
 
 test("a channel reference comes from the suggestion list, goes out as an ID, and leads there", async ({
   page,
   newSession,
-  guard,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const target = await createChannel(page, space, `ziel-${unique()}`);
@@ -450,8 +1586,8 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await expect(reference).toHaveAttribute("data-known", "true");
   await expect(reference).toHaveText(`#${target.name}`);
 
-  // A private channel stays unknown to whoever does not belong to it: its name is not shown.
-  guard.allowStatus(404, new RegExp(`/conversations/${secret.id}$`));
+  // A private channel stays hidden from whoever does not belong to it: the reference says so, with a lock, and does not
+  // show the name. The server answers as for a channel that does not exist.
   await input.pressSequentially(`und in #${secret.name}`);
   await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Tab");
@@ -459,8 +1595,52 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await input.press("Enter");
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveText(`#${secret.name}`);
   const hidden = bodyAt(bensPage, 2).getByTestId("mention");
+  await expect(hidden).toHaveAttribute("data-hidden", "true");
   await expect(hidden).toHaveAttribute("data-known", "false");
   await expect(hidden).not.toContainText(secret.name);
+
+  // A message that refers to several channels Ben does not know asks for all of them in one call.
+  const lookups: string[][] = [];
+  const noteLookup = (request: Request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && CHANNELS_PATH.test(url.pathname) && url.searchParams.has("id")) {
+      lookups.push(url.searchParams.getAll("id"));
+    }
+  };
+  bensPage.on("request", noteLookup);
+  await input.pressSequentially(`beide: #${target.name}`);
+  await expect(suggestion(page, `channel:${target.id}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Tab");
+  await input.pressSequentially(`und #${secret.name}`);
+  await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Tab");
+  await input.press("Enter");
+  const both = bodyAt(bensPage, 3).getByTestId("mention");
+  await expect(both).toHaveCount(2);
+  await expect(both.first()).toHaveText(`#${target.name}`);
+  await expect(both.last()).toHaveAttribute("data-hidden", "true");
+  bensPage.off("request", noteLookup);
+  expect(lookups).toEqual([[target.id, secret.id].sort()]);
+
+  // Once a referenced channel becomes private, the reference says so at once. Only the lookup that asked for it loads
+  // again; those of the other messages know nothing that changed.
+  const third = await createChannel(page, space, `drittes-${unique()}`);
+  await postMessages(page, main, [`Neu: <#${third.id}>`]);
+  const turned = bodyAt(bensPage, 4).getByTestId("mention");
+  await expect(turned).toHaveText(`#${third.name}`);
+  lookups.length = 0;
+  bensPage.on("request", noteLookup);
+  await changeChannel(page, third, { private: true });
+  await expect(turned).toHaveAttribute("data-hidden", "true");
+  // A reference that Markdown decodes first is not looked up: it shows from Ben's own list or stays unknown.
+  await postMessages(page, main, [`Siehe &lt;#${main.id}&gt; und &lt;#${target.id}&gt;`]);
+  const decoded = bodyAt(bensPage, 5).getByTestId("mention");
+  await expect(decoded).toHaveCount(2);
+  await expect(decoded.first()).toHaveText(`#${main.name}`);
+  await expect(decoded.last()).toHaveAttribute("data-known", "false");
+  await expect(decoded.last()).not.toHaveAttribute("data-hidden", "true");
+  bensPage.off("request", noteLookup);
+  expect(lookups).toEqual([[third.id]]);
 
   await reference.click();
   await expect(bensPage.getByTestId("conversation-name")).toHaveText(target.name);
@@ -772,10 +1952,7 @@ test("whoever types is shown to the other below the history until they send or c
   await expect(notice).toHaveAttribute("data-typing", "false");
 });
 
-test("presence shows on members and direct messages and follows what the person sets", async ({
-  page,
-  newSession,
-}) => {
+test("presence shows on members and direct messages and follows what the person sets", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
 
@@ -835,11 +2012,7 @@ test("column widths can be dragged and are remembered on the device", async ({ p
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
 });
 
-test("the quick switcher leads to conversations, people, channels, and Spaces", async ({
-  page,
-  newSession,
-  guard,
-}) => {
+test("the quick switcher leads to conversations, people, channels, and Spaces", async ({ page, newSession, guard }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const own = await createChannel(page, space, `eigener-${unique()}`);
   const foreign = await createChannel(bensPage, space, `fremder-${unique()}`);
@@ -1008,6 +2181,7 @@ test("keyboard shortcuts can be rebound: the binding applies at once, stays on t
   await expect(switcher).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
+  await expectLayersClosed(page);
 
   // It stays after a reload, and the button in the sidebar shows it.
   await page.reload();
@@ -1122,9 +2296,7 @@ test("a code block with a language is highlighted, one without stays plain", asy
   await expect(plain).toHaveAttribute("data-highlighted", "false");
 });
 
-test("emoji reach the composer through a keyword after a colon and through the picker", async ({
-  page,
-}) => {
+test("emoji reach the composer through a keyword after a colon and through the picker", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -1146,9 +2318,205 @@ test("emoji reach the composer through a keyword after a colon and through the p
   await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
 });
 
-test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({
+test("the preferred skin tone changes what the picker and the keyword insert, and follows the account", async ({
   page,
+  newSession,
+  guard,
 }) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  const picker = page.getByTestId("emoji-picker");
+  const search = picker.getByTestId("emoji-search");
+
+  // Without a choice, the picker offers every emoji in its neutral tone.
+  await page.getByTestId("composer-emoji").click();
+  await expect(picker.getByTestId("emoji-skin-tone")).toHaveAttribute("data-tone", "none");
+  await search.fill("daumen");
+  await expect(emojiOption(page, "👍")).toBeVisible();
+
+  // The tone is chosen in the picker's header; from then on an emoji that has skin tones comes in it.
+  await chooseSkinTone(page, "medium");
+  await expect(emojiOption(page, "👍🏽")).toBeVisible();
+  await expect(emojiOption(page, "👍")).toHaveCount(0);
+  await emojiOption(page, "👍🏽").click();
+  await expect(picker).toBeHidden();
+  await expect(input).toHaveValue("👍🏽 ");
+  // An emoji without skin tones stays what it is.
+  await page.getByTestId("composer-emoji").click();
+  await pickEmoji(page, "rakete", "🚀");
+  await expect(input).toHaveValue("👍🏽 🚀 ");
+
+  // The keyword after a colon offers the same tone.
+  await input.pressSequentially(":daumen");
+  await expect(suggestion(page, "emoji:👍🏽")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+
+  // A right click on one emoji offers its other tones, whichever is preferred; Escape closes only that layer.
+  await page.getByTestId("composer-emoji").click();
+  await search.fill("daumen");
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  const variants = page.getByTestId("emoji-variants");
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(variants.locator('[data-emoji="👍🏻"]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(variants).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(emojiOption(page, "👍🏽")).toBeFocused();
+  // An emoji that has skin tones says so to assistive technology, with the keyboard shortcut in words.
+  await expect(emojiOption(page, "👍🏽")).toHaveAccessibleDescription(/Hautfarben: (Alt|Option)\+Enter /);
+  // The shortcut offers them for the emoji that has focus, without picking it. Held down, it opens them once: its
+  // repeats neither close them nor pick the tone that has focus. Pressed again, it closes them.
+  await page.keyboard.down("Alt");
+  await page.keyboard.down("Enter");
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  for (const _repeat of [1, 2]) {
+    await page.keyboard.down("Enter");
+    await afterDeferredWork(page);
+    await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  }
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Alt");
+  await page.keyboard.press("Alt+Enter");
+  await expect(variants).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(emojiOption(page, "👍🏽")).toBeFocused();
+  // In the search field it picks nothing, although Enter alone takes the first match there.
+  await search.focus();
+  await page.keyboard.press("Alt+Enter");
+  await afterDeferredWork(page);
+  await expect(picker).toBeVisible();
+  await expect(variants).toHaveCount(0);
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  // Whoever clicks elsewhere in the picker closes the tones and goes on there: focus does not jump back to the emoji.
+  // The tones cover the start of the search field above the first row, so the click goes to its end.
+  const field = await search.boundingBox();
+  await search.click({ position: { x: (field?.width ?? 0) - 12, y: (field?.height ?? 0) / 2 } });
+  await expect(variants).toBeHidden();
+  await afterDeferredWork(page);
+  await page.keyboard.type(" hoch");
+  await expect(search).toHaveValue("daumen hoch");
+  await expect(search).toBeFocused();
+  // A right click on another emoji moves the tones there, and they stay.
+  await search.fill("daumen");
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  await expect(variants.locator('[data-emoji="👍"]')).toBeFocused();
+  await emojiOption(page, "👎🏽").click({ button: "right" });
+  await expect(variants.locator('[data-emoji="👎"]')).toBeFocused();
+  await afterDeferredWork(page);
+  await expect(variants.locator('[data-emoji="👎"]')).toBeFocused();
+  await emojiOption(page, "👍🏽").click({ button: "right" });
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await variants.locator('[data-emoji="👍🏿"]').click();
+  await expect(picker).toBeHidden();
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await expect(input).toBeFocused();
+
+  // A finger that stays on an emoji asks for the tones too, and lifting it picks nothing.
+  await page.getByTestId("composer-emoji").click();
+  await search.fill("daumen");
+  const thumb = emojiOption(page, "👍🏽");
+  await thumb.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
+  await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
+  await thumb.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true });
+  // The browser then focuses the emoji under the finger and sends the click of a tap.
+  await thumb.focus();
+  await thumb.dispatchEvent("click", { detail: 1 });
+  await afterDeferredWork(page);
+  await expect(variants).toBeVisible();
+  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await page.keyboard.press("Escape");
+  await expect(variants).toBeHidden();
+  // An emoji without skin tones offers none and announces none: its description is its name, from the tooltip.
+  await search.fill("rakete");
+  await expect(emojiOption(page, "🚀")).toBeVisible();
+  await expect(emojiOption(page, "🚀")).toHaveAccessibleDescription("Rakete");
+  await emojiOption(page, "🚀").dispatchEvent("contextmenu");
+  await expect(picker).toBeVisible();
+  await expect(variants).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("👍🏽 🚀 👍🏽 👍🏿");
+
+  // The setting belongs to the account: whoever signs in in another browser finds it there.
+  guard.allowSignedOut();
+  const elsewhere = await newSession();
+  await elsewhere.goto("/");
+  await expectSignInPage(elsewhere);
+  await signIn(elsewhere, person);
+  await expectShell(elsewhere, person);
+  await railItem(elsewhere, space.slug).click();
+  await openConversation(elsewhere, main.name);
+  await elsewhere.getByTestId("composer-emoji").click();
+  await expect(elsewhere.getByTestId("emoji-picker").getByTestId("emoji-skin-tone")).toHaveAttribute(
+    "data-tone",
+    "medium",
+  );
+  await elsewhere.getByTestId("emoji-picker").getByTestId("emoji-search").fill("daumen");
+  await expect(emojiOption(elsewhere, "👍🏽")).toBeVisible();
+  // Back to the neutral tone there. The first browser still holds the profile from before: its choice is refused, the
+  // control stays locked until the newer profile has arrived, and the next choice is based on that one.
+  await chooseSkinTone(elsewhere, "none");
+  await expect(emojiOption(elsewhere, "👍")).toBeVisible();
+  guard.allowStatus(412, "/api/v1/account");
+  const profile = await holdResponses(page, /^\/api\/v1\/account$/);
+  const control = picker.getByTestId("emoji-skin-tone");
+  const dark = page.locator('[data-testid="emoji-skin-tone-option"][data-tone="dark"]');
+  await page.getByTestId("composer-emoji").click();
+  await expect(control).toHaveAttribute("data-tone", "medium");
+  await control.click();
+  await dark.click();
+  await expect(errorToast(page, "precondition_failed")).toBeVisible();
+  await expect.poll(profile.waiting).toBeGreaterThan(0);
+  await control.click();
+  await expect(dark).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await profile.release();
+  await expect(control).toHaveAttribute("data-tone", "none");
+  await chooseSkinTone(page, "dark");
+  // A choice whose response gets lost is saved all the same: after the error the profile reloads and shows it.
+  guard.allowConsole(/net::ERR_FAILED/);
+  let lost = false;
+  await page.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      if (route.request().method() !== "PATCH" || lost) {
+        await route.fallback();
+        return;
+      }
+      lost = true;
+      await route.fetch();
+      await route.abort("failed");
+    },
+  );
+  await control.click();
+  await page.locator('[data-testid="emoji-skin-tone-option"][data-tone="light"]').click();
+  await expect(errorToast(page, "network")).toBeVisible();
+  await expect(control).toHaveAttribute("data-tone", "light");
+  await page.reload();
+  await expectConversation(page, main.name);
+  await page.getByTestId("composer-emoji").click();
+  await expect(control).toHaveAttribute("data-tone", "light");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+
+  // The help lists the shortcut for the skin tones of one emoji.
+  await input.blur();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(shortcut(page, "emoji.skinTones")).toBeVisible();
+});
+
+test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

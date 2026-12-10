@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
 import { INVITATION_LINK_DAYS, INVITATION_LINK_USES } from "@/constants/limits";
@@ -40,16 +40,28 @@ export function useLinkInvitationForm(space: Space): LinkInvitationForm {
   const [checked, setChecked] = useState(false);
   const [created, setCreated] = useState<Invitation | null>(null);
   const [copied, setCopied] = useState(false);
-  // If someone withdraws the link just created in the list below, there is nothing left to secure.
+  // Whether the server's list has shown the link just created since then: only after that does its absence count.
+  const [listed, setListed] = useState(false);
+  const list = useInfiniteQuery(invitationQueries.list(space.id));
+  // Undefined as long as there is no list to look in.
+  const inList =
+    created === null ? undefined : list.data?.pages.some((page) => page.items.some((item) => item.id === created.id));
+  if (inList === true && !listed) {
+    setListed(true);
+  }
+  // If someone withdraws the link just created, in the list below or anywhere else, or it is used up, there is nothing
+  // left to secure.
   const revoked = useRevokedInvitationIds();
-  if (created !== null && revoked.includes(created.id)) {
+  if (created !== null && (revoked.includes(created.id) || (listed && inList === false))) {
     setCreated(null);
+    setListed(false);
   }
   const unconfirmed = created !== null && created.url != null && !copied;
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations", {
     onSuccess: (invitation) => {
       setCreated(invitation);
+      setListed(false);
       setCopied(false);
       setChecked(false);
       const listKey = invitationQueries.list(space.id).queryKey;
@@ -117,6 +129,9 @@ export function useLinkInvitationForm(space: Space): LinkInvitationForm {
     created,
     unconfirmed,
     confirmCopied: () => setCopied(true),
-    dismiss: () => setCreated(null),
+    dismiss: () => {
+      setCreated(null);
+      setListed(false);
+    },
   };
 }

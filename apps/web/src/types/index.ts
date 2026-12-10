@@ -1,4 +1,12 @@
-export type { Account, AccountDeletionCheck, AccountInvitation, LocaleSetting, ProfileDraft } from "./account";
+export type {
+  Account,
+  AccountDeletionCheck,
+  AccountInvitation,
+  EmojiSkinTone,
+  LocaleSetting,
+  ProfileDraft,
+} from "./account";
+export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
 export type { Bot, BotToken, CreatedBotToken } from "./bot";
 export type {
   ChannelCreateDraft,
@@ -13,22 +21,30 @@ export type {
   UnreadCounts,
 } from "./conversation";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
+export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
   CommandReply,
   CommandResult,
+  LinkPreview,
   MemberReaction,
   Message,
   MessageList,
+  MessagePin,
+  PinChange,
+  PinList,
   Reaction,
   ReactionChange,
+  ScheduledFailure,
+  ScheduledMessage,
+  ScheduledMessageList,
   SearchResult,
   SearchResultList,
   Thread,
   ThreadList,
 } from "./message";
-export type { MessageNotification, NotificationChannels, NotificationLevel } from "./notification";
+export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
 export type { Schema } from "./schema";
 export type { InvitedSpace, Role, SearchLanguage, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";

@@ -1,6 +1,7 @@
-import { HISTORY_PAGE_SIZE, MESSAGE_GROUP_MS } from "../constants/chat.ts";
+import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import type { OutgoingMessage } from "./outbox.ts";
+import { emojiKey } from "./reactions.ts";
 
 type Message = components["schemas"]["Message"];
 
@@ -53,9 +54,14 @@ export function historyMessages(history: History | undefined): Message[] {
   return [...bySeq.values()].sort((left, right) => left.seq - right.seq);
 }
 
+// The bound of the page that holds a message in its middle: half a page behind it.
+export function aroundBefore(seq: number): number {
+  return seq + Math.floor(HISTORY_PAGE_SIZE / 2) + 1;
+}
+
 // The section around a message: it sits in the middle of the page, with context before and after it.
 export function aroundParam(seq: number, lastSeq: number): HistoryParam {
-  const before = seq + Math.floor(HISTORY_PAGE_SIZE / 2) + 1;
+  const before = aroundBefore(seq);
   return before > lastSeq ? {} : { before };
 }
 
@@ -94,6 +100,24 @@ export function newerParam(pages: readonly HistoryPage[]): HistoryParam {
   return { after: historyBounds(pages)?.last ?? 0 };
 }
 
+// How a section pages, a conversation's history and a thread's replies alike: it holds at most `maxPages` pages, and a
+// page loaded at one end drops the one at the other. Both cursors come from what is loaded and so still fit afterwards.
+export const HISTORY_WINDOW = {
+  maxPages: HISTORY_PAGES_MAX,
+  getNextPageParam: (_lastPage: HistoryPage, pages: HistoryPage[]): HistoryParam => newerParam(pages),
+  getPreviousPageParam: (_firstPage: HistoryPage, pages: HistoryPage[]): HistoryParam | undefined => olderParam(pages),
+};
+
+// What a section that reaches the end keeps while nobody shows it: its newest messages as one page, fetched like the
+// end. The same section if it is no more than that.
+export function latestPage(history: History): History {
+  const messages = historyMessages(history);
+  if (history.pages.length === 1 && messages.length <= HISTORY_PAGE_SIZE) {
+    return history;
+  }
+  return { pages: [{ ...history.pages.at(-1), items: messages.slice(-HISTORY_PAGE_SIZE) }], pageParams: [{}] };
+}
+
 // Whether the section contains a sequence number or, for an empty history, nothing is missing at all.
 export function coversSeq(history: History | undefined, seq: number): boolean {
   if (history === undefined) {
@@ -113,9 +137,9 @@ export function findMessage(history: History | undefined, messageId: string): Me
   return null;
 }
 
-// The name under which a member last wrote in the section; null if nothing from them is there.
-export function authorName(messages: readonly Message[], memberId: string): string | null {
-  return messages.findLast((message) => message.author.id === memberId)?.author.name ?? null;
+// Name and picture under which a member last wrote in the section; null if nothing from them is there.
+export function lastAuthor(messages: readonly Message[], memberId: string): Message["author"] | null {
+  return messages.findLast((message) => message.author.id === memberId)?.author ?? null;
 }
 
 function timeOf(iso: string | null): number {
@@ -124,17 +148,28 @@ function timeOf(iso: string | null): number {
 }
 
 // Only a response from the server says whether the person reacted themselves; an event goes to everyone and leaves this
-// open. Whatever is open keeps its previous value.
+// open. Whatever is open keeps its previous value, whichever spelling of the emoji the message carries by now: an entry
+// that is the only one of its emoji takes it from every spelling the message carried before. Where a server of the
+// previous release lists two spellings side by side, each keeps its own.
 function keepOwnReactions(current: Message, next: Message): Message {
   if (next.reactions.every((reaction) => reaction.reacted !== undefined)) {
     return next;
   }
-  const known = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  const spelled = new Map(current.reactions.map((reaction) => [reaction.emoji, reaction.reacted]));
+  const keys = next.reactions.map((reaction) => emojiKey(reaction.emoji));
   return {
     ...next,
-    reactions: next.reactions.map((reaction) =>
-      reaction.reacted === undefined ? { ...reaction, reacted: known.get(reaction.emoji) ?? false } : reaction,
-    ),
+    reactions: next.reactions.map((reaction) => {
+      if (reaction.reacted !== undefined) {
+        return reaction;
+      }
+      const key = emojiKey(reaction.emoji);
+      const alone = keys.filter((other) => other === key).length === 1;
+      const reacted = alone
+        ? current.reactions.some((entry) => emojiKey(entry.emoji) === key && entry.reacted === true)
+        : (spelled.get(reaction.emoji) ?? false);
+      return { ...reaction, reacted };
+    }),
   };
 }
 
@@ -153,6 +188,21 @@ export function newerMessage(current: Message, next: Message): Message {
     }
   }
   return keepOwnReactions(current, next);
+}
+
+// The message without one of its files, as the server shows it after the removal. The same object if the file is no
+// longer on it: the event was faster than the response.
+export function withoutFile(message: Message, fileId: string): Message {
+  if (!message.attachments.some((file) => file.id === fileId)) {
+    return message;
+  }
+  return { ...message, attachments: message.attachments.filter((file) => file.id !== fileId) };
+}
+
+// Whether the file is all the message holds: the server keeps it then (`message_would_be_empty`), and what is left is
+// deleting the message.
+export function isLastContent(message: Message, fileId: string): boolean {
+  return message.body === "" && message.attachments.every((file) => file.id === fileId);
 }
 
 export interface Placement {
@@ -329,6 +379,21 @@ export function prependOf(former: HistoryRow | null, rows: readonly HistoryRow[]
   }
   const resized = now.grouped !== former.grouped || now.startsDay !== former.startsDay;
   return { count: index, resized: resized ? former.key : null };
+}
+
+// The row that is first now because the rows before it were dropped, if that gives it a date or header and so changes
+// its height; otherwise null.
+export function resizedByTrim(former: readonly HistoryRow[], rows: readonly HistoryRow[]): string | null {
+  const first = rows[0];
+  if (first === undefined) {
+    return null;
+  }
+  const index = former.findIndex((row) => row.key === first.key);
+  const before = former[index];
+  if (index <= 0 || before === undefined) {
+    return null;
+  }
+  return before.grouped !== first.grouped || before.startsDay !== first.startsDay ? first.key : null;
 }
 
 // Other people's messages added at the end since `sinceSeq`: what to announce to screen readers.

@@ -33,6 +33,8 @@ import (
 //	globex: eve (owner), ada (member), one open e-mail invitation to bob, one audit entry;
 //	        the channel general with both and one message of eve that ada has not read, and a direct
 //	        conversation of the two with one message of eve that ada has not read
+//
+// dan has an account and nothing else: no membership, no invitation.
 type world struct {
 	database *testenv.DB
 	owner    *pgx.Conn
@@ -40,6 +42,7 @@ type world struct {
 
 	acme, globex      uuid.UUID
 	ada, bob, cy, eve uuid.UUID
+	dan               uuid.UUID
 	adaInAcme         uuid.UUID
 	bobInAcme         uuid.UUID
 	cyInAcme          uuid.UUID
@@ -88,6 +91,9 @@ func newWorld(t *testing.T) *world {
 		exec("insert into audit_events (space_id, id, action) values ($1, $2, 'space.created')", spaceID, id(t))
 		// The bytes stand for a picture; the table checks only that there are some.
 		exec("insert into space_icons (space_id, id, media_type, data) values ($1, $2, 'image/png', '\\x89504e47'::bytea)", spaceID, id(t))
+		// What worker keeps about link previews of the space: the minute of its fetches and a picture to remove.
+		exec("insert into link_preview_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
+		exec("insert into link_preview_images_removed (space_id, object_key) values ($1, $2)", spaceID, "spaces/"+spaceID.String()+"/previews/gone")
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
@@ -95,13 +101,23 @@ func newWorld(t *testing.T) *world {
 		exec("insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, $4, $5)", spaceID, memberID, accountID, role, status)
 		return memberID
 	}
-	w.ada, w.bob, w.cy, w.eve = account("ada"), account("bob"), account("cy"), account("eve")
+	w.ada, w.bob, w.cy, w.eve, w.dan = account("ada"), account("bob"), account("cy"), account("eve"), account("dan")
 	w.acme, w.globex = space("acme"), space("globex")
 	w.adaInAcme = member(w.acme, w.ada, "owner", "active")
 	w.bobInAcme = member(w.acme, w.bob, "member", "active")
 	w.cyInAcme = member(w.acme, w.cy, "member", "deactivated")
 	w.eveInGlobex = member(w.globex, w.eve, "owner", "active")
 	w.adaInGlobex = member(w.globex, w.ada, "member", "active")
+	// A picture of one's own in each Space; like the icon, the bytes only stand for one.
+	for _, own := range [][2]uuid.UUID{{w.acme, w.adaInAcme}, {w.globex, w.adaInGlobex}} {
+		exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", own[0], own[1], id(t))
+	}
+	// A user group in each space, with a member.
+	for spaceID, memberID := range map[uuid.UUID]uuid.UUID{w.acme: w.bobInAcme, w.globex: w.adaInGlobex} {
+		groupID := id(t)
+		exec("insert into user_groups (space_id, id, handle, name, created_by) values ($1, $2, 'design', 'Design', $3)", spaceID, groupID, memberID)
+		exec("insert into user_group_members (space_id, group_id, member_id) values ($1, $2, $3)", spaceID, groupID, memberID)
+	}
 
 	w.acmeInvitation, w.acmeToken = id(t), []byte("token-hash-of-the-acme-link-0001")
 	exec(`insert into invitations (space_id, id, kind, token_hash, created_by, expires_at)
@@ -131,9 +147,11 @@ func newWorld(t *testing.T) *world {
 			if seq > 1 {
 				continue
 			}
-			// What hangs on a message: its first one carries a reaction, mentions its author, is followed, and
-			// its author was told about it.
+			// What hangs on a message: its first one carries a reaction, mentions its author, is followed and
+			// pinned, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
+				spaceID, conversationID, messageID, members[0])
 			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
 			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
 			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
@@ -143,10 +161,19 @@ func newWorld(t *testing.T) *world {
 			exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, message_id, position)
 			      values ($1, $2, $3, $4, 'notes.txt', 5, $5, 'released', $6, 1)`,
 				spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), messageID)
+			exec(`insert into link_previews (space_id, message_id, position, url, state, title, fetched_at)
+			      values ($1, $2, 0, 'https://example.com/', 'ready', 'Example', now())`, spaceID, messageID)
 		}
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
 			spaceID, conversationID, members[0], messages)
+		// And has something to say later, with a file that waits for it.
+		scheduledID := id(t)
+		exec(`insert into scheduled_messages (space_id, id, conversation_id, author_id, client_id, body, send_at)
+		      values ($1, $2, $3, $4, $5, 'later', now() + interval '1 hour')`, spaceID, scheduledID, conversationID, members[0], id(t))
+		exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, scheduled_message_id, position)
+		      values ($1, $2, $3, $4, 'later.txt', 5, $5, 'released', $6, 1)`,
+			spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), scheduledID)
 		return conversationID
 	}
 	w.acmeGeneral = conversation(w.acme, "public", "general", 2, w.adaInAcme, w.bobInAcme, w.cyInAcme)
@@ -158,7 +185,7 @@ func newWorld(t *testing.T) *world {
 	w.botInAcme, w.botToken = id(t), []byte("token-hash-of-the-acme-bot-00001")
 	exec("insert into memberships (space_id, id, role, status, display_name, kind) values ($1, $2, 'member', 'active', 'Deploy', 'bot')", w.acme, w.botInAcme)
 	exec("insert into bots (space_id, member_id) values ($1, $2)", w.acme, w.botInAcme)
-	exec("insert into bot_pictures (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", w.acme, w.botInAcme, id(t))
+	exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", w.acme, w.botInAcme, id(t))
 	exec("insert into api_tokens (space_id, id, member_id, name, token_hash, scopes) values ($1, $2, $3, 'ci', $4, '{messages:write}')", w.acme, id(t), w.botInAcme, w.botToken)
 	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", w.acme, w.acmeGeneral, w.botInAcme)
 	return w
@@ -307,8 +334,9 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
-			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2,
-			"bots": 1, "bot_pictures": 1, "api_tokens": 1,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
+			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
+			"bots": 1, "api_tokens": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -335,8 +363,16 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update notifications set mail_pending = true where space_id = $1",
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
+			"delete from pinned_messages where space_id = $1",
+			"update link_previews set title = 'taken over' where space_id = $1",
+			"delete from link_previews where space_id = $1",
+			"update link_preview_budgets set used = 99 where space_id = $1",
+			"update link_preview_images_removed set removed_at = now() where space_id = $1",
+			"delete from link_preview_images_removed where space_id = $1",
 			"delete from mentions where space_id = $1",
 			"delete from conversation_members where space_id = $1",
+			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
+			"delete from member_avatars where space_id = $1",
 			"delete from conversations where space_id = $1",
 			"delete from spaces where id = $1",
 		} {
@@ -401,6 +437,18 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			_, err = scope.Queries.AddReaction(ctx, dbgen.AddReactionParams{SpaceID: w.globex, MessageID: id(t), Emoji: "🎉", MemberID: w.eveInGlobex})
 			return err
 		},
+		"pin": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into pinned_messages (space_id, conversation_id, message_id, pinned_by)
+				select space_id, conversation_id, id, author_id from messages where space_id = $1 and seq = 2 limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a pin in the own space: %w", err)
+			}
+			_, err = scope.Queries.PinMessage(ctx, dbgen.PinMessageParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, MessageID: id(t), PinnedBy: w.eveInGlobex,
+			})
+			return err
+		},
 		"mention": func(scope *tenant.Scope) error {
 			return scope.Queries.AddMentionOfEveryone(ctx, dbgen.AddMentionOfEveryoneParams{
 				SpaceID: w.globex, MessageID: id(t), ConversationID: w.globexGeneral, Seq: 1, AuthorID: w.eveInGlobex,
@@ -411,6 +459,16 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				SpaceID: w.globex, RootID: id(t), MemberID: w.eveInGlobex, ConversationID: w.globexGeneral,
 			})
 			return err
+		},
+		"link preview": func(scope *tenant.Scope) error {
+			return scope.Queries.InsertPreview(ctx, dbgen.InsertPreviewParams{SpaceID: w.globex, MessageID: id(t), Url: "https://example.com/", State: "pending"})
+		},
+		"fetch counted against another space": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.SpendPreviewBudget(ctx, dbgen.SpendPreviewBudgetParams{SpaceID: w.globex, Now: time.Now(), MinuteAgo: time.Now().Add(-time.Minute)})
+			return err
+		},
+		"picture of a preview to remove": func(scope *tenant.Scope) error {
+			return scope.Queries.NotePreviewImagesRemoved(ctx, dbgen.NotePreviewImagesRemovedParams{SpaceID: w.globex, ObjectKeys: []string{"spaces/x/previews/y"}})
 		},
 		"moving a message over": func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, "update messages set space_id = $1 where space_id = $2", w.globex, w.acme)
@@ -481,10 +539,26 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
-			"reactions", "mentions", "thread_subscriptions", "notifications",
+			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
+			}
+		}
+		// Nor their pictures: a membership shows them inside the space only, and changes none from outside.
+		if got := count(t, tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("ada sees %d pictures of spaces without being in one", got)
+		}
+		for _, statement := range []string{
+			"update space_icons set id = gen_random_uuid() where space_id = $1",
+			"delete from space_icons where space_id = $1",
+		} {
+			tag, err := tx.Exec(ctx, statement, w.acme)
+			if err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+			if tag.RowsAffected() != 0 {
+				t.Errorf("without being in the space, %q changed %d pictures", statement, tag.RowsAffected())
 			}
 		}
 		return nil
@@ -497,6 +571,9 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 	err = w.tenants.AsAccount(ctx, w.cy, func(work *tenant.Account) error {
 		if got := count(t, work.Tx, "select count(*) from spaces"); got != 0 {
 			t.Errorf("a deactivated member sees %d spaces", got)
+		}
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("a deactivated member sees %d pictures of spaces", got)
 		}
 		return nil
 	})
@@ -522,6 +599,15 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if got := count(t, tx, "select count(*) from memberships where space_id = $1", w.globex); got != 0 {
 			t.Errorf("an invited person sees %d members of the space", got)
 		}
+		// With the space he is invited to comes its picture, and no other: not that of acme, where he is a
+		// member and gets it inside the space.
+		if all, ofGlobex := count(t, tx, "select count(*) from space_icons"), count(t, tx, "select count(*) from space_icons where space_id = $1", w.globex); all != 1 || ofGlobex != 1 {
+			t.Errorf("an invited person sees %d pictures of spaces, %d of them that of the space he is invited to; want its one", all, ofGlobex)
+		}
+		icon, err := queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{ID: w.globexInvitation, Email: "bob@example.com", AccountID: &w.bob})
+		if err != nil || len(icon.Data) == 0 {
+			t.Errorf("the picture behind bob's invitation: %d bytes, error = %v", len(icon.Data), err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -538,6 +624,25 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if len(invitations) != 0 {
 			t.Errorf("eve got %d invitations by naming somebody else's address", len(invitations))
 		}
+		// Nor a picture: the invitation of her own space to bob shows her none either.
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("eve sees %d pictures of spaces without an invitation to her", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// dan belongs nowhere and is invited nowhere. Naming bob's address gets him as far as the schema lets
+	// him see the invitation: not at all.
+	err = w.tenants.AsAccount(ctx, w.dan, func(work *tenant.Account) error {
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("somebody without a space and an invitation sees %d pictures of spaces", got)
+		}
+		_, err := work.Queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{ID: w.globexInvitation, Email: "bob@example.com", AccountID: &w.dan})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("the picture behind bob's invitation, asked for by somebody else: error = %v, want no row", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -549,6 +654,8 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 
+	// icons are the pictures of spaces the token shows, and how many of them are that of acme.
+	var icons, ofAcme int
 	look := func(token []byte) (invitations, spaces, members int) {
 		t.Helper()
 		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, _ *dbgen.Queries) error {
@@ -558,6 +665,8 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 			invitations = count(t, tx, "select count(*) from invitations")
 			spaces = count(t, tx, "select count(*) from spaces")
 			members = count(t, tx, "select count(*) from memberships")
+			icons = count(t, tx, "select count(*) from space_icons")
+			ofAcme = count(t, tx, "select count(*) from space_icons where space_id = $1", w.acme)
 			return nil
 		})
 		if err != nil {
@@ -568,8 +677,12 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 	if invitations, spaces, members := look(w.acmeToken); invitations != 1 || spaces != 1 || members != 0 {
 		t.Errorf("with the token: %d invitations, %d spaces, %d members; want 1, 1, 0", invitations, spaces, members)
 	}
-	if invitations, spaces, _ := look([]byte("no-token-hash-anybody-handed-out")); invitations != 0 || spaces != 0 {
-		t.Errorf("with a token nobody handed out: %d invitations, %d spaces", invitations, spaces)
+	// With the space comes its picture, and no other.
+	if icons != 1 || ofAcme != 1 {
+		t.Errorf("with the token: %d pictures of spaces, %d of them that of acme; want its one", icons, ofAcme)
+	}
+	if invitations, spaces, _ := look([]byte("no-token-hash-anybody-handed-out")); invitations != 0 || spaces != 0 || icons != 0 {
+		t.Errorf("with a token nobody handed out: %d invitations, %d spaces, %d pictures", invitations, spaces, icons)
 	}
 
 	// The lock needs the space: a token alone reads the invitation but cannot hold it.
@@ -587,6 +700,19 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 		if tag.RowsAffected() != 0 {
 			t.Error("a token alone could change its invitation")
 		}
+		// The picture is to look at: a token neither replaces nor removes it.
+		for _, statement := range []string{
+			"update space_icons set id = gen_random_uuid() where space_id = $1",
+			"delete from space_icons where space_id = $1",
+		} {
+			tag, err := tx.Exec(ctx, statement, w.acme)
+			if err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+			if tag.RowsAffected() != 0 {
+				t.Errorf("with a token alone, %q changed %d pictures", statement, tag.RowsAffected())
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -601,8 +727,9 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 		if _, err := w.owner.Exec(ctx, statement, w.acmeInvitation); err != nil {
 			t.Fatal(err)
 		}
-		if invitations, spaces, _ := look(w.acmeToken); invitations != 1 || spaces != 0 {
-			t.Errorf("%s: %d invitations, %d spaces; want the invitation to stay readable and the space to be hidden", name, invitations, spaces)
+		if invitations, spaces, _ := look(w.acmeToken); invitations != 1 || spaces != 0 || icons != 0 {
+			t.Errorf("%s: %d invitations, %d spaces, %d pictures; want the invitation to stay readable and the space to be hidden with its picture",
+				name, invitations, spaces, icons)
 		}
 	}
 }
@@ -932,7 +1059,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	}
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "mentions", "thread_subscriptions", "notifications",
+		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)

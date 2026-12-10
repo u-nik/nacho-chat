@@ -16,7 +16,7 @@ const indexMessages = `-- name: IndexMessages :exec
 insert into message_search (space_id, message_id, search)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
-                   regexp_replace(m.body, '<[@#][0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
                    regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
 from messages m
 join spaces s on s.id = m.space_id
@@ -138,7 +138,7 @@ func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchPara
 const searchMessages = `-- name: SearchMessages :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed,
        ts_headline(nacho_search_config($1),
-                   regexp_replace(m.body, '<[@#][0-9a-z-]+>', ' ', 'g'),
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from (

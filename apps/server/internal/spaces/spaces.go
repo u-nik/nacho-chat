@@ -206,7 +206,9 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayCreateChannels", update.MembersMayCreateChannels, space.MembersMayCreateChannels},
 		{"settings.membersMayMentionChannel", update.MembersMayMentionChannel, space.MembersMayMentionChannel},
 		{"settings.membersMayManageBots", update.MembersMayManageBots, space.MembersMayManageBots},
+		{"settings.membersMayManageGroups", update.MembersMayManageGroups, space.MembersMayManageGroups},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
+		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
 			changed = append(changed, setting.name)
@@ -232,7 +234,9 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
 		update.MembersMayManageBots = body.Settings.MembersMayManageBots
+		update.MembersMayManageGroups = body.Settings.MembersMayManageGroups
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
+		update.LinkPreviews = body.Settings.LinkPreviews
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
 				fields.Add(searchLanguageSetting, apierror.FieldInvalid)
@@ -405,8 +409,13 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err != nil {
 			return err
 		}
-		// Nobody is connected to a deleted space; the other tabs of whoever brings it back hear of it.
+		// Nobody is connected to a deleted space: the accounts of its members hear that it is back. The other
+		// tabs of whoever brings it back at once, everybody else through a job that goes through the members
+		// a page at a time, however large the space is.
 		membershipsChanged(scope.Outbox, &actor.AccountID)
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, RestoreNotifyArgs{SpaceID: spaceID, RestoredBy: actor.AccountID}, nil); err != nil {
+			return fmt.Errorf("queue notice to members of restored space: %w", err)
+		}
 		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor)
 	})
 }

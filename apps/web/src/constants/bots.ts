@@ -11,6 +11,7 @@ export const SCOPES = [
   "messages:read",
   "messages:write",
   "reactions:write",
+  "pins:write",
   "files:read",
   "files:write",
 ] as const satisfies readonly Scope[];

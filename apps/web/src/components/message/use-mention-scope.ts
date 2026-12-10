@@ -9,6 +9,10 @@ export interface MentionScope {
   mentions: readonly { id: string; name: string }[];
   // The message is for everyone (`@channel`, `@here`).
   mentionsAll: boolean;
+  // The channels the text refers to (`referencedChannels`): what is unknown of them is looked up together.
+  channels: readonly string[];
+  // The groups the server recognized in the message, with their current handle.
+  groupMentions: readonly { id: string; handle: string }[];
 }
 
 export const MentionScopeContext = createContext<MentionScope | null>(null);

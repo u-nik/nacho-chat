@@ -5,6 +5,7 @@ type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
 type MemberRef = components["schemas"]["MemberRef"];
 type NotificationLevel = components["schemas"]["NotificationLevel"];
+type Space = components["schemas"]["Space"];
 type UnreadCounts = components["schemas"]["UnreadCounts"];
 
 export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
@@ -156,6 +157,57 @@ export function unreadBadge(count: number): string {
   return count > UNREAD_BADGE_MAX ? `${UNREAD_BADGE_MAX}+` : String(count);
 }
 
+// The sum of a Space's conversation list.
+export interface ListCounts {
+  unread: number;
+  mentions: number;
+}
+
+export function listCounts(list: ConversationList): ListCounts {
+  return { unread: unreadTotal(list.items), mentions: mentionTotal(list.items) };
+}
+
+export interface SpaceCounts extends ListCounts {
+  threads: number;
+}
+
+// What a Space counts in the Space rail. For the Space shown the sum of its list applies, which events and fetches keep
+// more precise than the counter of all Spaces; the threads come from that counter. A deleted Space counts nothing.
+export function spaceCounts(
+  space: Pick<Space, "id" | "deletion">,
+  counts: UnreadCounts | undefined,
+  listed: ListCounts | undefined,
+): SpaceCounts {
+  if (space.deletion != null) {
+    return { unread: 0, mentions: 0, threads: 0 };
+  }
+  return {
+    unread: listed?.unread ?? spaceUnread(counts, space.id),
+    mentions: listed?.mentions ?? spaceMentions(counts, space.id),
+    threads: spaceThreads(counts, space.id),
+  };
+}
+
+// What waits in all of the person's Spaces together, each counted as the Space rail counts it; `listed` is the sum of
+// the shown Space's list.
+export function waitingAcross(
+  spaces: readonly Pick<Space, "id" | "deletion">[],
+  counts: UnreadCounts | undefined,
+  shownId: string | null,
+  listed: ListCounts | undefined,
+): Waiting[] {
+  let unread = 0;
+  let mentions = 0;
+  let threads = 0;
+  for (const space of spaces) {
+    const counted = spaceCounts(space, counts, space.id === shownId ? listed : undefined);
+    unread += counted.unread;
+    mentions += counted.mentions;
+    threads += counted.threads;
+  }
+  return waitingIn(unread, threads, mentions);
+}
+
 export interface Waiting {
   kind: "unread" | "threads" | "mentions";
   count: number;
@@ -281,6 +333,27 @@ export function withNotificationLevel(
   return changed(list, conversationId, (conversation) => levelled(conversation, level));
 }
 
+// The number of pins an event names for a conversation after a change (`PinChange.pinCount`).
+export function withPinCount(
+  list: ConversationList | undefined,
+  conversationId: string,
+  count: number,
+): ConversationList | undefined {
+  const current = list?.items.find((entry) => entry.id === conversationId);
+  if (current === undefined || pinned(current, count) === current) {
+    return list;
+  }
+  return changed(list, conversationId, (conversation) => pinned(conversation, count));
+}
+
+// Only members see the number.
+export function pinned(conversation: Conversation, count: number): Conversation {
+  if (conversation.membership === null || conversation.membership.pinCount === count) {
+    return conversation;
+  }
+  return { ...conversation, membership: { ...conversation.membership, pinCount: count } };
+}
+
 export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {
   if (conversation.membership === null || conversation.membership.notificationLevel === level) {
     return conversation;
@@ -342,6 +415,15 @@ export function spaceMentions(counts: UnreadCounts | undefined, spaceId: string)
 // How many of the threads the person follows in the Space have something unread.
 export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string): number {
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
+}
+
+// Whether nothing at all is unread in any Space: no message, no mention, no reply in a followed thread. Then no
+// direct message and no mention can be waiting either, and the app's icon counts nothing.
+export function nothingUnread(counts: UnreadCounts | undefined): boolean {
+  return (
+    counts?.spaces.every((entry) => entry.unreadCount === 0 && entry.mentionCount === 0 && entry.threadCount === 0) ??
+    false
+  );
 }
 
 // How many conversations of the Space the person has muted. A server before M4 does not send the number; then it counts

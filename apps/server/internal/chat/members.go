@@ -55,7 +55,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID, row.PictureID),
+				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID),
 				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
@@ -100,7 +100,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.AvatarID, target.PictureID)
+		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.AvatarID)
 		result.Role = openapi.Role(target.Role)
 
 		existing := own
@@ -115,6 +115,11 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
+		}
+		// Whoever comes back follows nothing in the channel. Leaving sees to that; this covers what a
+		// member left behind before leaving removed it and left_channel_cleanup has not reached.
+		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+			return err
 		}
 		if added, err = addMember(ctx, scope.Queries, &conversation, memberID); err != nil {
 			return err
@@ -142,6 +147,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 
 // RemoveConversationMember takes a member out of a channel: oneself to leave it, somebody else to remove
 // them. A private channel that nobody belongs to any more could never be entered again; it is deleted.
+// With the membership goes what only the member saw of the channel (forgetChannel).
 func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Principal, spaceID, conversationID, memberID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
@@ -184,6 +190,9 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err != nil {
 			return fmt.Errorf("remove member from conversation: %w", err)
 		}
+		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+			return err
+		}
 		if err := countMembers(ctx, scope.Queries, &conversation, -1); err != nil {
 			return err
 		}
@@ -194,7 +203,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 			}
 		}
 		if conversation.Kind == kindPrivate && conversation.MemberCount == 0 {
-			if err := s.discard(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+			if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 				return err
 			}
 			if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, map[string]any{"reason": "empty"}); err != nil {
@@ -206,6 +215,96 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		conversationMembersChanged(scope.Outbox, conversation)
 		return nil
 	})
+}
+
+// forgetChannel removes what only the member saw of a channel: the threads they followed there and their
+// notifications from it. Whoever leaves loses both, and whoever comes back starts afresh, as after leaving
+// the space (ForgetMember). The caller holds the lock of the conversation, behind the one of the space:
+// everything that makes somebody follow a thread or notifies them about a message takes that lock or holds
+// the conversation against it (HoldConversation), so nothing of the member's is written next to this and
+// left behind.
+func forgetChannel(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID, memberID uuid.UUID) error {
+	err := queries.DeleteThreadSubscriptionsOfMemberIn(ctx, dbgen.DeleteThreadSubscriptionsOfMemberInParams{
+		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("forget threads of member in channel: %w", err)
+	}
+	err = queries.DeleteNotificationsOfMemberIn(ctx, dbgen.DeleteNotificationsOfMemberInParams{
+		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("forget notifications of member in channel: %w", err)
+	}
+	return nil
+}
+
+// forgetLeftBehind is forgetChannel for everybody who is not in the channel: what they still had there from
+// before leaving removed it goes before all members of the space are put into the channel at once. The
+// caller holds the lock of the conversation.
+func forgetLeftBehind(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID uuid.UUID) error {
+	err := queries.DeleteThreadSubscriptionsLeftIn(ctx, dbgen.DeleteThreadSubscriptionsLeftInParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return fmt.Errorf("forget threads left behind in channel: %w", err)
+	}
+	err = queries.DeleteNotificationsLeftIn(ctx, dbgen.DeleteNotificationsLeftInParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return fmt.Errorf("forget notifications left behind in channel: %w", err)
+	}
+	return nil
+}
+
+// AddGroupToChannel puts the active members of a group who do not belong to a channel yet into it, once:
+// the channel keeps no link to the group (docs/specification.md 3.21). Whoever may add others to the channel
+// may do this. It returns how many members joined.
+func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID, groupID uuid.UUID) (int, error) {
+	var added int
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Behind the lock of the space, the group and the status of its members stay as they are.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		conversation, own, err := lock(ctx, scope, conversationID)
+		if err != nil {
+			return err
+		}
+		if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
+			return apierror.Forbidden()
+		}
+		if _, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID}); errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		} else if err != nil {
+			return fmt.Errorf("load group: %w", err)
+		}
+		if conversation.ArchivedAt != nil {
+			return apierror.ConversationArchived()
+		}
+		joined, err := scope.Queries.AddGroupToConversation(ctx, dbgen.AddGroupToConversationParams{
+			SpaceID: spaceID, ConversationID: conversationID, GroupID: groupID, LastReadSeq: conversation.LastSeq,
+		})
+		if err != nil {
+			return fmt.Errorf("add members of group to channel: %w", err)
+		}
+		added = len(joined)
+		if added == 0 {
+			return nil
+		}
+		if err := countMembers(ctx, scope.Queries, &conversation, int32(added)); err != nil {
+			return err
+		}
+		// Nobody asked to be put there: who did it is on record, as for a single member.
+		err = recordChannel(ctx, scope, audit.ChannelMemberAdded, conversationID, map[string]any{"group": groupID.String(), "count": added})
+		if err != nil {
+			return err
+		}
+		conversationMembersChanged(scope.Outbox, conversation)
+		// Last: each connection listens to the channel before its browser asks (docs/specification.md 5.8).
+		for _, memberID := range joined {
+			conversationsChanged(scope.Outbox, spaceID, memberID)
+		}
+		return nil
+	})
+	return added, err
 }
 
 // isBot reports whether the member of the space is a bot.

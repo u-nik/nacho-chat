@@ -8,7 +8,7 @@ export function NativeSelect({ className, children, ...props }: ComponentProps<"
       <select
         data-slot="native-select"
         className={cn(
-          "h-10 w-full appearance-none rounded-control border border-control bg-surface pr-8 pl-3 text-body text-foreground transition-colors disabled:opacity-50 aria-invalid:border-danger",
+          "h-10 w-full appearance-none rounded-control border border-control bg-surface pr-8 pl-3 text-body text-foreground pointer-coarse:h-touch pointer-coarse:text-entry transition-colors disabled:opacity-50 aria-invalid:border-danger",
           className,
         )}
         {...props}

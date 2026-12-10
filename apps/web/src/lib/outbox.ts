@@ -15,6 +15,8 @@ export interface OutgoingMessage {
   mentions: OutgoingMention[];
   // The text addresses everyone (`@channel`, `@here`).
   mentionsAll: boolean;
+  // The groups the text mentions, with the handle from the composer.
+  groupMentions: OutgoingGroupMention[];
   // The files that go out with it: already uploaded, with the server's ID.
   attachments: OutgoingAttachment[];
   // What the last attempt failed on; null while it is running.
@@ -26,6 +28,11 @@ export interface OutgoingMention {
   name: string;
 }
 
+export interface OutgoingGroupMention {
+  id: string;
+  handle: string;
+}
+
 export function queued(
   outbox: readonly OutgoingMessage[],
   clientId: string,
@@ -34,6 +41,7 @@ export function queued(
   mentions: readonly OutgoingMention[] = [],
   mentionsAll = false,
   attachments: readonly OutgoingAttachment[] = [],
+  groupMentions: readonly OutgoingGroupMention[] = [],
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -48,6 +56,7 @@ export function queued(
       error: null,
       mentions: [...mentions],
       mentionsAll,
+      groupMentions: [...groupMentions],
       attachments: [...attachments],
     },
   ];

@@ -94,6 +94,9 @@ type Dependencies struct {
 	Scanner chat.Scanner
 	// Installation says who may register, which the e-mail of an invitation tells.
 	Installation installation.Settings
+	// Previews calls the pages of links for their previews; nil where the installation has switched link
+	// previews off.
+	Previews chat.Fetcher
 }
 
 const (
@@ -108,6 +111,9 @@ const (
 	// server at once (push.Queue, chat.QueueDigests): a service that hangs fills its own queue and no other.
 	pushWorkers   = 10
 	digestWorkers = 4
+	// previewWorkers is how many jobs of a pod fetch link previews at once (chat.QueuePreviews): each waits
+	// for sites outside and decodes a picture of up to 40 MB.
+	previewWorkers = 2
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
@@ -118,6 +124,7 @@ func queues() map[string]river.QueueConfig {
 		chat.QueueScans:    {MaxWorkers: scanWorkers},
 		chat.QueueDigests:  {MaxWorkers: digestWorkers},
 		push.Queue:         {MaxWorkers: pushWorkers},
+		chat.QueuePreviews: {MaxWorkers: previewWorkers},
 	}
 }
 
@@ -142,6 +149,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
+	if deps.Previews != nil {
+		chatService.LinkPreviews(deps.Previews)
+	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
 	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
@@ -164,6 +174,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {
 		return nil, err
 	}
@@ -182,7 +195,14 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewFileCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
+	// Also where previews are switched off: a job queued before marks its links as without a preview.
+	if err := river.AddWorkerSafely(workers, chat.NewLinkPreviewWorker(chatService)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewScheduledSendWorker(chatService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewSearchIndexWorker(chatService)); err != nil {
@@ -191,13 +211,23 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())); err != nil {
+	if err := river.AddWorkerSafely(workers, chat.NewReactionKeysWorker(chatService)); err != nil {
+		return nil, err
+	}
+	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())
+	if err := river.AddWorkerSafely(workers, notify); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewNotifyNamedWorker(notify)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail, mailbox)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewLeftChannelCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
@@ -219,6 +249,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
 			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
+			periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
 			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 			periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		},

@@ -180,24 +180,8 @@ func (q *Queries) CreateBotToken(ctx context.Context, arg CreateBotTokenParams) 
 	return i, err
 }
 
-const deleteBotPicture = `-- name: DeleteBotPicture :exec
-delete from bot_pictures
-where space_id = $1
-  and member_id = $2
-`
-
-type DeleteBotPictureParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
-}
-
-func (q *Queries) DeleteBotPicture(ctx context.Context, arg DeleteBotPictureParams) error {
-	_, err := q.db.Exec(ctx, deleteBotPicture, arg.SpaceID, arg.MemberID)
-	return err
-}
-
 const getBot = `-- name: GetBot :one
-select m.id, m.display_name as name, b.description, b.picture_id, b.version, b.created_at
+select m.id, m.display_name as name, b.description, m.avatar_id, b.version, b.created_at
 from bots b
 join memberships m on m.space_id = b.space_id and m.id = b.member_id
 where b.space_id = $1
@@ -214,7 +198,7 @@ type GetBotRow struct {
 	ID          uuid.UUID
 	Name        string
 	Description string
-	PictureID   *uuid.UUID
+	AvatarID    *uuid.UUID
 	Version     int32
 	CreatedAt   time.Time
 }
@@ -226,7 +210,7 @@ func (q *Queries) GetBot(ctx context.Context, arg GetBotParams) (GetBotRow, erro
 		&i.ID,
 		&i.Name,
 		&i.Description,
-		&i.PictureID,
+		&i.AvatarID,
 		&i.Version,
 		&i.CreatedAt,
 	)
@@ -325,7 +309,7 @@ func (q *Queries) ListBotTokens(ctx context.Context, arg ListBotTokensParams) ([
 }
 
 const listBots = `-- name: ListBots :many
-select m.id, m.display_name as name, b.description, b.picture_id, b.version, b.created_at,
+select m.id, m.display_name as name, b.description, m.avatar_id, b.version, b.created_at,
        lower(m.display_name collate name_order)::text as sort_name
 from bots b
 join memberships m on m.space_id = b.space_id and m.id = b.member_id
@@ -347,7 +331,7 @@ type ListBotsRow struct {
 	ID          uuid.UUID
 	Name        string
 	Description string
-	PictureID   *uuid.UUID
+	AvatarID    *uuid.UUID
 	Version     int32
 	CreatedAt   time.Time
 	SortName    string
@@ -372,7 +356,7 @@ func (q *Queries) ListBots(ctx context.Context, arg ListBotsParams) ([]ListBotsR
 			&i.ID,
 			&i.Name,
 			&i.Description,
-			&i.PictureID,
+			&i.AvatarID,
 			&i.Version,
 			&i.CreatedAt,
 			&i.SortName,
@@ -385,25 +369,6 @@ func (q *Queries) ListBots(ctx context.Context, arg ListBotsParams) ([]ListBotsR
 		return nil, err
 	}
 	return items, nil
-}
-
-const noteBotPicture = `-- name: NoteBotPicture :exec
-update bots
-set picture_id = $1
-where space_id = $2
-  and member_id = $3
-`
-
-type NoteBotPictureParams struct {
-	PictureID *uuid.UUID
-	SpaceID   uuid.UUID
-	MemberID  uuid.UUID
-}
-
-// Like NoteAccountAvatar, for a bot.
-func (q *Queries) NoteBotPicture(ctx context.Context, arg NoteBotPictureParams) error {
-	_, err := q.db.Exec(ctx, noteBotPicture, arg.PictureID, arg.SpaceID, arg.MemberID)
-	return err
 }
 
 const revokeBotToken = `-- name: RevokeBotToken :execrows
@@ -462,36 +427,6 @@ func (q *Queries) RevokeTokensOfBot(ctx context.Context, arg RevokeTokensOfBotPa
 		return nil, err
 	}
 	return items, nil
-}
-
-const setBotPicture = `-- name: SetBotPicture :exec
-insert into bot_pictures (space_id, member_id, id, media_type, data)
-values ($1, $2, $3, $4, $5)
-on conflict (space_id, member_id) do update
-    set id         = excluded.id,
-        media_type = excluded.media_type,
-        data       = excluded.data,
-        created_at = now()
-`
-
-type SetBotPictureParams struct {
-	SpaceID   uuid.UUID
-	MemberID  uuid.UUID
-	ID        uuid.UUID
-	MediaType string
-	Data      []byte
-}
-
-// One picture per bot; a new one replaces the old one.
-func (q *Queries) SetBotPicture(ctx context.Context, arg SetBotPictureParams) error {
-	_, err := q.db.Exec(ctx, setBotPicture,
-		arg.SpaceID,
-		arg.MemberID,
-		arg.ID,
-		arg.MediaType,
-		arg.Data,
-	)
-	return err
 }
 
 const touchBotToken = `-- name: TouchBotToken :exec

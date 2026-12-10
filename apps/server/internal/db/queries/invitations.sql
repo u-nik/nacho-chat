@@ -75,7 +75,8 @@ limit @max_rows;
 -- name: ListInvitationsForEmail :many
 -- Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
 -- in which the account is already a member are missing: there is nothing left to accept there.
-select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon
+select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon,
+       s.icon_image_id as space_icon_image_id
 from invitations i
 join spaces s on s.id = i.space_id
 where i.kind = 'email'
@@ -90,14 +91,33 @@ where i.kind = 'email'
 order by i.expires_at, i.id
 limit @max_rows;
 
--- name: RevokeInvitation :execrows
+-- name: GetInvitedSpaceIcon :one
+-- The image of the Space behind an open invitation to the address of an account, under the conditions of
+-- ListInvitationsForEmail: whoever is offered the invitation there gets the image here, and nobody else.
+select c.id, c.media_type, c.data
+from invitations i
+join spaces s on s.id = i.space_id
+join space_icons c on c.space_id = i.space_id
+where i.id = @id
+  and i.kind = 'email'
+  and lower(i.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+  and i.revoked_at is null
+  and i.uses = 0
+  and i.expires_at > now()
+  and s.deleted_at is null
+  and not exists (select 1 from memberships m
+                  where m.space_id = i.space_id and m.account_id = @account_id and m.status = 'active');
+
+-- name: RevokeInvitation :one
+-- Returns no row if the invitation is no longer open; email is the invited address, empty for a link.
 update invitations
 set revoked_at = now()
 where space_id = @space_id
   and id = @id
   and revoked_at is null
   and expires_at > now()
-  and (max_uses is null or uses < max_uses);
+  and (max_uses is null or uses < max_uses)
+returning email;
 
 -- name: RenewEmailInvitation :one
 update invitations

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "../../src/lib/composer.ts";
+import {
+  bodyProblem,
+  enterSends,
+  isComposing,
+  isSubmitKey,
+  remainingNearLimit,
+  revealsKeyboard,
+} from "../../src/lib/composer.ts";
 
 test("counted in characters of the stored text: line endings and outer whitespace do not fill the limit", () => {
   const room = "a".repeat(LIMITS.messageLength - 3);
@@ -53,4 +60,22 @@ test("with a file the text may be missing, but even then it must not be too long
   assert.equal(bodyProblem("", true), null);
   assert.equal(bodyProblem(" \n ", true), null);
   assert.equal(bodyProblem("x".repeat(LIMITS.messageLength + 1), true), "too_long");
+});
+
+test("on a touch screen Enter starts a new line, until a hardware keyboard shows itself", () => {
+  assert.equal(enterSends(false, false), true);
+  assert.equal(enterSends(true, false), false);
+  assert.equal(enterSends(true, true), true);
+  const enter = { key: "Enter", shiftKey: false, isComposing: false, keyCode: 13 };
+  assert.equal(isSubmitKey(enter, false), false);
+  assert.equal(isSubmitKey(enter, true), true);
+});
+
+test("a hardware keyboard shows itself through a modifier key; letters and Enter say nothing", () => {
+  const plain = { key: "a", altKey: false, ctrlKey: false, metaKey: false };
+  assert.equal(revealsKeyboard(plain), false);
+  assert.equal(revealsKeyboard({ ...plain, key: "Enter" }), false);
+  assert.equal(revealsKeyboard({ ...plain, key: "Shift" }), true);
+  assert.equal(revealsKeyboard({ ...plain, metaKey: true }), true);
+  assert.equal(revealsKeyboard({ ...plain, ctrlKey: true }), true);
 });

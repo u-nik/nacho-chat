@@ -1,0 +1,433 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  answerName,
+  conversationUrl,
+  createInvitationLink,
+  createSpace,
+  expectLayerEntry,
+  expectLayersClosed,
+  newSpace,
+  openView,
+  type SpaceSeed,
+  signUp,
+  submitSpace,
+} from "./support/app.ts";
+import { history, mainChannel, messageAt, postMessages, readState } from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
+import { newPerson, type Person, register } from "./support/keycloak.ts";
+
+// Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
+// keyboard in place of a hardware one (docs/specification.md 3.16).
+
+/** The composer of the conversation, even when a thread lies over it. */
+function mainComposer(page: Page): Locator {
+  return page.locator('[data-testid="composer"][data-thread="false"]');
+}
+
+/** Opens the navigation drawer through the button at the start of the view in front. */
+async function openDrawer(page: Page): Promise<Locator> {
+  await page.getByTestId("navigation-open").filter({ visible: true }).tap();
+  const drawer = page.getByTestId("navigation-drawer");
+  await expect(drawer).toBeVisible();
+  await expectLayerEntry(page);
+  return drawer;
+}
+
+/** The real-time connection is up; on a phone its status is in the drawer. */
+async function expectConnected(page: Page, person: Person): Promise<void> {
+  const drawer = await openDrawer(page);
+  await expect(drawer.getByTestId("account-menu")).toHaveAttribute("data-email", person.email);
+  await expect(drawer.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+}
+
+/** Registers the person on the phone; afterwards they are on the start page, still without a Space. */
+async function signUpOnPhone(page: Page, person: Person): Promise<void> {
+  await register(page, person);
+  await answerName(page, person);
+  await expect(page.getByTestId("start")).toBeVisible();
+  await expectConnected(page, person);
+}
+
+/** The conversation is open, alone in the window. */
+async function expectConversation(page: Page, name: string): Promise<void> {
+  await expect(page.getByTestId("conversation-name")).toHaveText(name);
+  await expect(history(page)).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
+}
+
+/** Creates a Space from the start page; afterwards the page is in its main channel. */
+async function createSpaceOnPhone(page: Page): Promise<{ space: SpaceSeed; mainName: string }> {
+  const space = newSpace();
+  await page.getByTestId("start-create-space").tap();
+  await submitSpace(page, space);
+  await expect(page).toHaveURL(conversationUrl(space.slug));
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  return { space, mainName: main.name };
+}
+
+/** Sends with the button next to the composer and returns the message once the server has confirmed it. */
+async function sendByButton(page: Page, text: string): Promise<Locator> {
+  const before = Number(await history(page).getAttribute("data-last-seq"));
+  await mainInput(page).fill(text);
+  await mainComposer(page).getByTestId("composer-send").tap();
+  await expect(mainInput(page)).toHaveValue("");
+  const message = history(page).locator(`[data-testid="message"][data-seq="${before + 1}"]`);
+  await expect(message).toHaveAttribute("data-own", "true");
+  await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
+  return message;
+}
+
+/** Holds a finger on the element until the message's menu opens. */
+async function longPress(page: Page, target: Locator): Promise<void> {
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  const point = {
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: (box?.x ?? 0) + (box?.width ?? 0) / 2,
+    clientY: (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  };
+  await target.dispatchEvent("pointerdown", point);
+  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+  await target.dispatchEvent("pointerup", point);
+}
+
+/** Opens the thread of a message through its menu, the way a phone reaches it. */
+async function openThreadByMenu(page: Page, message: Locator): Promise<void> {
+  const id = await message.getAttribute("data-message-id");
+  await message.getByTestId("message-menu").tap();
+  await page.getByTestId("message-reply-in-thread").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", id ?? "");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+}
+
+/** Nothing on the page reaches past the right edge of the window. */
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    view: Math.max(
+      0,
+      ...[...document.querySelectorAll('[data-testid="app-shell"] *')].map(
+        (element) => element.getBoundingClientRect().right - document.documentElement.clientWidth,
+      ),
+    ),
+  }));
+  expect(overflow).toEqual({ page: 0, view: 0 });
+}
+
+/** Pinching zooms over the element: nothing it lies in turns that off (WCAG 1.4.4). */
+async function expectZoomable(target: Locator): Promise<void> {
+  const blocking = await target.evaluate((element) => {
+    const found: string[] = [];
+    for (let node: Element | null = element; node !== null; node = node.parentElement) {
+      const action = getComputedStyle(node).touchAction;
+      if (action !== "auto" && action !== "manipulation" && !action.includes("pinch-zoom")) {
+        found.push(`${node.tagName.toLowerCase()}#${node.id}: ${action}`);
+      }
+    }
+    return found;
+  });
+  expect(blocking).toEqual([]);
+}
+
+/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
+async function expectTouchTargets(scope: Locator): Promise<void> {
+  const small = await scope.evaluate((root) =>
+    [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
+      .filter((element) => element.getClientRects().length > 0)
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        const area = getComputedStyle(element, "::after");
+        const around = area.content !== "none" && area.position === "absolute";
+        const width = Math.max(box.width, around ? Number.parseFloat(area.width) || 0 : 0);
+        const height = Math.max(box.height, around ? Number.parseFloat(area.height) || 0 : 0);
+        return { target: element.dataset.testid ?? element.tagName.toLowerCase(), width, height };
+      })
+      .filter(({ width, height }) => width < 44 || height < 44),
+  );
+  expect(small).toEqual([]);
+}
+
+test("on a phone, writing, a thread, a reaction and an edit work by touch", async ({
+  page,
+  context,
+  baseURL,
+  browserName,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  const { mainName } = await createSpaceOnPhone(page);
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
+
+  // On the on-screen keyboard, Enter starts a new line; the button sends.
+  await mainInput(page).fill("Frage");
+  await mainInput(page).press("Enter");
+  await expect(mainInput(page)).toHaveValue("Frage\n");
+  await expect(history(page).getByTestId("message")).toHaveCount(0);
+  const question = await sendByButton(page, "Frage");
+  await expect(question.getByTestId("message-body")).toHaveText("Frage");
+  await expectZoomable(question.getByTestId("message-body"));
+  await expectZoomable(mainInput(page));
+
+  // Suggestions rise from the composer as a sheet. With little room above it, as with the on-screen keyboard open, it
+  // stays below the top of the column (its list scrolls).
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size?.width ?? 390, height: 320 });
+  await mainInput(page).fill(":gesicht");
+  const sheet = page.getByTestId("suggestion-sheet");
+  await expect(sheet.getByTestId("suggestion")).toHaveCount(8);
+  const column = await page.getByTestId("conversation").boundingBox();
+  const sheetBox = await sheet.boundingBox();
+  expect(sheetBox?.y).toBeGreaterThanOrEqual(column?.y ?? 0);
+  const first = await sheet.getByTestId("suggestion").first().getAttribute("data-key");
+  const emoji = first?.replace(/^emoji:/, "") ?? "";
+  await suggestion(page, first ?? "").tap();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => mainInput(page).inputValue()).toContain(emoji);
+  await expect(mainInput(page)).toBeFocused();
+  await mainInput(page).fill("");
+  if (size !== null) {
+    await page.setViewportSize(size);
+  }
+
+  // The menu button stays in sight without hover; react and reply are in its menu.
+  await expect(question.getByTestId("message-menu")).toBeVisible();
+  await expect(question.getByTestId("message-react")).toBeHidden();
+  await expect(question.getByTestId("message-thread")).toBeHidden();
+
+  // The thread lies over the conversation, which stays in place beneath it with its draft.
+  await mainInput(page).fill("Entwurf");
+  await history(page).evaluate((element) => element.setAttribute("data-probe", "stayed"));
+  await openThreadByMenu(page, question);
+  await expect(thread(page).getByTestId("thread-context")).toHaveText(mainName);
+  // Focus left the conversation beneath for the thread (loaded by now), not for the start of the document.
+  await expect(thread(page)).toBeFocused();
+  const width = page.viewportSize()?.width;
+  expect(await page.getByTestId("conversation").evaluate((element) => element.getBoundingClientRect().width)).toBe(
+    width,
+  );
+  await threadInput(page).fill("Antwort");
+  await thread(page).getByTestId("composer-send").tap();
+  await expect(threadInput(page)).toHaveValue("");
+  await expect(replyAt(page, 1)).toHaveAttribute("data-own", "true");
+  await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
+  await expectZoomable(replyAt(page, 1).getByTestId("message-body"));
+
+  // Back closes the thread and nothing else: the conversation is the same, draft included.
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]thread=/);
+  await expectConversation(page, mainName);
+  await expect(history(page)).toHaveAttribute("data-probe", "stayed");
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
+  await expect(mainInput(page)).toHaveValue("Entwurf");
+  await expect(question.getByTestId("thread-summary")).toBeVisible();
+
+  // A long press opens the menu, and the picker comes up from the bottom.
+  await longPress(page, question.getByTestId("message-body"));
+  await page.getByTestId("message-react-item").tap();
+  await pickEmoji(page, "daumen", "👍");
+  await expect(reaction(question, "👍")).toHaveAttribute("data-count", "1");
+
+  // In landscape the picker is a popover; on a touch screen it does not focus its search field either, whose keyboard
+  // would cover the emoji.
+  const portrait = page.viewportSize() ?? { width: 390, height: 664 };
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "wide");
+  await mainComposer(page).getByTestId("composer-emoji").tap();
+  await expect(page.getByTestId("emoji-picker")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
+
+  // There the thread lies next to the conversation; a finger takes the edge between them on either side of the line.
+  await question.getByTestId("message-menu").tap();
+  await page.getByTestId("message-reply-in-thread").tap();
+  await expect(thread(page)).toBeVisible();
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
+  const grabbed = await page.getByTestId("thread-resize").evaluate((edge) => {
+    const line = edge.getBoundingClientRect();
+    const y = line.top + line.height / 2;
+    return [-8, 8].map((offset) => document.elementFromPoint(line.left + line.width / 2 + offset, y) === edge);
+  });
+  expect(grabbed).toEqual([true, true]);
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await page.setViewportSize(portrait);
+
+  // Editing: Enter is a new line here too, the button saves.
+  await question.getByTestId("message-menu").tap();
+  await page.getByTestId("message-edit").tap();
+  const editor = question.getByTestId("message-editor-input");
+  await editor.fill("Frage, genauer");
+  await editor.press("Enter");
+  await expect(editor).toHaveValue("Frage, genauer\n");
+  await question.getByTestId("message-editor-save").tap();
+  await expect(question.getByTestId("message-editor")).toHaveCount(0);
+  await expect(question.getByTestId("message-body")).toHaveText("Frage, genauer");
+  await expect(question.getByTestId("message-edited")).toBeVisible();
+
+  // On a touch screen the text of a message is not selected; its menu copies it.
+  if (browserName === "chromium") {
+    await context.grantPermissions(
+      ["clipboard-read", "clipboard-write"],
+      baseURL === undefined ? {} : { origin: baseURL },
+    );
+  }
+  await longPress(page, question.getByTestId("message-body"));
+  await page.getByTestId("message-copy-text").tap();
+  await expect(page.getByTestId("toast-text-copied")).toBeVisible();
+  if (browserName === "chromium") {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Frage, genauer");
+  }
+
+  await expectNoSidewaysScroll(page);
+});
+
+test("on a phone, the drawer switches Spaces and leads to the search, and back closes the topmost layer", async ({
+  page,
+}) => {
+  const person = newPerson();
+  await signUpOnPhone(page, person);
+  const first = await createSpaceOnPhone(page);
+  await sendByButton(page, "Der Bericht ist fertig");
+
+  // A second Space, created from the rail in the drawer. Turning the phone moves the rail out of the drawer and back;
+  // the dialog and what was typed stay.
+  const second = newSpace();
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("create-space").tap();
+  await expect(page.getByTestId("create-space-dialog")).toBeVisible();
+  await page.getByTestId("space-name-input").fill(second.name);
+  const portrait = page.viewportSize() ?? { width: 390, height: 664 };
+  // In landscape, a phone's window is wider than the width for columns.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "wide");
+  await expect(page.getByTestId("space-name-input")).toHaveValue(second.name);
+  await expectZoomable(mainInput(page));
+  await page.setViewportSize(portrait);
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
+  await expect(page.getByTestId("space-name-input")).toHaveValue(second.name);
+  await submitSpace(page, second);
+  await expect(page).toHaveURL(conversationUrl(second.slug));
+  await expect(drawer).toBeHidden();
+  // The confirmation lies over the view's header until it fades out; a tap on it would keep it there.
+  await expect(page.getByTestId("toast-space-created")).toHaveCount(0);
+  const secondMain = await mainChannel(page, second);
+  await expectConversation(page, secondMain.name);
+
+  // Back closes the drawer and stays in the view.
+  const here = page.url();
+  await openDrawer(page);
+  await page.goBack();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  expect(page.url()).toBe(here);
+  await expectConversation(page, secondMain.name);
+
+  // Forward leads onto the drawer's entry again, without the drawer. A layer that opens there takes the entry; once it
+  // closes, the entry goes again.
+  await page.goForward();
+  await expectLayerEntry(page);
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await openDrawer(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expectLayersClosed(page);
+  expect(page.url()).toBe(here);
+
+  // Choosing a Space closes the drawer.
+  const opened = await openDrawer(page);
+  await expectTouchTargets(opened);
+  await opened.locator(`[data-testid="space-rail-item"][data-slug="${first.space.slug}"]`).tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expectConversation(page, first.mainName);
+
+  // A dialog fills the screen, and back closes it.
+  await page.getByTestId("conversation-menu").tap();
+  await page.getByTestId("conversation-menu-details").tap();
+  const dialog = page.getByTestId("channel-settings-dialog");
+  await expect(dialog).toBeVisible();
+  const viewport = page.viewportSize();
+  const box = await dialog.boundingBox();
+  expect(box?.width).toBe(viewport?.width);
+  await expectLayerEntry(page);
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expectConversation(page, first.mainName);
+
+  // The search, reached through the drawer, leads to the message.
+  await (await openDrawer(page)).getByTestId("nav-search").tap();
+  await expect(page.getByTestId("search")).toBeVisible();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await page.getByTestId("search-input").fill("bericht");
+  await page.getByTestId("search-input").press("Enter");
+  const hit = page.getByTestId("search-hit");
+  await expect(hit).toHaveCount(1);
+  await hit.getByTestId("search-hit-link").tap();
+  await expect(messageAt(page, 1)).toHaveAttribute("data-highlighted", "true");
+  await expect(page.getByTestId("conversation-name")).toHaveText(first.mainName);
+
+  // From 320 px on, nothing scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectNoSidewaysScroll(page);
+
+  // A Space that does not exist: the drawer opens over the message about it and leaves it in place.
+  await page.goto(`/s/${newSpace().slug}`);
+  const notFound = page.getByTestId("space-not-found");
+  await expect(notFound).toBeVisible();
+  await notFound.evaluate((element) => element.setAttribute("data-probe", "stayed"));
+  await openDrawer(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(notFound).toHaveAttribute("data-probe", "stayed");
+});
+
+test("a thread over a conversation with unread messages reads none of them", async ({ page, newSession }) => {
+  // Anna at her desk invites Ben, who is on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  const ben = newPerson();
+  await signUpOnPhone(page, ben);
+  // The clock runs on, but the test can jump past the delay after which a visible history reports what it showed.
+  await page.clock.install();
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  await expectConnected(page, ben);
+  const question = await sendByButton(page, "Frage");
+  await expect.poll(() => readState(page, main)).toEqual({ lastReadSeq: 1, unreadCount: 0 });
+  const reported: number[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith(`/conversations/${main.id}/read-state`)) {
+      reported.push((request.postDataJSON() as { lastReadSeq: number }).lastReadSeq);
+    }
+  });
+
+  // While Ben reads the thread, Anna writes in the channel beneath it: it arrives at the end of the history, but stays
+  // unread, and the button to the drawer says that something waits.
+  await openThreadByMenu(page, question);
+  await postMessages(annasPage, main, ["eins", "zwei"]);
+  const covered = history(page);
+  await expect(covered.locator('[data-testid="message"][data-seq="3"]')).toContainText("zwei");
+  await expect(covered).toHaveAttribute("data-at-bottom", "true");
+  await page.clock.fastForward(2_000);
+  await threadInput(page).fill("Antwort");
+  await thread(page).getByTestId("composer-send").tap();
+  await expect(replyAt(page, 1)).toHaveAttribute("data-own", "true");
+  expect(reported.filter((seq) => seq > 1)).toEqual([]);
+  expect(await readState(page, main)).toEqual({ lastReadSeq: 1, unreadCount: 2 });
+  await expect(page.getByTestId("conversation").getByTestId("navigation-open")).toHaveAttribute("data-waiting", "true");
+
+  // Back in the conversation, what is visible is read.
+  await page.goBack();
+  await expectConversation(page, main.name);
+  await expect.poll(() => readState(page, main)).toEqual({ lastReadSeq: 3, unreadCount: 0 });
+  await expect(page.getByTestId("navigation-open")).toHaveAttribute("data-waiting", "false");
+});

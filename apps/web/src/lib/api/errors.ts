@@ -17,11 +17,13 @@ interface ErrorPolicy {
 
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  channel_has_members: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
+  group_handle_taken: { tone: "warning", retryable: false },
   // Only a bot's token gets it; the web client signs in with a session.
   insufficient_scope: { tone: "error", retryable: false },
   internal: { tone: "error", retryable: true },
@@ -32,6 +34,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
+  message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },

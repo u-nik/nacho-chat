@@ -13,10 +13,11 @@ sending, editing and deleting, read states and counters, and the events for them
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
-the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon. There is
-`sonner` with `meta.errorToast`, `alert(...)` from `src/lib/alertdialog.ts` and the components Dialog, AlertDialog,
-DropdownMenu, Popover, Command, Resizable, Switch, Checkbox, Textarea and NativeSelect. This document describes the
-target. Whatever it names but nobody needs up to M4 is missing from the code: `src/components/motion/` and Sheet.
+the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
+the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
+`src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
+Switch, Checkbox, Textarea and NativeSelect. This document describes the target. Whatever it names but nobody needs up to
+M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 
 ## Components
@@ -70,6 +71,25 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - The history is one `useInfiniteQuery` per conversation, rendered with `@tanstack/react-virtual`. When loading more at
   the top, the reading position stays put; at the bottom, the view follows new messages, otherwise a "New messages"
   notice appears.
+- A thread's replies are a slice of the same kind, one `useInfiniteQuery` per thread, with all loaded rows in the
+  document. Both slices move through `showSliceAt` (`src/lib/queries/messages.ts`): to the page around a linked message
+  or reply (`aroundParam`; for a reply once more by its bound, `aroundBefore`, if the thread outgrew that page before
+  the answer) and to the end. Only at the end of the thread does the view follow new replies; at the end of a slice
+  that stops earlier, the next page is added below and the reading position stays.
+- Both slices keep at most `HISTORY_PAGES_MAX` pages (`HISTORY_WINDOW` in `src/lib/messages.ts`): a page loaded at one
+  end drops the one at the other, and the reading position stays put. Without its newest page a slice no longer reaches
+  the end: new messages do not join it, the jump to the end is offered even with nothing unread and loads it afresh, and
+  the view follows what is added at its bottom only while the slice reaches the end of the conversation. Whatever a view
+  remembers per row (measured heights) goes with the row, and a thread holds its place by a reply, not by its distance
+  from an end. When its view goes, a slice sheds its pages (`trimUnlessShown` in `src/lib/queries/changes.ts` with
+  `latestPage`): its newest stays, or nothing if it no longer reached the end.
+- What is the person's own about a message (unread replies in a thread they follow) is not in the message: an event
+  carries the same message to everyone. The history joins it from a query of its own (`useUnreadReplies`) and says
+  with `data-thread-marks` whether that has loaded: a browser test waits for it before it expects a mark to be absent.
+  Whatever reloads that query on a change goes through `reloadShownOrDrop` (`src/lib/queries/changes.ts`): if nobody
+  shows it, or the history closes before the answer, it is dropped instead of marking from memory the next time. The
+  hook's own fetches (on appearing, paging, "Try again", the browser coming back online) do not; the cases in which
+  old marks still show are in `docs/specification.md` section 9.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into
@@ -137,20 +157,38 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   from the server and are executed through the API, never reimplemented in the client. While an input method (IME) is
   composing a character, all keys belong to it: every `keydown` handler of a text field that interprets Enter, Escape or
   arrow keys first asks `isComposing` from `src/lib/composer.ts`.
+- Whether Enter sends (composer) or saves (editing a message) comes only from `useEnterSends`: with a mouse or a
+  trackpad always; on a touch screen (`pointer: coarse`) Enter starts a new line and the button sends, until a key press
+  with a modifier shows a hardware keyboard (`enterSends`, `revealsKeyboard` in `src/lib/composer.ts`). The window's
+  width decides nothing about it.
 - `cmdk` only through `src/components/ui/command.tsx`: `vimBindings` is off there, because otherwise Ctrl with J, K, N
   and P intercepts the app's keyboard shortcuts. A list gets its name through the `label` prop on `CommandList`; cmdk
   sets `aria-label` and `id` itself and overrides whatever is passed to it. Whoever refers to the list from outside
   (`aria-controls`, `aria-activedescendant`) therefore reads its `id` from the element.
 - The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`). Translation happens only in
   `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); no component builds or reads IDs itself. They are rendered
-  through the Markdown plugin `markMentions` and the `Mention` component. Nothing is translated inside code
-  (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text as
-  typed (`commandText`).
-- A list whose matches the server searches keeps showing the previous matches while typing continues
-  (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter must not insert
-  anything unrelated to what was typed.
+  through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
+  person's list does not know are looked up together, one call per message (`conversationQueries.references`). Its
+  key is its own, not under the lists of channels: those reload with every change to any public channel in the whole
+  Space, a lookup only with a change to one of its channels (`referencesTo`). Nothing is translated inside code
+  (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text
+  as typed (`commandText`).
+- Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
+  `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
+  `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`
+  (`useSkinVariants`); the buttons only say which emoji have some (`data-toned`). Where the person picks an emoji,
+  reactions are compared by `emojiKey` from `src/lib/reactions.ts`, as the server compares them, never as text: a
+  message may carry "❤" where the picker offers "❤️". An event and the take-back of one's own reaction name the spelling
+  the message shows and change only that entry.
+- A list whose matches the server searches asks only once the typing has rested (`useSettled` from
+  `src/lib/use-settled.ts`, `SEARCH_SETTLE_MS`): a burst of typing is one call, and the query function passes its
+  `signal` on, so that React Query aborts the call for the previous input. It keeps showing the previous matches while
+  typing continues (`keepPreviousData`), but only as far as they still match what was typed (`stillMatching`): Enter
+  must not insert anything unrelated to what was typed. "Browse channels" is the exception: its search goes into the
+  address first and waits for that (`CHANNEL_SEARCH_DELAY_MS`).
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
-  `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs.
+  `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs. Its inline `touch-action:
+  pan-y` would turn off pinch-zoom; the wrappers override it (`touch-auto!`), and only the separator keeps the finger.
 - Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise
   `typecheck` fails. Components contain no hard-coded display texts. `Intl` formats plurals, numbers, dates and lists.
   No i18n library as long as translations are maintained in the repository.
@@ -175,19 +213,33 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   characters), lies directly there and has at most 8 MiB. `api` refuses to start with a file whose name is not of that
   form or that is too large; whether the hash is that of the content, it cannot tell, so never write such a name by
   hand. A file with a fixed name goes into `public/`, outside `assets/`.
-- Web Push runs through a service worker in `public/sw.js`. It only shows notifications and opens the app; it does not
-  buffer application data and answers no fetch from the page. It is plain JavaScript without a build step and without
-  imports; it asks the API for what it shows (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
-  talks to it and to the browser's notifications (`Notification`, `PushManager`); the rules for this (when to show, when
-  to subscribe) live without the browser in `src/lib/notifications.ts`. The shape of a notification (`tag`, `data`) is
-  the same in the page and the worker; whoever changes it in one place changes both. The page tells the worker three
-  things (`WorkerNotice`: what it has heard about, who is signed in, the sign-out); the worker asks it one thing
-  (`WorkerRequest`: open a message), and the page opens only on the worker's word. The worker's state is notification
-  IDs and timestamps, never content; what it does, it does one after another (`inTurn`). It orders nothing by the
-  message ID: notifications do not arise in that order.
-- Whatever a background tab fetches to show a notification sets `retry: false` and `networkMode: "always"`: retries
-  pause in a hidden tab until it is in front again, and the fetch would hang that long.
-  The browser asks for permission only on a click by the person.
+- Notifications run through a service worker in `public/sw.js`, for Web Push and for the open pages alike. It is the
+  only place that shows a notification, so that several tabs show one; it sets the number on the app's icon, marks one
+  as read on its action and opens the app on click. It does not buffer application data and answers no fetch from the
+  page. It is plain JavaScript without a build step and without imports; it asks the API for what it shows and whether
+  the person wants it, at the moment it shows it (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
+  talks to it and to the browser's notifications (`Notification`, `PushManager`, the app's badge); the rules for this
+  (when to ask the worker, when to play the sound, when to subscribe, what the badge counts) live without the browser in
+  `src/lib/notifications.ts`. The page and the worker count the badge the same way (`badgeCount`, `BADGE_KINDS`); only
+  the installed app asks for it, paced by `reloadBadgeSoon`, and a tab only clears it once nothing is unread
+  (`use-app-badge.ts`). The page tells the worker four things (`WorkerNotice`: what it has heard about with what it
+  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, the sign-out); for
+  what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
+  whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
+  (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
+  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps
+  and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
+  and it paces what it shows for the pages. It orders nothing by the message ID: notifications do not arise in that
+  order. The page and the worker change together, but each understands the other of the previous build: the worker keeps
+  accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
+  is not confirmed in time reports with `seen` too and has the browser fetch the current worker
+  (`registration.update()`). The browser asks for permission only on a click by the person.
+- The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
+  and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
+  the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's
+  name into the manifest. The browser's offer to install (`beforeinstallprompt`) and the display mode are read only in
+  `src/lib/browser-install.ts`, which listens from the start of the page (`main.tsx`); which way applies is
+  `installWay` in `src/lib/install.ts`.
 - Biome formats and lints according to `biome.json` (rule set `recommended` including the React rules). Exceptions go
   only into `biome.json` as `overrides`, never into the code as `biome-ignore`. Effects that react to only one trigger
   while reading current values use `useEffectEvent` instead of incomplete dependency lists.
@@ -204,7 +256,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   in `use-<name>.ts` hooks; the main component composes hooks and subcomponents.
 - `src/types/<area>.ts`: domain types, exported through `src/types/index.ts`. Types for API data are derived from the
   schema (`Schema<"Name">`), not recreated. `src/constants/<area>.ts`: limits, mappings, fixed values. Pure logic
-  without React lives in `src/lib/`.
+  without React lives in `src/lib/`. `src/assets/`: files the bundle imports and serves under a hashed name, such as
+  the sound of a notification; what must keep its address (`sw.js`, the badge of a notification) lies in `public/`.
 - `src/lib/api/`: `client.ts`, `errors.ts` (`ApiError`, error catalog `ERROR_POLICIES`, `describeError`,
   `hasErrorCode`), the generated `schema.ts` and `error-codes.ts`. Read calls live in `src/lib/queries/<area>.ts` as
   `<area>Queries` with `queryOptions($api.queryOptions(method, path, init))`. `<area>Keys` exist only for prefix keys
@@ -226,10 +279,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   empty states are visible in every view; errors are not swallowed. Only the suggestion lists on the composer
   (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. A search whose
   response is pending shows that instead of reporting "no results". The only exception to counting is `noteChange` in
-  `src/lib/queries/changes.ts`: it records in the cache what arrived for a query under which nothing is stored yet
-  (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not
+  `src/lib/queries/changes.ts`: it records in the cache what arrived for a query and could not be written there,
+  because nothing is stored yet or what is stored does not show it (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not
   counting: per conversation list, it only remembers which conversations the list last showed as muted, to detect a
-  change, however the new state arrives.
+  change, however the new state arrives. `watchScheduledFailures` in `src/lib/queries/scheduled-failures.ts` does the
+  same for the failed messages of a list of scheduled messages.
 - Errors go through the `ERROR_POLICIES` catalog: it assigns each code a tone, a title and retryability. Components
   distinguish cases by `code`, never with `instanceof ApiError` or by HTTP status. A new code in the backend needs an
   entry in the catalog, otherwise `typecheck` fails. For API errors, show the `requestId` as a reference.
@@ -250,6 +304,29 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
   `src/lib/alertdialog.ts`.
+- Every modal layer is on the layer stack in `src/lib/layers.ts`: Dialog, AlertDialog and Sheet register themselves
+  through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
+  own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
+  the topmost layer instead of leaving the view. A layer leaves the stack only through its own `useLayer` cleanup, once
+  it has really closed. The open thread is a search param (`?thread=`): opening it from the
+  conversation adds an entry, closing it goes back to it. `useUnsavedGuard` does not ask on a step within the same
+  address.
+- Read state is reported only for a history that is actually visible: `useHistoryVisible` in
+  `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
+  foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports
+  read state asks it, not `document.visibilityState`.
+- The narrow layout (below `md`, `useWideLayout`) changes the arrangement, not the tree: the conversation stays mounted
+  under an open thread (`inert`, `data-covered`), and crossing the breakpoint keeps position, draft and edit. Below
+  `md`, the Space rail and the sidebar are one drawer (`NavigationDrawer`, overlay `navigation`), opened by
+  `DrawerButton` in a view's header or `NavigationBar` above a page without one (also `ErrorView` and `PendingView`).
+  The button carries what waits in the Spaces (`useWaiting`); the rail and the button count by the same rule
+  (`spaceCounts`, `waitingAcross` in `src/lib/conversations.ts`). A dialog opened from the rail lives in the shell
+  (`AppOverlays`, overlay `create-space`): turning the phone moves the rail between the window and the drawer, not the
+  dialog.
+- Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
+  a message's menu opens with a long press too (`useLongPress`), and in the narrow layout react and reply are in that
+  menu. The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so
+  that the composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: drafts (`draft:<conversationId>`), the last opened Space (`last-space`) and the
   last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
@@ -291,6 +368,8 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
 
 - New interaction steps get a step in the browser test. The test checks flows between people (sending, typing indicator,
   read state, mentions) with two signed-in browser contexts.
+- Flows on a phone are in `tests/e2e/phone.spec.ts`, which runs only in the phone projects (Pixel with Chromium, iPhone
+  with WebKit, portrait); the desktop project skips it.
 - Every spec imports `test` and `expect` from `../../tests/e2e/support/fixtures.ts`. The guard there fails a test if the
   page reports a CSP violation, a console error or an unhandled exception; the test allows expected errors explicitly
   (`guard.allowStatus`, `guard.allowSignedOut`, `guard.allowConsole`). A CSP violation cannot be allowed.

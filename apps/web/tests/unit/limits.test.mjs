@@ -55,11 +55,26 @@ test("messages have the same length limit when sending and editing", () => {
   assert.equal(schemas.MessageUpdate.properties.body.maxLength, LIMITS.messageLength);
 });
 
+test("a scheduled message takes what a message takes, now and when its text changes", () => {
+  assert.equal(schemas.ScheduledMessageCreate.properties.body.maxLength, LIMITS.messageLength);
+  assert.equal(schemas.ScheduledMessageUpdate.properties.body.maxLength, LIMITS.messageLength);
+  assert.equal(schemas.ScheduledMessageCreate.properties.attachments.maxItems, LIMITS.attachmentsPerMessage);
+  assert.equal(schemas.MessageCreate.properties.attachments.maxItems, LIMITS.attachmentsPerMessage);
+});
+
 test("name, topic and description of a channel have the same length limits when creating and updating", () => {
   for (const schema of [schemas.ChannelCreate, schemas.ConversationUpdate]) {
     assert.equal(schema.properties.name.maxLength, LIMITS.channelNameLength);
     assert.equal(schema.properties.topic.maxLength, LIMITS.channelTopicLength);
     assert.equal(schema.properties.description.maxLength, LIMITS.channelDescriptionLength);
+  }
+});
+
+test("handle, name and description of a group have the same length limits when creating and updating", () => {
+  for (const schema of [schemas.GroupCreate, schemas.GroupUpdate]) {
+    assert.equal(schema.properties.handle.maxLength, LIMITS.groupHandleLength);
+    assert.equal(schema.properties.name.maxLength, NAME_MAX_LENGTH);
+    assert.equal(schema.properties.description.maxLength, LIMITS.groupDescriptionLength);
   }
 });
 
@@ -74,4 +89,10 @@ test("bots and tokens have the limits of the contract", () => {
   assert.equal(schemas.BotUpdate.properties.name.maxLength, LIMITS.botNameLength);
   assert.equal(schemas.BotCreate.properties.description.maxLength, LIMITS.botDescriptionLength);
   assert.equal(schemas.BotTokenCreate.properties.name.maxLength, LIMITS.tokenNameLength);
+});
+
+test("the references of a message are looked up a page of channels at a time", () => {
+  const { parameters } = spec.paths["/api/v1/spaces/{spaceId}/channels"].get;
+  const ids = parameters.find((parameter) => parameter.name === "id");
+  assert.equal(ids.schema.maxItems, LIMITS.pageSizeMax);
 });

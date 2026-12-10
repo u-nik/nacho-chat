@@ -7,7 +7,7 @@ import {
   MESSAGE_HIGHLIGHT_MS,
   USER_SCROLL_WINDOW_MS,
 } from "@/constants/chat";
-import { type HistoryRow, openingRow, type Prepend, prependOf } from "@/lib/messages";
+import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
 
 interface ScrollOptions {
   rows: readonly HistoryRow[];
@@ -42,8 +42,10 @@ interface HistoryScroll {
 // The keys with which someone scrolls the history; Tab and the keys of the menus are not among them.
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
-// The position of the history: it opens at its spot, keeps it when more is loaded at the top, and follows new messages
-// at the bottom end. The virtualizer does the calculating (`anchorTo`, `followOnAppend`).
+// The position of the history: it opens at its spot, keeps it when more is loaded at one end and a page is dropped at
+// the other, and follows new messages at the bottom end. The virtualizer does the calculating (`anchorTo`,
+// `followOnAppend`): when rows come or go at an edge, it holds on to the row at the top of the view, with the heights
+// it knew before the change.
 export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const { rows, anchorId, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } = options;
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -66,15 +68,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const measured = useRef(new Set<VirtualItem["key"]>());
   // The first row and whatever was put in front of it at the last load.
   const edge = useRef<{ first: HistoryRow | null; prepend: Prepend | null }>({ first: null, prepend: null });
-
-  // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
-  // that is, before any other effect.
-  useInsertionEffect(() => {
-    const first = rows[0] ?? null;
-    if (first?.key !== edge.current.first?.key) {
-      edge.current = { first, prepend: prependOf(edge.current.first, rows) };
-    }
-  });
+  // The rows of the last render: against them it shows what a dropped page changed.
+  const shown = useRef(rows);
 
   const virtualizer = useVirtualizer({
     count,
@@ -84,8 +79,43 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     overscan: HISTORY_LOAD_MARGIN_ROWS,
     paddingEnd: 12,
     anchorTo: "end",
-    followOnAppend: true,
+    // Only what makes the range reach the end of the conversation: new messages, or the page that completes a jump to
+    // the end that arrived a message short. Whoever reaches the bottom of a range that stops earlier reads the page that
+    // comes from where they are, like in a thread.
+    followOnAppend: atEnd,
     scrollEndThreshold: HISTORY_END_THRESHOLD_PX,
+  });
+
+  // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
+  // that is, before any other effect.
+  useInsertionEffect(() => {
+    const former = shown.current;
+    shown.current = rows;
+    const first = rows[0] ?? null;
+    if (first?.key === edge.current.first?.key && rows.length >= former.length) {
+      return;
+    }
+    if (first?.key !== edge.current.first?.key) {
+      // The row a dropped page left as the first gains date and header: its next height counts like a first one.
+      const resized = resizedByTrim(former, rows);
+      if (resized !== null) {
+        measured.current.delete(resized);
+      }
+      edge.current = { first, prepend: prependOf(edge.current.first, rows) };
+    }
+    // Rows are gone: so are their heights, here and in the virtualizer, which keeps them by key for as long as it
+    // lives. A row that comes back is measured anew.
+    const kept = new Set<VirtualItem["key"]>(rows.map((row) => row.key));
+    for (const key of measured.current) {
+      if (!kept.has(key)) {
+        measured.current.delete(key);
+      }
+    }
+    for (const key of virtualizer.itemSizeCache.keys()) {
+      if (!kept.has(key)) {
+        virtualizer.itemSizeCache.delete(key);
+      }
+    }
   });
 
   const opened = useRef(false);

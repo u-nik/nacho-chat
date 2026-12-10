@@ -13,7 +13,7 @@ import (
 )
 
 const getAccountForExport = `-- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, created_at
 from accounts
 where id = $1
   and deleted_at is null
@@ -27,6 +27,8 @@ type GetAccountForExportRow struct {
 	NotifyBrowser bool
 	NotifyPush    bool
 	NotifyEmail   bool
+	EmojiSkinTone string
+	NotifySound   bool
 	CreatedAt     time.Time
 }
 
@@ -41,16 +43,19 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 		&i.NotifyBrowser,
 		&i.NotifyPush,
 		&i.NotifyEmail,
+		&i.EmojiSkinTone,
+		&i.NotifySound,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select id, role, display_name, away, created_at
-from memberships
-where space_id = $1
-  and id = $2
+select m.id, m.role, m.display_name, m.away, m.created_at, o.media_type as avatar_media_type, o.data as avatar_data
+from memberships m
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+where m.space_id = $1
+  and m.id = $2
 `
 
 type GetMembershipForExportParams struct {
@@ -59,13 +64,16 @@ type GetMembershipForExportParams struct {
 }
 
 type GetMembershipForExportRow struct {
-	ID          uuid.UUID
-	Role        string
-	DisplayName string
-	Away        bool
-	CreatedAt   time.Time
+	ID              uuid.UUID
+	Role            string
+	DisplayName     string
+	Away            bool
+	CreatedAt       time.Time
+	AvatarMediaType *string
+	AvatarData      []byte
 }
 
+// With the member's own picture in the Space, if they have one.
 func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipForExportParams) (GetMembershipForExportRow, error) {
 	row := q.db.QueryRow(ctx, getMembershipForExport, arg.SpaceID, arg.ID)
 	var i GetMembershipForExportRow
@@ -75,6 +83,8 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.DisplayName,
 		&i.Away,
 		&i.CreatedAt,
+		&i.AvatarMediaType,
+		&i.AvatarData,
 	)
 	return i, err
 }
@@ -234,9 +244,11 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 
 const listMembersForExport = `-- name: ListMembersForExport :many
 select m.id, m.kind, m.role, m.status, m.display_name, m.created_at,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
+       o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m
 left join accounts a on a.id = m.account_id and a.deleted_at is null
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 where m.space_id = $1
   and m.id > $2
 order by m.id
@@ -250,18 +262,20 @@ type ListMembersForExportParams struct {
 }
 
 type ListMembersForExportRow struct {
-	ID          uuid.UUID
-	Kind        string
-	Role        string
-	Status      string
-	DisplayName string
-	CreatedAt   time.Time
-	Name        string
-	Email       *string
+	ID              uuid.UUID
+	Kind            string
+	Role            string
+	Status          string
+	DisplayName     string
+	CreatedAt       time.Time
+	Name            string
+	Email           *string
+	AvatarMediaType *string
+	AvatarData      []byte
 }
 
 // One page of all members, including deactivated and former ones. An account that is being deleted no longer
-// gives a name or an address.
+// gives a name or an address. The picture is the member's own in the Space; that of the account belongs to the account.
 func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForExportParams) ([]ListMembersForExportRow, error) {
 	rows, err := q.db.Query(ctx, listMembersForExport, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
@@ -280,6 +294,8 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 			&i.CreatedAt,
 			&i.Name,
 			&i.Email,
+			&i.AvatarMediaType,
+			&i.AvatarData,
 		); err != nil {
 			return nil, err
 		}
@@ -362,15 +378,31 @@ func (q *Queries) ListMessagesForExport(ctx context.Context, arg ListMessagesFor
 }
 
 const listOwnReactionsForExport = `-- name: ListOwnReactionsForExport :many
-select r.message_id, m.conversation_id, r.emoji, r.created_at
+select r.message_id, m.conversation_id, r.created_at,
+       coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key,
+       (select f.emoji
+        from reactions f
+        where f.space_id = r.space_id
+          and f.message_id = r.message_id
+          and coalesce(f.emoji_key, nacho_emoji_key(f.emoji)) = coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+        order by f.created_at, f.emoji
+        limit 1)::text as emoji
 from reactions r
 join messages m on m.space_id = r.space_id and m.id = r.message_id
 where r.space_id = $1
   and r.member_id = $2
   and m.conversation_id = any ($3::uuid[])
   and m.deleted_at is null
-  and (r.message_id, r.emoji) > ($4::uuid, $5::text)
-order by r.message_id, r.emoji
+  and (r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))) > ($4::uuid, $5::text)
+  and not exists (
+      select 1 from reactions earlier
+      where earlier.space_id = r.space_id
+        and earlier.message_id = r.message_id
+        and earlier.member_id = r.member_id
+        and coalesce(earlier.emoji_key, nacho_emoji_key(earlier.emoji)) = coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+        and (earlier.created_at, earlier.emoji) < (r.created_at, r.emoji)
+  )
+order by r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
 limit $6
 `
 
@@ -379,26 +411,28 @@ type ListOwnReactionsForExportParams struct {
 	MemberID        uuid.UUID
 	ConversationIds []uuid.UUID
 	AfterMessage    uuid.UUID
-	AfterEmoji      string
+	AfterKey        string
 	MaxRows         int32
 }
 
 type ListOwnReactionsForExportRow struct {
 	MessageID      uuid.UUID
 	ConversationID uuid.UUID
-	Emoji          string
 	CreatedAt      time.Time
+	EmojiKey       string
+	Emoji          string
 }
 
 // One page of the reactions of @member_id to messages in the conversations @conversation_ids that are not
-// deleted.
+// deleted: one per message and emoji, under the spelling the message carries it with. The page goes by the key
+// of the emoji, which stays when the job reaction_keys rewrites a spelling.
 func (q *Queries) ListOwnReactionsForExport(ctx context.Context, arg ListOwnReactionsForExportParams) ([]ListOwnReactionsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listOwnReactionsForExport,
 		arg.SpaceID,
 		arg.MemberID,
 		arg.ConversationIds,
 		arg.AfterMessage,
-		arg.AfterEmoji,
+		arg.AfterKey,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -411,8 +445,9 @@ func (q *Queries) ListOwnReactionsForExport(ctx context.Context, arg ListOwnReac
 		if err := rows.Scan(
 			&i.MessageID,
 			&i.ConversationID,
-			&i.Emoji,
 			&i.CreatedAt,
+			&i.EmojiKey,
+			&i.Emoji,
 		); err != nil {
 			return nil, err
 		}
@@ -457,11 +492,20 @@ func (q *Queries) ListPushSubscriptionsForExport(ctx context.Context, accountID 
 }
 
 const listReactionsForExport = `-- name: ListReactionsForExport :many
-select message_id, emoji, member_id
-from reactions
-where space_id = $1
-  and message_id = any ($2::uuid[])
-order by message_id, created_at, emoji, member_id
+select x.message_id, x.shown::text as emoji, x.member_id
+from (
+    select k.message_id, k.member_id, k.created_at, k.emoji_key,
+           first_value(k.emoji) over (partition by k.message_id, k.emoji_key order by k.created_at, k.emoji) as shown,
+           row_number() over (partition by k.message_id, k.emoji_key, k.member_id order by k.created_at, k.emoji) as nth
+    from (
+        select message_id, member_id, created_at, emoji, coalesce(emoji_key, nacho_emoji_key(emoji))::text as emoji_key
+        from reactions
+        where space_id = $1
+          and message_id = any ($2::uuid[])
+    ) k
+) x
+where x.nth = 1
+order by x.message_id, x.created_at, x.emoji_key, x.member_id
 `
 
 type ListReactionsForExportParams struct {
@@ -475,7 +519,9 @@ type ListReactionsForExportRow struct {
 	MemberID  uuid.UUID
 }
 
-// Who reacted how to the messages @message_ids, in the order of the reactions.
+// Who reacted how to the messages @message_ids, in the order of the reactions. As everywhere, two spellings of
+// an emoji are one, under the spelling that arrived first, and a member who gave both appears once
+// (SummarizeReactions).
 func (q *Queries) ListReactionsForExport(ctx context.Context, arg ListReactionsForExportParams) ([]ListReactionsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listReactionsForExport, arg.SpaceID, arg.MessageIds)
 	if err != nil {

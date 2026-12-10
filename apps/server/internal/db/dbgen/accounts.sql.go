@@ -35,7 +35,8 @@ func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
 const getAccount = `-- name: GetAccount :one
-select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+       emoji_skin_tone, notify_sound
 from accounts
 where id = $1
 `
@@ -51,6 +52,8 @@ type GetAccountRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
+	NotifySound   bool
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -67,6 +70,8 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
+		&i.NotifySound,
 	)
 	return i, err
 }
@@ -165,6 +170,38 @@ func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UU
 	return items, nil
 }
 
+const listAccountsWithEmail = `-- name: ListAccountsWithEmail :many
+select id
+from accounts
+where lower(email) = lower($1::text collate "pg_c_utf8")
+  and deleted_at is null
+order by id
+limit 10
+`
+
+// The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
+// in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
+// there is one at most, unless the copy of a changed address is not yet up to date.
+func (q *Queries) ListAccountsWithEmail(ctx context.Context, email string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccountsWithEmail, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccount = `-- name: LockAccount :one
 select id, email, name, locale
 from accounts
@@ -235,16 +272,19 @@ func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmail
 
 const updateAccountProfile = `-- name: UpdateAccountProfile :one
 update accounts
-set name           = coalesce($1, name),
-    locale         = coalesce($2, locale),
-    notify_browser = coalesce($3, notify_browser),
-    notify_push    = coalesce($4, notify_push),
-    notify_email   = coalesce($5, notify_email),
-    version        = version + 1,
-    updated_at     = now()
-where id = $6
-  and version = $7
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id
+set name            = coalesce($1, name),
+    locale          = coalesce($2, locale),
+    notify_browser  = coalesce($3, notify_browser),
+    notify_push     = coalesce($4, notify_push),
+    notify_email    = coalesce($5, notify_email),
+    emoji_skin_tone = coalesce($6, emoji_skin_tone),
+    notify_sound    = coalesce($7, notify_sound),
+    version         = version + 1,
+    updated_at      = now()
+where id = $8
+  and version = $9
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone, notify_sound
 `
 
 type UpdateAccountProfileParams struct {
@@ -253,6 +293,8 @@ type UpdateAccountProfileParams struct {
 	NotifyBrowser *bool
 	NotifyPush    *bool
 	NotifyEmail   *bool
+	EmojiSkinTone *string
+	NotifySound   *bool
 	ID            uuid.UUID
 	Version       int32
 }
@@ -268,6 +310,8 @@ type UpdateAccountProfileRow struct {
 	NotifyPush    bool
 	NotifyEmail   bool
 	AvatarID      *uuid.UUID
+	EmojiSkinTone string
+	NotifySound   bool
 }
 
 // Returns no row if version is no longer the state that was read.
@@ -278,6 +322,8 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		arg.NotifyBrowser,
 		arg.NotifyPush,
 		arg.NotifyEmail,
+		arg.EmojiSkinTone,
+		arg.NotifySound,
 		arg.ID,
 		arg.Version,
 	)
@@ -293,6 +339,8 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.NotifyPush,
 		&i.NotifyEmail,
 		&i.AvatarID,
+		&i.EmojiSkinTone,
+		&i.NotifySound,
 	)
 	return i, err
 }

@@ -16,7 +16,7 @@ insert into bots (space_id, member_id, description)
 values (@space_id, @member_id, @description);
 
 -- name: GetBot :one
-select m.id, m.display_name as name, b.description, b.picture_id, b.version, b.created_at
+select m.id, m.display_name as name, b.description, m.avatar_id, b.version, b.created_at
 from bots b
 join memberships m on m.space_id = b.space_id and m.id = b.member_id
 where b.space_id = @space_id
@@ -25,7 +25,7 @@ where b.space_id = @space_id
 
 -- name: ListBots :many
 -- By name; after_name and after_id are the last entry of the previous page.
-select m.id, m.display_name as name, b.description, b.picture_id, b.version, b.created_at,
+select m.id, m.display_name as name, b.description, m.avatar_id, b.version, b.created_at,
        lower(m.display_name collate name_order)::text as sort_name
 from bots b
 join memberships m on m.space_id = b.space_id and m.id = b.member_id
@@ -40,28 +40,6 @@ limit @max_rows;
 update bots
 set description = @description,
     version     = version + 1
-where space_id = @space_id
-  and member_id = @member_id;
-
--- name: SetBotPicture :exec
--- One picture per bot; a new one replaces the old one.
-insert into bot_pictures (space_id, member_id, id, media_type, data)
-values (@space_id, @member_id, @id, @media_type, @data)
-on conflict (space_id, member_id) do update
-    set id         = excluded.id,
-        media_type = excluded.media_type,
-        data       = excluded.data,
-        created_at = now();
-
--- name: DeleteBotPicture :exec
-delete from bot_pictures
-where space_id = @space_id
-  and member_id = @member_id;
-
--- name: NoteBotPicture :exec
--- Like NoteAccountAvatar, for a bot.
-update bots
-set picture_id = sqlc.narg('picture_id')
 where space_id = @space_id
   and member_id = @member_id;
 

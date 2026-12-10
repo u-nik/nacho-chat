@@ -1,3 +1,4 @@
+import { NavigationBar } from "@/components/layout/navigation-bar";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { HistoryPending } from "@/components/message/history-pending";
 import type { Space } from "@/types";
@@ -6,5 +7,10 @@ import type { Space } from "@/types";
 // longer the title of the previous view.
 export function ConversationPending({ space }: { space: Space }) {
   usePageTitle(space.name);
-  return <HistoryPending />;
+  return (
+    <>
+      <NavigationBar />
+      <HistoryPending />
+    </>
+  );
 }

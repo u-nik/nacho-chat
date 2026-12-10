@@ -2,8 +2,8 @@
 
 -- Bots and their tokens (specification 3.22, 5.3). A bot is a member of a Space without an account: a row in
 -- memberships of the kind 'bot', with its name as display_name and the role Member. What only a bot has lives in
--- bots; its picture, which the server wrote anew like an avatar, in bot_pictures, and bots.picture_id repeats its
--- id so that no list of members touches the table with the pictures. Removing a bot ends its membership like that
+-- bots. Its picture is the member's picture of 00017 (member_avatars, memberships.avatar_id): a bot lives in one
+-- Space only, so the picture it shows there is the only one it has. Removing a bot ends its membership like that
 -- of a person: the row stays, so that what it wrote keeps its author.
 alter table memberships
     add column kind text not null default 'person' check (kind in ('person', 'bot'));
@@ -21,23 +21,11 @@ create table bots (
     space_id    uuid        not null,
     member_id   uuid        not null,
     description text        not null default '',
-    picture_id  uuid,
     -- The ETag of what the form of a bot saves: its name and description.
     version     integer     not null default 1,
     created_at  timestamptz not null default now(),
     primary key (space_id, member_id),
     foreign key (space_id, member_id) references memberships (space_id, id) on delete cascade
-);
-
-create table bot_pictures (
-    space_id   uuid        not null,
-    member_id  uuid        not null,
-    id         uuid        not null,
-    media_type text        not null check (media_type in ('image/jpeg', 'image/png')),
-    data       bytea       not null check (octet_length(data) between 1 and 524288),
-    created_at timestamptz not null default now(),
-    primary key (space_id, member_id),
-    foreign key (space_id, member_id) references bots (space_id, member_id) on delete cascade
 );
 
 -- A token lets a script act as its bot. Only the hash of the secret is stored. last_used_at is rounded down to the
@@ -61,7 +49,6 @@ create table api_tokens (
 create index api_tokens_member_idx on api_tokens (space_id, member_id, created_at desc);
 
 alter table bots enable row level security;
-alter table bot_pictures enable row level security;
 alter table api_tokens enable row level security;
 
 create policy bots_select on bots for select
@@ -70,15 +57,6 @@ create policy bots_insert on bots for insert
     with check (space_id = nacho_space());
 create policy bots_update on bots for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
-
-create policy bot_pictures_select on bot_pictures for select
-    using (space_id = nacho_space());
-create policy bot_pictures_insert on bot_pictures for insert
-    with check (space_id = nacho_space());
-create policy bot_pictures_update on bot_pictures for update
-    using (space_id = nacho_space()) with check (space_id = nacho_space());
-create policy bot_pictures_delete on bot_pictures for delete
-    using (space_id = nacho_space());
 
 create policy api_tokens_select on api_tokens for select
     using (space_id = nacho_space());
@@ -113,13 +91,11 @@ revoke all on function nacho_bot_of_token(bytea) from public;
 grant execute on function nacho_bot_of_token(bytea) to nacho_app;
 
 grant select, insert, update on bots to nacho_app;
-grant select, insert, update, delete on bot_pictures to nacho_app;
 grant select, insert, update on api_tokens to nacho_app;
 
 -- +goose Down
 drop function nacho_bot_of_token(bytea);
 drop table api_tokens;
-drop table bot_pictures;
 drop table bots;
 alter table spaces drop column members_may_manage_bots;
 alter table memberships drop constraint memberships_bot_is_member;

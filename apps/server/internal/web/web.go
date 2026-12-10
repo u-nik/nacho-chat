@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,9 +36,10 @@ const (
 	noncePlaceholder = "__NACHO_CSP_NONCE__"
 	// workerScript is the service worker of the client (apps/web/public/sw.js).
 	workerScript = "sw.js"
-	// workerPolicy is all the service worker may do: ask the API of its own origin. It loads no further
-	// script and calls no other host, whatever a push or a page tells it.
-	workerPolicy = "default-src 'none'; connect-src 'self'"
+	// workerPolicy is all the service worker may do: ask the API of its own origin and give a notification
+	// pictures of its own origin (the writer's avatar, the badge). It loads no further script and calls no
+	// other host, whatever a push or a page tells it.
+	workerPolicy = "default-src 'none'; connect-src 'self'; img-src 'self'"
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
 	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
 	// call nothing.
@@ -46,6 +49,11 @@ const (
 	// there under a name of the right form would otherwise be a page of the application.
 	filePolicy        = "default-src 'none'; sandbox"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
+	// manifestFile is the web app manifest of the client (apps/web/public/manifest.webmanifest): with it, browsers
+	// install the client as an app. api serves it with the name of the installation.
+	manifestFile = "manifest.webmanifest"
+	// manifestType is the media type of a manifest; Go's table of types does not know the extension.
+	manifestType = "application/manifest+json"
 )
 
 // PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
@@ -56,13 +64,22 @@ type PublicConfig struct {
 	// Registration says whether anybody may register on this installation; without, the client offers no
 	// registration.
 	Registration bool `json:"registration"`
+	// AppName is the name of the app, as in the manifest: the installation's own or the product name.
+	AppName string `json:"appName"`
+	// LinkPreviews says whether the installation offers link previews; without, the settings of a Space
+	// leave out the switch for them.
+	LinkPreviews bool `json:"linkPreviews"`
 }
 
 type Site struct {
-	index  []byte
-	files  http.Handler
-	root   fs.FS
-	public *urls.Public
+	index []byte
+	// manifest is the manifest with the name of the app, manifestTag its entity tag: the browser asks again
+	// on every visit and gets 304 as long as nothing changed.
+	manifest    []byte
+	manifestTag string
+	files       http.Handler
+	root        fs.FS
+	public      *urls.Public
 	// fileOrigin is where browsers reach the object store.
 	fileOrigin string
 	// own are the names of the files under assets/ of this build, sorted.
@@ -79,9 +96,10 @@ type Site struct {
 }
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
-// reach it: the client uploads files there and shows images from there (docs/specification.md 5.10).
-// assets answer for files of other builds; nil leaves them 404.
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, assets *Assets) (*Site, error) {
+// reach it: the client uploads files there and shows images from there (docs/specification.md 5.10). appName
+// is the name under which browsers install the app; empty keeps the product name of the build. linkPreviews says
+// whether the installation offers link previews. assets answer for files of other builds; nil leaves them 404.
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, linkPreviews bool, assets *Assets) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -94,19 +112,36 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	if !bytes.Contains(index, []byte(noncePlaceholder)) || !bytes.Contains(index, []byte(configPlaceholder)) {
 		return nil, errors.New("web client: index.html lacks the markers for nonce and public configuration")
 	}
+	manifest, name, err := renderManifest(root, appName)
+	if err != nil {
+		return nil, err
+	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
 	config, err := json.Marshal(PublicConfig{
 		Build:             buildinfo.Build,
 		AccountConsoleURL: accountConsoleURL,
 		Registration:      registration.Offered(),
+		AppName:           name,
+		LinkPreviews:      linkPreviews,
 	})
 	if err != nil {
 		return nil, err
 	}
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
+	sum := sha256.Sum256(manifest)
 	return &Site{
-		index: index, files: http.FileServerFS(root), root: root, public: public, fileOrigin: fileOrigin,
-		own: own, assets: assets, started: time.Now(), again: publishInterval, now: time.Now,
+		index:       index,
+		manifest:    manifest,
+		manifestTag: `"` + hex.EncodeToString(sum[:8]) + `"`,
+		files:       http.FileServerFS(root),
+		root:        root,
+		public:      public,
+		fileOrigin:  fileOrigin,
+		own:         own,
+		assets:      assets,
+		started:     time.Now(),
+		again:       publishInterval,
+		now:         time.Now,
 	}, nil
 }
 
@@ -183,6 +218,38 @@ func (s *Site) Ready() error {
 	return errors.New("files of the web client are not in the object store yet")
 }
 
+// renderManifest reads the manifest of the build and gives it the name of the installation. It returns the
+// manifest and the name that applies: appName, or the product name the build carries.
+func renderManifest(root fs.FS, appName string) ([]byte, string, error) {
+	raw, err := fs.ReadFile(root, manifestFile)
+	if err != nil {
+		return nil, "", fmt.Errorf("web client: %w", err)
+	}
+	var manifest map[string]json.RawMessage
+	var product string
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, "", fmt.Errorf("web client: %s: %w", manifestFile, err)
+	}
+	if err := json.Unmarshal(manifest["name"], &product); err != nil || product == "" {
+		return nil, "", fmt.Errorf("web client: %s names no app", manifestFile)
+	}
+	if appName == "" {
+		return raw, product, nil
+	}
+	name, err := json.Marshal(appName)
+	if err != nil {
+		return nil, "", err
+	}
+	// The short name stands under the icon; the installation's name is short enough for it (config.appName).
+	manifest["name"] = name
+	manifest["short_name"] = name
+	rendered, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, "", err
+	}
+	return rendered, appName, nil
+}
+
 func newNonce() string {
 	var raw [16]byte
 	// crypto/rand.Read never fails on supported platforms; it aborts the program instead.
@@ -198,6 +265,7 @@ func (s *Site) policy(nonce string) string {
 		// An image of a message is a route of the API that redirects to the object store.
 		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
+		"manifest-src 'self'",
 		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
 		"object-src 'none'",
 		"base-uri 'none'",
@@ -228,6 +296,15 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notThere(w, r)
+		return
+	}
+	if name == manifestFile {
+		header := w.Header()
+		header.Set("Content-Type", manifestType)
+		// The name can change with the configuration of the next start: the browser asks every time.
+		header.Set("Cache-Control", "no-cache")
+		header.Set("ETag", s.manifestTag)
+		http.ServeContent(w, r, manifestFile, time.Time{}, bytes.NewReader(s.manifest))
 		return
 	}
 	if name != "" && name != "index.html" && path.Ext(name) != "" {

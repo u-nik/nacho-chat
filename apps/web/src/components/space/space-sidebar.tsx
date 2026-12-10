@@ -1,13 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bot, MailPlus, Settings, TriangleAlert, Users } from "lucide-react";
+import { Bot, MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
 import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
 import { Button } from "@/components/ui/button";
 import { canEditSpaceSettings, canInvite, canManageBots } from "@/lib/permissions";
+import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { OwnStatus } from "./own-status";
@@ -19,13 +22,12 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const params = { slug: space.slug };
   const role = space.membership.role;
+  // The groups of the Space stay loaded while it is open: whether a new message mentions the person through a group
+  // decides its counter (specification 3.21). Without them, the counters ask the server.
+  useQuery(groupQueries.list(space.id));
   return (
-    <aside
-      className="flex shrink-0 flex-col border-b border-border bg-background md:min-h-0 md:flex-1 md:border-b-0"
-      data-testid="space-sidebar"
-      data-role={role}
-    >
-      <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 md:border-b md:border-border">
+    <aside className="flex min-h-0 flex-1 flex-col bg-background" data-testid="space-sidebar" data-role={role}>
+      <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4">
         <SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="sm" />
         <div className="flex min-w-0 flex-col">
           <p className="truncate text-label" data-testid="space-name">
@@ -35,11 +37,12 @@ export function SpaceSidebar({ space }: { space: Space }) {
         </div>
         <OwnStatus space={space} />
       </header>
-      <nav aria-label={space.name} className="flex min-h-0 flex-col gap-4 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
+      <nav aria-label={space.name} className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-3 pt-3 pb-3">
         <div className="flex flex-col gap-1">
           <SwitcherButton />
           <SearchLink space={space} />
           <ThreadsLink space={space} />
+          <ScheduledLink space={space} />
         </div>
         {/* The list fails on its own: the administration below it stays reachable. */}
         <Area
@@ -63,12 +66,18 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <ConversationNav space={space} />
         </Area>
         <div className="flex flex-col gap-2">
-          <p className="hidden px-3 text-caption text-muted md:block">{messages.space.nav.manage}</p>
-          <ul className="flex gap-1 md:flex-col">
+          <p className="px-3 text-caption text-muted">{messages.space.nav.manage}</p>
+          <ul className="flex flex-col gap-1">
             <li>
               <Link to="/s/$slug/members" params={params} className={SIDEBAR_LINK} data-testid="nav-members">
                 <Users aria-hidden="true" />
                 {messages.space.nav.members}
+              </Link>
+            </li>
+            <li>
+              <Link to="/s/$slug/groups" params={params} className={SIDEBAR_LINK} data-testid="nav-groups">
+                <UsersRound aria-hidden="true" />
+                {messages.space.nav.groups}
               </Link>
             </li>
             {canInvite(role, space.settings) && (

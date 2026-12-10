@@ -14,7 +14,8 @@ import (
 )
 
 // Actions as they are stored. An entry names the members and objects involved by id only; names and
-// addresses stay where they live.
+// addresses stay where they live. The one exception is the name of a file removed from a message, which
+// lives nowhere once the file is gone.
 const (
 	SpaceCreated      = "space.created"
 	SpaceUpdated      = "space.updated"
@@ -37,8 +38,18 @@ const (
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
 	ChannelMemberRemoved = "channel.member_removed"
+	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
+	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
+	GroupCreated       = "group.created"
+	GroupUpdated       = "group.updated"
+	GroupDeleted       = "group.deleted"
+	GroupMemberAdded   = "group.member_added"
+	GroupMemberRemoved = "group.member_removed"
 	// A message was deleted by somebody other than its author.
 	MessageDeleted = "message.deleted"
+	// A file was removed from a sent message by somebody other than its author. Data names the file by its name
+	// as well: the file itself goes 30 days later, the entry stays.
+	MessageFileRemoved = "message.file_removed"
 	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
 	FileBlocked = "file.blocked"
 	// Bots and their tokens (docs/specification.md 3.22). The target of a token's entry is the token; data
@@ -50,6 +61,34 @@ const (
 	TokenRevoked = "token.revoked"
 )
 
+// Actions are all the actions the application records. The API description names them as well, so that
+// clients have a text for each (docs/specification.md 3.15); a test holds both lists together.
+var Actions = []string{
+	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported,
+	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
+	InvitationCreated, InvitationRenewed, InvitationRevoked,
+	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
+	MessageDeleted, MessageFileRemoved,
+	FileBlocked,
+	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
+}
+
+// Reference is a key under which Data names a member or an object by id, with the kind of object.
+type Reference struct {
+	Key  string
+	Kind string
+}
+
+// References are all such keys, in the order a reader of the log gets them.
+var References = []Reference{
+	{Key: "member", Kind: TargetMember},
+	{Key: "author", Kind: TargetMember},
+	{Key: "conversation", Kind: TargetConversation},
+	{Key: "invitation", Kind: TargetInvitation},
+	{Key: "bot", Kind: TargetMember},
+}
+
 // Kinds of objects an entry can point at.
 const (
 	TargetSpace        = "space"
@@ -59,6 +98,7 @@ const (
 	TargetMessage      = "message"
 	TargetFile         = "file"
 	TargetToken        = "token"
+	TargetGroup        = "group"
 )
 
 type Event struct {

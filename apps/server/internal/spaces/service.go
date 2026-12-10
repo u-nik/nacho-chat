@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,6 +78,12 @@ func membersChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
 	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: spaceID})
 }
 
+// groupsChanged tells the members of a space that a group came, changed or went, or that somebody joined or
+// left one. Mentions and the pickers of channels read the groups; every browser of the space reloads them.
+func groupsChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.GroupsChanged, SpaceId: spaceID})
+}
+
 // membershipsChanged tells an account that it is in other spaces than before, or in another role. A
 // member whose account is gone has nobody to tell.
 func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
@@ -84,6 +91,49 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 		return
 	}
 	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
+}
+
+// memberUpdated tells the members of a space that a member goes by another name or picture there. Their browsers
+// load the member once and show the new ones wherever they show the member; no list reloads for it.
+func memberUpdated(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
+}
+
+// maxInvitationAudience bounds how many members hear that the invitations of a space have changed: as many
+// as a space has members at most (docs/specification.md 4.1). Whoever is beyond it sees the change when the
+// list loads.
+const maxInvitationAudience = 10000
+
+// invitationsChanged tells whoever may see the invitations of the space that they have changed, each
+// member on their own devices: the others in the space are not to learn that somebody is being invited.
+// For an invitation by e-mail, the account with that address hears of it as well, so that the space
+// switcher offers it at once; whoever invites learns nothing about whether there is one. space is as of
+// the lock of the transaction, so the setting that lets members invite is the current one.
+func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, email *string) error {
+	members, err := queries.ListInvitingMembers(ctx, dbgen.ListInvitingMembersParams{
+		SpaceID: space.ID, MembersMayInvite: space.MembersMayInvite, MaxRows: maxInvitationAudience,
+	})
+	if err != nil {
+		return fmt.Errorf("list members who see invitations: %w", err)
+	}
+	if len(members) == maxInvitationAudience {
+		slog.WarnContext(ctx, "space has more members who see invitations than hear of a change", "spaceId", space.ID)
+	}
+	spaceID := space.ID
+	for _, memberID := range members {
+		outbox.Emit(events.ToMember(space.ID, memberID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged, SpaceId: &spaceID})
+	}
+	if email == nil {
+		return nil
+	}
+	accounts, err := queries.ListAccountsWithEmail(ctx, *email)
+	if err != nil {
+		return fmt.Errorf("look up account of invited address: %w", err)
+	}
+	for _, accountID := range accounts {
+		outbox.Emit(events.ToAccount(accountID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged})
+	}
+	return nil
 }
 
 // Actor is who asks for something: a person through the account of their session, or a bot through one of
@@ -154,8 +204,10 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
 			MembersMayManageBots:     space.MembersMayManageBots,
+			MembersMayManageGroups:   space.MembersMayManageGroups,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
+			LinkPreviews:             space.LinkPreviews,
 		},
 		Membership: openapi.SpaceMembership{MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away},
 		CreatedAt:  space.CreatedAt,

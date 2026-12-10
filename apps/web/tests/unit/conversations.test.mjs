@@ -9,12 +9,16 @@ import {
   isChannel,
   isMuted,
   levelled,
+  listCounts,
   mentionTotal,
   mergeConversation,
   mutedTotal,
   neighbourConversation,
+  nothingUnread,
+  pinned,
   reportedCount,
   reportedUnread,
+  spaceCounts,
   spaceMentions,
   spaceMuted,
   spaceThreads,
@@ -22,11 +26,13 @@ import {
   startConversation,
   unreadBadge,
   unreadTotal,
+  waitingAcross,
   waitingIn,
   withConversation,
   withMessageSeq,
   withNotificationLevel,
   withoutConversation,
+  withPinCount,
   withReadState,
   withSpaceUnread,
 } from "../../src/lib/conversations.ts";
@@ -334,6 +340,42 @@ test("besides unread messages a Space counts mentions and unread threads", () =>
   assert.notEqual(withSpaceUnread(counts, "s1", 3, 0), counts);
 });
 
+test("in the Space rail the shown Space counts its list, the others the counter; a deleted one counts nothing", () => {
+  const counts = {
+    spaces: [
+      { spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 },
+      { spaceId: "s2", unreadCount: 4, mentionCount: 2, threadCount: 1 },
+      { spaceId: "s3", unreadCount: 5, mentionCount: 5, threadCount: 5 },
+    ],
+  };
+  const listed = listCounts(
+    list(
+      channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 1, mentionCount: 1 } }),
+      channel("c2", "b", { membership: { lastReadSeq: 0, unreadCount: 6, notificationLevel: "muted" } }),
+    ),
+  );
+  assert.deepEqual(listed, { unread: 1, mentions: 1 });
+  const s1 = { id: "s1", deletion: null };
+  const s2 = { id: "s2" };
+  const gone = { id: "s3", deletion: { deletedAt: "2026-12-01T00:00:00Z" } };
+  assert.deepEqual(spaceCounts(s1, counts, listed), { unread: 1, mentions: 1, threads: 2 }, "threads from the counter");
+  assert.deepEqual(spaceCounts(s1, counts, undefined), { unread: 3, mentions: 1, threads: 2 });
+  assert.deepEqual(spaceCounts(gone, counts, undefined), { unread: 0, mentions: 0, threads: 0 });
+  assert.deepEqual(spaceCounts(s2, undefined, undefined), { unread: 0, mentions: 0, threads: 0 });
+  // The button that opens the drawer names the sum of all Spaces.
+  assert.deepEqual(waitingAcross([s1, s2, gone], counts, "s1", listed), [
+    { kind: "unread", count: 5 },
+    { kind: "threads", count: 3 },
+    { kind: "mentions", count: 3 },
+  ]);
+  assert.deepEqual(waitingAcross([s1, s2, gone], counts, null, listed), [
+    { kind: "unread", count: 7 },
+    { kind: "threads", count: 3 },
+    { kind: "mentions", count: 3 },
+  ]);
+  assert.deepEqual(waitingAcross([gone], counts, null, undefined), []);
+});
+
 test("a muted conversation does not count toward the Space's unread messages, its mentions do", () => {
   const loud = channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 3, mentionCount: 1 } });
   const muted = channel("c2", "b", {
@@ -419,4 +461,45 @@ test("the label of a Space names what its counter consists of: a thread is not a
     { kind: "threads", count: 2 },
     { kind: "mentions", count: 1 },
   ]);
+});
+
+test("only where nothing is unread in any Space may a tab clear the app's icon", () => {
+  const space = (spaceId, unreadCount, mentionCount, threadCount) => ({
+    spaceId,
+    unreadCount,
+    mentionCount,
+    threadCount,
+    mutedCount: 0,
+  });
+  // Not loaded yet: nothing is known.
+  assert.equal(nothingUnread(undefined), false);
+  assert.equal(nothingUnread({ spaces: [] }), true);
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 0, 0, 0)] }), true);
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 2, 0, 0)] }), false);
+  // A mention in a muted conversation is not in the unread count, only in the mentions: the tab cannot tell it from one
+  // the icon counts, so it leaves the icon alone.
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 1, 0)] }), false);
+  // A mention in a reply sits in a followed thread.
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 1)] }), false);
+});
+
+test("the number of pins an event names replaces the member's; the rest of the list stays as it is", () => {
+  const counted = (pinCount) => ({ membership: { lastReadSeq: 0, unreadCount: 0, pinCount } });
+  const before = { items: [channel("c1", "a", counted(2)), channel("c2", "b", counted(0))], nextCursor: null };
+  const after = withPinCount(before, "c1", 3);
+  assert.equal(after.items[0].membership.pinCount, 3);
+  assert.equal(after.items[0].membership.unreadCount, 0);
+  assert.equal(after.items[1], before.items[1]);
+  assert.equal(withPinCount(after, "c1", 0).items[0].membership.pinCount, 0);
+  // The same number again, another Space's conversation and no list stay as they are.
+  assert.equal(withPinCount(before, "c1", 2), before);
+  assert.equal(withPinCount(before, "fremd", 1), before);
+  assert.equal(withPinCount(undefined, "c1", 1), undefined);
+  // A list from a server of the previous release names no number; the event brings one.
+  const old = { items: [channel("c1", "a")], nextCursor: null };
+  assert.equal(withPinCount(old, "c1", 1).items[0].membership.pinCount, 1);
+  assert.equal(pinned(before.items[0], 2), before.items[0]);
+  // Whoever has not joined a channel sees no number.
+  const watched = channel("c3", "c", { membership: null });
+  assert.equal(pinned(watched, 4), watched);
 });

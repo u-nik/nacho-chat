@@ -88,7 +88,7 @@ func (s *Service) fileChanged(ctx context.Context, spaceID, fileID uuid.UUID) er
 		if err != nil {
 			return err
 		}
-		emitMessage(scope, openapi.MessageUpdated, shown, nil)
+		emitMessage(scope, openapi.MessageUpdated, shown, messageChange{})
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -261,7 +261,7 @@ func (w *FileScanWorker) block(ctx context.Context, file dbgen.File, found strin
 			return err
 		}
 		scope.Emit(events.ToMember(file.SpaceID, blocked.UploaderID), openapi.FileBlockedEvent{
-			Type: openapi.FileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
+			Type: openapi.FileBlockedEventTypeFileBlocked, SpaceId: file.SpaceID, ConversationId: blocked.ConversationID,
 			FileId: blocked.ID,
 		})
 		return nil
@@ -451,6 +451,24 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 		}
 		if ctx.Err() != nil {
 			break
+		}
+	}
+	// The pictures of link previews that went with their message or link stay as long as deleted files.
+	var withPictures []uuid.UUID
+	err = s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		var err error
+		withPictures, err = queries.SpacesWithPreviewImagesToRemove(ctx, dbgen.SpacesWithPreviewImagesToRemoveParams{RemovedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
+		return err
+	})
+	if err != nil {
+		return errors.Join(append(failed, fmt.Errorf("list spaces with pictures of previews to remove: %w", err))...)
+	}
+	for _, spaceID := range withPictures {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.removeRemovedPreviewImages(ctx, spaceID, deletedBefore); err != nil {
+			failed = append(failed, fmt.Errorf("remove pictures of previews of space %s: %w", spaceID, err))
 		}
 	}
 	// What failed is tried again with the next run; it did not hold up the others.

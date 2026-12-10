@@ -38,7 +38,7 @@ interface SpaceEntry {
  * A request to the API in the session of the page. It carries what the server expects from a writing request from the
  * browser. Tests use it to create what the UI does not create (yet) or what would take too long to type.
  */
-async function call<T>(page: Page, method: string, path: string, data?: unknown, etag?: string): Promise<T> {
+export async function call<T>(page: Page, method: string, path: string, data?: unknown, etag?: string): Promise<T> {
   const response = await page.request.fetch(path, {
     method,
     headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1", ...(etag === undefined ? {} : { "If-Match": etag }) },
@@ -195,6 +195,71 @@ export async function postMessages(page: Page, conversation: Conversation, bodie
     messages.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
   }
   return messages;
+}
+
+/** Replies to a message through the API as the person of the page, one after the other; returns the replies in order. */
+export async function postReplies(
+  page: Page,
+  conversation: Conversation,
+  root: Message,
+  bodies: string[],
+): Promise<Message[]> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
+  const replies: Message[] = [];
+  for (const body of bodies) {
+    replies.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
+  }
+  return replies;
+}
+
+/**
+ * Fills a conversation through the API with this many numbered messages, or the thread of `root` with replies. The
+ * people of the pages write at once, each one message after the other and as fast as the rate limit lets them: beyond
+ * its burst, the server names the wait (`Retry-After`). Who wrote which message is open.
+ */
+export async function fillWith(
+  authors: Page[],
+  conversation: Conversation,
+  count: number,
+  root?: Message,
+): Promise<void> {
+  const messages = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages`;
+  const path = root === undefined ? messages : `${messages}/${root.id}/replies`;
+  let written = 0;
+  const write = async (author: Page) => {
+    while (written < count) {
+      written += 1;
+      // A repeated attempt carries the same ID: the server stores the message once.
+      const data = { clientId: randomUUID(), body: `Nachricht ${written}` };
+      for (;;) {
+        const response = await author.request.post(path, { headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1" }, data });
+        if (response.status() !== 429) {
+          expect(response.ok(), `POST ${path} responds with ${response.status()}`).toBe(true);
+          break;
+        }
+        const seconds = Number(response.headers()["retry-after"]);
+        await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(seconds) ? seconds : 1) * 1000));
+      }
+    }
+  };
+  await Promise.all(authors.map(write));
+}
+
+/** Reads a thread up to this reply as the person of the page, as another device of theirs would. */
+export async function readThread(
+  page: Page,
+  conversation: Conversation,
+  root: Message,
+  lastReadSeq: number,
+): Promise<void> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/thread/read-state`;
+  await call(page, "PUT", path, { lastReadSeq });
+}
+
+/** Replies to a message through the API as the person of the page. */
+export async function postReply(page: Page, conversation: Conversation, root: Message, body: string): Promise<Message> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
+  return call<Message>(page, "POST", path, { clientId: randomUUID(), body });
 }
 
 /**

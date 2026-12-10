@@ -88,7 +88,8 @@ returning *;
 -- name: AttachFiles :many
 -- Attaches files to a message, in the order of file_ids. Only what the member itself uploaded and confirmed
 -- for this conversation counts, what is not yet attached to any message and in which the virus scan found
--- nothing, even if a tab missed the event for it.
+-- nothing, even if a tab missed the event for it. A file that waits with a scheduled message goes only with
+-- that message (scheduled_message_id), and a message sent now takes none of those.
 update files
 set message_id = @message_id,
     position   = array_position(@file_ids::uuid[], id)
@@ -97,6 +98,7 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and uploader_id = @uploader_id
   and message_id is null
+  and scheduled_message_id is not distinct from sqlc.narg(scheduled_message_id)::uuid
   and status in ('scanning', 'released')
   and deleted_at is null
 returning *;
@@ -117,13 +119,24 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFileDeleted :execrows
--- Withdraws a file that is not attached to any message yet.
+-- Withdraws a file that is not attached to any message yet. One that waits with a scheduled message goes with it.
 update files
 set deleted_at = now()
 where space_id = @space_id
   and id = @id
   and uploader_id = @uploader_id
   and message_id is null
+  and scheduled_message_id is null
+  and deleted_at is null;
+
+-- name: MarkAttachedFileDeleted :execrows
+-- Removes one file from the message it is attached to; the message keeps the others. The caller holds the lock
+-- of the message.
+update files
+set deleted_at = now()
+where space_id = @space_id
+  and id = @id
+  and message_id = @message_id
   and deleted_at is null;
 
 -- name: MarkFilesOfMessageDeleted :exec

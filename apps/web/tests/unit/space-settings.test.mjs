@@ -15,7 +15,9 @@ const SPACE = {
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
     membersMayManageBots: false,
+    membersMayManageGroups: false,
     invitationLinksEnabled: true,
+    linkPreviews: true,
     searchLanguage: "de",
   },
 };
@@ -25,9 +27,11 @@ test("the form shows every setting: the switches and the search language", () =>
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
     "icon",
     "invitationLinksEnabled",
+    "linkPreviews",
     "membersMayCreateChannels",
     "membersMayInvite",
     "membersMayManageBots",
+    "membersMayManageGroups",
     "membersMayMentionChannel",
     "name",
     "searchLanguage",
@@ -43,6 +47,8 @@ test("if everything changes, everything goes to the server", () => {
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
     membersMayManageBots: true,
+    linkPreviews: false,
+    membersMayManageGroups: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -55,8 +61,17 @@ test("if everything changes, everything goes to the server", () => {
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
       membersMayManageBots: true,
+      linkPreviews: false,
+      membersMayManageGroups: true,
       searchLanguage: "en",
     },
+  });
+});
+
+test("the switch for groups goes to the server alone if only it changes", () => {
+  const draft = { ...settingsDraft(SPACE), membersMayManageGroups: true };
+  assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
+    settings: { membersMayManageGroups: true },
   });
 });
 
@@ -92,4 +107,9 @@ test("only what changed is sent, without whitespace at the edges", () => {
 test("a space of a server that does not know bots yet leaves them to owners and admins", () => {
   const { membersMayManageBots: _, ...older } = SPACE.settings;
   assert.equal(settingsDraft({ ...SPACE, settings: older }).membersMayManageBots, false);
+});
+
+test("a pod of the previous release does not name the switch for link previews: it counts as on", () => {
+  const { linkPreviews: _, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).linkPreviews, true);
 });

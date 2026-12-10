@@ -19,7 +19,8 @@ update accounts
 set avatar_id  = sqlc.narg('avatar_id'),
     updated_at = now()
 where id = @id
-returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id;
+returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
+          emoji_skin_tone, notify_sound;
 
 -- name: GetAccountAvatar :one
 select id, media_type, data
@@ -27,18 +28,40 @@ from account_avatars
 where account_id = @account_id;
 
 -- name: GetMemberAvatar :one
--- The image of the account behind a member of the Space, including a former one: messages still point to it. A
--- bot has no account; its picture is its own.
-select v.id, v.media_type, v.data
+-- The image a member of the Space shows: their own in the Space, otherwise that of their account, including for a
+-- former member: messages still point to them.
+select coalesce(o.id, v.id)::uuid as id,
+       coalesce(o.media_type, v.media_type)::text as media_type,
+       coalesce(o.data, v.data)::bytea as data
 from memberships m
-join account_avatars v on v.account_id = m.account_id
+left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+left join account_avatars v on v.account_id = m.account_id
 where m.space_id = @space_id
   and m.id = @member_id
-union all
-select p.id, p.media_type, p.data
-from bot_pictures p
-where p.space_id = @space_id
-  and p.member_id = @member_id;
+  and (o.id is not null or v.id is not null);
+
+-- name: SetMemberAvatar :exec
+-- One image per member and Space; a new one replaces the old one.
+insert into member_avatars (space_id, member_id, id, media_type, data)
+values (@space_id, @member_id, @id, @media_type, @data)
+on conflict (space_id, member_id) do update
+    set id         = excluded.id,
+        media_type = excluded.media_type,
+        data       = excluded.data,
+        created_at = now();
+
+-- name: NoteMemberAvatar :exec
+-- Like NoteAccountAvatar, for the image of a member in the Space.
+update memberships
+set avatar_id  = sqlc.narg('avatar_id'),
+    updated_at = now()
+where space_id = @space_id
+  and id = @id;
+
+-- name: DeleteMemberAvatar :exec
+delete from member_avatars
+where space_id = @space_id
+  and member_id = @member_id;
 
 -- name: SetSpaceIcon :exec
 insert into space_icons (space_id, id, media_type, data)

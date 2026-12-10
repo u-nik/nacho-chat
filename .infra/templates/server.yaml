@@ -195,6 +195,11 @@ spec:
             - name: NACHO_SPACE_CREATION
               value: {{ $.Values.spaces.creation | quote }}
             {{- end }}
+            {{- if and (eq $role "api") $.Values.appName }}
+            # The name under which browsers install the app; api writes it into the manifest.
+            - name: NACHO_APP_NAME
+              value: {{ $.Values.appName | quote }}
+            {{- end }}
             {{- if and (ne $role "realtime") $.Values.push.enabled }}
             # Web Push: api gives browsers the public part of the key and checks their addresses, worker
             # sends. Both read the same key and the same list of push services.
@@ -204,6 +209,34 @@ spec:
             {{- with $.Values.push.extraHosts }}
             - name: NACHO_PUSH_HOSTS
               value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if and (ne $role "realtime") (not $.Values.linkPreviews.enabled) }}
+            # Link previews are switched off for the installation (docs/specification.md 3.20).
+            - name: NACHO_LINK_PREVIEWS
+              value: "false"
+            {{- end }}
+            {{- if and (eq $role "worker") $.Values.linkPreviews.enabled }}
+            # How worker calls the pages of links (internal/outbound).
+            {{- with $.Values.outbound.allowHosts }}
+            - name: NACHO_OUTBOUND_ALLOW_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $.Values.outbound.denyHosts }}
+            - name: NACHO_OUTBOUND_DENY_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $.Values.outbound.internalHosts }}
+            - name: NACHO_OUTBOUND_INTERNAL_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $.Values.outbound.blockedRanges }}
+            - name: NACHO_OUTBOUND_BLOCKED_RANGES
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $.Values.outbound.proxy }}
+            - name: NACHO_OUTBOUND_PROXY
+              value: {{ . | quote }}
             {{- end }}
             {{- end }}
             {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}

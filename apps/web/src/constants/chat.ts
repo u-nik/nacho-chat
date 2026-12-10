@@ -3,6 +3,10 @@ import { LIMITS } from "./limits.ts";
 // One page of the history: as many messages as the server returns without a limit given.
 export const HISTORY_PAGE_SIZE = LIMITS.pageSizeDefault;
 
+// This many pages of a conversation's history or of a thread's replies stay loaded: loading one at an end drops the one
+// at the other end, so that a tab's memory does not follow how far someone scrolls (specification 5.12).
+export const HISTORY_PAGES_MAX = 20;
+
 // Consecutive messages of the same person sit under one header as long as they follow this closely.
 export const MESSAGE_GROUP_MS = 5 * 60 * 1000;
 
@@ -57,6 +61,10 @@ export const ANNOUNCEMENT_LENGTH = 160;
 // becomes the query.
 export const CHANNEL_SEARCH_DELAY_MS = 300;
 
+// This is how long the input of a picker that asks the server (members, channels, the quick switcher, "Written by")
+// rests before it becomes the query: a burst of typing is one call (specification 5.12).
+export const SEARCH_SETTLE_MS = 150;
+
 // At most this often the composer says that someone is typing; for this long the others show it if nothing follows
 // (specification 5.8).
 export const TYPING_SIGNAL_INTERVAL_MS = 3000;
@@ -90,8 +98,15 @@ export const THREAD_SUMMARY_LENGTH = 200;
 // This many matches are shown by the emoji picker's search, this many by the composer's suggestion list.
 export const EMOJI_SEARCH_RESULTS = 64;
 export const EMOJI_SUGGESTIONS = 8;
+// The picker's grid has this many emoji per row, the skin tones of one emoji this many.
+export const EMOJI_COLUMNS = 8;
+// With a finger every emoji is a target of 44 px: fewer fit next to each other.
+export const EMOJI_COLUMNS_COARSE = 6;
+export const EMOJI_VARIANT_COLUMNS = 6;
 // A composer suggestion list shows at most this many entries; whoever needs more keeps typing.
 export const SUGGESTIONS_MAX = 8;
+// Of these, the `@` list keeps this many places for groups: otherwise the members of a large Space would always fill it.
+export const GROUP_SUGGESTIONS_MAX = 3;
 // This many targets per group are shown by the quick switcher.
 export const SWITCHER_GROUP_MAX = 6;
 
@@ -103,9 +118,13 @@ export const SPACE_RELOAD_SPREAD_MS = 1000;
 // counter once again.
 export const UNREAD_RELOAD_PACE_MS = 1000;
 
-// The interval between two browser notifications: if more arrives in that time, the browser afterwards shows only the
-// latest.
-export const NOTIFICATION_PACE_MS = 1500;
+// This is how long a page waits for the service worker to say whether it showed a notification the page handed it. The
+// worker may hold it for an interval and then fetch the account and the text; a sound after that would come too late.
+export const WORKER_VERDICT_MS = 30_000;
+
+// This is how long a page waits for the service worker to take a notification at all. A worker of the previous build
+// does not know the request and stays silent; a current one confirms it at once, also when it has just been started.
+export const WORKER_TAKEN_MS = 3000;
 
 // This is how long the browser's push service has to accept the subscription.
 export const PUSH_SUBSCRIBE_MS = 15_000;
@@ -115,3 +134,15 @@ export const PUSH_SIGN_UP_RETRIES = 2;
 
 // After this long, a tab tries again to register the service worker if registering failed.
 export const WORKER_RETRY_MS = 60_000;
+
+// The app's badge counts what is unread among this many of the newest notifications, the most the API gives at once:
+// the page and the service worker both (public/sw.js, BADGE_PAGE).
+export const APP_BADGE_PAGE = 100;
+
+// The app's window asks for the badge's number at most once per interval while the counters keep changing.
+export const APP_BADGE_PACE_MS = 2000;
+
+// A finger or a pen held this long asks for more: on an emoji for its skin tones, as a right click does, on a message
+// for its menu. Whoever moves the finger further than LONG_PRESS_SLOP_PX meanwhile is scrolling.
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP_PX = 10;

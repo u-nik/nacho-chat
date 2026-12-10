@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
@@ -7,12 +7,20 @@ import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
 import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { NavigationContext } from "@/components/layout/navigation";
+import { NavigationDrawer } from "@/components/layout/navigation-drawer";
+import { useLayerHistory } from "@/components/layout/use-layer-history";
 import { useVersionReload } from "@/components/layout/use-version-reload";
+import { useVisualViewport } from "@/components/layout/use-visual-viewport";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { NotificationPrompt } from "@/components/notifications/notification-prompt";
+import { useAppBadge } from "@/components/notifications/use-app-badge";
 import { useNotificationSetup } from "@/components/notifications/use-notification-setup";
 import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
+import { showAppBadge } from "@/lib/browser-notifications";
+import { closeOverlay } from "@/lib/overlays";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -38,7 +46,12 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location, preload, matches }) => {
     try {
       const slug = matches.find((match) => match.routeId === "/_app/s/$slug")?.params.slug;
+      const before = readDeviceAccount();
       const account = await loadStart(context.queryClient, shownSpaceId(slug, location.pathname === "/"));
+      if (before !== null && before !== account.id) {
+        // The account before did not sign out here (its session expired): the number on the app's icon was its own.
+        void showAppBadge(0);
+      }
       writeDeviceAccount(account.id);
     } catch (error) {
       // Preloading while hovering over a link must not send anyone to sign-in.
@@ -68,8 +81,18 @@ function AppLayout() {
   useVersionReload();
   useFileDropGuard();
   useNotificationSetup();
+  useAppBadge();
+  useLayerHistory();
+  useVisualViewport();
   const account = useSignedInAccount();
   const content = useRef<HTMLDivElement>(null);
+  const wide = useWideLayout();
+  // The drawer exists only in a narrow window; whoever widens it has rail and sidebar next to the content.
+  useEffect(() => {
+    if (wide) {
+      closeOverlay("navigation");
+    }
+  }, [wide]);
   // Before everything else: without a name the person cannot appear in any Space. The URL stays, and things continue
   // there afterwards.
   if (account.name === "") {
@@ -77,17 +100,30 @@ function AppLayout() {
   }
   return (
     <AccountHotkeys>
-      <div className="flex h-dvh min-w-0" data-testid="app-shell">
-        <SpaceRail />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <ConnectionBanner />
-          <NotificationPrompt next={content} />
-          {/* In a narrow window a Space's sidebar sits above the content instead of next to it. */}
-          <div ref={content} className="flex min-h-0 flex-1 flex-col md:flex-row">
-            <Outlet />
+      <NavigationContext value={!wide}>
+        {/* The shell fills the visible part of the window inside the device's frame: on a phone the on-screen keyboard
+            takes the rest. In a narrow window the Space rail is in the navigation drawer; the content keeps its place
+            in the tree either way. */}
+        <div
+          className="fixed inset-x-0 top-(--app-top) flex h-(--app-height) min-w-0 pt-safe pr-safe pb-safe pl-safe"
+          data-testid="app-shell"
+          data-layout={wide ? "wide" : "narrow"}
+        >
+          {wide && <SpaceRail />}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <ConnectionBanner />
+            <NotificationPrompt next={content} />
+            <div ref={content} className="flex min-h-0 flex-1">
+              <Outlet />
+            </div>
           </div>
         </div>
-      </div>
+        {!wide && (
+          <Area fallback={() => null}>
+            <NavigationDrawer />
+          </Area>
+        )}
+      </NavigationContext>
       <Area fallback={() => null}>
         <AppOverlays />
       </Area>

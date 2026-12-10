@@ -1,40 +1,50 @@
 import { SubmitButton } from "@/components/form/submit-button";
+import { GroupPicker } from "@/components/groups/group-picker";
 import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { useMessages } from "@/messages";
-import type { Conversation, Member, Space } from "@/types";
+import type { Conversation, Group, Member, Space } from "@/types";
 
 interface AddChannelMembersProps {
   space: Space;
   conversation: Conversation;
   selected: readonly Member[];
   onToggle: (member: Member) => void;
-  onAdd: (memberIds: string[]) => void;
+  // The IDs of the chosen groups: their active members join the channel once.
+  selectedGroups: readonly string[];
+  onToggleGroup: (group: Group) => void;
+  onAdd: (memberIds: string[], groupIds: string[]) => void;
   onBack: () => void;
   busy: boolean;
 }
 
-// "Add" in the "Members" dialog: the active members of the Space who do not belong to the channel yet. The server knows
-// who they are; neither of the two lists is loaded in full.
+// "Add" in the "Members" dialog: groups of the Space, whose active members join once, and the active members of the
+// Space who do not belong to the channel yet. The server knows who they are; neither list of members is loaded in full.
 export function AddChannelMembers({
   space,
   conversation,
   selected,
   onToggle,
+  selectedGroups,
+  onToggleGroup,
   onAdd,
   onBack,
   busy,
 }: AddChannelMembersProps) {
   const messages = useMessages();
   const texts = messages.channel.members.adding;
+  const nothing = selected.length === 0 && selectedGroups.length === 0;
   return (
     <form
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy && selected.length > 0) {
-          onAdd(selected.map((member) => member.id));
+        if (!busy && !nothing) {
+          onAdd(
+            selected.map((member) => member.id),
+            [...selectedGroups],
+          );
         }
       }}
       data-testid="add-channel-members"
@@ -51,14 +61,21 @@ export function AddChannelMembers({
           noneTestId="add-channel-members-none"
         />
       </div>
+      <div className="flex flex-col gap-3" data-testid="add-channel-groups">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-heading">{texts.groups}</h3>
+          <p className="text-caption text-muted">{texts.groupsHint}</p>
+        </div>
+        <GroupPicker spaceId={space.id} selected={selectedGroups} onToggle={onToggleGroup} disabled={busy} />
+      </div>
       <DialogFooter>
         <Button variant="secondary" disabled={busy} onClick={onBack} data-testid="add-channel-members-back">
           {messages.common.back}
         </Button>
         <SubmitButton
           busy={busy}
-          disabled={selected.length === 0}
-          label={texts.submit(selected.length)}
+          disabled={nothing}
+          label={texts.submit(selected.length, selectedGroups.length)}
           busyLabel={texts.submitting}
           data-testid="add-channel-members-submit"
         />

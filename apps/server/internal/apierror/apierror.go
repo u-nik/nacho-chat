@@ -18,11 +18,13 @@ import (
 type Code string
 
 const (
+	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChannelNameTaken     Code = "channel_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
 	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
+	CodeGroupHandleTaken     Code = "group_handle_taken"
 	CodeInsufficientScope    Code = "insufficient_scope"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
@@ -32,6 +34,7 @@ const (
 	CodeLimitReached         Code = "limit_reached"
 	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeMessageWouldBeEmpty  Code = "message_would_be_empty"
 	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
 	CodeOriginRejected       Code = "origin_rejected"
@@ -46,9 +49,10 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
-	CodeInsufficientScope, CodeInternal, CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
-	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeChannelHasMembers, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeInsufficientScope, CodeInternal,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
+	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete,
 }
@@ -129,6 +133,16 @@ func ChannelNameTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeChannelNameTaken, Message: "another channel of the space has this name"}
 }
 
+// ChannelHasMembers answers an owner who wants to delete a private channel they do not belong to while
+// somebody active in the space still belongs to it: such a channel is managed by its members.
+func ChannelHasMembers() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelHasMembers, Message: "an active member still belongs to the channel"}
+}
+
+func GroupHandleTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeGroupHandleTaken, Message: "another group of the space has this handle"}
+}
+
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.
 func DefaultChannel() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeDefaultChannel, Message: "a default channel stays public and in use"}
@@ -154,6 +168,12 @@ func UploadIncomplete() *Error {
 // FileNotReleased answers a request for the content of a file that is still being scanned or is blocked.
 func FileNotReleased() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeFileNotReleased, Message: "the file is not released"}
+}
+
+// MessageWouldBeEmpty answers the removal of the last file of a message without text: a message keeps text
+// or at least one file. What is left to do is to delete the message.
+func MessageWouldBeEmpty() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMessageWouldBeEmpty, Message: "the message would keep neither text nor a file"}
 }
 
 func LastOwner() *Error {

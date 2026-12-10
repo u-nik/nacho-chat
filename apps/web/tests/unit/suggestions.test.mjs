@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pickableEmoji } from "../../src/lib/emoji.ts";
 import {
   broadcastSuggestions,
   channelSuggestions,
   commandSuggestions,
+  emojiSuggestions,
+  groupSuggestions,
   insertOf,
   memberSuggestions,
+  mentionSuggestions,
   steppedKey,
   stillMatching,
   suggestionKey,
@@ -84,6 +88,34 @@ test("commands appear by the start of their name", () => {
   assert.deepEqual(commandSuggestions(commands, "x"), []);
 });
 
+test("a keyword after the colon offers emoji in the preferred skin tone, under their own name", () => {
+  const skins = ["🏻", "🏼", "🏽", "🏾", "🏿"].map((modifier, index) => ({
+    emoji: `👍${modifier}`,
+    label: `Daumen hoch: ${index + 1}`,
+    tone: index + 1,
+    version: 1,
+  }));
+  const entries = pickableEmoji([
+    { emoji: "👍", label: "Daumen hoch", tags: ["gut"], group: 1, order: 1, version: 0.6, skins },
+    { emoji: "🎉", label: "Konfettibombe", tags: ["gut gelaunt"], group: 6, order: 2, version: 0.6 },
+  ]);
+  assert.deepEqual(emojiSuggestions(entries, "gut", "medium", 8), [
+    { kind: "emoji", emoji: "👍🏽", label: "Daumen hoch" },
+    { kind: "emoji", emoji: "🎉", label: "Konfettibombe" },
+  ]);
+  assert.deepEqual(
+    emojiSuggestions(entries, "gut", "none", 8).map((entry) => entry.emoji),
+    ["👍", "🎉"],
+  );
+  assert.deepEqual(
+    emojiSuggestions(entries, "gut", "dark", 1).map((entry) => entry.emoji),
+    ["👍🏿"],
+  );
+  // What goes into the field is the emoji in its tone.
+  assert.equal(insertOf(emojiSuggestions(entries, "daumen", "light", 8)[0]).text, "👍🏻");
+  assert.deepEqual(emojiSuggestions(entries, "", "medium", 8), []);
+});
+
 test("what a pick inserts into the field and what it remembers with it", () => {
   assert.deepEqual(insertOf({ kind: "member", id: "1", name: "Ada Lovelace" }), {
     text: "@Ada Lovelace",
@@ -133,4 +165,57 @@ test("of the previous matches, those whose name contains what is typed now remai
   assert.deepEqual(stillMatching(members, "SCHM"), [members[0]]);
   // Whoever keeps typing right after `@channel` does not get a name inserted that was in the list before.
   assert.deepEqual(stillMatching(members, "channel nochmal"), []);
+});
+
+test("groups: handle or name contains what was typed, a handle that starts with it first, only those one may mention", () => {
+  const groups = [
+    { id: "g1", handle: "team-design", name: "Gestaltung", memberCount: 3 },
+    { id: "g2", handle: "design", name: "Design", memberCount: 2 },
+    { id: "g3", handle: "alle", name: "Alle Designer", memberCount: 80 },
+    { id: "g4", handle: "backend", name: "Server", memberCount: 4 },
+  ];
+  const small = (group) => group.memberCount <= 50;
+  assert.deepEqual(
+    groupSuggestions(groups, "DES", small).map((entry) => entry.id),
+    ["g2", "g1"],
+  );
+  assert.deepEqual(
+    groupSuggestions(groups, "des", () => true).map((entry) => entry.id),
+    ["g2", "g3", "g1"],
+  );
+  assert.deepEqual(groupSuggestions(groups, "gestalt", small), [
+    { kind: "group", id: "g1", handle: "team-design", name: "Gestaltung", memberCount: 3 },
+  ]);
+  const [design] = groupSuggestions(groups, "design", small);
+  assert.equal(suggestionKey(design), "group:g2");
+  assert.deepEqual(insertOf(design), { text: "@design", pick: { kind: "group", id: "g2", name: "design" } });
+});
+
+test("the @ list keeps a few places for groups however many members match", () => {
+  const members = ["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => ({
+    kind: "member",
+    id,
+    name: id,
+    avatarUrl: null,
+  }));
+  const groups = ["g1", "g2", "g3", "g4"].map((id) => ({ kind: "group", id, handle: id, name: id, memberCount: 1 }));
+  const broadcast = [{ kind: "broadcast", scope: "channel" }];
+  const keys = (list) => list.map(suggestionKey);
+  assert.deepEqual(keys(mentionSuggestions(members, groups, broadcast, 8, 3)), [
+    "member:1",
+    "member:2",
+    "member:3",
+    "member:4",
+    "member:5",
+    "group:g1",
+    "group:g2",
+    "group:g3",
+  ]);
+  assert.deepEqual(keys(mentionSuggestions(members.slice(0, 2), groups.slice(0, 1), broadcast, 8, 3)), [
+    "member:1",
+    "member:2",
+    "group:g1",
+    "broadcast:channel",
+  ]);
+  assert.deepEqual(keys(mentionSuggestions(members, [], broadcast, 8, 3)).length, 8);
 });

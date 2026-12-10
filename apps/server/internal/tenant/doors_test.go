@@ -35,18 +35,29 @@ var doors = map[string][]string{
 		"internal/chat/notification_jobs.go: DigestWorker.settle",
 		"internal/chat/notification_jobs.go: NotifyWorker.candidates",
 		"internal/chat/notification_jobs.go: NotifyWorker.tell",
+		"internal/chat/previews.go: LinkPreviewWorker.Work",
+		"internal/chat/previews.go: LinkPreviewWorker.note",
+		"internal/chat/previews.go: LinkPreviewWorker.picture",
+		"internal/chat/previews.go: LinkPreviewWorker.resolve",
+		"internal/chat/previews.go: removeRemovedPreviewImages",
 		"internal/chat/purge.go: PurgeWorker.Work",
+		"internal/chat/reaction_keys.go: keyReactions",
+		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
 		"internal/chat/search.go: indexSpace",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
+		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 	},
-	// The invitation behind a token, for somebody who is not a member yet.
+	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
+	// of its space with it: only for whoever the invitation is open to, the check PreviewInvitation makes
+	// before it shows them the space.
 	"PresentInvitationToken": {
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/invitations.go: AddressOf",
+		"internal/spaces/invitations.go: InvitationIcon",
 		"internal/spaces/invitations.go: PreviewInvitation",
 	},
 	// Questions across spaces that the schema answers through functions, and the look at an invitation
@@ -56,13 +67,36 @@ var doors = map[string][]string{
 		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/chat/file_jobs.go: queueWaitingScans",
+		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
+		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
+	},
+}
+
+// glimpses are the queries of the owners' cleanup of private channels and of the warning before a member
+// goes (docs/specification.md 3.5): they read a private channel for somebody who does not belong to it,
+// although it stays invisible to them otherwise, owners included (3.3). They return numbers and the few
+// columns an owner needs to judge an orphaned channel, never what was said there or by whom. Each caller is
+// listed here and checks the right itself.
+var glimpses = map[string][]string{
+	// The private channels an owner does not belong to, as a list.
+	"ListPrivateChannelsOutside": {
+		"internal/chat/private_channels.go: ListPrivateChannels",
+	},
+	// One of them, for its deletion by an owner.
+	"LockPrivateChannelOutside": {
+		"internal/chat/private_channels.go: DeletePrivateChannel",
+	},
+	// How many private channels go with a member who is removed or deactivated, for the member detail; only
+	// for whoever may remove that member.
+	"CountPrivateChannelsLeftBehind": {
+		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
 	},
 }
 
@@ -145,7 +179,9 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if _, door := doors[selector.Sel.Name]; door {
+				_, door := doors[selector.Sel.Name]
+				_, glimpse := glimpses[selector.Sel.Name]
+				if door || glimpse {
 					caller := relative + ": " + name
 					if !slices.Contains(found[selector.Sel.Name], caller) {
 						found[selector.Sel.Name] = append(found[selector.Sel.Name], caller)
@@ -165,6 +201,14 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reaches tenant data without a membership check: make sure that is meant, then list it here.",
 				door, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	for glimpse, want := range glimpses {
+		got := found[glimpse]
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is called from\n  %s\nwant\n  %s\nA new caller reads a conversation past its membership: make sure it shows nothing that was said there, then list it here.",
+				glimpse, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	}
 	for opening, want := range openings {

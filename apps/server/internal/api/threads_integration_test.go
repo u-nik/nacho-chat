@@ -3,6 +3,9 @@
 package api_test
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,10 +13,17 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/migrations"
+	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 )
 
 func threadPath(space openapi.Space, conversation, root uuid.UUID, rest ...string) string {
@@ -176,7 +186,7 @@ func TestAnswersFormAThreadNextToTheConversation(t *testing.T) {
 	}
 }
 
-// joinChannel makes who a member of a public channel.
+// joinChannel puts member into a channel, as who: oneself into a public one, or somebody else.
 func (a *app) joinChannel(t *testing.T, who *person, space openapi.Space, conversation, member uuid.UUID) {
 	t.Helper()
 	joined := a.call(t, who, http.MethodPut, conversationPath(space, conversation, "/members/", member.String()), nil)
@@ -423,12 +433,487 @@ func TestAThreadTellsNothingToWhoLeftItsConversation(t *testing.T) {
 	adaTab.hears(t, "message.created", "message.updated", "threads.changed")
 	l.quiet(t, adaTab, bobTab)
 
-	// Back in the channel the thread is his again, and he hears of it.
+	// Back in the channel he follows nothing there: an answer reaches him as it reaches the channel, and
+	// no thread of his has moved.
 	a.joinChannel(t, ada, acme, team.Id, bobMember.Id)
 	bobTab.hears(t, "conversations.changed")
 	a.reply(t, ada, acme, team.Id, root.Id, "welcome back")
-	if got := bobTab.hears(t, "message.created", "message.updated", "threads.changed")[2]; got.MessageID != root.Id {
-		t.Errorf("back in the channel bob heard of the thread as %+v", got)
+	bobTab.hears(t, "message.created", "message.updated")
+	l.quiet(t, bobTab)
+	if got := a.thread(t, bob, acme, team.Id, root.Id); got.Following || got.UnreadCount != 0 {
+		t.Errorf("back in the channel bob follows the thread again: %+v", got)
+	}
+}
+
+// Leaving a channel, or being removed from it, takes along what only the member saw of it: the threads
+// they followed there and their notifications from it. What they have in other conversations stays.
+func TestWhoLeavesAChannelFollowsNothingThereAndIsToldNothingOfIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember, cyMember := a.join(t, ada, acme, bob, "member"), a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	a.joinChannel(t, cy, acme, side.Id, cyMember.Id)
+
+	// Both follow a thread in each channel, and each was told of a message and of an answer there.
+	kept := map[uuid.UUID]openapi.NotificationKind{}
+	var sideRoot openapi.Message
+	for _, channel := range []uuid.UUID{general.Id, side.Id} {
+		root := a.say(t, ada, acme, channel, mention(bobMember.Id)+" and "+mention(cyMember.Id)+", a word")
+		a.reply(t, bob, acme, channel, root.Id, "yes?")
+		a.reply(t, cy, acme, channel, root.Id, "here")
+		answer := a.reply(t, ada, acme, channel, root.Id, "thanks, both")
+		a.notify(t, acme, root.Id, 500)
+		a.notify(t, acme, answer.Id, 500)
+		if channel == general.Id {
+			kept[root.Id], kept[answer.Id] = openapi.NotificationKindMention, openapi.NotificationKindThread
+		} else {
+			sideRoot = root
+		}
+	}
+	rows := func(table string, member uuid.UUID, conversation uuid.UUID) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, member, conversation)
+	}
+	for _, member := range []uuid.UUID{bobMember.Id, cyMember.Id} {
+		for _, channel := range []uuid.UUID{general.Id, side.Id} {
+			if threads, told := rows("thread_subscriptions", member, channel), rows("notifications", member, channel); threads != 1 || told != 2 {
+				t.Fatalf("before anybody leaves, a member follows %d threads of a channel and has %d notifications from it, want 1 and 2", threads, told)
+			}
+		}
+	}
+
+	// Bob leaves, cy is removed.
+	if got := a.call(t, bob, http.MethodDelete, conversationPath(acme, side.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, side.Id, "/members/", cyMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	for name, member := range map[string]uuid.UUID{"who left": bobMember.Id, "who was removed": cyMember.Id} {
+		if threads, told := rows("thread_subscriptions", member, side.Id), rows("notifications", member, side.Id); threads != 0 || told != 0 {
+			t.Errorf("%s keeps %d threads of the channel and %d notifications from it", name, threads, told)
+		}
+		if threads, told := rows("thread_subscriptions", member, general.Id), rows("notifications", member, general.Id); threads != 1 || told != 2 {
+			t.Errorf("%s has %d threads and %d notifications left in the channel they stayed in, want 1 and 2", name, threads, told)
+		}
+	}
+	a.hears(t, bob, kept)
+	a.hears(t, cy, kept)
+	// Ada stays, and with her what is hers.
+	if got := rows("thread_subscriptions", acme.Membership.MemberId, side.Id); got != 1 {
+		t.Errorf("ada, who stays, follows %d threads of the channel, want 1", got)
+	}
+
+	// Back in the channel bob follows nothing: the thread is not listed, counts nothing and tells him
+	// nothing, until he writes in it again.
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	if got := a.thread(t, bob, acme, side.Id, sideRoot.Id); got.Following || got.UnreadCount != 0 || got.LastReadSeq != 0 {
+		t.Errorf("back in the channel bob sees the thread as %+v", got)
+	}
+	later := a.reply(t, ada, acme, side.Id, sideRoot.Id, "anybody still here?")
+	a.notify(t, acme, later.Id, 500)
+	a.hears(t, bob, kept)
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("bob has %d threads with something new, want the one of the channel he stayed in", got)
+	}
+	a.reply(t, bob, acme, side.Id, sideRoot.Id, "me")
+	if got := a.thread(t, bob, acme, side.Id, sideRoot.Id); !got.Following || got.LastReadSeq != 5 {
+		t.Errorf("after answering again bob sees the thread as %+v", got)
+	}
+}
+
+// What members left behind in channels before leaving removed it is removed by a job, once: rows of who
+// is not in the conversation any more, and nothing of anybody who is.
+func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	eve := a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	bobInGlobex := a.join(t, eve, globex, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	lobby := a.channel(t, eve, globex, "lobby", nil)
+	a.joinChannel(t, bob, globex, lobby.Id, bobInGlobex.Id)
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+
+	type place struct {
+		space        openapi.Space
+		owner        *person
+		conversation uuid.UUID
+		member       uuid.UUID
+	}
+	places := map[string]place{
+		"the channel he left":                   {acme, ada, side.Id, bobMember.Id},
+		"the channel he left in another space":  {globex, eve, lobby.Id, bobInGlobex.Id},
+		"the channel he is in":                  {acme, ada, general.Id, bobMember.Id},
+		"the direct conversation he is part of": {acme, ada, direct.Id, bobMember.Id},
+	}
+	for _, at := range places {
+		root := a.say(t, at.owner, at.space, at.conversation, mention(at.member)+" a word")
+		a.reply(t, bob, at.space, at.conversation, root.Id, "yes?")
+		answer := a.reply(t, at.owner, at.space, at.conversation, root.Id, "thanks")
+		a.notify(t, at.space, root.Id, 500)
+		a.notify(t, at.space, answer.Id, 500)
+	}
+	// A pod of the release before took a member out of a channel like this: the membership alone.
+	for _, name := range []string{"the channel he left", "the channel he left in another space"} {
+		at := places[name]
+		a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", at.space.Id, at.conversation, at.member)
+		a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", at.space.Id, at.conversation)
+	}
+	rows := func(table string, at place, member uuid.UUID) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", at.space.Id, member, at.conversation)
+	}
+	for name, at := range places {
+		if threads, told := rows("thread_subscriptions", at, at.member), rows("notifications", at, at.member); threads != 1 || told != 2 {
+			t.Fatalf("before the job, bob has %d threads and %d notifications in %s, want 1 and 2", threads, told, name)
+		}
+	}
+
+	left := func(table string) int {
+		t.Helper()
+		return rows(table, places["the channel he left"], bobMember.Id) + rows(table, places["the channel he left in another space"], bobInGlobex.Id)
+	}
+	// The function of the schema removes at most as many rows of each table as it is told, and says how
+	// many there were.
+	var removed int
+	if err := a.database.Pool.QueryRow(context.Background(), "select nacho_forget_left_channels(1)").Scan(&removed); err != nil {
+		t.Fatal(err)
+	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); removed != 2 || threads != 1 || told != 3 {
+		t.Fatalf("one call for one row of each table removed %d and left %d threads and %d notifications, want 2, 1 and 3", removed, threads, told)
+	}
+	// A run that does not get through goes on shortly instead of giving up, and the next one ends when a
+	// call finds nothing more.
+	var snooze *river.JobSnoozeError
+	short := chat.NewLeftChannelCleanupWorker(a.chat(t)).WithLimits(1, 1)
+	if err := short.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); !errors.As(err, &snooze) {
+		t.Fatalf("a run that leaves rows behind ends with %v, want it to go on later", err)
+	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); threads != 0 || told != 2 {
+		t.Fatalf("after a run of one call, %d threads and %d notifications are left, want 0 and 2", threads, told)
+	}
+	rounds := chat.NewLeftChannelCleanupWorker(a.chat(t)).WithLimits(1, 10)
+	if err := rounds.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
+		t.Fatalf("a run with calls to spare: %v", err)
+	}
+	if threads, told := left("thread_subscriptions"), left("notifications"); threads != 0 || told != 0 {
+		t.Fatalf("a run that ended left %d threads and %d notifications behind, want none", threads, told)
+	}
+
+	job := chat.NewLeftChannelCleanupWorker(a.chat(t))
+	// A further run finds nothing and changes nothing.
+	for range 2 {
+		if err := job.Work(context.Background(), &river.Job[chat.LeftChannelCleanupArgs]{}); err != nil {
+			t.Fatal(err)
+		}
+		for name, at := range places {
+			want := [2]int{1, 2}
+			if strings.HasPrefix(name, "the channel he left") {
+				want = [2]int{0, 0}
+			}
+			if got := [2]int{rows("thread_subscriptions", at, at.member), rows("notifications", at, at.member)}; got != want {
+				t.Errorf("after the job, bob has %d threads and %d notifications in %s, want %d and %d", got[0], got[1], name, want[0], want[1])
+			}
+			// Whoever stayed keeps what is theirs, also where bob left.
+			if got := rows("thread_subscriptions", at, at.space.Membership.MemberId); got != 1 {
+				t.Errorf("after the job, the owner follows %d threads in %s, want 1", got, name)
+			}
+		}
+	}
+}
+
+// Back in a channel a member follows nothing there, whatever they left behind: also rows from before
+// leaving removed them, which the job has not reached yet.
+func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" a word")
+	a.reply(t, bob, acme, side.Id, root.Id, "yes?")
+	answer := a.reply(t, ada, acme, side.Id, root.Id, "thanks")
+	a.notify(t, acme, root.Id, 500)
+	a.notify(t, acme, answer.Id, 500)
+	// A pod of the release before took him out of the channel: the membership alone.
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", acme.Id, side.Id)
+	rows := func(table string) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, bobMember.Id, side.Id)
+	}
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 1 || told != 2 {
+		t.Fatalf("out of the channel bob left %d threads and %d notifications behind, want 1 and 2", threads, told)
+	}
+
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 0 || told != 0 {
+		t.Errorf("back in the channel bob has %d threads and %d notifications from before, want none", threads, told)
+	}
+	if got := a.thread(t, bob, acme, side.Id, root.Id); got.Following || got.UnreadCount != 0 {
+		t.Errorf("back in the channel bob sees the thread as %+v", got)
+	}
+	a.hears(t, bob, nil)
+	if got := a.unread(t, bob, acme).ThreadCount; got != 0 {
+		t.Errorf("back in the channel bob has %d threads with something new", got)
+	}
+	// Joining again changes nothing for who is in the channel already.
+	a.reply(t, bob, acme, side.Id, root.Id, "back")
+	if got := a.call(t, bob, http.MethodPut, conversationPath(acme, side.Id, "/members/", bobMember.Id.String()), nil); got.status != http.StatusOK {
+		t.Fatalf("joining a channel one is in: status %d, body %q", got.status, got.body)
+	}
+	if got := a.thread(t, bob, acme, side.Id, root.Id); !got.Following {
+		t.Errorf("joining a channel he is in made bob stop following: %+v", got)
+	}
+
+	// The other way back: a channel that becomes a default one takes everybody in at once. Whoever was out
+	// of it follows nothing there afterwards and has no notification from before; whoever was in it keeps
+	// what is theirs.
+	again := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" one more word")
+	a.notify(t, acme, again.Id, 500)
+	toAda := a.say(t, bob, acme, side.Id, mention(acme.Membership.MemberId)+" and one for you")
+	a.notify(t, acme, toAda.Id, 500)
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	a.sql(t, "update conversations set member_count = member_count - 1 where space_id = $1 and id = $2", acme.Id, side.Id)
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 1 || told != 1 {
+		t.Fatalf("out of the channel again bob left %d threads and %d notifications behind, want 1 and 1", threads, told)
+	}
+	adas := func(table string) int {
+		t.Helper()
+		return a.count(t, "select count(*) from "+table+" where space_id = $1 and member_id = $2 and conversation_id = $3", acme.Id, acme.Membership.MemberId, side.Id)
+	}
+	if threads, told := adas("thread_subscriptions"), adas("notifications"); threads != 1 || told != 1 {
+		t.Fatalf("ada follows %d threads of the channel and has %d notifications from it, want 1 and 1", threads, told)
+	}
+	current := a.conversation(t, ada, acme, side.Id)
+	if got := a.patchChannel(t, ada, acme, current, object{"default": true, "addExistingMembers": true}); got.status != http.StatusOK {
+		t.Fatalf("make the channel a default one for everybody: status %d, body %q", got.status, got.body)
+	}
+	if got := a.conversation(t, bob, acme, side.Id); got.Membership == nil {
+		t.Fatal("bob is not in the channel everybody was put into")
+	}
+	if threads, told := rows("thread_subscriptions"), rows("notifications"); threads != 0 || told != 0 {
+		t.Errorf("put back into the channel bob has %d threads and %d notifications from before, want none", threads, told)
+	}
+	if threads, told := adas("thread_subscriptions"), adas("notifications"); threads != 1 || told != 1 {
+		t.Errorf("ada, who was in the channel all along, has %d threads and %d notifications there, want 1 and 1", threads, told)
+	}
+}
+
+// A member leaves a channel while the job tells of a message there. The leaving is the API's own, held up
+// inside its transaction where it clears what was the member's. The job holds the conversation against the
+// lock the leaving takes: it waits and then tells nobody who is gone, so the leaving does not leave a
+// notification behind that came in after it cleared them.
+func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "who is in?")
+	a.reply(t, bob, acme, side.Id, root.Id, "me")
+	said := a.say(t, ada, acme, side.Id, mention(bobMember.Id)+" a last word")
+
+	// The barrier: whoever deletes a thread subscription waits for a lock that the test holds. Bob follows
+	// the thread he replied in, so his leaving stops there, with the conversation locked and him taken out.
+	const barrier = 2100015
+	owner := a.database.Owner(t)
+	for _, statement := range []string{
+		fmt.Sprintf("create function hold_leaving() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock(%d); return old; end $$", barrier),
+		"create trigger hold_leaving before delete on thread_subscriptions for each row execute function hold_leaving()",
+	} {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	holder := a.database.Owner(t)
+	var holding int32
+	if err := holder.QueryRow(t.Context(), "select pg_backend_pid() from pg_advisory_lock($1)", barrier).Scan(&holding); err != nil {
+		t.Fatal(err)
+	}
+	blockedBy := func(pid int32) int32 {
+		return int32(a.count(t, "select coalesce(min(pid), 0) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid))
+	}
+
+	left := make(chan answer, 1)
+	go func() {
+		left <- a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil)
+	}()
+	var leaving int32
+	eventually(t, "the leaving held up where it clears what was bob's", func() bool {
+		leaving = blockedBy(holding)
+		return leaving != 0
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	notify := chat.NewNotifyWorker(a.chat(t), a.presence, true)
+	done := make(chan error, 1)
+	go func() {
+		done <- notify.Work(ctx, &river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: acme.Id, MessageID: said.Id}})
+	}()
+	eventually(t, "the job waiting for the leaving", func() bool { return blockedBy(leaving) != 0 })
+	select {
+	case err := <-done:
+		t.Fatalf("the job did not wait for the leaving: %v", err)
+	case got := <-left:
+		t.Fatalf("the leaving did not wait at its barrier: status %d, body %q", got.status, got.body)
+	default:
+	}
+	if _, err := holder.Exec(t.Context(), "select pg_advisory_unlock($1)", barrier); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-left:
+		if got.status != http.StatusNoContent {
+			t.Fatalf("leave: status %d, body %q", got.status, got.body)
+		}
+	case <-ctx.Done():
+		t.Fatal("the leaving did not end after its barrier went")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("notify: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("the job did not end after the leaving")
+	}
+	if n := a.count(t, "select count(*) from notifications where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("%d notifications of somebody who left the channel while the job ran", n)
+	}
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("%d threads followed by somebody who left the channel", n)
+	}
+}
+
+// Leaving a channel and clearing what was the member's there are one transaction: if the clearing fails,
+// the member is still in the channel and follows what they followed.
+func TestLeavingAChannelIsUndoneIfClearingWhatWasTheirsFails(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "who is in?")
+	a.reply(t, bob, acme, side.Id, root.Id, "me")
+	follows := func() int {
+		return a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	}
+
+	owner := a.database.Owner(t)
+	for _, statement := range []string{
+		"create function refuse_clearing() returns trigger language plpgsql as $$ begin raise exception 'refused for the test'; end $$",
+		"create trigger refuse_clearing before delete on thread_subscriptions for each row execute function refuse_clearing()",
+	} {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil); got.status != http.StatusInternalServerError {
+		t.Fatalf("leave while the clearing fails: status %d, body %q, want %d", got.status, got.body, http.StatusInternalServerError)
+	}
+	if a.conversation(t, bob, acme, side.Id).Membership == nil {
+		t.Error("bob is out of the channel although clearing what was his failed")
+	}
+	if n := follows(); n != 1 {
+		t.Errorf("bob follows %d threads of the channel he could not leave, want 1", n)
+	}
+
+	if _, err := owner.Exec(t.Context(), "drop trigger refuse_clearing on thread_subscriptions"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.call(t, bob, http.MethodDelete, conversationMemberPath(acme, side.Id, bobMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	if n := follows(); n != 0 {
+		t.Errorf("bob follows %d threads of the channel he left, want none", n)
+	}
+}
+
+// The migration that brings the function of the job also inserts the job, once and an hour ahead, and
+// worker works what it inserted.
+func TestTheMigrationQueuesTheCleanupOfLeftChannelsOnce(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	side := a.channel(t, ada, acme, "side", nil)
+	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
+	root := a.say(t, ada, acme, side.Id, "plans?")
+	a.reply(t, bob, acme, side.Id, root.Id, "none")
+	a.sql(t, "delete from conversation_members where space_id = $1 and conversation_id = $2 and member_id = $3", acme.Id, side.Id, bobMember.Id)
+	const kind = "left_channel_cleanup"
+	if got := (chat.LeftChannelCleanupArgs{}).Kind(); got != kind {
+		t.Fatalf("the job is of kind %q, the migration inserts %q", got, kind)
+	}
+	// A database that is set up has no job queue when the migration runs, and nothing to remove.
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 0 {
+		t.Fatalf("a fresh database has %d jobs of the kind, want none", n)
+	}
+
+	// The step from the release before: the queue is there, and so may be rows of who left.
+	conn, err := sql.Open("pgx", db.DSN(a.database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := provider.DownTo(ctx, 14); err != nil {
+		t.Fatalf("down to 14: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 1 {
+		t.Fatalf("after the migration there are %d jobs of the kind, want 1", n)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1 and state = 'scheduled' and queue = 'default'"+
+		" and scheduled_at between now() + interval '55 minutes' and now() + interval '65 minutes'", kind); n != 1 {
+		t.Fatalf("after the migration %d jobs of the kind wait an hour ahead, want 1", n)
+	}
+	// Going back takes the job along that has not run.
+	if _, err := provider.DownTo(ctx, 14); err != nil {
+		t.Fatalf("down to 14 again: %v", err)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", kind); n != 0 {
+		t.Fatalf("after going back %d jobs of the kind are left", n)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	// The application role lost its right on the function with it; migrate.Run grants nothing of the kind,
+	// the migration does.
+	if err := migrate.Run(ctx, a.database.Migrate); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	// The hour is over.
+	a.sql(t, "update river.river_job set scheduled_at = now() where kind = $1", kind)
+	a.startWorker(t)
+	eventually(t, "the job the migration inserted", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = $1 and state = 'completed'", kind) == 1
+	})
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, bobMember.Id); n != 0 {
+		t.Errorf("after the job bob follows %d threads of the channel he is not in", n)
+	}
+	if n := a.count(t, "select count(*) from thread_subscriptions where space_id = $1 and member_id = $2", acme.Id, acme.Membership.MemberId); n != 1 {
+		t.Errorf("after the job ada follows %d threads, want 1", n)
 	}
 }
 
@@ -496,7 +981,35 @@ func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
 		}
 	}
 
-	// A thread of a channel one has left is neither listed nor counted; back in the channel it is there again.
+	// Of one conversation alone, in the same order and in pages.
+	inGeneral := "?conversationId=" + general.Id.String()
+	if got := list(bob, inGeneral); !slices.Equal(topics(got.Items), []string{"topic 1", "topic 3"}) || got.NextCursor != nil {
+		t.Errorf("bob's threads in the main channel = %v, cursor %v", topics(got.Items), got.NextCursor)
+	}
+	if got := topics(list(bob, "?conversationId="+side.Id.String()).Items); !slices.Equal(got, []string{"topic 2"}) {
+		t.Errorf("bob's threads in the other channel = %v", got)
+	}
+	first := list(bob, inGeneral+"&limit=1")
+	if !slices.Equal(topics(first.Items), []string{"topic 1"}) || first.NextCursor == nil {
+		t.Fatalf("the first page of bob's threads in the main channel = %v, cursor %v", topics(first.Items), first.NextCursor)
+	}
+	if got := list(bob, inGeneral+"&limit=1&cursor="+url.QueryEscape(*first.NextCursor)); !slices.Equal(topics(got.Items), []string{"topic 3"}) || got.NextCursor != nil {
+		t.Errorf("the second page of bob's threads in the main channel = %v, cursor %v", topics(got.Items), got.NextCursor)
+	}
+	// Ada follows the threads she started, and in a conversation without one nobody follows anything.
+	if got := topics(list(ada, "?conversationId="+side.Id.String()).Items); !slices.Equal(got, []string{"topic 2"}) {
+		t.Errorf("ada's threads in the other channel = %v", got)
+	}
+	empty := a.channel(t, ada, acme, "empty", nil)
+	if got := list(ada, "?conversationId="+empty.Id.String()); len(got.Items) != 0 || got.NextCursor != nil {
+		t.Errorf("the threads of a channel without one = %+v", got)
+	}
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/threads")+"?conversationId=nonsense", nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("threads of a conversation that is no id: status %d, body %q", got.status, got.body)
+	}
+
+	// A thread of a channel one has left is neither listed nor counted, and back in the channel one follows
+	// nothing there.
 	a.reply(t, ada, acme, side.Id, roots[1].Id, "one more")
 	if got := a.unread(t, bob, acme).ThreadCount; got != 2 {
 		t.Fatalf("bob has %d threads with something new, want 2", got)
@@ -510,14 +1023,169 @@ func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
 	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
 		t.Errorf("after leaving the channel bob has %d threads with something new, want 1", got)
 	}
+	// Its threads are not his to ask for either, as its messages are not.
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/threads")+"?conversationId="+side.Id.String(), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("threads of a public channel bob left: status %d, body %q", got.status, got.body)
+	}
 	a.joinChannel(t, bob, acme, side.Id, bobMember.Id)
-	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 2", "topic 1", "topic 3"}) {
+	if got := topics(list(bob, "").Items); !slices.Equal(got, []string{"topic 1", "topic 3"}) {
 		t.Errorf("back in the channel bob lists %v", got)
+	}
+	if got := list(bob, "?conversationId="+side.Id.String()); len(got.Items) != 0 {
+		t.Errorf("back in the channel bob follows %v there", topics(got.Items))
+	}
+	if got := a.unread(t, bob, acme).ThreadCount; got != 1 {
+		t.Errorf("back in the channel bob has %d threads with something new, want 1", got)
+	}
+}
+
+// The threads of a conversation are told to who reads it: of a private channel or a direct conversation
+// one is not in, and of a conversation of another space, there is as little to learn as of one that does
+// not exist.
+func TestTheThreadsOfAConversationAreOnlyForWhoIsInIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, sam, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "sam"), a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	// An admin is the member of the space who may do the most without being in the conversation.
+	a.join(t, ada, acme, sam, "admin")
+	general := a.mainChannel(t, ada, acme)
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	for _, conversation := range []uuid.UUID{general.Id, secret.Id, direct.Id} {
+		root := a.say(t, ada, acme, conversation, "between us")
+		a.reply(t, ada, acme, conversation, root.Id, "still between us")
+	}
+	threads := func(who *person, space openapi.Space, conversation uuid.UUID) answer {
+		t.Helper()
+		return a.call(t, who, http.MethodGet, spacePath(space, "/threads")+"?conversationId="+conversation.String(), nil)
+	}
+	if got := into[openapi.ThreadList](t, threads(ada, acme, secret.Id), http.StatusOK); len(got.Items) != 1 {
+		t.Fatalf("ada follows %d threads in her private channel, want 1", len(got.Items))
+	}
+
+	nowhere := threads(sam, acme, uuid.New())
+	if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+		t.Fatalf("threads of a conversation that does not exist: status %d, body %q", nowhere.status, nowhere.body)
+	}
+	for name, got := range map[string]answer{
+		"a private channel by an admin who is not in it":           threads(sam, acme, secret.Id),
+		"a direct conversation by an admin who is not in it":       threads(sam, acme, direct.Id),
+		"a channel of another space, asked for in one's own space": threads(eve, globex, general.Id),
+		"a private channel of another space, in one's own space":   threads(eve, globex, secret.Id),
+	} {
+		if !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("threads of %s: status %d, body %q, want 404 not_found", name, got.status, got.body)
+			continue
+		}
+		if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
+			t.Errorf("threads of %s answer %q, a conversation that does not exist answers %q", name, got.body, nowhere.body)
+		}
+	}
+	// In the space of the conversation an outsider gets the answer of a space that does not exist.
+	outside := threads(eve, acme, general.Id)
+	gone := a.call(t, eve, http.MethodGet, "/api/v1/spaces/"+uuid.NewString()+"/threads?conversationId="+general.Id.String(), nil)
+	if !outside.failed(t, http.StatusNotFound, "not_found") || withoutRequestID(t, outside.body) != withoutRequestID(t, gone.body) {
+		t.Errorf("threads of a channel by an outsider of its space: status %d, body %q; a space that does not exist answers %q", outside.status, outside.body, gone.body)
+	}
+	// A public channel shows itself to everybody in the space, what is said in it after joining.
+	if got := threads(sam, acme, general.Id); got.status != http.StatusOK {
+		t.Errorf("threads of the main channel by a member of it: status %d, body %q", got.status, got.body)
+	}
+	open := a.channel(t, ada, acme, "open", nil)
+	if got := threads(sam, acme, open.Id); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("threads of a public channel by somebody who has not joined: status %d, body %q", got.status, got.body)
+	}
+}
+
+// The permalink of an answer opens a long thread at that answer: the client asks for the page that holds it
+// in its middle, by the sequence number behind it, and from there for more in both directions.
+func TestAThreadIsReadInPagesAroundAnAnswer(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	root := a.say(t, ada, acme, general.Id, "count with me")
+	const total = 500
+	for i := 1; i <= total; i++ {
+		if sent := a.reply(t, ada, acme, general.Id, root.Id, fmt.Sprintf("%d", i)); sent.Seq != int64(i) {
+			t.Fatalf("answer %d has the sequence number %d", i, sent.Seq)
+		}
+	}
+	span := func(from, to int64) []int64 {
+		var want []int64
+		for seq := from; seq <= to; seq++ {
+			want = append(want, seq)
+		}
+		return want
+	}
+	read := func(query string) []int64 {
+		t.Helper()
+		return seqs(a.replies(t, ada, acme, general.Id, root.Id, query))
+	}
+
+	// Around answer 250: the page that ends half a page behind it.
+	middle := a.replies(t, ada, acme, general.Id, root.Id, "?before=276")
+	if got := seqs(middle); !slices.Equal(got, span(226, 275)) {
+		t.Fatalf("the page around answer 250 = %v, want 226 to 275", got)
+	}
+	if got := middle[24]; got.Seq != 250 || got.Body != "250" {
+		t.Errorf("the answer in the middle of the page = %d %q, want 250", got.Seq, got.Body)
+	}
+	// From its edges the thread is read on in both directions, without an answer twice or missing, to
+	// either end.
+	var older, newer []int64
+	for before := int64(226); before > 1; {
+		page := read(fmt.Sprintf("?before=%d", before))
+		if len(page) == 0 || page[len(page)-1] != before-1 {
+			t.Fatalf("the page before answer %d = %v", before, page)
+		}
+		older = append(page, older...)
+		before = page[0]
+	}
+	if !slices.Equal(older, span(1, 225)) {
+		t.Errorf("read backwards from the page, the thread has %d answers from %v on, want 1 to 225", len(older), older[:min(len(older), 3)])
+	}
+	for after := int64(275); after < total; {
+		page := read(fmt.Sprintf("?after=%d", after))
+		if len(page) == 0 || page[0] != after+1 {
+			t.Fatalf("the page after answer %d = %v", after, page)
+		}
+		newer = append(newer, page...)
+		after = page[len(page)-1]
+	}
+	if !slices.Equal(newer, span(276, 500)) {
+		t.Errorf("read forwards from the page, the thread has %d answers up to %v, want 276 to 500", len(newer), newer[max(len(newer)-3, 0):])
+	}
+	for query, want := range map[string][]int64{
+		"?before=276&limit=10": span(266, 275),
+		"?before=2":            span(1, 1),
+		"?before=1":            nil,
+		"?after=499":           span(500, 500),
+		"?after=500":           nil,
+		"":                     span(451, 500),
+	} {
+		if got := read(query); !slices.Equal(got, want) {
+			t.Errorf("answers %s = %v, want %v", query, got, want)
+		}
 	}
 }
 
 func reactionPath(space openapi.Space, conversation, message uuid.UUID, emoji string) string {
 	return messagePath(space, conversation, message) + "/reactions/" + url.PathEscape(emoji)
+}
+
+// shownAs returns a message of the history as who sees it.
+func (a *app) shownAs(t *testing.T, who *person, space openapi.Space, conversation, message uuid.UUID) openapi.Message {
+	t.Helper()
+	for _, shown := range a.history(t, who, space, conversation, "") {
+		if shown.Id == message {
+			return shown
+		}
+	}
+	t.Fatalf("message %s is not in the history", message)
+	return openapi.Message{}
 }
 
 func summary(reactions []openapi.Reaction) []string {
@@ -656,6 +1324,341 @@ func TestMembersReactToAMessageOncePerEmoji(t *testing.T) {
 		if got := a.call(t, bob, method, reactionPath(acme, side.Id, aside.Id, "👀"), nil); !got.failed(t, http.StatusConflict, "conversation_archived") {
 			t.Errorf("%s of a reaction in an archived channel: status %d, body %q", method, got.status, got.body)
 		}
+	}
+}
+
+// "❤" and "❤️" differ only in a variation selector and are one reaction: one counter under the spelling
+// that arrived first, whoever sends which (docs/specification.md 3.9).
+func TestTwoSpellingsOfAnEmojiAreOneReaction(t *testing.T) {
+	const plain, picture = "❤", "❤\ufe0f"
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, general.Id, "shipped")
+	react := func(who *person, target uuid.UUID, emoji string) answer {
+		return a.call(t, who, http.MethodPut, reactionPath(acme, general.Id, target, emoji), nil)
+	}
+	l := a.startRealtime(t)
+	cyTab := l.open(t, cy)
+
+	// Bob reacts with the picture, Ada with the plain heart: one counter of two, as Bob spelled it.
+	first := into[openapi.Message](t, react(bob, message.Id, picture), http.StatusOK)
+	if got := summary(first.Reactions); !slices.Equal(got, []string{picture + " 1 mine"}) || first.Revision != 2 {
+		t.Fatalf("after the first reaction: %v, revision %d", got, first.Revision)
+	}
+	cyTab.hears(t, "message.updated")
+	second := into[openapi.Message](t, react(ada, message.Id, plain), http.StatusOK)
+	if got := summary(second.Reactions); !slices.Equal(got, []string{picture + " 2 mine"}) || second.Revision != 3 {
+		t.Fatalf("after the other spelling: %v, revision %d", got, second.Revision)
+	}
+	// Whoever listens hears the emoji as the message carries it, not as Ada sent it.
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || !heard.Reaction.Added ||
+		heard.Message == nil || !slices.Equal(summary(heard.Message.Reactions), []string{picture + " 2"}) {
+		t.Errorf("heard of the other spelling as %+v with %+v", heard.Reaction, heard.Message)
+	}
+	// The other spelling of a reaction one already gave is no error and changes nothing.
+	for _, emoji := range []string{plain, picture} {
+		if got := into[openapi.Message](t, react(ada, message.Id, emoji), http.StatusOK); got.Revision != 3 || !slices.Equal(summary(got.Reactions), []string{picture + " 2 mine"}) {
+			t.Errorf("Ada reacting again with %q: %v, revision %d", emoji, summary(got.Reactions), got.Revision)
+		}
+	}
+	l.quiet(t, cyTab)
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji = $2 and emoji_key = $3", message.Id, picture, plain); n != 2 {
+		t.Errorf("%d rows carry the first spelling and the key, want 2", n)
+	}
+	listed := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil), http.StatusOK)
+	var who []string
+	for _, entry := range listed.Items {
+		who = append(who, entry.Member.Name+" "+entry.Emoji)
+	}
+	if !slices.Equal(who, []string{"Bob " + picture, "Ada " + picture}) {
+		t.Errorf("who reacted = %v", who)
+	}
+
+	// Taking it back works under either spelling; the one who is left keeps the spelling.
+	if got := a.call(t, bob, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back under the other spelling: status %d, body %q", got.status, got.body)
+	}
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || heard.Reaction.Added || heard.Reaction.MemberId != bobMember.Id {
+		t.Errorf("heard of the reaction taken back as %+v", heard.Reaction)
+	}
+	if got := summary(a.shownAs(t, ada, acme, general.Id, message.Id).Reactions); !slices.Equal(got, []string{picture + " 1 mine"}) {
+		t.Errorf("after Bob took his back: %v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back the last one: status %d", got.status)
+	}
+	if heard := cyTab.hears(t, "message.updated")[0]; heard.Reaction == nil || heard.Reaction.Emoji != picture || heard.Reaction.Added || len(heard.Message.Reactions) != 0 {
+		t.Errorf("heard of the last reaction taken back as %+v with %+v", heard.Reaction, heard.Message)
+	}
+	// With nobody left, whoever comes next sets the spelling.
+	if got := into[openapi.Message](t, react(ada, message.Id, plain), http.StatusOK); !slices.Equal(summary(got.Reactions), []string{plain + " 1 mine"}) {
+		t.Errorf("a new first reaction: %v", summary(got.Reactions))
+	}
+
+	// Keycaps and joined sequences likewise; another skin tone is another reaction.
+	varied := a.say(t, ada, acme, general.Id, "more")
+	for _, emoji := range []string{"1\ufe0f\u20e3", "🏳\ufe0f\u200d🌈", "👍", "👍🏽"} {
+		into[openapi.Message](t, react(ada, varied.Id, emoji), http.StatusOK)
+	}
+	for _, emoji := range []string{"1\u20e3", "🏳\u200d🌈", "👍", "👍🏽", "👍🏿"} {
+		into[openapi.Message](t, react(bob, varied.Id, emoji), http.StatusOK)
+	}
+	if got := summary(a.shownAs(t, cy, acme, general.Id, varied.Id).Reactions); !slices.Equal(got, []string{"1\ufe0f\u20e3 2", "🏳\ufe0f\u200d🌈 2", "👍 2", "👍🏽 2", "👍🏿 1"}) {
+		t.Errorf("keycap, flag and skin tones: %v", got)
+	}
+
+	// The limit of twenty counts emoji, not spellings: the other spelling of one that is there still joins,
+	// and a skin tone takes a place of its own.
+	crowded := a.say(t, ada, acme, general.Id, "vote")
+	faces := []string{picture, "👍", "👍🏽", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"}
+	for _, emoji := range faces {
+		if got := react(ada, crowded.Id, emoji); got.status != http.StatusOK {
+			t.Fatalf("react with %s: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	for _, emoji := range []string{"🎉", "👍🏿"} {
+		if got := react(bob, crowded.Id, emoji); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+			t.Errorf("%s as the twenty-first emoji: status %d, body %q", emoji, got.status, got.body)
+		}
+	}
+	if got := into[openapi.Message](t, react(bob, crowded.Id, plain), http.StatusOK); len(got.Reactions) != 20 || got.Reactions[0].Count != 2 || got.Reactions[0].Emoji != picture {
+		t.Errorf("the other spelling on a full message: %v", summary(got.Reactions))
+	}
+}
+
+// Reactions from before the key existed, and those a pod of the release before stores during a rollout, carry
+// no key and may hold an emoji twice per message. They read as one from the start, and the job reaction_keys
+// makes the rows say so (docs/specification.md 3.9, 5.9).
+func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
+	const plain, picture = "❤", "❤\ufe0f"
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	adaMember := acme.Membership.MemberId
+	general := a.mainChannel(t, ada, acme)
+	message := a.say(t, ada, acme, general.Id, "shipped")
+	other := a.say(t, ada, acme, general.Id, "untouched")
+	// Another space with the same kind of rows: the job reaches every space, each on its own.
+	globex := a.space(t, bob, "globex")
+	lobby := a.mainChannel(t, bob, globex)
+	elsewhere := a.say(t, bob, globex, lobby.Id, "there")
+
+	// The rows from before the key are placed relative to one moment, read from the database once: comparing their
+	// age with now() later would depend on how long the test took.
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	var base time.Time
+	if err := a.owner.QueryRow(t.Context(), "select date_trunc('second', clock_timestamp())").Scan(&base); err != nil {
+		t.Fatal(err)
+	}
+	old := func(space openapi.Space, target, member uuid.UUID, emoji string, minutesAgo int) {
+		t.Helper()
+		a.sql(t, `insert into reactions (space_id, message_id, emoji, member_id, created_at)
+			values ($1, $2, $3, $4, $6::timestamptz - make_interval(mins => $5))`, space.Id, target, emoji, member, minutesAgo, base)
+	}
+	// Bob gave the picture first, Ada the plain heart and later the picture too, Cy the plain one; a rocket
+	// and a keycap in two spellings stand next to it.
+	old(acme, message.Id, bobMember.Id, picture, 50)
+	old(acme, message.Id, adaMember, plain, 40)
+	old(acme, message.Id, adaMember, picture, 30)
+	old(acme, message.Id, cyMember.Id, plain, 20)
+	old(acme, message.Id, cyMember.Id, "🚀", 45)
+	old(acme, message.Id, adaMember, "1\u20e3", 10)
+	old(acme, message.Id, bobMember.Id, "1\ufe0f\u20e3", 5)
+	old(globex, elsewhere.Id, globex.Membership.MemberId, plain, 10)
+	old(globex, elsewhere.Id, globex.Membership.MemberId, picture, 5)
+	// During a rollout a pod of the release before stores the other spelling next to one that has its key.
+	for _, emoji := range []string{"👍", picture} {
+		into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, other.Id, emoji), nil), http.StatusOK)
+	}
+	old(acme, other.Id, cyMember.Id, plain, -1)
+	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {
+		t.Errorf("next to a reaction with its key, before the job: %v", got)
+	}
+
+	want := map[*person][]string{
+		ada: {picture + " 3 mine", "🚀 1", "1\u20e3 2 mine"},
+		bob: {picture + " 3 mine", "🚀 1", "1\u20e3 2 mine"},
+		cy:  {picture + " 3 mine", "🚀 1 mine", "1\u20e3 2"},
+	}
+	shown := func(when string) {
+		t.Helper()
+		for who, reactions := range want {
+			if got := summary(a.shownAs(t, who, acme, general.Id, message.Id).Reactions); !slices.Equal(got, reactions) {
+				t.Errorf("%s, %s sees the reactions %v, want %v", when, who.name, got, reactions)
+			}
+		}
+		listed := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions", nil), http.StatusOK)
+		var who []string
+		for _, entry := range listed.Items {
+			who = append(who, entry.Member.Name+" "+entry.Emoji)
+		}
+		if !slices.Equal(who, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
+			t.Errorf("%s, who reacted = %v", when, who)
+		}
+	}
+	shown("before the job")
+	// A page boundary inside what is merged loses nobody and repeats nobody.
+	var paged []string
+	for cursor := ""; ; {
+		page := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, message.Id)+"/reactions?limit=2"+cursor, nil), http.StatusOK)
+		for _, entry := range page.Items {
+			paged = append(paged, entry.Member.Name+" "+entry.Emoji)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
+	}
+	if !slices.Equal(paged, []string{"Bob " + picture, "Cy 🚀", "Ada " + picture, "Cy " + picture, "Ada 1\u20e3", "Bob 1\u20e3"}) {
+		t.Errorf("who reacted, page by page = %v", paged)
+	}
+	// The spelling a message shows can change between two pages, when a pod of the release before removes the
+	// reaction that set it (it knows no key and merges nothing): the page goes by the key and repeats nobody.
+	moving := a.say(t, ada, acme, general.Id, "moving")
+	old(acme, moving.Id, adaMember, plain, 30)
+	old(acme, moving.Id, bobMember.Id, picture, 20)
+	old(acme, moving.Id, cyMember.Id, picture, 10)
+	head := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet, messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2", nil), http.StatusOK)
+	if len(head.Items) != 2 || head.Items[1].Member.Name != "Bob" || head.Items[1].Emoji != plain || head.NextCursor == nil {
+		t.Fatalf("first page while Ada's spelling leads = %+v", head)
+	}
+	a.sql(t, "delete from reactions where message_id = $1 and member_id = $2", moving.Id, adaMember)
+	tail := into[openapi.ReactionList](t, a.call(t, cy, http.MethodGet,
+		messagePath(acme, general.Id, moving.Id)+"/reactions?limit=2&cursor="+url.QueryEscape(*head.NextCursor), nil), http.StatusOK)
+	if len(tail.Items) != 1 || tail.Items[0].Member.Name != "Cy" || tail.Items[0].Emoji != picture || tail.NextCursor != nil {
+		t.Errorf("second page after the spelling changed = %+v, want Cy alone", tail.Items)
+	}
+
+	// Whoever reacts before the job ran joins what is there, and the message is merged on the way: the rows
+	// are the ones the job would have left. Taking back the reaction that set the spelling therefore leaves
+	// the spelling to the others, before the job as after it.
+	early := a.say(t, ada, acme, general.Id, "early")
+	old(acme, early.Id, adaMember, plain, 40)
+	old(acme, early.Id, bobMember.Id, picture, 30)
+	old(acme, early.Id, bobMember.Id, plain, 20)
+	if got := into[openapi.Message](t, a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, early.Id, picture), nil), http.StatusOK); got.Revision != 1 ||
+		!slices.Equal(summary(got.Reactions), []string{plain + " 2 mine"}) {
+		t.Errorf("Bob reacting again before the job: %v, revision %d, want no change", summary(got.Reactions), got.Revision)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji = $2 and emoji_key = $2", early.Id, plain); n != 2 {
+		t.Errorf("%d rows of the message carry the first spelling and its key after a reaction, want 2", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, early.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, early.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, before the job: %v, want its spelling for Bob", got)
+	}
+	// The same on a message that waits for the job.
+	late := a.say(t, ada, acme, general.Id, "late")
+	old(acme, late.Id, adaMember, plain, 40)
+	old(acme, late.Id, bobMember.Id, picture, 30)
+	// A reaction that changes nothing still merges: an emoji the message does not carry, taken back.
+	untouched := a.say(t, ada, acme, general.Id, "untouched by a reaction")
+	old(acme, untouched.Id, adaMember, plain, 40)
+	old(acme, untouched.Id, bobMember.Id, picture, 30)
+	if got := a.call(t, cy, http.MethodDelete, reactionPath(acme, general.Id, untouched.Id, "🚀"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("taking back what is not there: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", untouched.Id); n != 0 {
+		t.Errorf("%d rows without a key after somebody reacted to the message, want 0", n)
+	}
+	// A reaction that is refused leaves the rows as they were: the merge goes with its transaction.
+	full := a.say(t, ada, acme, general.Id, "full")
+	for i, emoji := range []string{"😀", "😁", "😂", "😃", "😄", "😅", "😆", "😇", "😈", "😉", "😊", "😋", "😌", "😍", "😎", "😏", "😐", "😑", "😒", "😓"} {
+		old(acme, full.Id, adaMember, emoji, 60-i)
+	}
+	if got := a.call(t, bob, http.MethodPut, reactionPath(acme, general.Id, full.Id, "🎉"), nil); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("the twenty-first emoji on rows without a key: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and emoji_key is null", full.Id); n != 20 {
+		t.Errorf("%d rows without a key after a refused reaction, want all 20", n)
+	}
+	// More messages than the job takes in one batch, every third of them merged already: the job walks the
+	// Space batch by batch and leaves none out.
+	a.bulk(t, globex, lobby.Id, globex.Membership.MemberId, 1100)
+	a.sql(t, `insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
+		select space_id, id, $2, case when seq % 3 = 0 then $2 end, author_id
+		from messages where space_id = $1 and body like 'bulk %'`, globex.Id, plain)
+	revision := a.shownAs(t, ada, acme, general.Id, message.Id).Revision
+
+	a.startWorker(t)
+	eventually(t, "every reaction to carry its key", func() bool {
+		return a.count(t, "select count(*) from reactions where emoji_key is null") == 0
+	})
+	shown("after the job")
+	rows := func(target uuid.UUID) []string {
+		t.Helper()
+		if a.owner == nil {
+			a.owner = a.database.Owner(t)
+		}
+		// A row from before shows how many minutes before the moment it was placed; one the API wrote shows "new".
+		found, err := a.owner.Query(t.Context(), `select emoji || ' ' || emoji_key || ' ' || (select coalesce(nullif(m.display_name, ''), x.name)
+				from memberships m join accounts x on x.id = m.account_id where m.id = r.member_id) || ' ' ||
+				case when mod(extract(epoch from $2::timestamptz - created_at), 60) = 0
+				     then (extract(epoch from $2::timestamptz - created_at) / 60)::int::text else 'new' end
+			from reactions r where message_id = $1 order by created_at`, target, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer found.Close()
+		var lines []string
+		for found.Next() {
+			var line string
+			if err := found.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, line)
+		}
+		if err := found.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return lines
+	}
+	// One row per member and emoji, under the spelling that arrived first; Ada keeps the earlier of her two.
+	if got := rows(message.Id); !slices.Equal(got, []string{
+		picture + " " + plain + " Bob 50", "🚀 🚀 Cy 45", picture + " " + plain + " Ada 40", picture + " " + plain + " Cy 20",
+		"1\u20e3 1\u20e3 Ada 10", "1\u20e3 1\u20e3 Bob 5",
+	}) {
+		t.Errorf("rows after the job = %q", got)
+	}
+	if got := rows(elsewhere.Id); !slices.Equal(got, []string{plain + " " + plain + " Bob 10"}) {
+		t.Errorf("rows of the other space after the job = %q", got)
+	}
+	if n := a.count(t, `select count(*) from reactions r join messages m on m.space_id = r.space_id and m.id = r.message_id
+		where r.space_id = $1 and m.body like 'bulk %' and r.emoji_key = $2`, globex.Id, plain); n != 1100 {
+		t.Errorf("%d of 1100 reactions across several batches carry their key", n)
+	}
+	// Nobody saw a difference, so the message did not change, and what carried its key was left alone.
+	if got := a.shownAs(t, ada, acme, general.Id, message.Id).Revision; got != revision {
+		t.Errorf("the job moved the revision from %d to %d", revision, got)
+	}
+	if got := rows(other.Id); !slices.Equal(got, []string{"👍 👍 Bob new", picture + " " + plain + " Bob new", picture + " " + plain + " Cy -1"}) {
+		t.Errorf("rows next to a reaction with its key, after the job = %q", got)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, other.Id).Reactions); !slices.Equal(got, []string{"👍 1 mine", picture + " 2 mine"}) {
+		t.Errorf("next to a reaction with its key, after the job: %v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, late.Id, picture), nil); got.status != http.StatusNoContent {
+		t.Fatalf("Ada takes back the reaction that set the spelling, after the job: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, bob, acme, general.Id, late.Id).Reactions); !slices.Equal(got, []string{plain + " 1 mine"}) {
+		t.Errorf("after the first reaction is gone, after the job: %v, want its spelling for Bob", got)
+	}
+	// Afterwards either spelling still means the one reaction.
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, message.Id, plain), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back after the job: status %d", got.status)
+	}
+	if got := summary(a.shownAs(t, ada, acme, general.Id, message.Id).Reactions); !slices.Equal(got, []string{picture + " 2", "🚀 1", "1\u20e3 2 mine"}) {
+		t.Errorf("after taking back: %v", got)
 	}
 }
 

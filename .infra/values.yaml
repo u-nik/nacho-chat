@@ -287,6 +287,9 @@ spaces:
   # Who may create Spaces: everyone (every account with a confirmed address) or platform-admins (people with the
   # realm role platform-admin in Keycloak).
   creation: everyone
+# The name under which browsers install the app (docs/specification.md 3.16): in the manifest, under the icon on a
+# home screen and at the end of the window title. Empty: the product name, Nacho. One line of at most 40 characters.
+appName: ""
 
 # The SMTP server through which Keycloak (sign-in, password) and the worker role (invitations, notices to
 # Owners) send emails.
@@ -311,6 +314,32 @@ push:
   # Push services the server calls in addition to those of Chrome, Firefox, Safari and Edge: host names
   # in lower case, without scheme, port and path. Every entry also allows the names below it.
   extraHosts: []
+
+# Link previews (docs/specification.md 3.20): worker fetches the page behind the first three links of a
+# message and shows title, description, site name and a picture under it. A Space can switch them off in
+# its settings; enabled: false switches them off for the whole installation, for clusters without a way to
+# the internet.
+linkPreviews:
+  enabled: true
+
+# Calls to addresses that come from members, today the links of messages (docs/specification.md 3.20). Only
+# http and https on ports 80 and 443; addresses inside the cluster and private networks are refused. Every
+# list holds host names in lower case, without scheme, port and path; allowHosts and denyHosts also match
+# the names below an entry. The installation's own hosts are always denied.
+outbound:
+  # If not empty, the only hosts that are called.
+  allowHosts: []
+  # Hosts that are never called.
+  denyHosts: []
+  # Hosts whose addresses may lie in the refused ranges, exactly these names: an intranet the operating team
+  # trusts. Locally the page server of the browser tests.
+  internalHosts: []
+  # Address ranges refused in addition to the private and other non-public ones: the pod and service ranges
+  # of the cluster where they are public addresses, for example ["34.118.224.0/20"].
+  blockedRanges: []
+  # An HTTP proxy for every call, for example http://proxy.internal:3128; empty for direct calls. With a
+  # proxy, it resolves names and connects: then it must refuse addresses inside the network itself.
+  proxy: ""
 
 # Object storage for files (S3 interface, docs/specification.md 5.10). When enabled, the chart brings
 # RustFS, reachable for browsers under hosts.files; api creates the bucket and registers from which

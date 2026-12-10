@@ -47,8 +47,7 @@ type memberRow struct {
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
-	// PictureID is the picture of a bot, which has no account and so no avatar.
-	PictureID *uuid.UUID
+	SpaceAvatar  bool
 }
 
 // memberName is the name a member goes by in the space.
@@ -69,18 +68,15 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		Status:      openapi.MemberStatus(row.Status),
 		Name:        memberName(row.DisplayName, row.AccountName),
 		DisplayName: row.DisplayName,
+		SpaceAvatar: row.SpaceAvatar,
 		JoinedAt:    row.CreatedAt,
 	}
 	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
 		email := row.AccountEmail
 		view.Email = &email
 	}
-	avatar := row.AvatarID
-	if avatar == nil {
-		avatar = row.PictureID
-	}
-	if avatar != nil {
-		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), avatar.String())
+	if row.AvatarID != nil {
+		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
 		view.AvatarUrl = &address
 	}
 	return view
@@ -97,7 +93,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	return memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-		PictureID: row.PictureID,
+		SpaceAvatar: row.SpaceAvatar,
 	}), nil
 }
 
@@ -169,7 +165,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
 				ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-				PictureID: row.PictureID,
+				SpaceAvatar: row.SpaceAvatar,
 			}))
 		}
 		if more {
@@ -183,12 +179,19 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	return list, err
 }
 
-// GetMember returns one member, also one that has been removed: messages keep pointing at it.
+// GetMember returns one member, also one that has been removed: messages keep pointing at it. Whoever may
+// remove the member, and the member itself, also learns how many private channels removing, deactivating or
+// leaving would delete or leave without an active member: the web client says so before it asks
+// (docs/specification.md 3.5).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+		if err != nil {
+			return err
+		}
+		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, view)
 		return err
 	})
 	return view, err
@@ -379,7 +382,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if moved && lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
+		// members.changed reports a new display name for one more release: tabs of the previous one know no
+		// other event for it (docs/specification.md 5.8).
 		membersChanged(scope.Outbox, spaceID)
+		if next.DisplayName != target.DisplayName {
+			memberUpdated(scope.Outbox, spaceID, memberID)
+		}
 		if moved && !lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
@@ -427,6 +435,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return fmt.Errorf("remove member: %w", err)
 		}
+		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
+			return err
+		}
 		action := audit.MemberRemoved
 		if self {
 			action = audit.MemberLeft
@@ -447,7 +458,14 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
+		if err := leaveGroups(ctx, scope, memberID); err != nil {
+			return err
+		}
 		membersChanged(scope.Outbox, spaceID)
+		// Their picture in the space went with the membership: whoever shows them shows that of the account.
+		if target.AvatarID != nil {
+			memberUpdated(scope.Outbox, spaceID, memberID)
+		}
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)
