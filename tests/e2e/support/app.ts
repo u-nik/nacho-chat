@@ -254,22 +254,36 @@ export interface EventLine {
  */
 export async function controlEvents(page: Page): Promise<EventLine> {
   let online = true;
-  const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute }>();
+  const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute; live: boolean }>();
   await page.routeWebSocket(/\/ws$/, async (socket) => {
     if (!online) {
       await socket.close({ code: 1013, reason: "e2e: disconnected" });
       return;
     }
-    open.add({ socket, server: socket.connectToServer() });
+    const line = { socket, server: socket.connectToServer(), live: true };
+    // Passed on by hand in both directions: what either side sends while the line is being cut would reach a socket
+    // that is already closing, which the browser reports as an error of the page.
+    line.server.onMessage((message) => {
+      if (line.live) {
+        socket.send(message);
+      }
+    });
+    socket.onMessage((message) => {
+      if (line.live) {
+        line.server.send(message);
+      }
+    });
+    open.add(line);
   });
   return {
     cut: async () => {
       online = false;
       const closing = [...open];
       open.clear();
-      for (const { socket, server } of closing) {
-        await server.close();
-        await socket.close({ code: 1012, reason: "e2e: disconnected" });
+      for (const line of closing) {
+        line.live = false;
+        await line.server.close();
+        await line.socket.close({ code: 1012, reason: "e2e: disconnected" });
       }
     },
     restore: () => {

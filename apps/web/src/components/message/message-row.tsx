@@ -26,6 +26,8 @@ interface MessageRowProps {
   // The message at which a permalink opened the history; it is highlighted only briefly.
   anchor: boolean;
   highlighted: boolean;
+  // How many replies in this message's thread the person has not read; 0 if they do not follow it.
+  unreadReplies: number;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
   // The same text as the server would store it.
@@ -51,6 +53,7 @@ export const MessageRow = memo(function MessageRow({
   archived,
   anchor,
   highlighted,
+  unreadReplies,
   editText,
   editBody,
   saving,
@@ -94,7 +97,7 @@ export const MessageRow = memo(function MessageRow({
             {messages.message.deleted}
           </p>
           {/* The replies to a deleted message stay reachable. */}
-          {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
+          {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
         </div>
       </div>
     );
@@ -167,7 +170,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         <MessageAttachments attachments={message.attachments} />
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
-        {openThread !== null && <ThreadSummary message={message} onOpen={openThread} />}
+        {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
       </div>
       {!editing && (
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not

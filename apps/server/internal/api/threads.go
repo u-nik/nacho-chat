@@ -96,7 +96,7 @@ func (s *Server) ListThreads(ctx context.Context, request openapi.ListThreadsReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListThreads(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListThreads(ctx, who.AccountID, request.SpaceId, request.Params.ConversationId, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}

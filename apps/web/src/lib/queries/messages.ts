@@ -6,6 +6,7 @@ import type { paths } from "@/lib/api/schema";
 import {
   coversSeq,
   findMessage,
+  type History,
   type HistoryParam,
   newerParam,
   olderParam,
@@ -35,12 +36,11 @@ export async function fetchHistoryPage(
   return data;
 }
 
-// What a page of the history contains no longer waits for its confirmation. Even a message whose sending counts as
-// failed here may have arrived; its entry then disappears instead of reappearing as soon as the slice no longer shows
-// the message.
-function settleStored(queryClient: QueryClient, spaceId: string, conversationId: string, page: MessageList): void {
-  const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
-  const outbox = queryClient.getQueryData(outboxKey);
+// What a page of a slice (the history or a thread's replies) contains no longer waits for its confirmation in the
+// slice's outbox. Even a message whose sending counts as failed here may have arrived; its entry then disappears
+// instead of reappearing as soon as the slice no longer shows the message.
+export function settleStored(queryClient: QueryClient, outboxKey: QueryKey, spaceId: string, page: MessageList): void {
+  const outbox = queryClient.getQueryData<OutgoingMessage[]>(outboxKey);
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
   if (outbox === undefined || outbox.length === 0 || ownMemberId === null) {
     return;
@@ -63,7 +63,7 @@ export const messageQueries = {
       queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
       queryFn: async ({ client, pageParam, signal }) => {
         const page = await fetchHistoryPage(spaceId, conversationId, pageParam, signal);
-        settleStored(client, spaceId, conversationId, page);
+        settleStored(client, messageQueries.outbox(spaceId, conversationId).queryKey, spaceId, page);
         return page;
       },
       initialPageParam: start,
@@ -97,9 +97,43 @@ export const messageKeys = {
   historiesOf: (spaceId: string) => ["get", MESSAGES_PATH, { params: { path: { spaceId } } }] as const,
 };
 
-// Moves the history's slice to the page around a position if the slice does not contain it: on opening and on jumping
-// to the end.
-export async function showHistoryAt(
+// Moves a slice (the history of a conversation or the replies of a thread, under `sliceKey`) to the page around a
+// position if the slice does not contain it: on opening and on jumping to the end. `fetchPage` fetches that page.
+export async function showSliceAt(
+  queryClient: QueryClient,
+  sliceKey: QueryKey,
+  targetSeq: number,
+  param: HistoryParam,
+  fetchPage: (param: HistoryParam) => Promise<MessageList>,
+): Promise<void> {
+  if (coversSeq(queryClient.getQueryData<History>(sliceKey), targetSeq)) {
+    return;
+  }
+  const slice = { queryKey: sliceKey, exact: true };
+  await queryClient.cancelQueries(slice);
+  const before = cacheStamp(queryClient, sliceKey);
+  const page = await fetchPage(param);
+  // A fetch of the old slice that started in the meantime would restore it after the switch: it is discarded.
+  const refetching = queryClient.isFetching(slice) > 0;
+  if (refetching) {
+    void queryClient.cancelQueries(slice);
+  }
+  // What arrived for the slice during the fetch (an edit from an event, even outside the old slice) may be unknown to
+  // the page: reload once.
+  const heard = cacheStamp(queryClient, sliceKey) !== before;
+  // Writing the page by hand would remove a "stale" mark (for example from conversations.changed); it stays, and
+  // loading happens when the slice appears or after the list.
+  const stale = queryClient.getQueryState(sliceKey)?.isInvalidated ?? false;
+  queryClient.setQueryData(sliceKey, { pages: [page], pageParams: [param] });
+  if (heard || refetching) {
+    void queryClient.invalidateQueries(slice);
+  } else if (stale) {
+    void queryClient.invalidateQueries({ ...slice, refetchType: "none" });
+  }
+}
+
+// Moves the history's slice to the page around a position if the slice does not contain it.
+export function showHistoryAt(
   queryClient: QueryClient,
   spaceId: string,
   conversationId: string,
@@ -107,31 +141,11 @@ export async function showHistoryAt(
   param: HistoryParam,
 ): Promise<void> {
   const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
-  if (coversSeq(queryClient.getQueryData(historyKey), targetSeq)) {
-    return;
-  }
-  const history = { queryKey: historyKey, exact: true };
-  await queryClient.cancelQueries(history);
-  const before = cacheStamp(queryClient, historyKey);
-  const page = await fetchHistoryPage(spaceId, conversationId, param);
-  settleStored(queryClient, spaceId, conversationId, page);
-  // A fetch of the old slice that started in the meantime would restore it after the switch: it is discarded.
-  const refetching = queryClient.isFetching(history) > 0;
-  if (refetching) {
-    void queryClient.cancelQueries(history);
-  }
-  // What arrived for the history during the fetch (an edit from an event, even outside the old slice) may be unknown to
-  // the page: reload once.
-  const heard = cacheStamp(queryClient, historyKey) !== before;
-  // Writing the page by hand would remove a "stale" mark (for example from conversations.changed); it stays, and
-  // loading happens when the history appears or after the list.
-  const stale = queryClient.getQueryState(historyKey)?.isInvalidated ?? false;
-  queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
-  if (heard || refetching) {
-    void queryClient.invalidateQueries(history);
-  } else if (stale) {
-    void queryClient.invalidateQueries({ ...history, refetchType: "none" });
-  }
+  return showSliceAt(queryClient, historyKey, targetSeq, param, async (from) => {
+    const page = await fetchHistoryPage(spaceId, conversationId, from);
+    settleStored(queryClient, messageQueries.outbox(spaceId, conversationId).queryKey, spaceId, page);
+    return page;
+  });
 }
 
 // Where the linked message is in the history; null if it does not exist for the person. A reply takes the number of its

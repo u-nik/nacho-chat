@@ -197,6 +197,32 @@ export async function postMessages(page: Page, conversation: Conversation, bodie
   return messages;
 }
 
+/** Replies to a message through the API as the person of the page, one after the other; returns the replies in order. */
+export async function postReplies(
+  page: Page,
+  conversation: Conversation,
+  root: Message,
+  bodies: string[],
+): Promise<Message[]> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
+  const replies: Message[] = [];
+  for (const body of bodies) {
+    replies.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
+  }
+  return replies;
+}
+
+/** Reads a thread up to this reply as the person of the page, as another device of theirs would. */
+export async function readThread(
+  page: Page,
+  conversation: Conversation,
+  root: Message,
+  lastReadSeq: number,
+): Promise<void> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/thread/read-state`;
+  await call(page, "PUT", path, { lastReadSeq });
+}
+
 /**
  * What the search of the space returns to the person of the page for a query: the texts of the hits, the newest first.
  */

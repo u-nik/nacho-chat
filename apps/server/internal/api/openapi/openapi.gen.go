@@ -2048,7 +2048,8 @@ type ThreadSummary struct {
 
 // ThreadsChangedEvent Something about a thread has changed for the member: they now follow it or no longer do, their read
 // state there is different, or there is a new reply in a thread they follow. The client reloads the
-// thread, the list of its threads and the counters. Goes only to this member, on all devices.
+// thread, the list of its threads, the threads it follows in the conversation (from which the history
+// marks unread replies) and the counters. Goes only to this member, on all devices.
 type ThreadsChangedEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
@@ -2391,6 +2392,9 @@ type ListThreadsParams struct {
 
 	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// ConversationId Only threads of this conversation.
+	ConversationId *openapi_types.UUID `form:"conversationId,omitempty" json:"conversationId,omitempty"`
 }
 
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
@@ -5610,6 +5614,19 @@ func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "conversationId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "conversationId", r.URL.Query(), &params.ConversationId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "conversationId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
 		}
 		return
 	}

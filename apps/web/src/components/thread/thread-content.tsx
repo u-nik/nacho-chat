@@ -1,4 +1,4 @@
-import { Bell, BellRing, LoaderCircle } from "lucide-react";
+import { ArrowDown, Bell, BellRing, LoaderCircle } from "lucide-react";
 import { useMemo } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Composer } from "@/components/composer/composer";
@@ -7,6 +7,7 @@ import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
+import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { DayDivider } from "@/components/message/day-divider";
 import { MessageRow } from "@/components/message/message-row";
 import { OutgoingMessage } from "@/components/message/outgoing-message";
@@ -33,7 +34,7 @@ interface ThreadContentProps {
 }
 
 // A thread in its column: the root message, below it the replies and the composer for the next one. A thread is rarely
-// long; all its rows are in the document.
+// long: the rows of what is loaded are all in the document, and a long one loads page by page in both directions.
 export function ThreadContent({ space, conversation, rootId, anchorId, onClose }: ThreadContentProps) {
   const messages = useMessages();
   const texts = messages.thread;
@@ -44,10 +45,21 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   const scroll = useThreadScroll({
     firstKey: thread.rows[0]?.key ?? null,
     lastKey: thread.rows.at(-1)?.key ?? null,
+    count: thread.rows.length,
     lastQueuedAt: thread.lastQueuedAt,
     anchorId,
+    atEnd: thread.atEnd,
+    idle: thread.idle,
+    loadNewer: thread.loadNewer,
+    olderPending: thread.loadingOlder || thread.paused,
+    jumping: thread.jumping,
+    landed: thread.landed,
+    showLatest: thread.showLatest,
   });
   const { scrollerRef } = scroll;
+  // Offered whenever the end of the thread is not in view; once it is, the button goes and the thread takes its focus.
+  const jumpOffered = !scroll.atBottom || !thread.atEnd;
+  const jumpButton = useFocusHandover(jumpOffered, scrollerRef);
   useThreadReadState({
     spaceId: space.id,
     conversationId: conversation.id,
@@ -90,6 +102,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   const rowProps = (messageId: string) => ({
     space,
     archived,
+    // The thread itself shows what is new in it; a reply has no thread of its own.
+    unreadReplies: 0,
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
     saving: actions.savingId === messageId,
@@ -114,68 +128,94 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           {thread.following ? texts.following : texts.follow}
         </Button>
       </ThreadHeader>
-      <div
-        ref={scrollerRef}
-        tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3"
-        onScroll={scroll.onScroll}
-        data-testid="thread-scroller"
-        data-at-bottom={scroll.atBottom}
-        data-at-end={thread.atEnd}
-        data-last-seq={thread.lastSeq}
-      >
-        <div data-testid="thread-root">
-          <MessageRow row={rootRow} anchor={false} highlighted={false} {...rowProps(thread.root.id)} />
-        </div>
-        <div className="flex items-center gap-3 px-6 py-2" data-testid="thread-replies-count" data-count={replyCount}>
-          <span className="text-caption text-muted">{replyCount === 0 ? texts.none : texts.replies(replyCount)}</span>
-          <span aria-hidden="true" className="h-px flex-1 bg-border" />
-        </div>
-        {thread.hasOlder && (
-          <div className="flex justify-center px-6 py-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={thread.loadingOlder}
-              onClick={() => {
-                scroll.holdPosition();
-                thread.loadOlder();
-              }}
-              data-testid="thread-load-older"
-            >
-              {thread.loadingOlder && <LoaderCircle aria-hidden="true" />}
-              {thread.loadingOlder ? messages.common.loadingMore : texts.loadOlder}
-            </Button>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollerRef}
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3"
+          onScroll={scroll.onScroll}
+          data-testid="thread-scroller"
+          data-at-bottom={scroll.atBottom}
+          data-at-end={thread.atEnd}
+          data-first-seq={thread.replies[0]?.seq ?? 0}
+          data-last-seq={thread.lastSeq}
+        >
+          <div data-testid="thread-root">
+            <MessageRow row={rootRow} anchor={false} highlighted={false} {...rowProps(thread.root.id)} />
           </div>
-        )}
-        <ol className="flex flex-col" data-testid="thread-replies">
-          {thread.rows.map((row) => (
-            <li key={row.key}>
-              {row.startsDay && (
-                <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
-              )}
-              {row.kind === "message" ? (
-                <>
-                  {row.startsUnread && <UnreadDivider />}
-                  <MessageRow
+          <div className="flex items-center gap-3 px-6 py-2" data-testid="thread-replies-count" data-count={replyCount}>
+            <span className="text-caption text-muted">{replyCount === 0 ? texts.none : texts.replies(replyCount)}</span>
+            <span aria-hidden="true" className="h-px flex-1 bg-border" />
+          </div>
+          {thread.hasOlder && (
+            <div className="flex justify-center px-6 py-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={thread.loadingOlder}
+                onClick={() => {
+                  scroll.holdPosition();
+                  thread.loadOlder();
+                }}
+                data-testid="thread-load-older"
+              >
+                {thread.loadingOlder && <LoaderCircle aria-hidden="true" />}
+                {thread.loadingOlder ? messages.common.loadingMore : texts.loadOlder}
+              </Button>
+            </div>
+          )}
+          <ol className="flex flex-col" data-testid="thread-replies">
+            {thread.rows.map((row) => (
+              <li key={row.key}>
+                {row.startsDay && (
+                  <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
+                )}
+                {row.kind === "message" ? (
+                  <>
+                    {row.startsUnread && <UnreadDivider />}
+                    <MessageRow
+                      row={row}
+                      anchor={row.message.id === anchorId}
+                      highlighted={row.message.id === anchorId}
+                      {...rowProps(row.message.id)}
+                    />
+                  </>
+                ) : (
+                  <OutgoingMessage
                     row={row}
-                    anchor={row.message.id === anchorId}
-                    highlighted={row.message.id === anchorId}
-                    {...rowProps(row.message.id)}
+                    space={space}
+                    author={ownName}
+                    onRetry={outgoing.retry}
+                    onDiscard={outgoing.discard}
                   />
-                </>
-              ) : (
-                <OutgoingMessage
-                  row={row}
-                  space={space}
-                  author={ownName}
-                  onRetry={outgoing.retry}
-                  onDiscard={outgoing.discard}
-                />
-              )}
-            </li>
-          ))}
-        </ol>
+                )}
+              </li>
+            ))}
+          </ol>
+          {thread.loadingNewer && (
+            <p
+              role="status"
+              className="flex items-center justify-center gap-2 px-6 py-2 text-caption text-muted"
+              data-testid="thread-loading-newer"
+            >
+              <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+              {texts.loadingNewer}
+            </p>
+          )}
+        </div>
+        {jumpOffered && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
+            ref={jumpButton}
+            onClick={scroll.jumpToEnd}
+            data-testid="thread-jump-latest"
+          >
+            <ArrowDown aria-hidden="true" />
+            {texts.jumpToLatest}
+          </Button>
+        )}
       </div>
       {thread.error !== null && (
         <div
@@ -186,7 +226,17 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             <p className="text-label">{texts.loadFailed}</p>
             <ErrorNote error={thread.error} />
           </div>
-          <Button variant="secondary" size="sm" onClick={thread.retry} data-testid="thread-retry">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (thread.olderFailed) {
+                scroll.holdPosition();
+              }
+              thread.retry();
+            }}
+            data-testid="thread-retry"
+          >
             {messages.errorView.retry}
           </Button>
         </div>

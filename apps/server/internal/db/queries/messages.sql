@@ -256,8 +256,9 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListThreadFollowers :many
--- Who follows the thread and still belongs to its conversation: whoever has left it keeps the row but hears
--- nothing more of what happens there.
+-- Who follows the thread and still belongs to its conversation. Whoever leaves a channel loses the row
+-- (DeleteThreadSubscriptionsOfMemberIn); the join covers the rows from before that was so, until
+-- left_channel_cleanup has removed them.
 select ts.member_id
 from thread_subscriptions ts
 join conversation_members cm
@@ -267,8 +268,9 @@ where ts.space_id = @space_id
 order by ts.member_id;
 
 -- name: ListThreadsOfMember :many
--- The threads the member follows, the newest reply first; only from conversations it still belongs to.
--- before_at and before_id are the last entry of the previous page.
+-- The threads the member follows, the newest reply first; only from conversations it still belongs to, and
+-- with conversation_id only those of that conversation. before_at and before_id are the last entry of the
+-- previous page.
 select sqlc.embed(r), ts.last_read_seq,
        coalesce(r.last_reply_at, r.created_at)::timestamptz as moved_at
 from thread_subscriptions ts
@@ -278,6 +280,7 @@ join conversation_members cm
   on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = ts.member_id
 where ts.space_id = @space_id
   and ts.member_id = @member_id
+  and (sqlc.narg('conversation_id')::uuid is null or ts.conversation_id = sqlc.narg('conversation_id'))
   and (coalesce(r.last_reply_at, r.created_at), r.id) < (@before_at::timestamptz, @before_id::uuid)
 order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
 limit @max_rows;
@@ -287,3 +290,22 @@ limit @max_rows;
 delete from thread_subscriptions
 where space_id = @space_id
   and member_id = @member_id;
+
+-- name: DeleteThreadSubscriptionsOfMemberIn :exec
+-- Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
+delete from thread_subscriptions
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id;
+
+-- name: DeleteThreadSubscriptionsLeftIn :exec
+-- What members who no longer belong to the conversation still follow there: rows from before leaving a
+-- channel removed them. Before everyone is added to the channel at once. No index leads to the
+-- subscriptions of a conversation: the statement reads those of the Space, once per such change.
+delete from thread_subscriptions ts
+where ts.space_id = @space_id
+  and ts.conversation_id = @conversation_id
+  and not exists (select 1 from conversation_members cm
+                  where cm.space_id = ts.space_id
+                    and cm.conversation_id = ts.conversation_id
+                    and cm.member_id = ts.member_id);

@@ -300,8 +300,9 @@ type threadCursor struct {
 	ID uuid.UUID `json:"i"`
 }
 
-// ListThreads returns a page of the threads the acting member follows, the latest answer first.
-func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
+// ListThreads returns a page of the threads the acting member follows, the latest answer first: all of the
+// space, or with conversationID those of one conversation.
+func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID, conversationID *uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
 	list := openapi.ThreadList{Items: []openapi.Thread{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -317,8 +318,16 @@ func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID,
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
+		// they do not belong to it.
+		if conversationID != nil {
+			if _, err := readable(ctx, scope, *conversationID); err != nil {
+				return err
+			}
+		}
 		rows, err := scope.Queries.ListThreadsOfMember(ctx, dbgen.ListThreadsOfMemberParams{
-			SpaceID: spaceID, MemberID: scope.Member.ID, BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size + 1),
+			SpaceID: spaceID, MemberID: scope.Member.ID, ConversationID: conversationID,
+			BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list threads: %w", err)

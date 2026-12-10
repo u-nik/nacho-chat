@@ -781,7 +781,8 @@ export interface paths {
          * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
          *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-         *     message keeps its participants (`forbidden`).
+         *     message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
+         *     until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
          */
         put: operations["putConversationMember"];
         post?: never;
@@ -790,7 +791,8 @@ export interface paths {
          * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
          *     the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
          *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
-         *     could enter it again.
+         *     could enter it again. With the membership go the member's thread subscriptions and notifications of
+         *     the channel.
          */
         delete: operations["deleteConversationMember"];
         options?: never;
@@ -1365,6 +1367,9 @@ export interface paths {
         /**
          * Threads the member follows
          * @description The newest reply first. Only threads from conversations the member still belongs to are included.
+         *     `conversationId` narrows the list to the threads of one conversation: the history of a conversation
+         *     marks with it the messages whose thread has unread replies. For a conversation the member does not
+         *     belong to, it answers as reading it would (`forbidden` for a public channel, otherwise `not_found`).
          */
         get: operations["listThreads"];
         put?: never;
@@ -2521,7 +2526,8 @@ export interface components {
         /**
          * @description Something about a thread has changed for the member: they now follow it or no longer do, their read
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
-         *     thread, the list of its threads and the counters. Goes only to this member, on all devices.
+         *     thread, the list of its threads, the threads it follows in the conversation (from which the history
+         *     marks unread replies) and the counters. Goes only to this member, on all devices.
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -4869,6 +4875,8 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Only threads of this conversation. */
+                conversationId?: string;
             };
             header?: never;
             path: {

@@ -136,7 +136,7 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 }
 
 // ForgetMember removes what only the member saw of the space: the threads they followed and their
-// notifications. Whoever leaves a single channel keeps both (ListThreadFollowers); whoever leaves the space
+// notifications. Whoever leaves a single channel loses both there (forgetChannel); whoever leaves the space
 // has nothing to come back to, and a new membership starts afresh.
 func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid.UUID) error {
 	err := change.Queries.DeleteThreadSubscriptionsOfMember(ctx, dbgen.DeleteThreadSubscriptionsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})

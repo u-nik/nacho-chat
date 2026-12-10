@@ -21,7 +21,7 @@ import { findMessage, type History, newerMessage, placeMessage } from "@/lib/mes
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
-import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
@@ -145,7 +145,17 @@ function applyReply(
   own: boolean,
 ): void {
   const conversationId = message.conversationId;
-  placeInto(queryClient, threadQueries.replies(spaceId, conversationId, rootId).queryKey, message, created, null);
+  // How far the thread reached before this reply, as far as somebody has it open: a slice that ends earlier (opened
+  // at a linked reply) is not missing anything then, paging loads the rest.
+  const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
+  const knownLastSeq = thread === undefined ? null : (thread.root.thread?.lastReplySeq ?? 0);
+  placeInto(
+    queryClient,
+    threadQueries.replies(spaceId, conversationId, rootId).queryKey,
+    message,
+    created,
+    knownLastSeq,
+  );
   if (own) {
     settleOutgoing(queryClient, threadQueries.outbox(spaceId, conversationId, rootId).queryKey, message.clientId);
   }
@@ -180,8 +190,15 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
   }
 }
 
+// The followed threads of a conversation, from which its history marks unread replies, are no longer what the server
+// would say. Whoever shows them reloads them; otherwise they are dropped instead of marking the wrong messages for a
+// moment the next time the conversation opens.
+export function reloadThreadsOf(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, conversationId).queryKey);
+}
+
 // The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the
-// "Threads" view and the Space's counter.
+// "Threads" view, the marks in the conversation's history and the Space's counter.
 export function adoptThread(queryClient: QueryClient, spaceId: string, thread: Thread): void {
   const detailKey = threadQueries.detail(spaceId, thread.root.conversationId, thread.root.id).queryKey;
   queryClient.setQueryData(detailKey, (current) =>
@@ -189,6 +206,7 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   );
   reloadAfterFetch(queryClient, detailKey);
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadThreadsOf(queryClient, spaceId, thread.root.conversationId);
   reloadUnread(queryClient);
 }
 
@@ -481,9 +499,17 @@ export function dropConversation(queryClient: QueryClient, spaceId: string, conv
   changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
   forgetThreads(queryClient, spaceId);
   queryClient.removeQueries({ queryKey: conversationQueries.detail(spaceId, conversationId).queryKey, exact: true });
+  // Whoever leaves follows nothing there any more: the threads followed there are dropped, or left stale for as long
+  // as the history still shows them.
+  queryClient.removeQueries({
+    queryKey: threadQueries.inConversation(spaceId, conversationId).queryKey,
+    exact: true,
+    type: "inactive",
+  });
   const stale = [
     messageQueries.history(spaceId, conversationId).queryKey,
     conversationQueries.members(spaceId, conversationId).queryKey,
+    threadQueries.inConversation(spaceId, conversationId).queryKey,
   ];
   for (const queryKey of stale) {
     void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
