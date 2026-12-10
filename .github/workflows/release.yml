@@ -51,13 +51,20 @@ jobs:
             exit 1
           fi
           version=${TAG#v}
-          # A version comes only from release-please, whose release commit carries it in the manifest; only a
-          # pre-release is tagged by hand (README, "Release"). Otherwise release-please would propose it once more.
+          # A version comes only from release-please: its release commit is the one that raises the manifest to it,
+          # whose parent still names the previous version. Only a pre-release is tagged by hand (README, "Release");
+          # release-please would otherwise propose the version once more, and a later commit would publish under it.
+          manifest() {
+            gh api --header "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/.github/release-please-manifest.json?ref=$1" --jq '.["."]'
+          }
           if [[ "$version" != *-* ]]; then
-            released=$(gh api --header "Accept: application/vnd.github.raw" \
-              "repos/$GITHUB_REPOSITORY/contents/.github/release-please-manifest.json?ref=$GITHUB_SHA" --jq '.["."]')
-            if [ "$released" != "$version" ]; then
-              echo "::error::The tag $TAG is on a commit whose release-please manifest names '$released': a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
+            parent=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')
+            # Without a manifest, gh prints its error to stdout as well: such a commit names nothing.
+            released=$(manifest "$GITHUB_SHA") || released=
+            before=$(manifest "$parent") || before=
+            if [ "$released" != "$version" ] || [ -z "$before" ] || [ "$before" = "$version" ]; then
+              echo "::error::The tag $TAG is not on the commit that raises release-please's manifest to $version (it names '${released:-nothing}', its parent '${before:-nothing}'): a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
               exit 1
             fi
           fi
