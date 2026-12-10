@@ -134,6 +134,24 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// The person belongs to other Spaces than before, or their role or away state in one has changed. A guest who becomes
+// a member sees everybody now, and a member who becomes a guest only some: once the list of Spaces has reloaded, the
+// members of each Space the person still belongs to reload too. Asking for those of a Space they have just lost would
+// only bring an error.
+function membershipsChanged(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  void (async () => {
+    await fetchSettled(queryClient, spaceQueries.list().queryKey);
+    for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
+      void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
+      void queryClient.invalidateQueries({
+        queryKey: [...conversationKeys.memberLists(), { params: { path: { spaceId: space.id } } }],
+      });
+    }
+  })();
+}
+
 // A guest does not hear `members.changed`: instead, one member they share a conversation with has changed (name, role,
 // status, the conversations they share) or left the Space. The guest reloads that member and, as with
 // `members.changed`, what shows members.
@@ -203,12 +221,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
       return;
     case "memberships.changed":
-      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
-      // A guest who becomes a member sees everybody now, and a member who becomes a guest only some: the lists of
-      // members loaded with the old role are wrong for the new one.
-      void queryClient.invalidateQueries({ queryKey: memberKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+      membershipsChanged(queryClient);
       return;
   }
 }
