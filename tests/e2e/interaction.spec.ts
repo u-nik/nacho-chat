@@ -429,10 +429,29 @@ test("a conversation that opens right after its thread was read elsewhere marks 
   newSession,
 }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
-  // The page answers what all browsers hear at once after a delay of its own. Here it always draws the longest one,
-  // so that what waits for it has not happened yet when the test looks.
+  // The page answers what all browsers hear at once after a random delay of its own. Here the delay is always the same,
+  // and from when the test says so, what waits for it waits until the test lets it run: whatever the page does at once
+  // has happened by then, and what it does after the delay has not.
   await page.addInitScript(() => {
-    Math.random = () => 0.999;
+    Math.random = () => 0.4375;
+    const spreadDelay = 0.4375 * 1000;
+    const later = window.setTimeout.bind(window);
+    const held: (() => void)[] = [];
+    const control = window as unknown as { holdSpread: boolean; releaseSpread: () => void };
+    control.holdSpread = false;
+    control.releaseSpread = () => {
+      control.holdSpread = false;
+      for (const run of held.splice(0)) {
+        run();
+      }
+    };
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...rest: unknown[]) => {
+      if (control.holdSpread && timeout === spreadDelay && typeof handler === "function") {
+        held.push(() => handler(...rest));
+        return 0;
+      }
+      return later(handler, timeout, ...rest);
+    }) as typeof window.setTimeout;
   });
   let listening = false;
   let heard = () => {};
@@ -465,16 +484,20 @@ test("a conversation that opens right after its thread was read elsewhere marks 
   // another device, and this page hears of it.
   await openView(page, "members");
   const release = await holdReads(page, THREAD_LIST_PATH, (url) => url.searchParams.has("conversationId"));
+  await page.evaluate(() => {
+    (window as unknown as { holdSpread: boolean }).holdSpread = true;
+  });
   listening = true;
   await readThread(page, main, root, 1);
   await changed;
 
-  // Back in the conversation before the page has asked for anything: the marks went when the page heard, not when
-  // its delay was over.
+  // Back in the conversation while what the page does after its delay is still held: the marks went when the page
+  // heard, not when its delay was over.
   await openConversation(page, main.name);
   await expect(history(page)).toHaveAttribute("data-thread-marks", "pending");
   await expect(summary).toHaveAttribute("data-replies", "1");
   await expect(summary).toHaveAttribute("data-unread", "0");
+  await page.evaluate(() => (window as unknown as { releaseSpread: () => void }).releaseSpread());
   await release();
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
   await expect(summary).toHaveAttribute("data-unread", "0");
@@ -875,6 +898,45 @@ test("the permalink of a reply near the end of its thread still shows it if the 
   await expect(scroller).toHaveAttribute("data-last-seq", "60");
 });
 
+test("a thread that gets taller loads on once the end of what is loaded comes into view", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Zählt mit"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const replies = await postReplies(page, main, root, numbered(150, "Antwort"));
+  const linked = replies[59];
+  if (linked === undefined) {
+    throw new Error("the linked reply was not stored");
+  }
+  await bensPage.goto(linked.permalink);
+  await expectConversation(bensPage, main.name);
+  const scroller = thread(bensPage).getByTestId("thread-scroller");
+  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+
+  // Ben reads close to the end of what is loaded, but not at it: far enough from it that a taller window does not
+  // push the view against the end, which would scroll it.
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight - 330;
+  });
+  await expect(scroller).toHaveAttribute("data-at-bottom", "false");
+  await expect(scroller).toHaveAttribute("data-last-seq", "85");
+
+  // His window gets taller by 300 pixels, which scrolls nothing: the end of what is loaded comes into view, and the
+  // next replies load below it.
+  const size = bensPage.viewportSize();
+  if (size === null) {
+    throw new Error("the page has no viewport size");
+  }
+  await bensPage.setViewportSize({ width: size.width, height: size.height + 300 });
+  await expect(scroller).toHaveAttribute("data-last-seq", "135");
+  await expect(replyAt(bensPage, 60)).toBeInViewport();
+});
+
 test("whoever goes to the end of a thread while older replies are on their way stays there", async ({
   page,
   newSession,
@@ -976,8 +1038,7 @@ test("older replies that arrive while the person reads further down leave what t
   // The older replies are there, above. Reply 100 is where it was in the view, not moved once by the page and once
   // more by the browser.
   await expect(scroller).toHaveAttribute("data-first-seq", "31");
-  await expect.poll(top).toBeGreaterThanOrEqual(before - 2);
-  await expect.poll(top).toBeLessThanOrEqual(before + 2);
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
   await expect(reading).toBeInViewport();
 });
 

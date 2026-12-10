@@ -202,6 +202,26 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     }
   }, [lastQueuedAt]);
 
+  // The scroller changes its size without scrolling (a taller window, a composer that grows or shrinks): whoever
+  // follows the end stays there, and for everyone else what comes into view counts, so the effect below loads on when
+  // the end of what is loaded appears.
+  const resized = useEffectEvent(() => {
+    if (sticks.current) {
+      toBottom();
+    } else {
+      measure();
+    }
+  });
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => resized());
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+
   // Without dependencies: where the view is does not live in React, so the effect reads it again after every render
   // instead of trusting a state from before the rows changed. The end of what is loaded is in view and the thread goes
   // on after it: the next replies load, one fetch after the other. That is also how a thread that reaches further than
