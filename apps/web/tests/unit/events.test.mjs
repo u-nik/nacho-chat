@@ -78,8 +78,19 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
 });
 
 test("what came with threads, reactions, mentions, files, pins and link previews may be missing: an older server does not send it", () => {
-  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, previews, revision, pinned, ...old } =
-    message();
+  const {
+    kind,
+    mentions,
+    mentionsAll,
+    reactions,
+    threadRootId,
+    thread,
+    attachments,
+    previews,
+    revision,
+    pinned,
+    ...old
+  } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
 });

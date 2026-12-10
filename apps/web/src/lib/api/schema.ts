@@ -86,7 +86,8 @@ export interface paths {
          *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     and their own reactions. Deleted messages and conversations are missing. What others wrote is in the
+         *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
+         *     conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
          *     through Google or Microsoft; its account page shows what is stored there.
          *
@@ -124,8 +125,9 @@ export interface paths {
          *     too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
          *     `too_long`. Clients scale the picture down before sending.
          *
-         *     The avatar applies in all Spaces of the account. The `etag` of the profile does not change: it covers
-         *     what `updateAccount` stores. Others see the new picture as soon as they reload members or messages.
+         *     The avatar applies in all Spaces of the account, except where the member has a picture of their own
+         *     (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
+         *     Others see the new picture as soon as they reload members or messages.
          */
         put: operations["putAccountAvatar"];
         post?: never;
@@ -170,6 +172,31 @@ export interface paths {
          *     existing membership. Without a name in the profile nobody joins (`name_required`).
          */
         put: operations["acceptAccountInvitation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/invitations/{invitationId}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of the inviting Space as a picture, for an invitation to the account's address
+         * @description For the account whose email address the invitation names, as long as the invitation is open: what
+         *     `listAccountInvitations` offers. `not_found` for everyone else, for an invitation that is expired,
+         *     revoked or used, for a deleted Space and as long as the Space has no picture; then the emoji in
+         *     `icon` applies or, without it, the initials of the name.
+         */
+        get: operations["getAccountInvitationIcon"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -229,7 +256,8 @@ export interface paths {
          *     came into being, not by the message. An older message can get its notification later than a newer one.
          *     The list only names what it is about; what a notification shows comes from `getNotification`. The
          *     service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
-         *     than 30 days is no longer in it.
+         *     than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
+         *     kinds `direct` and `mention`.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -394,7 +422,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
          *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -403,6 +431,41 @@ export interface paths {
          *     meantime, the export aborts.
          */
         get: operations["getSpaceExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The audit log of the Space
+         * @description Owners only, like the export, which contains the log as well. Who changed what and when, the newest
+         *     entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
+         *     neither repeat nor hide entries on the following pages.
+         *
+         *     An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
+         *     target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
+         *     long as they exist and the owner may see them. A private channel or direct conversation the owner does
+         *     not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
+         *     its place in its conversation, without a text, and names that conversation. `data` is what the export
+         *     contains as well.
+         *
+         *     `action` (repeated for several), `actor`, `since` and `until` narrow the list; as in the search, `since`
+         *     includes its moment and `until` excludes it. Reading the log is not recorded, an export still is. No
+         *     event announces new entries: a client loads the list when the log is opened and on request.
+         */
+        get: operations["listAuditEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -571,6 +634,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invitations/{token}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of the inviting Space as a picture, behind an invitation link
+         * @description For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
+         *     every signed-in account for an invitation link, only the account with the invited address for an
+         *     invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
+         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
+         *     to another address, and for a member behind such a link as well; to members `getInvitation` names
+         *     `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
+         *     or, without it, the initials of the name.
+         */
+        get: operations["getInvitationIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}/acceptance": {
         parameters: {
             query?: never;
@@ -654,7 +746,10 @@ export interface paths {
         /**
          * Public channels to browse
          * @description All public channels of the Space by name, including archived ones and those the member does not belong
-         *     to (`membership` is then `null`). `query` narrows to names that contain the text.
+         *     to (`membership` is then `null`). `query` narrows to names that contain the text, `id` to the channels
+         *     named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
+         *     text names in one call: a private channel is missing from the answer, like one that does not exist or
+         *     no longer does, and like a channel of another Space.
          */
         get: operations["listChannels"];
         put?: never;
@@ -781,7 +876,8 @@ export interface paths {
          * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
          *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-         *     message keeps its participants (`forbidden`).
+         *     message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
+         *     until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
          */
         put: operations["putConversationMember"];
         post?: never;
@@ -790,7 +886,8 @@ export interface paths {
          * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
          *     the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
          *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
-         *     could enter it again.
+         *     could enter it again. With the membership go the member's thread subscriptions and notifications of
+         *     the channel.
          */
         delete: operations["deleteConversationMember"];
         options?: never;
@@ -918,7 +1015,10 @@ export interface paths {
          * Edit one's own message
          * @description Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
          *     `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
-         *     (`conversation_archived`).
+         *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
+         *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
+         *     notified if the message is unread for them; whoever it no longer names loses the notification that
+         *     only the mention gave them.
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -1077,14 +1177,77 @@ export interface paths {
         get?: never;
         /**
          * React with an emoji
-         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged. A
-         *     message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a deleted message
-         *     (`not_found`); in an archived channel everything stays as it is (`conversation_archived`).
+         * @description Once per member and emoji; whoever has already reacted that way gets the message back unchanged.
+         *     Spellings of an emoji that differ only in the variation selector U+FE0F ("❤️" and "❤") are the same
+         *     reaction: the message carries it under the spelling that arrived first. An emoji in another skin tone
+         *     is another reaction. A message carries at most 20 different emoji (`limit_reached`). Nobody reacts to
+         *     a deleted message (`not_found`); in an archived channel everything stays as it is
+         *     (`conversation_archived`).
          */
         put: operations["putReaction"];
         post?: never;
-        /** Take back one's own reaction */
+        /**
+         * Take back one's own reaction
+         * @description Whichever spelling of the emoji the path names (`putReaction`).
+         */
         delete: operations["deleteReaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The pinned messages of a conversation
+         * @description Messages and replies, the newest pin first, each as the history shows it; `pinned` says who pinned it
+         *     and when. Only for members of the conversation; deleted messages have no pin.
+         */
+        get: operations["listPins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a message
+         * @description Every member of the conversation pins a message or a reply there. A message that is already pinned
+         *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
+         *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
+         *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+         *     `message.updated`.
+         */
+        put: operations["putPin"];
+        post?: never;
+        /**
+         * Unpin a message
+         * @description Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+         *     pinned is no error.
+         */
+        delete: operations["deletePin"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1198,9 +1361,17 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Take back an uploaded file
-         * @description Only whoever uploaded it, and only as long as it is not attached to a message (otherwise `not_found`):
-         *     a sent file disappears with its message.
+         * Take back an uploaded file or remove it from its message
+         * @description Before sending, only whoever uploaded it takes it back. A sent file is removed from its message by
+         *     whoever may delete the message: its author, and owners and admins in a conversation they belong to;
+         *     whoever does not read the conversation gets `not_found`, another member `forbidden`. The message keeps
+         *     its text, its other files, its replies and reactions; its `revision` increases, the search no longer
+         *     finds it by the name of the file, and the conversation hears `message.updated`. If somebody other than
+         *     the author removes the file, the audit log records it with the name of the file, without the text. A
+         *     blocked file is removed the same way. Not in an archived channel (`conversation_archived`), not on a
+         *     deleted message (`not_found`). A message keeps text or at least one file: the last file of a message
+         *     without text stays (`message_would_be_empty`); deleting the message is what is left. The file is
+         *     retrievable by nobody from then on; it no longer counts toward the quota.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -1275,7 +1446,8 @@ export interface paths {
         /**
          * The icon of the Space as a picture
          * @description For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
-         *     applies or, without it, the initials of the name.
+         *     applies or, without it, the initials of the name. Whoever is only invited asks `getInvitationIcon`
+         *     or `getAccountInvitationIcon`.
          */
         get: operations["getSpaceIcon"];
         /**
@@ -1308,13 +1480,27 @@ export interface paths {
         };
         /**
          * The picture of a member
-         * @description The avatar of the account behind the member, for the members of the Space; also that of a former
-         *     member, as long as their account exists. `not_found` without a picture.
+         * @description For the members of the Space: the picture the member has in this Space (`putMemberAvatar`), otherwise
+         *     the avatar of their account; also that of a former member, as long as their account exists. Leaving
+         *     the Space takes the picture of their own with it. `not_found` without a picture.
          */
         get: operations["getMemberAvatar"];
-        put?: never;
+        /**
+         * Set a picture of one's own in the Space
+         * @description Like `putAccountAvatar`, with the same body and limits, for the member's picture in this Space: there
+         *     it takes the place of the avatar of the account. Only the member themselves (otherwise `forbidden`),
+         *     and only an active one. Leaving the Space or being removed from it takes the picture away, and so does
+         *     deleting the account; being deactivated keeps it. The members of the Space learn of it through
+         *     `member.updated`.
+         */
+        put: operations["putMemberAvatar"];
         post?: never;
-        delete?: never;
+        /**
+         * Remove the picture of one's own in the Space
+         * @description Afterwards the avatar of the account applies in the Space again, or the initials without one. Only the
+         *     member themselves. Without a picture of their own the call changes nothing and tells nobody.
+         */
+        delete: operations["deleteMemberAvatar"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1364,7 +1550,9 @@ export interface paths {
          *
          *     Every command checks the same permissions as the route that does the same thing, and answers with its
          *     errors. Members and channels appear in the arguments as identifiers (`<@id>`, `<#id>`), as in a
-         *     message; a channel can also be given by its name.
+         *     message; a channel can also be given by its name. A command whose arguments name no members and
+         *     channels (`mentions` is false, such as `/topic`) reads `plainText` where the request carries it, so
+         *     that a name chosen in the input stays a name.
          *
          *     The result is an effect without output, a message (`message`) or a reply that only the person running
          *     the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
@@ -1411,6 +1599,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message later
+         * @description Stores a message that the server sends at `sendAt` as if the member sent it then: into the conversation,
+         *     or as a reply to `threadRootId`. `sendAt` is an instant at least `scheduleMinSeconds` and at most
+         *     `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
+         *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
+         *     conversation (`forbidden` in a public channel one has not joined), an archived channel
+         *     (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+         *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
+         *     after 24 hours, and they cannot be attached to another message. A member has at most
+         *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
+         *     one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
+         *     second time, the server answers with the stored one (200), and the message it sends later carries it as
+         *     well. The server does not interpret the text: a slash command cannot be scheduled, the client does not
+         *     offer it. The member hears `scheduled.changed`.
+         */
+        post: operations["createScheduledMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/scheduled-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One's own scheduled messages
+         * @description The scheduled messages of the member in the Space, pending and failed ones, the next one due first (by
+         *     `sendAt`, then by `id`). Nobody sees those of others, whatever role they hold.
+         */
+        get: operations["listScheduledMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One of one's own scheduled messages
+         * @description Only for whoever scheduled it; for everyone else, and once it is sent or deleted, it is `not_found`.
+         */
+        get: operations["getScheduledMessage"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a scheduled message
+         * @description Only whoever scheduled it. Its files go with it. Once it is sent or deleted, it is `not_found`. The
+         *     member hears `scheduled.changed`.
+         */
+        delete: operations["deleteScheduledMessage"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the text or the time of a scheduled message
+         * @description Only whoever scheduled it. A new `sendAt` replaces the time and makes a failed message pending again; a
+         *     time less than `scheduleMinSeconds` ahead, the past included, means now: that is "Send now". At most
+         *     `scheduleMaxDays` ahead. Without `sendAt`, a failed message stays failed. The text is checked as when
+         *     sending, `@channel` without the permission is `forbidden`; the files stay as they are. A body without
+         *     either field is `invalid_request`. The member hears `scheduled.changed`.
+         */
+        patch: operations["updateScheduledMessage"];
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/threads": {
         parameters: {
             query?: never;
@@ -1423,6 +1705,9 @@ export interface paths {
         /**
          * Threads the member follows
          * @description The newest reply first. Only threads from conversations the member still belongs to are included.
+         *     `conversationId` narrows the list to the threads of one conversation: the history of a conversation
+         *     marks with it the messages whose thread has unread replies. For a conversation the member does not
+         *     belong to, it answers as reading it would (`forbidden` for a public channel, otherwise `not_found`).
          */
         get: operations["listThreads"];
         put?: never;
@@ -1445,9 +1730,10 @@ export interface paths {
         };
         /**
          * What the notification about a message shows
-         * @description Title and text in the language of the account, plus the address of the message. Only for the member
-         *     who was notified about the message; for every other member, for a deleted message and for a
-         *     conversation the member no longer belongs to, it is `not_found`.
+         * @description Title and text in the language of the account, the picture of whoever wrote, the address of the
+         *     message and what marking it as read needs. The service worker asks here before it shows a
+         *     notification. Only for the member who was notified about the message; for every other member, for a
+         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`.
          */
         get: operations["getNotification"];
         put?: never;
@@ -1490,6 +1776,12 @@ export interface components {
              *     of a pod of an earlier release; a client then takes it as true.
              */
             canCreateSpaces?: boolean;
+            /**
+             * @description The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
+             *     every device of the account. Missing in the answers of a pod of an earlier release; a client then
+             *     takes it as `none`.
+             */
+            emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
         };
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
@@ -1502,11 +1794,18 @@ export interface components {
              *     browser during that time.
              */
             email: boolean;
+            /**
+             * @description Not a channel of its own: an open page plays a sound when the service worker shows a notification
+             *     that page asked for. Off for a new account. Missing in the answers of a pod of an earlier release;
+             *     a client then takes it as false.
+             */
+            sound?: boolean;
         };
         NotificationChannelsUpdate: {
             browser?: boolean;
             push?: boolean;
             email?: boolean;
+            sound?: boolean;
         };
         /**
          * @description The same value as the header `ETag`. It is also in the body so that a client keeps it together with
@@ -1518,10 +1817,17 @@ export interface components {
          * @enum {string}
          */
         Locale: "auto" | "de" | "en";
+        /**
+         * @description The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
+         *     own, the others are the five tones of Unicode from the lightest to the darkest.
+         * @enum {string}
+         */
+        EmojiSkinTone: "none" | "light" | "medium_light" | "medium" | "medium_dark" | "dark";
         AccountUpdate: {
             name?: string;
             locale?: components["schemas"]["Locale"];
             notifications?: components["schemas"]["NotificationChannelsUpdate"];
+            emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
         };
         PushConfiguration: {
             /**
@@ -1588,6 +1894,22 @@ export interface components {
              * @description Address of the message in the application, like `Message.permalink`.
              */
             permalink: string;
+            /**
+             * @description The picture of whoever wrote the message, like `MemberRef.avatarUrl`; empty without a picture. The
+             *     notification shows it.
+             */
+            avatarUrl: string | null;
+            /**
+             * Format: int64
+             * @description Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
+             *     thread. Marking the notification as read sets the read state up to it.
+             */
+            seq: number;
+            /**
+             * Format: uuid
+             * @description For a reply, the message that starts its thread, whose read state then applies.
+             */
+            threadRootId: string | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1692,6 +2014,7 @@ export interface components {
             name: string;
             locale: components["schemas"]["Locale"];
             notifications: components["schemas"]["NotificationChannels"];
+            emojiSkinTone: components["schemas"]["EmojiSkinTone"];
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -1750,6 +2073,34 @@ export interface components {
             messages: components["schemas"]["ExportedMessage"][];
             /** @description The reactions of the account, including those on messages of others. */
             reactions: components["schemas"]["ExportedOwnReaction"][];
+            /** @description The messages the account pinned, including those of others. */
+            pins: components["schemas"]["ExportedOwnPin"][];
+            /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
+            scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
+        };
+        ExportedOwnPin: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            pinnedAt: string;
+        };
+        ExportedScheduledMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            threadRootId: string | null;
+            body: string;
+            /** Format: date-time */
+            sendAt: string;
+            state: components["schemas"]["ScheduledMessageState"];
+            failure: components["schemas"]["ScheduledMessageFailure"] | null;
+            files: components["schemas"]["ExportedFile"][];
+            /** Format: date-time */
+            createdAt: string;
         };
         ExportedMembership: {
             /**
@@ -1759,6 +2110,8 @@ export interface components {
             memberId: string;
             role: components["schemas"]["Role"];
             displayName: string;
+            /** @description The picture of one's own in the Space; empty if the avatar of the account applies there. */
+            avatar: components["schemas"]["ExportedPicture"] | null;
             away: boolean;
             /** Format: date-time */
             joinedAt: string;
@@ -1885,6 +2238,11 @@ export interface components {
             /** @description As with `Member`; empty for a deleted account. */
             name: string;
             displayName: string;
+            /**
+             * @description The picture the member has in this Space; empty if the avatar of their account applies, which
+             *     belongs to the account and not to the Space.
+             */
+            avatar: components["schemas"]["ExportedPicture"] | null;
             /** @description Empty for a deleted account. */
             email: string | null;
             role: components["schemas"]["Role"];
@@ -1909,6 +2267,19 @@ export interface components {
             /** Format: date-time */
             archivedAt: string | null;
             memberIds: string[];
+            /** @description The pinned messages and replies of the conversation, the newest pin first. */
+            pins: components["schemas"]["ExportedPin"][];
+        };
+        ExportedPin: {
+            /** Format: uuid */
+            messageId: string;
+            /**
+             * Format: uuid
+             * @description Member ID of whoever pinned the message.
+             */
+            pinnedBy: string;
+            /** Format: date-time */
+            pinnedAt: string;
         };
         /** @description An entry of the audit log; it names members and objects only by their ID. */
         ExportedAuditEvent: {
@@ -1930,6 +2301,79 @@ export interface components {
             };
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description What an entry of the audit log records. The list grows with the application; a client shows an action
+         *     it does not know by its code.
+         * @enum {string}
+         */
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "message.deleted" | "file.blocked";
+        /** @enum {string} */
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file";
+        /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
+        AuditObject: {
+            type: components["schemas"]["AuditObjectType"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+             *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
+             *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
+             *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
+             */
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description For a message and a file the owner can see, the conversation it is in.
+             */
+            conversationId?: string;
+            /**
+             * Format: uuid
+             * @description For a file the owner can see, the message it is attached to; missing before it is sent.
+             */
+            messageId?: string;
+        };
+        /** @description An entry of the audit log. */
+        AuditEvent: {
+            /** Format: uuid */
+            id: string;
+            action: components["schemas"]["AuditAction"];
+            /** @description The member who acted (`member`); `null` if the system acted. */
+            actor: components["schemas"]["AuditObject"] | null;
+            /** @description What the action was aimed at; `null` for an action without a target. */
+            target: components["schemas"]["AuditObject"] | null;
+            /**
+             * @description What the action changed, without personal data, as in the export. Members and objects appear in it
+             *     by ID, each with an entry in `related`:
+             *
+             *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
+             *       `settings.…`).
+             *     - `member.joined`: `invitation`, the invitation that was used.
+             *     - `member.role_changed`: `from` and `to`, the roles.
+             *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
+             *       account was deleted.
+             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+             *     - `channel.created`: `kind`, `public` or `private`.
+             *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
+             *       `default`, `main`).
+             *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left.
+             *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
+             *       added at once.
+             *     - `channel.member_removed`: `member`.
+             *     - `message.deleted`: `conversation` and `author`.
+             *     - `file.blocked`: `signature`, what the virus scan found.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /** @description The members and objects that `data` names by ID, like the target. */
+            related: components["schemas"]["AuditObject"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditEventList: {
+            items: components["schemas"]["AuditEvent"][];
+            nextCursor: string | null;
         };
         SpaceDeletionRequest: {
             /** @description The slug of the Space, as confirmation. */
@@ -1993,9 +2437,15 @@ export interface components {
             displayName: string;
             /**
              * @description Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
-             *     application; empty without a picture.
+             *     application; empty without a picture. The address changes with the picture that applies: the
+             *     member's own in the Space, otherwise that of their account.
              */
             avatarUrl: string | null;
+            /**
+             * @description Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
+             *     `avatarUrl` names the avatar of their account.
+             */
+            spaceAvatar: boolean;
             /** @description Only set for owners and admins and in the member's own entry. */
             email?: string | null;
             /** Format: date-time */
@@ -2054,6 +2504,13 @@ export interface components {
         InvitedSpace: {
             name: string;
             icon: string;
+            /**
+             * @description Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
+             *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
+             *     `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+             *     precedence over the emoji in `icon`.
+             */
+            iconUrl: string | null;
         };
         InvitationPreview: {
             space: components["schemas"]["InvitedSpace"];
@@ -2136,6 +2593,12 @@ export interface components {
              *     Own messages do not count.
              */
             mentionCount: number;
+            /**
+             * @description How many messages and replies of the conversation are pinned; the member hears every change with
+             *     `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
+             *     number.
+             */
+            pinCount?: number;
         };
         Conversation: {
             /** Format: uuid */
@@ -2231,6 +2694,7 @@ export interface components {
          */
         MessageKind: "text" | "action";
         Reaction: {
+            /** @description The spelling under which the first of them reacted (`putReaction`). */
             emoji: string;
             /**
              * Format: int64
@@ -2291,8 +2755,8 @@ export interface components {
             reactions: components["schemas"]["Reaction"][];
             /**
              * @description The files on the message in the order in which they were attached, at most 10; empty for a deleted
-             *     message. If the state of a file changes (scan, thumbnail), `revision` increases, and the
-             *     conversation hears `message.updated`.
+             *     message. If the state of a file changes (scan, thumbnail) or a file is removed (`deleteFile`),
+             *     `revision` increases, and the conversation hears `message.updated`.
              */
             attachments: components["schemas"]["File"][];
             /**
@@ -2310,7 +2774,7 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files.
+             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -2322,6 +2786,22 @@ export interface components {
             createdAt: string;
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
+            /**
+             * @description Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
+             *     pod of an earlier release; a client then takes the message as not pinned as well.
+             */
+            pinned?: components["schemas"]["MessagePin"] | null;
+        };
+        /** @description Who pinned a message and when. */
+        MessagePin: {
+            by: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            at: string;
+        };
+        PinList: {
+            /** @description Each message carries `pinned`. */
+            items: components["schemas"]["Message"][];
+            nextCursor: string | null;
         };
         /** @description What a page says about itself, fetched by the server once (specification 3.20). */
         LinkPreview: {
@@ -2362,6 +2842,89 @@ export interface components {
         MessageUpdate: {
             /** @description May be empty if the message carries files. */
             body: string;
+        };
+        /**
+         * @description `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
+         *     Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
+         * @enum {string}
+         */
+        ScheduledMessageState: "pending" | "failed";
+        /**
+         * @description Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
+         *     was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+         *     archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+         *     allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
+         *     the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
+         *     for another reason, after several attempts. A client that does not know a value shows it like `error`.
+         * @enum {string}
+         */
+        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
+        /**
+         * @description A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
+         *     it is sent, it is gone, and the conversation has the message with the same `clientId`.
+         */
+        ScheduledMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description For a reply, the message it replies to.
+             */
+            threadRootId: string | null;
+            /**
+             * Format: uuid
+             * @description The identifier the client assigned; the sent message carries it as well.
+             */
+            clientId: string;
+            /** @description Markdown, with mentions as identifiers as in `Message.body`. */
+            body: string;
+            /** @description The members of the Space the text mentions, with their current name, as in `Message.mentions`. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description The text contains `<@channel>` or `<@here>`. */
+            mentionsAll: boolean;
+            /** @description The files that go out with it, in the order in which they were attached. */
+            attachments: components["schemas"]["File"][];
+            /**
+             * Format: date-time
+             * @description When the server sends it; in the past for a failed one and for one that is being sent.
+             */
+            sendAt: string;
+            state: components["schemas"]["ScheduledMessageState"];
+            /** @description Set while `state` is `failed`. */
+            failure: components["schemas"]["ScheduledMessageFailure"] | null;
+            etag: components["schemas"]["ETag"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ScheduledMessageList: {
+            items: components["schemas"]["ScheduledMessage"][];
+            nextCursor: string | null;
+        };
+        ScheduledMessageCreate: {
+            /** Format: uuid */
+            clientId: string;
+            /** @description May be empty if the message carries files. */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When the server sends the message; an instant, whatever time zone the client shows.
+             */
+            sendAt: string;
+            /**
+             * Format: uuid
+             * @description Makes the message a reply to this message of the conversation.
+             */
+            threadRootId?: string;
+            /** @description As in `MessageCreate`. */
+            attachments?: string[];
+        };
+        ScheduledMessageUpdate: {
+            /** @description May be empty if the message carries files. */
+            body?: string;
+            /** Format: date-time */
+            sendAt?: string;
         };
         /**
          * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
@@ -2460,8 +3023,20 @@ export interface components {
              * @description As with `MessageCreate`; counts if the command sends a message.
              */
             clientId: string;
-            /** @description The input from the slash on, for example `/topic New topic`. */
+            /**
+             * @description The input from the slash on, for example `/topic New topic`, with identifiers in place of the
+             *     members and channels chosen in the input (`<@id>`, `<#id>`).
+             */
             text: string;
+            /**
+             * @description The same input as it is in the field, with names instead of identifiers. The server takes the
+             *     arguments from this text for a command whose arguments name no members and channels (`mentions` in
+             *     the list of commands, such as `/topic`) and from `text` for every other one, so that a client does
+             *     not need the list to send a command. Without it, `text` applies to every command. Where it is
+             *     read, it is checked like `text` and must start with the same command; a command that reads `text`
+             *     leaves it aside, since a name can be longer than the identifier in its place.
+             */
+            plainText?: string;
             /**
              * Format: uuid
              * @description The root message if the command was in the composer of a thread: a message it sends is then a
@@ -2587,9 +3162,9 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less or, as the root message of a thread,
-         *     with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
-         *     to all members of the conversation; `reactions[].reacted` is therefore missing.
+         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
+         *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+         *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -2600,12 +3175,33 @@ export interface components {
             conversationId: string;
             message: components["schemas"]["Message"];
             reaction?: components["schemas"]["ReactionChange"];
+            pin?: components["schemas"]["PinChange"];
+        };
+        /**
+         * @description The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
+         *     Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
+         *     has now.
+         */
+        PinChange: {
+            /**
+             * Format: uuid
+             * @description Who pinned, unpinned or deleted the message.
+             */
+            memberId: string;
+            /** @description `false`: unpinned. */
+            added: boolean;
+            /** @description How many pins the conversation has after the change, as `ConversationMembership.pinCount`. */
+            pinCount: number;
         };
         /**
          * @description The reaction that triggered a `message.updated`. The counters are in the message; from this, a client
          *     only reads whether it was its own (from another device).
          */
         ReactionChange: {
+            /**
+             * @description The emoji as the message carries it (`Reaction.emoji`), whichever spelling the member sent. A
+             *     reaction that was the last of its emoji is no longer in the message.
+             */
             emoji: string;
             /** Format: uuid */
             memberId: string;
@@ -2615,7 +3211,8 @@ export interface components {
         /**
          * @description Something about a thread has changed for the member: they now follow it or no longer do, their read
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
-         *     thread, the list of its threads and the counters. Goes only to this member, on all devices.
+         *     thread, the list of its threads, the threads it follows in the conversation (from which the history
+         *     marks unread replies) and the counters. Goes only to this member, on all devices.
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -2653,7 +3250,9 @@ export interface components {
          *     members of the Space join a channel (new main channel), to the whole Space. If a conversation is
          *     added, this is the last event of the change: the connection hears the new conversation before the
          *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
-         *     departure triggers there.
+         *     departure triggers there. Also when an edit changes in how many unread messages a member is
+         *     mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
+         *     the conversation; the client then reloads the counters as well.
          */
         ConversationsChangedEvent: {
             /** @enum {string} */
@@ -2676,6 +3275,17 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
+        };
+        /**
+         * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
+         *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
+         *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
+         */
+        ScheduledChangedEvent: {
+            /** @enum {string} */
+            type: "scheduled.changed";
+            /** Format: uuid */
+            spaceId: string;
         };
         /**
          * @description The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
@@ -2712,12 +3322,13 @@ export interface components {
         };
         /**
          * @description Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-         *     members, their roles, their status or their names (`members.changed`). The client reloads what it
-         *     shows of it; with `members.changed` also the list of its conversations, because with a member of the
-         *     Space, members of its channels come and go as well, and direct messages show the names and status of
-         *     their participants. Goes to all members of the Space. Restoring a deleted Space reports no
-         *     `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
-         *     `memberships.changed`.
+         *     members, their roles, their status or their display names in the Space (`members.changed`). The
+         *     client reloads what it shows of it; with `members.changed` also the list of its conversations,
+         *     because with a member of the Space, members of its channels come and go as well, and direct messages
+         *     show the names and status of their participants. Goes to all members of the Space. Restoring a
+         *     deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every active member
+         *     hears `memberships.changed` instead. A new display name also comes as `member.updated`; from the next
+         *     release on, only that way.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
@@ -2726,8 +3337,40 @@ export interface components {
             spaceId: string;
         };
         /**
+         * @description The name or the picture of a member has changed: their display name or their picture in the Space,
+         *     or the name or the avatar of their account, which applies in every Space where they are an active
+         *     member and have none of their own. Goes to all members of the Space, once per Space of the account. A client that holds the
+         *     member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
+         *     name and picture wherever it shows them; it reloads no list for it.
+         */
+        MemberUpdatedEvent: {
+            /** @enum {string} */
+            type: "member.updated";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            memberId: string;
+        };
+        /**
+         * @description An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
+         *     of this Space have changed (`listInvitations`); the event goes to every active member who may see
+         *     them (owners, admins, and members where the Space lets them invite), on their own devices, never to
+         *     the whole Space. Without `spaceId`, the invitations to the address of the account have changed
+         *     (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
+         *     names, if one exists. An invitation that runs out changes nothing in the database and comes as no
+         *     event: the lists show until when each one is valid.
+         */
+        InvitationsChangedEvent: {
+            /** @enum {string} */
+            type: "invitations.changed";
+            /** Format: uuid */
+            spaceId?: string;
+        };
+        /**
          * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
-         *     itself away there; the client reloads its Spaces. Goes only to this account.
+         *     itself away there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
+         *     restored, every active member of it hears this, whoever restored it at once and the others shortly
+         *     after through a job.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
@@ -2888,6 +3531,7 @@ export interface components {
         /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
         PreviewPosition: number;
         FileId: string;
+        ScheduledMessageId: string;
         /** @description An emoji, built like the icon of a Space. */
         Emoji: string;
         /** @description The token from the invitation link. */
@@ -3186,6 +3830,40 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getAccountInvitationIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getUnread: {
         parameters: {
             query?: never;
@@ -3235,6 +3913,11 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Only notifications of these kinds, for example `kind=direct&kind=mention`; without it, all of
+                 *     them. A cursor applies only with the kinds it was given with.
+                 */
+                kind?: components["schemas"]["NotificationKind"][];
             };
             header?: never;
             path?: never;
@@ -3535,6 +4218,45 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Only entries of these actions (`AuditAction`). An action this server does not know matches
+                 *     nothing: a client may already know actions that the server it reaches during a rollout does not.
+                 */
+                action?: string[];
+                /** @description Only what this member did. */
+                actor?: string;
+                /** @description Only entries from this point in time on. */
+                since?: string;
+                /** @description Only entries before this point in time. */
+                until?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the audit log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listMembers: {
         parameters: {
             query?: {
@@ -3796,6 +4518,41 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getInvitationIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     acceptInvitation: {
         parameters: {
             query?: never;
@@ -3874,6 +4631,11 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Part of the name. */
                 query?: string;
+                /**
+                 * @description Only these channels, at most as many as a page holds (`pageSizeMax`). Repeated for several
+                 *     (`?id=…&id=…`).
+                 */
+                id?: string[];
             };
             header?: never;
             path: {
@@ -4588,6 +5350,83 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listPins: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the pinned messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pinned message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message is not pinned. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     deleteLinkPreview: {
         parameters: {
             query?: never;
@@ -4711,7 +5550,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file is taken back. */
+            /** @description The file is taken back or removed from its message. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4892,6 +5731,58 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    putMemberAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The member with the new picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteMemberAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member with the picture of their account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listCommands: {
         parameters: {
             query?: never;
@@ -4983,6 +5874,156 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduledMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description The scheduled message was already stored. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            /** @description The stored scheduled message */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listScheduledMessages: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the scheduled messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled message is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateScheduledMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                scheduledMessageId: components["parameters"]["ScheduledMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduledMessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed scheduled message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listThreads: {
         parameters: {
             query?: {
@@ -4990,6 +6031,8 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Only threads of this conversation. */
+                conversationId?: string;
             };
             header?: never;
             path: {
