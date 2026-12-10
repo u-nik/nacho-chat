@@ -123,6 +123,36 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(memberRow(page, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
 });
 
+test("a member who may invite sees an invitation as a guest, but only owners and admins send it again", async ({
+  page,
+  newSession,
+}) => {
+  const ben = newPerson();
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const shared = await createChannel(page, space, "shared");
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await addMember(page, bensPage, space);
+  await openView(page, "settings");
+  await page.getByTestId("setting-membersMayInvite").click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+
+  // Anna invites Gil as a guest and may send the invitation again.
+  const gil = newPerson();
+  await openView(page, "invitations");
+  await inviteGuestByEmail(page, gil.email, [shared.name]);
+  await expect(invitationRow(page, gil.email).getByTestId("invitation-resend")).toBeVisible();
+
+  // Ben, who may invite members, sees the invitation as one for a guest, without the button to send it again.
+  await bensPage.reload();
+  await openView(bensPage, "invitations");
+  await expect(invitationRow(bensPage, gil.email).getByTestId("guest-mark")).toBeVisible();
+  await expect(invitationRow(bensPage, gil.email).getByTestId("invitation-revoke")).toBeVisible();
+  await expect(invitationRow(bensPage, gil.email).getByTestId("invitation-resend")).toHaveCount(0);
+});
+
 test("a member made a guest sees at once only whom they share a channel with, and everybody again as a member", async ({
   page,
   newSession,

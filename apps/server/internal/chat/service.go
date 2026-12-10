@@ -403,16 +403,14 @@ func tellGuestsOf(outbox *tenant.Outbox, conversation dbgen.Conversation, guests
 	}
 }
 
-// guestsSeeOthers tells the guests of a channel that whom they see has changed as a whole: everybody was put
-// into it, or it is gone. Each hears member.updated about themselves, one event instead of one per member who
-// came or went; it makes their connection learn anew whom it may hear and their browser reload what shows
-// members.
+// guestsSeeOthers tells the guests of a conversation that whom they see has changed as a whole: everybody was
+// put into a channel, it is gone, or a direct conversation was opened with them. Each hears member.updated
+// about themselves, one event instead of one per member who came or went; it makes their connection learn
+// anew whom it may hear and their browser reload what shows members.
 func guestsSeeOthers(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation) error {
-	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
-		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
-	})
+	guests, err := guestsOf(ctx, queries, conversation)
 	if err != nil {
-		return fmt.Errorf("list guests of channel: %w", err)
+		return err
 	}
 	for _, guest := range guests {
 		outbox.Emit(events.ToMember(conversation.SpaceID, guest), openapi.MemberUpdatedEvent{

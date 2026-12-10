@@ -116,6 +116,12 @@ func (s *Service) OpenDirectConversation(ctx context.Context, accountID, spaceID
 			if _, err := addMember(ctx, scope.Queries, &conversation, member); err != nil {
 				return err
 			}
+		}
+		// A guest in it may now see somebody they did not see before.
+		if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {
+			return err
+		}
+		for _, member := range members {
 			conversationsChanged(scope.Outbox, spaceID, member)
 		}
 		own, err := membershipOf(ctx, scope.Queries, spaceID, id, scope.Member.ID)

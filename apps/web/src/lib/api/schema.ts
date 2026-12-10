@@ -1063,7 +1063,8 @@ export interface paths {
         };
         /**
          * Who reacted to a message
-         * @description One entry per member and emoji, in the order of the reactions.
+         * @description One entry per member and emoji, in the order of the reactions. A guest gets no picture of a member
+         *     they do not see.
          */
         get: operations["listReactions"];
         put?: never;
@@ -2706,7 +2707,8 @@ export interface components {
         };
         /**
          * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
-         *     itself away there; the client reloads its Spaces. Goes only to this account.
+         *     itself away there; the client reloads its Spaces, and in those it still belongs to the members and the
+         *     members of the conversations: who becomes a guest sees fewer people. Goes only to this account.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
@@ -2716,8 +2718,8 @@ export interface components {
          * @description A member a guest shares a conversation with has changed: name, role, status, or the conversations they
          *     share; or they left the Space. The guest's client reloads that member and its list of conversations,
          *     as with `members.changed`, which a guest does not hear. About the guest themselves it says that whom
-         *     they see has changed as a whole: a channel of theirs was deleted, or everybody was put into it. Goes
-         *     only to these guests, on all devices.
+         *     they see has changed as a whole: they were put into a conversation or taken out of one, a channel of
+         *     theirs was deleted, or everybody was put into it. Goes only to these guests, on all devices.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */

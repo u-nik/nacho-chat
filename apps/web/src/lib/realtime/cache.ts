@@ -143,11 +143,14 @@ function membershipsChanged(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   void (async () => {
     await fetchSettled(queryClient, spaceQueries.list().queryKey);
+    // A second event may supersede the fetch; then the one that follows it counts.
+    const state = queryClient.getQueryState(spaceQueries.list().queryKey);
+    if (state === undefined || state.status !== "success" || state.isInvalidated) {
+      return;
+    }
     for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
-      void queryClient.invalidateQueries({
-        queryKey: [...conversationKeys.memberLists(), { params: { path: { spaceId: space.id } } }],
-      });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberListsOf(space.id) });
     }
   })();
 }

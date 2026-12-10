@@ -692,7 +692,7 @@ func TestAGuestIsDeactivatedAtTheirEndDate(t *testing.T) {
 }
 
 // An invitation as a guest whose end date comes before anybody accepts it has run out: nobody would join
-// past their end, and it is in no list and is not sent again.
+// past their end, and it is in no list and is not sent, not even by the e-mail still waiting.
 func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
 	a := newApp(t)
 	ada, lia := a.person(t, "ada"), a.person(t, "lia")
@@ -721,6 +721,14 @@ func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
 	}
 	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/invitations/"+invitation.Id.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("revoked after the end date: status %d, body %q", got.status, got.body)
+	}
+	// The e-mail that had not gone out yet stays unsent.
+	a.startWorker(t)
+	eventually(t, "the end of the job", func() bool {
+		return slices.Equal(a.jobs(t, "invitation_email"), []string{"completed"})
+	})
+	if got := a.outbox.To(lia.email); len(got) != 0 {
+		t.Errorf("%d e-mails sent after the end date", len(got))
 	}
 	// Invited again with a new date, the address can join.
 	again := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, lia.email, []uuid.UUID{lobby.Id}, nil), http.StatusCreated)
@@ -791,9 +799,37 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 	if _, ok := statuses[g.member]; ok || len(statuses) != 2 {
 		t.Errorf("the guest is told the status of %v", statuses)
 	}
+}
 
-	// The guest is put into a channel and taken out again: they hear it about themselves, next to the change
-	// of their conversations, and nobody else hears of it.
+// Whom a guest sees changes with the conversations they share: they hear it about themselves, next to the change
+// of their conversations, and nobody hears of it who did not hear of the change before.
+func TestAGuestHearsWhenWhomTheySeeChanges(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	l := a.startRealtime(t)
+	gilTab, kimTab := l.open(t, g.gil), l.open(t, g.kim)
+
+	// The only channel the guest shares with the others is deleted: whom they see changes as a whole.
+	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the shared channel: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.hears(t, "conversation.changed", "member.updated")[1]; got.MemberID != g.gilMember {
+		t.Errorf("the guest whose channel was deleted heard of a change to %s, want themselves", got.MemberID)
+	}
+	kimTab.hears(t, "conversation.changed")
+	l.quiet(t, gilTab, kimTab)
+
+	// A member opens a direct conversation with the guest, who sees them from now on.
+	if got := a.call(t, g.kim, http.MethodPost, spacePath(g.space, "/direct-conversations"), object{"memberIds": []uuid.UUID{g.gilMember}}); got.status != http.StatusCreated {
+		t.Fatalf("open a direct conversation with the guest: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.hears(t, "member.updated", "conversations.changed")[0]; got.MemberID != g.gilMember {
+		t.Errorf("the guest with a new direct conversation heard of a change to %s, want themselves", got.MemberID)
+	}
+	kimTab.hears(t, "conversations.changed")
+	l.quiet(t, gilTab, kimTab)
+
+	// The guest is put into a channel and taken out again.
 	lobby := a.channel(t, g.ada, g.space, "lobby", nil)
 	kimTab.hears(t, "conversation.changed")
 	if got := a.addTo(t, g.ada, g.space, lobby.Id, g.gilMember); got.status != http.StatusCreated {
@@ -803,7 +839,7 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 		t.Errorf("the guest put into the lobby heard of a change to %s, want themselves", got.MemberID)
 	}
 	l.quiet(t, gilTab, kimTab)
-	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+lobby.Id.String()+"/members/"+g.gilMember.String()), nil); got.status != http.StatusNoContent {
+	if got := a.call(t, g.ada, http.MethodDelete, conversationMemberPath(g.space, lobby.Id, g.gilMember), nil); got.status != http.StatusNoContent {
 		t.Fatalf("take the guest out of the lobby: status %d, body %q", got.status, got.body)
 	}
 	if got := gilTab.hears(t, "conversations.changed", "member.updated")[1]; got.MemberID != g.gilMember {
@@ -825,16 +861,5 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 		t.Errorf("the guest heard of a change to %s, want themselves", got.MemberID)
 	}
 	kimTab.hears(t, "conversation.changed", "conversations.changed")
-	l.quiet(t, gilTab, kimTab)
-
-	// The only channel the guest shares with the others is deleted: whom they see changes as a whole.
-	if got := a.call(t, g.ada, http.MethodDelete, spacePath(g.space, "/conversations/"+g.shared.Id.String()), nil); got.status != http.StatusNoContent {
-		t.Fatalf("delete the shared channel: status %d, body %q", got.status, got.body)
-	}
-	heard := gilTab.hears(t, "conversation.changed", "member.updated")
-	if heard[1].MemberID != g.gilMember {
-		t.Errorf("the guest heard of a change to %s, want themselves", heard[1].MemberID)
-	}
-	kimTab.hears(t, "conversation.changed")
 	l.quiet(t, gilTab, kimTab)
 }
