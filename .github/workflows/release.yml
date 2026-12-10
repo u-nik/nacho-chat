@@ -1,8 +1,11 @@
 # Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the images server and
 # keycloak for amd64 and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, all signed with cosign
 # keyless through the OIDC identity of this workflow, plus the theme and the captcha extension as JARs for an existing
-# Keycloak, signed as well. Chart and application share the version of the tag. The release on GitHub stays a draft:
-# its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person writes.
+# Keycloak, signed as well. Chart and application share the version of the tag. The tag and a draft release with the
+# changelog come from release-please when its pull request is merged (release-please.yml); this workflow attaches its
+# files to that draft. A tag pushed by hand, such as a pre-release, gets a draft of its own. The release on GitHub
+# stays a draft: its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person
+# writes.
 #
 # Verifying a signature, for example of the server image:
 #   cosign verify ghcr.io/u-nik/nacho-chat/server:<version> \
@@ -150,12 +153,23 @@ jobs:
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done
           sha256sum -- *.jar *.tgz > SHA256SUMS
+      # release-please created the draft along with the tag; it gets the files and the title. A tag pushed by hand
+      # has no release yet and gets a draft with notes generated from the commits.
       - name: Draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          prerelease=()
-          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
-          gh release create "$TAG" --verify-tag --draft --generate-notes --title "Nacho $VERSION" "${prerelease[@]}" \
-            dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS
+          files=(dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS)
+          if found=$(gh release view "$TAG" --json tagName 2>&1); then
+            gh release upload "$TAG" --clobber "${files[@]}"
+            gh release edit "$TAG" --title "Nacho $VERSION"
+          elif [[ "$found" == *"release not found"* ]]; then
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" --verify-tag --draft --generate-notes --title "Nacho $VERSION" "${prerelease[@]}" \
+              "${files[@]}"
+          else
+            echo "$found" >&2
+            exit 1
+          fi
