@@ -149,6 +149,10 @@ func newWorld(t *testing.T) *world {
 	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
 	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
 	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
+	// The invitation by e-mail is one for a guest, with the channel the guest joins.
+	exec("update invitations set role = 'guest' where space_id = $1 and id = $2", w.globex, w.globexInvitation)
+	exec("insert into invitation_channels (space_id, invitation_id, conversation_id) values ($1, $2, $3)",
+		w.globex, w.globexInvitation, w.globexGeneral)
 	return w
 }
 

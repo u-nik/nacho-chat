@@ -142,6 +142,29 @@ export async function inviteByEmail(page: Page, email: string): Promise<string> 
   return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
 }
 
+/**
+ * Invites an address as a guest into these channels in the "Invitations" view and returns the link from the email. The
+ * form finds each channel through its search, by its name.
+ */
+export async function inviteGuestByEmail(page: Page, email: string, channelNames: string[]): Promise<string> {
+  await page.getByTestId("invite-email").fill(email);
+  await page.getByTestId("invite-role").selectOption("guest");
+  for (const name of channelNames) {
+    await page.getByTestId("guest-channel-search").fill(name);
+    const option = page.locator(`[data-testid="guest-channel-option"][data-name=${JSON.stringify(name)}]`);
+    await option.click();
+    await expect(option).toBeChecked();
+  }
+  await expect(page.getByTestId("guest-channels-count")).toHaveAttribute("data-count", String(channelNames.length));
+  await page.getByTestId("invite-email-submit").click();
+  // The confirmation names the address, the form is empty again, and the invitation is in the list as one for a guest.
+  await expect(page.getByTestId("toast-invitation-sent")).toContainText(email);
+  await expect(page.getByTestId("invite-email")).toHaveValue("");
+  await expect(invitationRow(page, email)).toHaveAttribute("data-role", "guest");
+  await expect(invitationRow(page, email)).toHaveAttribute("data-channels", String(channelNames.length));
+  return linkIn(await mailWithLinkTo(email, INVITATION_PREFIX), INVITATION_PREFIX);
+}
+
 /** The links from the invitations sent to the address, the newest first; waits until there are `count` of them. */
 export async function invitationLinksTo(email: string, count: number): Promise<string[]> {
   const mails = await mailsWithLinkTo(email, INVITATION_PREFIX, count);

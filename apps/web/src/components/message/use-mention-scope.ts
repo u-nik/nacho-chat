@@ -9,6 +9,8 @@ export interface MentionScope {
   mentions: readonly { id: string; name: string }[];
   // The message is for everyone (`@channel`, `@here`).
   mentionsAll: boolean;
+  // The person sees every member of the Space, not only those of their conversations (a guest).
+  seesWholeSpace: boolean;
 }
 
 export const MentionScopeContext = createContext<MentionScope | null>(null);

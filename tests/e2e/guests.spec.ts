@@ -1,0 +1,122 @@
+import {
+  addMember,
+  createSpace,
+  expectInSpace,
+  invitationRow,
+  inviteGuestByEmail,
+  memberRow,
+  openView,
+  signUp,
+} from "./support/app.ts";
+import {
+  bodyAt,
+  channelMemberRow,
+  conversationLink,
+  createChannel,
+  expectConversation,
+  joinChannel,
+  mainChannel,
+  messageAt,
+  openChannelMembers,
+  openConversation,
+  sendMessage,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { newPerson } from "./support/keycloak.ts";
+
+// Guests: invited into single channels, they see only those and whoever belongs to them.
+
+test("a guest sees only the channel they are invited into, and the others see them as a guest", async ({
+  page,
+  newSession,
+}) => {
+  // Four people sign up, one after the other.
+  test.slow();
+  const anna = newPerson();
+  const ben = newPerson();
+  const cleo = newPerson();
+  const gil = newPerson();
+
+  // Anna creates the Space with two public channels. Ben joins "shared", Cleo stays outside it.
+  await signUp(page, anna);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const shared = await createChannel(page, space, "shared");
+  const elsewhere = await createChannel(page, space, "elsewhere");
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await addMember(page, bensPage, space);
+  await joinChannel(bensPage, space, shared);
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+  await joinChannel(cleosPage, space, elsewhere);
+
+  // Anna invites Gil by email as a guest into "shared" only.
+  const gilsPage = await newSession();
+  await signUp(gilsPage, gil);
+  await openView(page, "invitations");
+  const link = await inviteGuestByEmail(page, gil.email, [shared.name]);
+  await expect(invitationRow(page, gil.email).getByTestId("guest-mark")).toBeVisible();
+
+  // The invitation says that Gil joins as a guest; after accepting, he lands in "shared".
+  await gilsPage.goto(link);
+  await expect(gilsPage.getByTestId("invitation-text")).toHaveAttribute("data-role", "guest");
+  await gilsPage.getByTestId("invitation-accept").click();
+  await expectInSpace(gilsPage, space);
+  await expect(gilsPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "guest");
+  await expectConversation(gilsPage, shared.name);
+
+  // His sidebar holds "shared" and nothing else: neither the main channel nor the other one, no directory, no new
+  // channel, no invitations.
+  await expect(gilsPage.getByTestId("conversation-link")).toHaveCount(1);
+  await expect(conversationLink(gilsPage, shared.name)).toBeVisible();
+  await expect(conversationLink(gilsPage, main.name)).toHaveCount(0);
+  await expect(conversationLink(gilsPage, elsewhere.name)).toHaveCount(0);
+  await expect(gilsPage.getByTestId("nav-channels")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("create-channel")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("nav-invitations")).toHaveCount(0);
+
+  // In the channel's member list: Anna, who created it, Ben and Gil himself, marked as a guest; Cleo is not there.
+  await openChannelMembers(gilsPage);
+  await expect(gilsPage.getByTestId("channel-member-list")).toHaveAttribute("data-complete", "true");
+  await expect(channelMemberRow(gilsPage, anna)).toBeVisible();
+  await expect(channelMemberRow(gilsPage, ben)).toBeVisible();
+  await expect(channelMemberRow(gilsPage, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+  await expect(channelMemberRow(gilsPage, cleo)).toHaveCount(0);
+  await gilsPage.keyboard.press("Escape");
+  await expect(gilsPage.getByTestId("channel-members-dialog")).toBeHidden();
+
+  // The member list of the Space shows him only those he shares a channel with, and no filter for guests.
+  await openView(gilsPage, "members");
+  await expect(gilsPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(memberRow(gilsPage, anna)).toBeVisible();
+  await expect(memberRow(gilsPage, ben)).toBeVisible();
+  await expect(memberRow(gilsPage, cleo)).toHaveCount(0);
+  await expect(gilsPage.getByTestId("member-filter-guests")).toHaveCount(0);
+
+  // Ben writes in "shared", and Gil reads it.
+  await openConversation(gilsPage, shared.name);
+  await bensPage.reload();
+  await openConversation(bensPage, shared.name);
+  // The channel's header tells its members that a guest belongs to it.
+  await expect(bensPage.getByTestId("conversation-guests")).toHaveAttribute("data-count", "1");
+  const fromBen = await sendMessage(bensPage, "Willkommen, Gil!");
+  const bensSeq = Number(await fromBen.getAttribute("data-seq"));
+  await expect(bodyAt(gilsPage, bensSeq)).toHaveText("Willkommen, Gil!");
+  await expect(messageAt(gilsPage, bensSeq).getByTestId("guest-mark")).toHaveCount(0);
+
+  // Gil answers, and Ben sees the mark next to his name.
+  const fromGil = await sendMessage(gilsPage, "Danke!");
+  const gilsSeq = Number(await fromGil.getAttribute("data-seq"));
+  await expect(bodyAt(bensPage, gilsSeq)).toHaveText("Danke!");
+  await expect(messageAt(bensPage, gilsSeq).getByTestId("guest-mark")).toBeVisible();
+
+  // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains.
+  await openView(page, "members");
+  await page.getByTestId("member-filter-guests").click();
+  await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "guest");
+  await expect(page.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(page.getByTestId("member-row")).toHaveCount(1);
+  await expect(memberRow(page, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+});

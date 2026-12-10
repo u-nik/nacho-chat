@@ -257,6 +257,11 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if target.AccountID == nil || *target.AccountID != accountID {
 		return nil
 	}
+	// The guests who share a channel with the member are read before the member leaves it.
+	noted, err := noteGuests(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
+	if err != nil {
+		return err
+	}
 	leaving := target.Status != statusRemoved
 	if leaving {
 		err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
@@ -284,7 +289,7 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if err := s.channels.ForgetMember(ctx, change, memberID); err != nil {
 		return err
 	}
-	membersChanged(scope.Outbox, spaceID)
+	noted.tell()
 	if !leaving || !holdsOwnerRole(target.Role) {
 		return nil
 	}

@@ -18,6 +18,7 @@ select m.space_id, $1, m.id, $2
 from memberships m
 where m.space_id = $3
   and m.status in ('active', 'deactivated')
+  and m.role <> 'guest'
 on conflict do nothing
 `
 
@@ -28,6 +29,7 @@ type AddActiveMembersToConversationParams struct {
 }
 
 // All members of the Space who do not belong to the channel yet; they start with the current state as read.
+// Guests are not among them: they belong only to what they are put into one by one (specification 3.5).
 func (q *Queries) AddActiveMembersToConversation(ctx context.Context, arg AddActiveMembersToConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addActiveMembersToConversation, arg.ConversationID, arg.LastReadSeq, arg.SpaceID)
 	if err != nil {
@@ -115,6 +117,48 @@ func (q *Queries) CountChannels(ctx context.Context, spaceID uuid.UUID) (int64, 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countGuestsIn = `-- name: CountGuestsIn :many
+select cm.conversation_id, count(*)::integer as guests
+from memberships m
+join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+where m.space_id = $1
+  and m.role = 'guest'
+  and cm.conversation_id = any ($2::uuid[])
+group by cm.conversation_id
+`
+
+type CountGuestsInParams struct {
+	SpaceID         uuid.UUID
+	ConversationIds []uuid.UUID
+}
+
+type CountGuestsInRow struct {
+	ConversationID uuid.UUID
+	Guests         int32
+}
+
+// How many guests belong to each of the given conversations; a conversation without any is missing. The
+// guests of a Space are few, so the count starts from them.
+func (q *Queries) CountGuestsIn(ctx context.Context, arg CountGuestsInParams) ([]CountGuestsInRow, error) {
+	rows, err := q.db.Query(ctx, countGuestsIn, arg.SpaceID, arg.ConversationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountGuestsInRow
+	for rows.Next() {
+		var i CountGuestsInRow
+		if err := rows.Scan(&i.ConversationID, &i.Guests); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createConversation = `-- name: CreateConversation :one
@@ -420,6 +464,60 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 	return i, err
 }
 
+const listChannelsForInvitation = `-- name: ListChannelsForInvitation :many
+select c.id, c.kind, c.is_main, c.archived_at,
+       exists (select 1 from conversation_members cm
+               where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1) as member
+from conversations c
+where c.space_id = $2
+  and c.id = any ($3::uuid[])
+  and c.kind in ('public', 'private')
+  and c.deleted_at is null
+order by c.id
+`
+
+type ListChannelsForInvitationParams struct {
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListChannelsForInvitationRow struct {
+	ID         uuid.UUID
+	Kind       string
+	IsMain     bool
+	ArchivedAt *time.Time
+	Member     bool
+}
+
+// The channels among ids that a guest invitation may name: channels that are not deleted, with what decides
+// whether the inviting member may name them. member says whether member_id belongs to the channel.
+func (q *Queries) ListChannelsForInvitation(ctx context.Context, arg ListChannelsForInvitationParams) ([]ListChannelsForInvitationRow, error) {
+	rows, err := q.db.Query(ctx, listChannelsForInvitation, arg.MemberID, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChannelsForInvitationRow
+	for rows.Next() {
+		var i ListChannelsForInvitationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.IsMain,
+			&i.ArchivedAt,
+			&i.Member,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationMembers = `-- name: ListConversationMembers :many
 select m.id, m.status, m.role, cm.joined_at, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
@@ -596,6 +694,81 @@ func (q *Queries) ListDefaultConversations(ctx context.Context, spaceID uuid.UUI
 	return items, nil
 }
 
+const listGuestsOfConversation = `-- name: ListGuestsOfConversation :many
+select m.id
+from memberships m
+join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+where m.space_id = $1
+  and m.role = 'guest'
+  and m.status = 'active'
+  and cm.conversation_id = $2
+order by m.id
+limit $3
+`
+
+type ListGuestsOfConversationParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MaxRows        int32
+}
+
+// The active guests of a conversation: what the whole Space hears about a public channel reaches them on
+// their own subject (specification 5.8). max_rows bounds it.
+func (q *Queries) ListGuestsOfConversation(ctx context.Context, arg ListGuestsOfConversationParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listGuestsOfConversation, arg.SpaceID, arg.ConversationID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMembersAmong = `-- name: ListMembersAmong :many
+select member_id
+from conversation_members
+where space_id = $1
+  and conversation_id = $2
+  and member_id = any ($3::uuid[])
+`
+
+type ListMembersAmongParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	Ids            []uuid.UUID
+}
+
+// Which of the given members belong to the conversation.
+func (q *Queries) ListMembersAmong(ctx context.Context, arg ListMembersAmongParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMembersAmong, arg.SpaceID, arg.ConversationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var member_id uuid.UUID
+		if err := rows.Scan(&member_id); err != nil {
+			return nil, err
+		}
+		items = append(items, member_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnConversations = `-- name: ListOwnConversations :many
 select space_id, member_id, conversation_id
 from own_conversations
@@ -632,7 +805,7 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 }
 
 const listParticipants = `-- name: ListParticipants :many
-select cm.conversation_id, m.id, m.status, a.avatar_id,
+select cm.conversation_id, m.id, m.status, m.role, a.avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -651,6 +824,7 @@ type ListParticipantsRow struct {
 	ConversationID uuid.UUID
 	ID             uuid.UUID
 	Status         string
+	Role           string
 	AvatarID       *uuid.UUID
 	Name           string
 }
@@ -669,6 +843,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.ConversationID,
 			&i.ID,
 			&i.Status,
+			&i.Role,
 			&i.AvatarID,
 			&i.Name,
 		); err != nil {
@@ -884,6 +1059,52 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockInvitationChannels = `-- name: LockInvitationChannels :many
+select c.id, c.kind, c.last_seq
+from invitation_channels ic
+join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id
+where ic.space_id = $1
+  and ic.invitation_id = $2
+  and c.deleted_at is null
+  and c.archived_at is null
+  and not c.is_main
+order by c.id
+for update of c
+`
+
+type LockInvitationChannelsParams struct {
+	SpaceID      uuid.UUID
+	InvitationID uuid.UUID
+}
+
+type LockInvitationChannelsRow struct {
+	ID      uuid.UUID
+	Kind    string
+	LastSeq int64
+}
+
+// The channels an invitation puts its guest into, locked in the order of their ID before the invitation and
+// the member are (AGENTS.md). Deleted and archived ones are left out: nobody joins them.
+func (q *Queries) LockInvitationChannels(ctx context.Context, arg LockInvitationChannelsParams) ([]LockInvitationChannelsRow, error) {
+	rows, err := q.db.Query(ctx, lockInvitationChannels, arg.SpaceID, arg.InvitationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockInvitationChannelsRow
+	for rows.Next() {
+		var i LockInvitationChannelsRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.LastSeq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockMainAndChannel = `-- name: LockMainAndChannel :many

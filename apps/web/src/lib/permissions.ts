@@ -28,14 +28,36 @@ export function canInvite(role: Role, settings: { membersMayInvite: boolean }): 
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
 
-// `@channel` and `@here`: owners and admins always, members only with the Space's setting; in a direct message,
-// including one with several people, every person in it.
+// Inviting someone as a guest also names the channels the guest gets to see: only whoever manages the Space.
+export function canInviteGuests(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
+// A guest sees only the conversations they belong to and whoever shares one of them: no channel directory (and so no
+// joining on their own), not every member, no event for the whole Space.
+export function seesWholeSpace(role: Role): boolean {
+  return role !== "guest";
+}
+
+// `@channel` and `@here`: owners and admins always, members only with the Space's setting, guests only if members may
+// as well; in a direct message, including one with several people, every person in it.
 export function canMentionChannel(
   role: Role,
-  settings: { membersMayMentionChannel: boolean },
+  settings: { membersMayMentionChannel: boolean; guestsMayMentionChannel?: boolean },
   kind: components["schemas"]["ConversationKind"],
 ): boolean {
-  return !isChannel({ kind }) || role === "owner" || role === "admin" || settings.membersMayMentionChannel;
+  if (!isChannel({ kind })) {
+    return true;
+  }
+  switch (role) {
+    case "owner":
+    case "admin":
+      return true;
+    case "member":
+      return settings.membersMayMentionChannel;
+    case "guest":
+      return settings.membersMayMentionChannel && settings.guestsMayMentionChannel === true;
+  }
 }
 
 // Assign a role, deactivate, remove: owners for everyone, admins never for an owner.
@@ -43,18 +65,24 @@ export function canManageMember(actor: Role, target: Role): boolean {
   return actor === "owner" || (actor === "admin" && target !== "owner");
 }
 
-// Only owners may appoint or demote owners.
+// Only owners may appoint or demote owners. A guest becomes a member and a member a guest, and nothing else: nobody is
+// owner or admin while a guest.
 export function assignableRoles(actor: Role, target: Role): Role[] {
+  let roles: Role[];
   if (actor === "owner") {
-    return ["owner", "admin", "member"];
+    roles = ["owner", "admin", "member", "guest"];
+  } else if (actor === "admin" && target !== "owner") {
+    roles = ["admin", "member", "guest"];
+  } else {
+    return [];
   }
-  if (actor === "admin" && target !== "owner") {
-    return ["admin", "member"];
+  if (target === "guest") {
+    return roles.filter((role) => role === "member" || role === "guest");
   }
-  return [];
+  return target === "member" ? roles : roles.filter((role) => role !== "guest");
 }
 
-const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
+const RANK: Record<Role, number> = { guest: -1, member: 0, admin: 1, owner: 2 };
 
 // Whoever demotes their own role cannot give it back to themselves; the UI therefore asks for confirmation first.
 export function isDemotion(from: Role, to: Role): boolean {
@@ -140,13 +168,20 @@ export function canRenameChannel(actor: ChannelActor, createdBy: string | null):
   );
 }
 
-// Topic and description: whoever belongs to the channel, and whoever manages the Space.
+// Topic and description: whoever belongs to the channel except guests, and whoever manages the Space.
 export function canDescribeChannel(role: Role, inChannel: boolean): boolean {
-  return inChannel || canManageChannels(role);
+  return (inChannel && role !== "guest") || canManageChannels(role);
 }
 
 // Add someone else: the channel's members, and for a public channel also whoever manages the Space. Managing the Space
-// does not open a private channel.
-export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean): boolean {
+// does not open a private channel. A guest adds nobody, and only whoever manages the Space adds a guest (`guest`): it
+// widens what the guest sees.
+export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean, guest = false): boolean {
+  if (role === "guest") {
+    return false;
+  }
+  if (guest) {
+    return canManageChannels(role) && (inChannel || isPublic);
+  }
   return inChannel || (isPublic && canManageChannels(role));
 }

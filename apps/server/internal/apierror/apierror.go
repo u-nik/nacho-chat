@@ -18,6 +18,7 @@ import (
 type Code string
 
 const (
+	CodeChannelHasGuests     Code = "channel_has_guests"
 	CodeChannelNameTaken     Code = "channel_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
@@ -45,7 +46,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
+	CodeChannelHasGuests, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
@@ -131,6 +132,12 @@ func DefaultChannel() *Error {
 // channel until another one takes its place.
 func MainChannel() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeMainChannel, Message: "everybody belongs to the main channel"}
+}
+
+// ChannelHasGuests answers making a channel the main channel while guests belong to it: nobody is a guest
+// in the main channel.
+func ChannelHasGuests() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelHasGuests, Message: "guests belong to the channel"}
 }
 
 // ConversationArchived answers a change to an archived channel or to what is said in it.

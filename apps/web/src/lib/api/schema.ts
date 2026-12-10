@@ -425,7 +425,8 @@ export interface paths {
          * @description Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-         *     for a direct message or a channel.
+         *     for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
+         *     whoever shares a conversation with them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -470,6 +471,11 @@ export interface paths {
          *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
          *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
          *     does itself, and a Space learns nothing about the other Spaces of a member.
+         *
+         *     A guest becomes a member and a member a guest, nothing else (`forbidden`): nobody is owner or admin
+         *     while a guest. Whoever becomes a guest leaves the main channel and keeps every other conversation; whoever
+         *     stops being one joins the main channel and the default channels, and loses the end date. Reactivating
+         *     a guest clears the end date as well.
          */
         patch: operations["updateMember"];
         trace?: never;
@@ -494,6 +500,9 @@ export interface paths {
          * @description `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
          *     already an open invitation for the address, it is renewed and sent again.
          *     `kind: link` creates a link that can be used several times; its address appears only in this response.
+         *     `role: guest` invites a guest into the channels it names, with an optional end date: only by e-mail and
+         *     only by owners and admins (`forbidden` otherwise). The guest joins these channels and no default
+         *     channel.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -654,7 +663,8 @@ export interface paths {
         /**
          * Public channels to browse
          * @description All public channels of the Space by name, including archived ones and those the member does not belong
-         *     to (`membership` is then `null`). `query` narrows to names that contain the text.
+         *     to (`membership` is then `null`). `query` narrows to names that contain the text. A guest has no
+         *     directory of channels and gets `forbidden`.
          */
         get: operations["listChannels"];
         put?: never;
@@ -710,8 +720,8 @@ export interface paths {
         };
         /**
          * A conversation
-         * @description Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
-         *     including a private channel that exists.
+         * @description Visible are the conversations one belongs to and every public channel; for a guest only the former.
+         *     Everything else is `not_found`, including a private channel that exists.
          */
         get: operations["getConversation"];
         put?: never;
@@ -735,8 +745,10 @@ export interface paths {
          *     A default channel can be neither archived nor made private (`default_channel`); the main channel only
          *     loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
          *     channel and adds all members of the Space; `addExistingMembers` does that when setting it as a default
-         *     channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
-         *     messages cannot be changed (`forbidden`).
+         *     channel. Neither adds guests: they belong to no default channel they were not put into, and never to
+         *     the main channel, so a channel with guests becomes the main channel only once they have left it
+         *     (`channel_has_guests`). An archived channel accepts no change except restoring
+         *     (`conversation_archived`). Direct messages cannot be changed (`forbidden`). Guests change no channel.
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -780,8 +792,9 @@ export interface paths {
          * Join a channel or add someone
          * @description With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
-         *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-         *     message keeps its participants (`forbidden`).
+         *     (`not_found` otherwise). A guest is added only by owners and admins, and never to the main channel
+         *     (`main_channel`); a guest neither joins nor adds anybody (`forbidden`). An archived channel takes in
+         *     nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`).
          */
         put: operations["putConversationMember"];
         post?: never;
@@ -1533,8 +1546,17 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
-        Role: "owner" | "admin" | "member";
+        /**
+         * @description `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+         *     guest becomes a member and back, and nothing else.
+         * @enum {string}
+         */
+        Role: "owner" | "admin" | "member" | "guest";
+        /**
+         * @description The role an invitation gives.
+         * @enum {string}
+         */
+        InvitedRole: "member" | "guest";
         /**
          * @description The language in which the search reduces words to their stem and skips stop words. A Space has one:
          *     the one in which most of what is written there is written.
@@ -1547,6 +1569,8 @@ export interface components {
             membersMayCreateChannels: boolean;
             /** @description Members without the admin role may also use `@channel` and `@here`. */
             membersMayMentionChannel: boolean;
+            /** @description Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on. */
+            guestsMayMentionChannel: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
@@ -1555,6 +1579,7 @@ export interface components {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
             membersMayMentionChannel?: boolean;
+            guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             /**
              * @description After a change, the server rebuilds the search index of the Space in the background; until it is
@@ -1892,8 +1917,19 @@ export interface components {
             membership: components["schemas"]["SpaceMembership"];
             /** @description Set while the Space is deleted and can still be restored. */
             deletion?: components["schemas"]["SpaceDeletion"] | null;
+            usage?: components["schemas"]["SpaceUsage"];
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+         *     separately from members.
+         */
+        SpaceUsage: {
+            /** @description Active members of every role except guest. */
+            members: number;
+            /** @description Active guests. */
+            guests: number;
         };
         SpaceList: {
             items: components["schemas"]["Space"][];
@@ -1932,6 +1968,12 @@ export interface components {
             avatarUrl: string | null;
             /** @description Only set for owners and admins and in the member's own entry. */
             email?: string | null;
+            /**
+             * Format: date-time
+             * @description For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
+             *     and admins and in the guest's own entry.
+             */
+            guestUntil?: string | null;
             /** Format: date-time */
             joinedAt: string;
         };
@@ -1954,6 +1996,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["InvitationKind"];
+            role: components["schemas"]["InvitedRole"];
+            /** @description With `role: guest`, the channels the guest joins that still exist; empty otherwise. */
+            channelIds: string[];
+            /**
+             * Format: date-time
+             * @description With `role: guest`, the end date the membership gets.
+             */
+            guestUntil?: string | null;
             /** @description The invited address with `kind: email`. */
             email?: string | null;
             /**
@@ -1983,6 +2033,23 @@ export interface components {
             expiresInDays?: number;
             /** @description Only with `kind: link`; unlimited without a value. */
             maxUses?: number;
+            /**
+             * @description `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+             *     the same address again replaces role, channels and end date.
+             */
+            role?: components["schemas"]["InvitedRole"];
+            /**
+             * @description "Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+             *     each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
+             *     the inviting person does not see `invalid`."
+             */
+            channelIds?: string[];
+            /**
+             * Format: date-time
+             * @description "Only with `role: guest`, and in the future: from then on, the membership of the guest is
+             *     deactivated. None without a value."
+             */
+            guestUntil?: string;
         };
         /** @description What someone sees of a Space they are invited to. */
         InvitedSpace: {
@@ -1992,6 +2059,7 @@ export interface components {
         InvitationPreview: {
             space: components["schemas"]["InvitedSpace"];
             kind: components["schemas"]["InvitationKind"];
+            role: components["schemas"]["InvitedRole"];
             /** Format: date-time */
             expiresAt: string;
             /** @description The account is already an active member of the Space. */
@@ -2001,6 +2069,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             space: components["schemas"]["InvitedSpace"];
+            role: components["schemas"]["InvitedRole"];
             /** @description Name of the inviting person in the Space. */
             invitedBy: string;
             /** Format: date-time */
@@ -2043,6 +2112,8 @@ export interface components {
             /** @description As on `Member`. */
             avatarUrl: string | null;
             status: components["schemas"]["MemberStatus"];
+            /** @description The member is a guest; everybody sees it next to their name. */
+            guest: boolean;
         };
         /**
          * @description Public or private channel, direct message between two or as a group.
@@ -2080,9 +2151,9 @@ export interface components {
             name: string;
             topic: string;
             description: string;
-            /** @description Default channel that new members of the Space join automatically. */
+            /** @description Default channel that new members of the Space join automatically; guests do not. */
             isDefault: boolean;
-            /** @description The main channel of the Space, which everyone belongs to. */
+            /** @description The main channel of the Space, which everyone belongs to except guests. */
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
@@ -2092,6 +2163,8 @@ export interface components {
              */
             createdBy: string | null;
             memberCount: number;
+            /** @description How many of the members of the conversation are guests; they count in `memberCount` as well. */
+            guestCount: number;
             /** @description The participants of a direct message, at most eight; empty for channels. */
             participants: components["schemas"]["MemberRef"][];
             /**
@@ -2538,8 +2611,8 @@ export interface components {
         };
         /**
          * @description A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
-         *     public channel itself changes, the event goes to all members of the Space, otherwise to those of the
-         *     conversation. Only the members of the conversation learn who joins and leaves, even for a public
+         *     public channel itself changes, the event goes to all members of the Space and to the guests of the
+         *     channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
          *     channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
          *     channel. If a member changes how much they want to hear from the conversation
          *     (`putNotificationLevel`), the event goes only to this member, on all devices.
@@ -2621,9 +2694,9 @@ export interface components {
          *     members, their roles, their status or their names (`members.changed`). The client reloads what it
          *     shows of it; with `members.changed` also the list of its conversations, because with a member of the
          *     Space, members of its channels come and go as well, and direct messages show the names and status of
-         *     their participants. Goes to all members of the Space. Restoring a deleted Space reports no
-         *     `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
-         *     `memberships.changed`.
+         *     their participants. Goes to all members of the Space; to guests only `space.changed`, and in place of
+         *     `members.changed` they hear `member.updated`. Restoring a deleted Space reports no `space.changed`:
+         *     nobody is connected to a deleted Space. Whoever brings it back hears `memberships.changed`.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
@@ -2638,6 +2711,19 @@ export interface components {
         MembershipsChangedEvent: {
             /** @enum {string} */
             type: "memberships.changed";
+        };
+        /**
+         * @description A member a guest shares a conversation with has changed: name, role, status, or the conversations they
+         *     share; or they left the Space. The guest's client reloads that member and its list of conversations,
+         *     as with `members.changed`, which a guest does not hear. Goes only to these guests, on all devices.
+         */
+        MemberUpdatedEvent: {
+            /** @enum {string} */
+            type: "member.updated";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            memberId: string;
         };
         /**
          * @description Someone is typing in a conversation or a thread. The client shows this for five seconds or until a
@@ -3450,6 +3536,8 @@ export interface operations {
                 query?: string;
                 /** @description Only members with this status. */
                 status?: "active" | "deactivated";
+                /** @description Only members with this role. */
+                role?: components["schemas"]["Role"];
                 /**
                  * @description Only members who do not belong to this conversation. Whoever may not see the conversation gets
                  *     `not_found`, as with the conversation itself.

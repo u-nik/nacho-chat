@@ -26,6 +26,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
+const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
@@ -65,6 +67,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       return field === "archived"
         ? "Der Haupt-Channel lässt sich nicht archivieren."
         : "Der Haupt-Channel bleibt öffentlich.";
+    case "guests":
+      return "Ein Channel mit Gästen wird erst Haupt-Channel, wenn sie ihn verlassen haben.";
   }
 }
 
@@ -115,6 +119,7 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    channel_has_guests: "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
@@ -126,7 +131,8 @@ export const de = {
     invitation_not_for_you: "Diese Einladung ist für eine andere E-Mail-Adresse.",
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
-    main_channel: "Dem Haupt-Channel gehören alle an. Er lässt sich nicht verlassen.",
+    main_channel:
+      "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
@@ -163,6 +169,7 @@ export const de = {
     title: "Kein Zugriff",
     settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
     invitations: "In diesem Space laden nur Owner und Admins ein.",
+    channels: "Gäste sehen nur die Channels, denen sie angehören.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -297,6 +304,7 @@ export const de = {
       group_dm: "Direktnachricht in der Gruppe",
     } satisfies Record<ConversationKind, string>,
     members,
+    guests,
     archived: "Archiviert",
     inactive: "Nicht mehr alle sind im Space aktiv",
     archivedNotice: {
@@ -420,6 +428,7 @@ export const de = {
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
+        guestLocked: "Gäste fügen nur Owner und Admins hinzu.",
       },
     },
     leave: {
@@ -740,10 +749,19 @@ export const de = {
     owner: "Owner",
     admin: "Admin",
     member: "Mitglied",
+    guest: "Gast",
   } satisfies Record<Role, string>,
   members: {
     title: "Mitglieder",
     description: "Wer zu diesem Space gehört und welche Rolle die Person hat.",
+    descriptionGuest: "Wer mit dir in einer Konversation ist.",
+    filter: {
+      label: "Anzeigen",
+      all: "Alle",
+      guests: "Nur Gäste",
+    },
+    noGuests: "In diesem Space gibt es keine Gäste.",
+    guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
     deletedAccount: "Gelöschter Nutzer",
     status: {
@@ -772,6 +790,11 @@ export const de = {
       title: (role: string) => `Eigene Rolle auf ${role} herabstufen?`,
       text: "Du gibst damit Rechte in diesem Space ab und kannst sie dir nicht selbst zurückgeben.",
       confirm: "Herabstufen",
+    },
+    confirmGuest: {
+      title: (name: string) => `${name} zum Gast machen?`,
+      text: "Die Person verlässt den Haupt-Channel und sieht danach nur noch die Konversationen, denen sie angehört, und wer darin ist. Ihre übrigen Channels und Direktnachrichten behält sie.",
+      confirm: "Zum Gast machen",
     },
     roleChanged: (name: string, role: string) => `${name} ist jetzt ${role}`,
     deactivated: (name: string) => `${name} ist deaktiviert`,
@@ -803,6 +826,29 @@ export const de = {
       invalid: "Bitte gib eine gültige E-Mail-Adresse an.",
       submit: "Einladen",
       sent: (email: string) => `Einladung an ${email} gesendet`,
+      role: "Einladen als",
+      roleHint: "Ein Gast sieht nur die Channels, die du für ihn auswählst, und wer ihnen angehört.",
+      channels: "Channels",
+      channelsHint: (max: number) => `Der Gast tritt ihnen bei, höchstens ${max}. Den Haupt-Channel sieht kein Gast.`,
+      channelSearch: "Channels suchen",
+      channelSearchPlaceholder: "Teil des Namens",
+      channelOptions: "Channels für den Gast",
+      channelsSelected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
+      channelsNone: "Es gibt keinen Channel, in den du einen Gast einladen kannst.",
+      channelsNoMatch: "Kein Channel passt zur Suche.",
+      channelsSearching: "Channels werden gesucht …",
+      channelErrors: (max: number): Record<FieldErrorCode, string> => ({
+        required: "Bitte wähle mindestens einen Channel.",
+        too_short: "Bitte wähle mindestens einen Channel.",
+        too_long: `Höchstens ${max} Channels.`,
+        invalid: "Mindestens einer der Channels ist archiviert oder für dich nicht mehr sichtbar. Bitte wähle neu.",
+        reserved: "Mindestens einer der Channels lässt sich nicht wählen. Bitte wähle neu.",
+        not_allowed: "Den Haupt-Channel sieht kein Gast. Bitte wähle andere Channels.",
+      }),
+      until: "Gast bis",
+      untilHint:
+        "Bis einschließlich zu diesem Tag. Danach ist der Gast deaktiviert. Ohne Angabe bleibt er, bis ihn jemand deaktiviert.",
+      untilInvalid: "Bitte wähle heute oder einen späteren Tag.",
     },
     link: {
       title: "Einladungslink",
@@ -839,6 +885,7 @@ export const de = {
       link: "Einladungslink",
       expires: (date: string) => `Gültig bis ${date}`,
       uses: (used: number, max: number | null) => (max === null ? `${used}-mal genutzt` : `${used} von ${max} genutzt`),
+      channels,
       resend: "Erneut senden",
       resent: "Einladung erneut gesendet",
       resendFailed: "Die Einladung wurde nicht erneut gesendet",
@@ -862,7 +909,7 @@ export const de = {
     slugHint: "Die Adresse steht seit dem Anlegen fest.",
     picture: "Bild als Icon",
     pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
-    rights: "Rechte der Mitglieder",
+    rights: "Rechte der Mitglieder und Gäste",
     switches: {
       membersMayInvite: {
         label: "Mitglieder dürfen einladen",
@@ -880,6 +927,16 @@ export const de = {
         label: "Mitglieder dürfen @channel und @here verwenden",
         hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
       },
+      guestsMayMentionChannel: {
+        label: "Gäste dürfen @channel und @here verwenden",
+        hint: "Nur zusammen mit dem Schalter für Mitglieder. In Direktnachrichten darf es jede Person.",
+      },
+    },
+    guestsMentionLock: "Das gilt erst, wenn auch Mitglieder @channel und @here verwenden dürfen.",
+    usage: {
+      title: "Mitglieder und Gäste",
+      members: "Aktive Mitglieder",
+      guests: "Aktive Gäste",
     },
     search: {
       title: "Suche",
@@ -915,6 +972,8 @@ export const de = {
   invitation: {
     title: (space: string) => `Einladung zu ${space}`,
     text: "Du wurdest eingeladen, diesem Space beizutreten.",
+    textGuest:
+      "Du wurdest als Gast eingeladen: Du siehst nur die Channels, in die man dich einlädt, und wer ihnen angehört.",
     expires: (date: string) => `Die Einladung gilt bis ${date}.`,
     join: "Beitreten",
     joining: "Du trittst bei …",
@@ -970,6 +1029,7 @@ export const de = {
     description: "Einladungen an deine E-Mail-Adresse.",
     empty: "Zurzeit gibt es keine Einladung für dich.",
     invitedBy: (name: string) => `Eingeladen von ${name}`,
+    asGuest: "Als Gast",
     expires: (date: string) => `Gültig bis ${date}`,
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,

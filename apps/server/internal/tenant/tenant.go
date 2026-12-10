@@ -84,12 +84,13 @@ func (s *Scope) Lock(ctx context.Context) error {
 	return nil
 }
 
-// Settings returns what the space allows its plain members.
+// Settings returns what the space allows its plain members and its guests.
 func (s *Scope) Settings() authz.Settings {
 	return authz.Settings{
 		MembersMayInvite:         s.Space.MembersMayInvite,
 		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
 		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
+		GuestsMayMentionChannel:  s.Space.GuestsMayMentionChannel,
 	}
 }
 

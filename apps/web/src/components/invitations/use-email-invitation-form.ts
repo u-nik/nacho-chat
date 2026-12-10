@@ -1,31 +1,54 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
+import { emailInvitation, type GuestChannel, guestUntilProblem } from "@/lib/invitations";
 import { prependListItem } from "@/lib/lists";
+import { toggleSelected } from "@/lib/participants";
+import { canInviteGuests } from "@/lib/permissions";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { trimSpace } from "@/lib/text";
 import { emailProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { InvitedRole, Space } from "@/types";
 
 interface EmailInvitationForm {
   email: string;
   setEmail: (email: string) => void;
+  // Owners and admins choose whether the person joins as a member or as a guest; for everybody else it is a member.
+  guestsAllowed: boolean;
+  role: InvitedRole;
+  setRole: (role: InvitedRole) => void;
+  // With `role: guest`: the channels the guest joins, and the last day as a guest (YYYY-MM-DD, empty for none).
+  channels: readonly GuestChannel[];
+  toggleChannel: (channel: GuestChannel) => void;
+  until: string;
+  setUntil: (until: string) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
   fieldError: FieldErrorCode | null;
+  roleError: FieldErrorCode | null;
+  channelsError: FieldErrorCode | null;
+  untilError: FieldErrorCode | null;
   error: unknown;
 }
 
-// Invitation by email: checks the address before sending and empties the field after success.
+// Invitation by email, as a member or as a guest: checks the input before sending and empties the form after success.
 export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
+  const guestsAllowed = canInviteGuests(space.membership.role);
   const [email, setEmail] = useState("");
+  const [chosenRole, setRole] = useState<InvitedRole>("member");
+  const [channels, setChannels] = useState<GuestChannel[]>([]);
+  const [until, setUntil] = useState("");
   const [checked, setChecked] = useState(false);
+  // Whoever lost the right in the meantime invites a member again.
+  const role = guestsAllowed ? chosenRole : "member";
+  const guest = role === "guest";
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations", {
     onSuccess: (invitation, variables) => {
@@ -35,6 +58,9 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
       void queryClient.invalidateQueries({ queryKey: listKey });
       toast.success(messages.invitations.email.sent(variables.body.email ?? ""), { testId: "toast-invitation-sent" });
       setEmail("");
+      setRole("member");
+      setChannels([]);
+      setUntil("");
       setChecked(false);
     },
     // After an error the server's state applies: who may invite and what has already been sent.
@@ -45,28 +71,60 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   });
 
   const trimmed = trimSpace(email);
-  const localError = emailProblem(trimmed);
-  const serverError = fieldErrorCode(mutation.error, "email");
-  const fieldOnly = serverError !== null && !hasOtherFieldErrors(mutation.error, ["email"]);
+  const local = {
+    email: emailProblem(trimmed),
+    channelIds: guest && channels.length === 0 ? ("required" as const) : null,
+    guestUntil: guest ? guestUntilProblem(until, new Date()) : null,
+  };
+  const server = {
+    email: fieldErrorCode(mutation.error, "email"),
+    role: fieldErrorCode(mutation.error, "role"),
+    channelIds: fieldErrorCode(mutation.error, "channelIds"),
+    guestUntil: fieldErrorCode(mutation.error, "guestUntil"),
+  };
+  // The fields the form shows right now; an error the server names for any other field belongs above the whole form.
+  const shown = ["email", ...(guestsAllowed ? ["role"] : []), ...(guest ? ["channelIds", "guestUntil"] : [])];
+  const atField = shown.some((field) => fieldErrorCode(mutation.error, field) !== null);
+  const fieldOnly = atField && !hasOtherFieldErrors(mutation.error, shown);
 
-  return {
-    email,
-    setEmail: (next) => {
+  // Whoever keeps working has seen the message about the last attempt.
+  const edit =
+    <T>(set: (value: T) => void) =>
+    (value: T) => {
       if (mutation.isError) {
         mutation.reset();
       }
-      setEmail(next);
-    },
+      set(value);
+    };
+
+  return {
+    email,
+    setEmail: edit(setEmail),
+    guestsAllowed,
+    role,
+    setRole: edit(setRole),
+    channels,
+    toggleChannel: edit((channel: GuestChannel) =>
+      setChannels((current) => toggleSelected(current, channel, LIMITS.guestChannelsPerInvitation)),
+    ),
+    until,
+    setUntil: edit(setUntil),
     submit: (event) => {
       event.preventDefault();
       setChecked(true);
-      if (mutation.isPending || localError !== null) {
+      if (mutation.isPending || Object.values(local).some((problem) => problem !== null)) {
         return;
       }
-      mutation.mutate({ params: { path: { spaceId: space.id } }, body: { kind: "email", email: trimmed } });
+      mutation.mutate({
+        params: { path: { spaceId: space.id } },
+        body: emailInvitation({ email: trimmed, role, channelIds: channels.map((channel) => channel.id), until }),
+      });
     },
     busy: mutation.isPending,
-    fieldError: checked ? (localError ?? serverError) : null,
+    fieldError: checked ? (local.email ?? server.email) : null,
+    roleError: checked && guestsAllowed ? server.role : null,
+    channelsError: checked && guest ? (local.channelIds ?? server.channelIds) : null,
+    untilError: checked && guest ? (local.guestUntil ?? server.guestUntil) : null,
     error: mutation.isError && !fieldOnly ? mutation.error : null,
   };
 }

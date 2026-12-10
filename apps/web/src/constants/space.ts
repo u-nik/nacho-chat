@@ -9,6 +9,7 @@ export const SETTING_SWITCHES = [
   "invitationLinksEnabled",
   "membersMayCreateChannels",
   "membersMayMentionChannel",
+  "guestsMayMentionChannel",
 ] as const satisfies readonly (keyof components["schemas"]["SpaceSettings"])[];
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];

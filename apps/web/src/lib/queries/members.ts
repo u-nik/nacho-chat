@@ -3,6 +3,7 @@ import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { nameQuery } from "@/lib/members";
+import type { Role } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 // A selection list shows this many matches; whoever needs more keeps typing.
@@ -14,13 +15,19 @@ const AUTHOR_CHOICE_SIZE = 20;
 type MemberListQuery = NonNullable<paths["/api/v1/spaces/{spaceId}/members"]["get"]["parameters"]["query"]>;
 
 export const memberQueries = {
-  // The whole list in the largest pages: every page counts against the server's rate limit.
-  list: (spaceId: string) =>
+  // The whole list in the largest pages: every page counts against the server's rate limit. With `role` only the
+  // members with that role, such as the guests.
+  list: (spaceId: string, role?: Role) =>
     cursorQueryOptions(
-      $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", { params: { path: { spaceId } } }).queryKey,
+      $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
+        params: { path: { spaceId }, ...(role === undefined ? {} : { query: { role } }) },
+      }).queryKey,
       async (cursor, signal) => {
         const { data } = await api.GET("/api/v1/spaces/{spaceId}/members", {
-          params: { path: { spaceId }, query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax } },
+          params: {
+            path: { spaceId },
+            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, ...(role === undefined ? {} : { role }) },
+          },
           signal,
         });
         return data;

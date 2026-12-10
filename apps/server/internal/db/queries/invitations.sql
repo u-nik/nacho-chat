@@ -1,13 +1,37 @@
 -- name: UpsertEmailInvitation :one
--- There is one open invitation per Space and address; inviting again renews token and expiry.
-insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses)
-values (@space_id, @id, 'email', @email, @token_hash, @created_by, @invited_by_name, @expires_at, 1)
+-- There is one open invitation per Space and address; inviting again renews token and expiry, and what it
+-- gives: the role and, for a guest, the end date (the channels are rows of their own).
+insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses,
+                         role, guest_until)
+values (@space_id, @id, 'email', @email, @token_hash, @created_by, @invited_by_name, @expires_at, 1,
+        @role, sqlc.narg('guest_until'))
 on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null and uses = 0
     do update set token_hash      = excluded.token_hash,
                   created_by      = excluded.created_by,
                   invited_by_name = excluded.invited_by_name,
-                  expires_at      = excluded.expires_at
+                  expires_at      = excluded.expires_at,
+                  role            = excluded.role,
+                  guest_until     = excluded.guest_until
 returning *;
+
+-- name: ClearInvitationChannels :exec
+delete from invitation_channels
+where space_id = @space_id
+  and invitation_id = @invitation_id;
+
+-- name: AddInvitationChannels :exec
+insert into invitation_channels (space_id, invitation_id, conversation_id)
+select @space_id, @invitation_id, unnest(@conversation_ids::uuid[])
+on conflict do nothing;
+
+-- name: ListInvitationChannelIDs :many
+-- The channels of the given invitations that still exist, for whoever manages invitations.
+select ic.invitation_id, ic.conversation_id
+from invitation_channels ic
+join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id and c.deleted_at is null
+where ic.space_id = @space_id
+  and ic.invitation_id = any (@invitation_ids::uuid[])
+order by ic.invitation_id, ic.conversation_id;
 
 -- name: RemoveClosedInvitations :one
 select nacho_remove_closed_invitations(@closed_before, @max_rows);
@@ -75,7 +99,7 @@ limit @max_rows;
 -- name: ListInvitationsForEmail :many
 -- Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
 -- in which the account is already a member are missing: there is nothing left to accept there.
-select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon
+select i.id, i.invited_by_name, i.expires_at, i.role, s.name as space_name, s.icon as space_icon
 from invitations i
 join spaces s on s.id = i.space_id
 where i.kind = 'email'

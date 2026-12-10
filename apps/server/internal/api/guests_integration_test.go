@@ -1,0 +1,703 @@
+//go:build integration
+
+package api_test
+
+import (
+	"context"
+	"image/color"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api"
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+)
+
+// inviteGuest invites an address as a guest into the channels; more adds to or replaces what is sent.
+func (a *app) inviteGuest(t *testing.T, inviter *person, space openapi.Space, email string, channels []uuid.UUID, more object) answer {
+	t.Helper()
+	body := object{"kind": "email", "email": email, "role": "guest", "channelIds": channels}
+	for key, value := range more {
+		body[key] = value
+	}
+	return a.call(t, inviter, http.MethodPost, spacePath(space, "/invitations"), body)
+}
+
+// acceptAsAccount accepts an invitation to the address of who, the way the space switcher does.
+func (a *app) acceptAsAccount(t *testing.T, who *person, invitation uuid.UUID) answer {
+	t.Helper()
+	return a.call(t, who, http.MethodPut, "/api/v1/account/invitations/"+invitation.String()+"/acceptance", nil)
+}
+
+// guest makes who a guest of the space through an invitation by e-mail into the channels.
+func (a *app) guest(t *testing.T, inviter *person, space openapi.Space, who *person, channels ...uuid.UUID) openapi.Member {
+	t.Helper()
+	invitation := into[openapi.Invitation](t, a.inviteGuest(t, inviter, space, who.email, channels, nil), http.StatusCreated)
+	return into[openapi.InvitationAcceptance](t, a.acceptAsAccount(t, who, invitation.Id), http.StatusCreated).Member
+}
+
+// addTo puts member into a channel as who.
+func (a *app) addTo(t *testing.T, who *person, space openapi.Space, conversation, member uuid.UUID) answer {
+	t.Helper()
+	return a.call(t, who, http.MethodPut, conversationMemberPath(space, conversation, member), nil)
+}
+
+// defaultChannel creates a channel that whoever joins the space joins as well.
+func (a *app) defaultChannel(t *testing.T, who *person, space openapi.Space, name string) openapi.Conversation {
+	t.Helper()
+	created := a.channel(t, who, space, name, nil)
+	if got := a.patchChannel(t, who, space, created, object{"default": true}); got.status != http.StatusOK {
+		t.Fatalf("make %s a default channel: status %d, body %q", name, got.status, got.body)
+	}
+	return a.conversation(t, who, space, created.Id)
+}
+
+func conversationIDs(conversations []openapi.Conversation) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(conversations))
+	for _, conversation := range conversations {
+		ids = append(ids, conversation.Id)
+	}
+	return ids
+}
+
+func memberIDs(members []openapi.Member) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.Id)
+	}
+	return ids
+}
+
+func sameIDs(got, want []uuid.UUID) bool {
+	sorted := func(ids []uuid.UUID) []string {
+		out := make([]string, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, id.String())
+		}
+		sort.Strings(out)
+		return out
+	}
+	return slices.Equal(sorted(got), sorted(want))
+}
+
+// guestWorld is the world of the isolation tests with a guest in it, who belongs to one channel only.
+type guestWorld struct {
+	world
+	ada, kim, gil *person
+	adaMember     uuid.UUID
+	kimMember     uuid.UUID
+	gilMember     uuid.UUID
+	// shared is the public channel of ada, kim and the guest gil; said is a message of ada there that
+	// mentions everybody and somebody the guest does not see, file a file sent there.
+	shared openapi.Conversation
+	said   openapi.Message
+	file   uuid.UUID
+	// backroom is a public channel of ada and mia, vault a private one of ada; planned was said in the
+	// backroom.
+	backroom, vault openapi.Conversation
+	planned         uuid.UUID
+	// secrets are the names of what the guest does not see: nothing they read may carry one.
+	secrets []string
+}
+
+func (a *app) guestWorld(t *testing.T) guestWorld {
+	t.Helper()
+	w := a.world(t)
+	ada := w.owner
+	kim, gil := a.person(t, "kim"), a.person(t, "gil")
+	adaMember := w.space.Membership.MemberId
+	kimMember := a.join(t, ada, w.space, kim, "member").Id
+
+	backroom := a.channel(t, ada, w.space, "backroom", nil)
+	if got := a.addTo(t, ada, w.space, backroom.Id, w.member); got.status != http.StatusCreated {
+		t.Fatalf("add mia to the backroom: status %d, body %q", got.status, got.body)
+	}
+	planned := a.say(t, ada, w.space, backroom.Id, "the backroom plan")
+	vault := a.channel(t, ada, w.space, "vault", object{"private": true})
+	shared := a.channel(t, ada, w.space, "shared", nil)
+	if got := a.addTo(t, ada, w.space, shared.Id, kimMember); got.status != http.StatusCreated {
+		t.Fatalf("add kim to the shared channel: status %d, body %q", got.status, got.body)
+	}
+	gilMember := a.guest(t, ada, w.space, gil, shared.Id).Id
+
+	said := a.say(t, ada, w.space, shared.Id, "hello <@"+gilMember.String()+"> and <@"+kimMember.String()+">, ask <@"+
+		w.member.String()+"> about <#"+backroom.Id.String()+"> and <#"+vault.Id.String()+">")
+	file := a.upload(t, ada, w.space, shared.Id, "agenda.txt", []byte("for the guest too"))
+	a.sayWith(t, ada, w.space, shared.Id, "the agenda", file.Id)
+	// Both are told about the message, as worker would have done it.
+	a.sql(t, `insert into notifications (space_id, member_id, message_id, conversation_id, kind, seq)
+	          select $1, unnest($2::uuid[]), $3, $4, 'mention', $5`,
+		w.space.Id, []uuid.UUID{gilMember, kimMember}, said.Id, shared.Id, said.Seq)
+	a.setPicture(t, ada, "/api/v1/account/avatar", asPNG(t, plain(32, 32, color.NRGBA{B: 200, A: 255})))
+
+	main := a.mainChannel(t, ada, w.space)
+	w.space = into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(w.space), nil), http.StatusOK)
+	return guestWorld{
+		world: w, ada: ada, kim: kim, gil: gil, adaMember: adaMember, kimMember: kimMember, gilMember: gilMember,
+		shared: a.conversation(t, ada, w.space, shared.Id), said: said, file: file.Id,
+		backroom: a.conversation(t, ada, w.space, backroom.Id), vault: a.conversation(t, ada, w.space, vault.Id), planned: planned.Id,
+		secrets: []string{"Mia", "backroom", "vault", main.Name, "the backroom plan", "see the notes", "notes.txt", "invited@example.com"},
+	}
+}
+
+// aimed is the world with the targets of the paths set to what is given.
+func (g guestWorld) aimed(conversation openapi.Conversation, message, file, member uuid.UUID) world {
+	w := g.world
+	w.channel, w.message, w.file, w.member = conversation, message, file, member
+	return w
+}
+
+// leaks returns the secrets a body carries.
+func (g guestWorld) leaks(body []byte) []string {
+	var found []string
+	for _, secret := range g.secrets {
+		if strings.Contains(string(body), secret) {
+			found = append(found, secret)
+		}
+	}
+	return found
+}
+
+// The matrix of docs/specification.md 3.3, for every operation the description has under /spaces/{spaceId}
+// and as x-guest declares it. Aimed at what the guest does not see, an operation answers the guest exactly
+// as for something that does not exist. One that is forbidden to guests is refused for what the guest is,
+// even in their own channel. Every other one answers the guest as it answers a member in the same place.
+// Nothing a guest reads carries the name of a channel or member outside their conversations, and nothing
+// a guest is refused changes anything. A new operation is covered the moment it enters the description.
+func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	gil, kim := g.gil, g.kim
+	operations := api.LoadDescription(t).Operations
+	visible := g.aimed(g.shared, g.said.Id, g.file, g.adaMember)
+	missing := func(w world, conversation, member bool) world {
+		if conversation {
+			w.channel.Id, w.message, w.file = uuid.New(), uuid.New(), uuid.New()
+		}
+		if member {
+			w.member = uuid.New()
+		}
+		return w
+	}
+	main := a.conversation(t, g.ada, g.space, g.channel.Id)
+	hidden := []struct {
+		name               string
+		aimed              world
+		conversation, user bool
+	}{
+		{"the main channel, which has no guests", g.aimed(main, g.message, g.world.file, g.adaMember), true, false},
+		{"a public channel the guest is not in", g.aimed(g.backroom, g.planned, g.world.file, g.adaMember), true, false},
+		{"a private channel", g.aimed(g.vault, g.planned, g.world.file, g.adaMember), true, false},
+		{"a member the guest shares no conversation with", g.aimed(g.shared, g.said.Id, g.file, g.member), false, true},
+	}
+	targets := func(op api.Operation) (conversation, member bool) {
+		conversation = strings.Contains(op.Path, "{conversationId}") || strings.Contains(op.Path, "{messageId}") || strings.Contains(op.Path, "{fileId}")
+		member = strings.Contains(op.Path, "{memberId}") || op.ID == "openDirectConversation"
+		return conversation, member
+	}
+	header := func(op api.Operation) map[string]string {
+		if op.Method == http.MethodGet {
+			return map[string]string{}
+		}
+		return a.writing()
+	}
+	read := func(op api.Operation, got answer) {
+		t.Helper()
+		if leaked := g.leaks(got.body); len(leaked) > 0 {
+			t.Errorf("%s tells the guest of %v: %q", op.ID, leaked, got.body)
+		}
+	}
+
+	before := a.fingerprint(t)
+	covered := 0
+	for _, op := range operations {
+		if !strings.Contains(op.Path, "{spaceId}") {
+			continue
+		}
+		covered++
+		// Aimed at what the guest does not see, whatever x-guest says: the same answer as for nothing.
+		conversation, member := targets(op)
+		for _, target := range hidden {
+			if (target.conversation && !conversation) || (target.user && !member) {
+				continue
+			}
+			nothing := missing(target.aimed, target.conversation, target.user)
+			want := a.send(t, gil.client, nothing, op, g.space.Id, nothing.member, header(op))
+			got := a.send(t, gil.client, target.aimed, op, g.space.Id, target.aimed.member, header(op))
+			read(op, got)
+			if got.status != want.status || withoutRequestID(t, got.body) != withoutRequestID(t, want.body) {
+				t.Errorf("%s aimed at %s answers the guest %d %q, aimed at nothing %d %q", op.ID, target.name, got.status, got.body, want.status, want.body)
+			}
+		}
+		if op.Guest != "forbidden" {
+			continue
+		}
+		// Forbidden to guests: refused for what the guest is, in their own channel and at whom they see.
+		got := a.send(t, gil.client, visible, op, g.space.Id, g.adaMember, header(op))
+		read(op, got)
+		if !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s is forbidden to guests, but answers the guest %d %q", op.ID, got.status, got.body)
+		}
+	}
+	if covered < 50 {
+		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
+	}
+	if after := a.fingerprint(t); after != before {
+		t.Error("requests the guest was refused or aimed at what they do not see changed something in the database")
+	}
+
+	// Allowed and filtered: the guest gets the answer a member gets in the same place, writing ones last,
+	// those that delete at the very end.
+	ordered := slices.Clone(operations)
+	rank := func(op api.Operation) int {
+		switch op.Method {
+		case http.MethodGet:
+			return 0
+		case http.MethodDelete:
+			return 2
+		default:
+			return 1
+		}
+	}
+	sort.SliceStable(ordered, func(i, j int) bool { return rank(ordered[i]) < rank(ordered[j]) })
+	for _, op := range ordered {
+		if !strings.Contains(op.Path, "{spaceId}") || op.Guest == "forbidden" {
+			continue
+		}
+		member := a.send(t, kim.client, visible, op, g.space.Id, g.adaMember, header(op))
+		got := a.send(t, gil.client, visible, op, g.space.Id, g.adaMember, header(op))
+		read(op, got)
+		if got.status != member.status || (got.status >= 400 && got.errorCode(t) != member.errorCode(t)) {
+			t.Errorf("%s answers the guest %d %q, a member in the same place %d %q", op.ID, got.status, got.body, member.status, member.body)
+		}
+	}
+}
+
+// What the filtered operations leave out, one by one: the guest finds only who and what they share a
+// conversation with, by list, search, suggestion, mention and notification.
+func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	gil := g.gil
+
+	members := into[openapi.MemberList](t, a.call(t, gil, http.MethodGet, spacePath(g.space, "/members"), nil), http.StatusOK).Items
+	if want := []uuid.UUID{g.adaMember, g.kimMember, g.gilMember}; !sameIDs(memberIDs(members), want) {
+		t.Errorf("the guest lists the members %v, want those of the shared channel %v", names(members), want)
+	}
+	for _, query := range []string{"mi", "Mia"} {
+		found := into[openapi.MemberList](t, a.call(t, gil, http.MethodGet, spacePath(g.space, "/members?query="+query), nil), http.StatusOK).Items
+		if len(found) != 0 {
+			t.Errorf("the guest searching for %q finds %v", query, names(found))
+		}
+	}
+	// What the others see of the guest: a guest, as such, everywhere.
+	for _, member := range a.members(t, g.ada, g.space) {
+		if (member.Role == openapi.RoleGuest) != (member.Id == g.gilMember) {
+			t.Errorf("%s has the role %s", member.Name, member.Role)
+		}
+	}
+	guests := into[openapi.MemberList](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space, "/members?role=guest"), nil), http.StatusOK).Items
+	if !sameIDs(memberIDs(guests), []uuid.UUID{g.gilMember}) {
+		t.Errorf("the guests of the space are %v", names(guests))
+	}
+	if got := a.conversation(t, g.kim, g.space, g.shared.Id).GuestCount; got != 1 {
+		t.Errorf("the shared channel shows %d guests, want 1", got)
+	}
+	space := into[openapi.Space](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space), nil), http.StatusOK)
+	if space.Usage == nil || *space.Usage != (openapi.SpaceUsage{Members: 3, Guests: 1}) {
+		t.Errorf("the numbers of the space are %+v, want 3 members and 1 guest", space.Usage)
+	}
+	if own := into[openapi.Space](t, a.call(t, gil, http.MethodGet, spacePath(g.space), nil), http.StatusOK); own.Usage != nil || own.Membership.Role != openapi.RoleGuest {
+		t.Errorf("the guest sees the space with the numbers %+v as %s", own.Usage, own.Membership.Role)
+	}
+
+	// The conversations of the guest are theirs; the rest of the space does not exist for them.
+	if got := conversationIDs(a.conversations(t, gil, g.space)); !sameIDs(got, []uuid.UUID{g.shared.Id}) {
+		t.Errorf("the guest is in %v, want only the shared channel", got)
+	}
+	// The mentions of a message name only whom the guest sees; the token of the others stays text.
+	message := into[openapi.Message](t, a.call(t, gil, http.MethodGet, messagePath(g.space, g.shared.Id, g.said.Id), nil), http.StatusOK)
+	var mentioned []uuid.UUID
+	for _, ref := range message.Mentions {
+		mentioned = append(mentioned, ref.Id)
+		if ref.Guest != (ref.Id == g.gilMember) {
+			t.Errorf("the mention of %s says guest %t", ref.Name, ref.Guest)
+		}
+	}
+	if !sameIDs(mentioned, []uuid.UUID{g.gilMember, g.kimMember}) {
+		t.Errorf("the guest reads the mentions %v", message.Mentions)
+	}
+	if all := into[openapi.Message](t, a.call(t, g.kim, http.MethodGet, messagePath(g.space, g.shared.Id, g.said.Id), nil), http.StatusOK); len(all.Mentions) != 3 {
+		t.Errorf("a member reads %d mentions, want all 3", len(all.Mentions))
+	}
+	notification := into[openapi.Notification](t, a.call(t, gil, http.MethodGet, spacePath(g.space, "/notifications/", g.said.Id.String()), nil), http.StatusOK)
+	if leaked := g.leaks([]byte(notification.Title + notification.Body)); len(leaked) > 0 || !strings.Contains(notification.Body, "@Kim") {
+		t.Errorf("the notification of the guest reads %q / %q", notification.Title, notification.Body)
+	}
+	// The search runs through what the guest belongs to.
+	if got := a.found(t, gil, g.space, "plan"); len(got) != 0 {
+		t.Errorf("the guest finds %v in a channel they are not in", got)
+	}
+	if got := a.found(t, gil, g.space, "agenda"); !slices.Equal(got, []string{"the agenda"}) {
+		t.Errorf("the guest finds %v in their own channel", got)
+	}
+	// A guest mentions only whom they see: the token for anybody else stays text and tells nobody.
+	written := a.say(t, gil, g.space, g.shared.Id, "is <@"+g.member.String()+"> here, <@"+g.kimMember.String()+">?")
+	if len(written.Mentions) != 1 || written.Mentions[0].Id != g.kimMember {
+		t.Errorf("the guest mentioned %v", written.Mentions)
+	}
+	if n := a.count(t, "select count(*) from mentions where message_id = $1 and member_id = $2", written.Id, g.member); n != 0 {
+		t.Error("the mention of somebody the guest does not see was stored")
+	}
+	// A direct conversation only with whom the guest sees.
+	if got := a.call(t, gil, http.MethodPost, spacePath(g.space, "/direct-conversations"), object{"memberIds": []uuid.UUID{g.member}}); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("the guest opens a direct conversation with somebody they do not see: status %d, body %q", got.status, got.body)
+	}
+	direct := into[openapi.Conversation](t, a.call(t, gil, http.MethodPost, spacePath(g.space, "/direct-conversations"), object{"memberIds": []uuid.UUID{g.kimMember}}), http.StatusCreated)
+	if got := conversationIDs(a.conversations(t, gil, g.space)); !sameIDs(got, []uuid.UUID{g.shared.Id, direct.Id}) {
+		t.Errorf("the guest is in %v after opening a direct conversation", got)
+	}
+	// Whoever the guest shares a conversation with stays visible as long as they do: a member who leaves
+	// the shared channel disappears for the guest.
+	if got := a.call(t, g.kim, http.MethodDelete, conversationMemberPath(g.space, g.shared.Id, g.kimMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("kim leaves: status %d", got.status)
+	}
+	if got := a.call(t, gil, http.MethodGet, memberPath(g.space, g.kimMember), nil); got.status != http.StatusOK {
+		t.Errorf("the guest no longer sees the member of their direct conversation: status %d", got.status)
+	}
+	if got := a.call(t, gil, http.MethodGet, memberPath(g.space, g.member), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the guest sees a member they share nothing with: status %d, body %q", got.status, got.body)
+	}
+}
+
+// The mark of a guest: nobody addresses a whole channel as a guest unless the space allows it to members
+// and, on top, to guests.
+func TestAGuestAddressesAWholeChannelOnlyWhenBothSwitchesAllowIt(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	everybody := func() answer {
+		return a.post(t, g.gil, g.space, g.shared.Id, uuid.NewString(), "<@channel> look")
+	}
+	settings := func(body object) {
+		t.Helper()
+		current := into[openapi.Space](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space), nil), http.StatusOK)
+		if got := a.call(t, g.ada, http.MethodPatch, spacePath(g.space), object{"settings": body}, ifMatch(current.Etag)); got.status != http.StatusOK {
+			t.Fatalf("settings %v: status %d, body %q", body, got.status, got.body)
+		}
+	}
+	if got := everybody(); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a guest addresses everybody by default: status %d, body %q", got.status, got.body)
+	}
+	settings(object{"guestsMayMentionChannel": true, "membersMayMentionChannel": false})
+	if got := everybody(); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a guest addresses everybody while members may not: status %d, body %q", got.status, got.body)
+	}
+	settings(object{"membersMayMentionChannel": true})
+	if got := everybody(); got.status != http.StatusCreated {
+		t.Errorf("a guest may address everybody and cannot: status %d, body %q", got.status, got.body)
+	}
+}
+
+// Invitations of guests: by e-mail only, from owners and admins, into channels the inviting person sees
+// and never into the main channel.
+func TestAGuestIsInvitedIntoChannelsAndNothingElse(t *testing.T) {
+	a := newApp(t)
+	ada, sam, max, gil := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "max"), a.person(t, "gil")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, sam, "member")
+	a.join(t, ada, acme, max, "admin")
+	main := a.mainChannel(t, ada, acme)
+	town := a.defaultChannel(t, ada, acme, "town")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	secret := a.channel(t, sam, acme, "secret", object{"private": true})
+	archived := a.channel(t, ada, acme, "old", nil)
+	if got := a.patchChannel(t, ada, acme, archived, object{"archived": true}); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d", got.status)
+	}
+	// Members may invite, but not guests.
+	current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+	if got := a.call(t, ada, http.MethodPatch, spacePath(acme), object{"settings": object{"membersMayInvite": true}}, ifMatch(current.Etag)); got.status != http.StatusOK {
+		t.Fatalf("settings: status %d", got.status)
+	}
+	if got := a.inviteGuest(t, sam, acme, gil.email, []uuid.UUID{lobby.Id}, nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member invites a guest: status %d, body %q", got.status, got.body)
+	}
+	tooMany := make([]uuid.UUID, spaces.MaxGuestChannels+1)
+	for i := range tooMany {
+		tooMany[i] = uuid.New()
+	}
+	for name, attempt := range map[string]struct {
+		channels []uuid.UUID
+		more     object
+		fields   []string
+	}{
+		"no channel":                    {nil, nil, []string{"channelIds: required"}},
+		"too many channels":             {tooMany, nil, []string{"channelIds: too_long"}},
+		"a channel twice":               {[]uuid.UUID{lobby.Id, lobby.Id}, nil, []string{"channelIds: invalid"}},
+		"the main channel":              {[]uuid.UUID{lobby.Id, main.Id}, nil, []string{"channelIds: not_allowed"}},
+		"a channel that does not exist": {[]uuid.UUID{uuid.New()}, nil, []string{"channelIds: invalid"}},
+		"a private channel of others":   {[]uuid.UUID{secret.Id}, nil, []string{"channelIds: invalid"}},
+		"an archived channel":           {[]uuid.UUID{archived.Id}, nil, []string{"channelIds: invalid"}},
+		"an end in the past":            {[]uuid.UUID{lobby.Id}, object{"guestUntil": time.Now().Add(-time.Hour)}, []string{"guestUntil: invalid"}},
+	} {
+		got := a.inviteGuest(t, max, acme, gil.email, attempt.channels, attempt.more)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), attempt.fields) {
+			t.Errorf("%s: status %d, fields %v, want %v", name, got.status, got.fields(t), attempt.fields)
+		}
+	}
+	// A link reaches whoever has it; a guest is somebody in particular. And a member joins no channel of
+	// the invitation's choosing.
+	for name, attempt := range map[string]struct {
+		body   object
+		fields []string
+	}{
+		"a guest by link":        {object{"kind": "link", "role": "guest", "channelIds": []uuid.UUID{lobby.Id}}, []string{"role: not_allowed"}},
+		"channels for a member":  {object{"kind": "email", "email": gil.email, "channelIds": []uuid.UUID{lobby.Id}}, []string{"channelIds: not_allowed"}},
+		"an end for a member":    {object{"kind": "email", "email": gil.email, "guestUntil": time.Now().Add(time.Hour)}, []string{"guestUntil: not_allowed"}},
+		"a role nobody is given": {object{"kind": "email", "email": gil.email, "role": "owner"}, []string{"role: invalid"}},
+	} {
+		got := a.call(t, max, http.MethodPost, spacePath(acme, "/invitations"), attempt.body)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), attempt.fields) {
+			t.Errorf("%s: status %d, fields %v, want %v", name, got.status, got.fields(t), attempt.fields)
+		}
+	}
+
+	// Invited again, the address gets what the last invitation says.
+	until := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
+	first := into[openapi.Invitation](t, a.inviteGuest(t, max, acme, gil.email, []uuid.UUID{town.Id}, nil), http.StatusCreated)
+	again := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, gil.email, []uuid.UUID{lobby.Id}, object{"guestUntil": until}), http.StatusCreated)
+	if again.Id != first.Id || again.Role != openapi.InvitedRoleGuest || !sameIDs(again.ChannelIds, []uuid.UUID{lobby.Id}) || again.GuestUntil == nil || !again.GuestUntil.Equal(until) {
+		t.Errorf("the renewed invitation = %+v", again)
+	}
+	listed := a.invitations(t, ada, acme)
+	if len(listed) != 1 || !sameIDs(listed[0].ChannelIds, []uuid.UUID{lobby.Id}) {
+		t.Errorf("the invitations of the space = %+v", listed)
+	}
+	offered := into[openapi.AccountInvitationList](t, a.call(t, gil, http.MethodGet, "/api/v1/account/invitations", nil), http.StatusOK).Items
+	if len(offered) != 1 || offered[0].Role != openapi.InvitedRoleGuest {
+		t.Errorf("the guest is offered %+v", offered)
+	}
+
+	accepted := into[openapi.InvitationAcceptance](t, a.acceptAsAccount(t, gil, again.Id), http.StatusCreated)
+	if accepted.Member.Role != openapi.RoleGuest || accepted.Space.Membership.Role != openapi.RoleGuest || accepted.Member.GuestUntil == nil || !accepted.Member.GuestUntil.Equal(until) {
+		t.Errorf("the guest joined as %+v", accepted.Member)
+	}
+	// Into the channel of the invitation, and not into the main or a default channel.
+	if got := conversationIDs(a.conversations(t, gil, acme)); !sameIDs(got, []uuid.UUID{lobby.Id}) {
+		t.Errorf("the guest is in %v, want only the lobby", got)
+	}
+	if got := a.conversation(t, ada, acme, main.Id).MemberCount; got != 3 {
+		t.Errorf("the main channel has %d members after the guest joined, want 3", got)
+	}
+	// Seen by owners and admins with the end date; a member sees the guest, but not the date.
+	if got := a.member(t, ada, acme, accepted.Member.Id); got.GuestUntil == nil {
+		t.Error("the owner does not see the end date of the guest")
+	}
+}
+
+// Who becomes a guest leaves the main channel and keeps every other conversation; a guest who becomes a
+// member joins the main and default channels. Nobody is owner or admin while a guest, and the main channel
+// has no guests.
+func TestAGuestBecomesAMemberAndBack(t *testing.T) {
+	a := newApp(t)
+	ada, sam, max := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "max")
+	acme := a.space(t, ada, "acme")
+	samMember := a.join(t, ada, acme, sam, "member").Id
+	a.join(t, ada, acme, max, "admin")
+	main := a.mainChannel(t, ada, acme)
+	town := a.defaultChannel(t, ada, acme, "town")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	if got := a.addTo(t, ada, acme, lobby.Id, samMember); got.status != http.StatusCreated {
+		t.Fatalf("add to the lobby: status %d", got.status)
+	}
+
+	role := func(who *person, role string) answer {
+		return a.call(t, who, http.MethodPatch, memberPath(acme, samMember), object{"role": role})
+	}
+	for _, next := range []string{"admin", "owner"} {
+		if got := role(ada, "guest"); got.status != http.StatusOK {
+			t.Fatalf("make a guest: status %d, body %q", got.status, got.body)
+		}
+		if got := role(ada, next); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("a guest becomes %s: status %d, body %q", next, got.status, got.body)
+		}
+		if got := role(ada, "member"); got.status != http.StatusOK {
+			t.Fatalf("make a member again: status %d, body %q", got.status, got.body)
+		}
+	}
+	if got := role(sam, "guest"); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member makes themselves a guest: status %d, body %q", got.status, got.body)
+	}
+
+	if got := role(max, "guest"); got.status != http.StatusOK {
+		t.Fatalf("an admin makes a guest: status %d, body %q", got.status, got.body)
+	}
+	if got := conversationIDs(a.conversations(t, sam, acme)); !sameIDs(got, []uuid.UUID{town.Id, lobby.Id}) {
+		t.Errorf("the new guest is in %v, want town and lobby without the main channel", got)
+	}
+	// The main channel takes no guest, and a channel with a guest does not become the main channel.
+	if got := a.addTo(t, ada, acme, main.Id, samMember); !got.failed(t, http.StatusConflict, "main_channel") {
+		t.Errorf("a guest is added to the main channel: status %d, body %q", got.status, got.body)
+	}
+	fresh := a.conversation(t, ada, acme, lobby.Id)
+	if got := a.patchChannel(t, ada, acme, fresh, object{"main": true}); !got.failed(t, http.StatusConflict, "channel_has_guests") {
+		t.Errorf("a channel with a guest becomes the main channel: status %d, body %q", got.status, got.body)
+	}
+	// Nobody joins on their own as a guest: a public channel they are not in does not exist for them. A
+	// member adds nobody as a guest, an admin does.
+	other := a.channel(t, ada, acme, "other", nil)
+	if got := a.addTo(t, sam, acme, other.Id, samMember); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a guest joins a channel on their own: status %d, body %q", got.status, got.body)
+	}
+	if got := a.addTo(t, sam, acme, town.Id, samMember); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a guest adds themselves to a channel they are in: status %d, body %q", got.status, got.body)
+	}
+	mo := a.person(t, "mo")
+	moMember := a.join(t, ada, acme, mo, "member").Id
+	if got := a.addTo(t, mo, acme, other.Id, moMember); got.status != http.StatusCreated {
+		t.Fatalf("a member joins: status %d, body %q", got.status, got.body)
+	}
+	if got := a.addTo(t, mo, acme, other.Id, samMember); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member adds a guest: status %d, body %q", got.status, got.body)
+	}
+	if got := a.addTo(t, max, acme, other.Id, samMember); got.status != http.StatusCreated {
+		t.Errorf("an admin adds a guest to a public channel: status %d, body %q", got.status, got.body)
+	}
+
+	if got := role(ada, "member"); got.status != http.StatusOK {
+		t.Fatalf("make a member: status %d, body %q", got.status, got.body)
+	}
+	if got := conversationIDs(a.conversations(t, sam, acme)); !sameIDs(got, []uuid.UUID{main.Id, town.Id, lobby.Id, other.Id}) {
+		t.Errorf("the guest made a member is in %v, want the main channel back", got)
+	}
+}
+
+// expireGuests runs the job that deactivates guests at their end date, the way worker does.
+func (a *app) expireGuests(t *testing.T) {
+	t.Helper()
+	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
+	err := spaces.NewGuestExpiryWorker(tenants).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A guest with an end date is deactivated once it has come; whoever lets them back in or makes them a
+// member takes it away.
+func TestAGuestIsDeactivatedAtTheirEndDate(t *testing.T) {
+	a := newApp(t)
+	ada, gil, val := a.person(t, "ada"), a.person(t, "gil"), a.person(t, "val")
+	acme := a.space(t, ada, "acme")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	until := time.Now().Add(time.Hour)
+	invite := func(who *person) openapi.Member {
+		invitation := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, who.email, []uuid.UUID{lobby.Id}, object{"guestUntil": until}), http.StatusCreated)
+		return into[openapi.InvitationAcceptance](t, a.acceptAsAccount(t, who, invitation.Id), http.StatusCreated).Member
+	}
+	gilMember, valMember := invite(gil), invite(val)
+
+	a.expireGuests(t)
+	if got := a.member(t, ada, acme, gilMember.Id); got.Status != openapi.MemberStatusActive {
+		t.Fatalf("a guest is deactivated before their end date: %s", got.Status)
+	}
+	a.sql(t, "update memberships set guest_until = now() - interval '1 minute' where id = any($1)", []uuid.UUID{gilMember.Id, valMember.Id})
+	// val became a member in the meantime: the date is gone, and so is the end.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, valMember.Id), object{"role": "member"}); got.status != http.StatusOK {
+		t.Fatalf("make a member: status %d", got.status)
+	}
+	a.expireGuests(t)
+	if got := a.member(t, ada, acme, gilMember.Id); got.Status != openapi.MemberStatusDeactivated {
+		t.Errorf("the guest is %s after their end date", got.Status)
+	}
+	if got := a.member(t, ada, acme, valMember.Id); got.Status != openapi.MemberStatusActive || got.GuestUntil != nil {
+		t.Errorf("the guest who became a member is %s with the end %v", got.Status, got.GuestUntil)
+	}
+	if n := a.count(t, "select count(*) from audit_events where target_id = $1 and action = 'member.deactivated' and actor_id is null and data->>'reason' = 'expired'", gilMember.Id); n != 1 {
+		t.Errorf("%d audit entries for the end of the guest, want 1", n)
+	}
+	if got := a.call(t, gil, http.MethodGet, spacePath(acme), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the guest still gets into the space: status %d", got.status)
+	}
+	// Let back in, the guest stays for good.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, gilMember.Id), object{"status": "active"}); got.status != http.StatusOK {
+		t.Fatalf("reactivate: status %d", got.status)
+	}
+	if got := a.member(t, ada, acme, gilMember.Id); got.GuestUntil != nil {
+		t.Errorf("the guest let back in keeps the end %v", got.GuestUntil)
+	}
+}
+
+// The connection of a guest listens to their own conversations and to what concerns them; the events of
+// the space as a whole do not reach it.
+func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	l := a.startRealtime(t)
+	gilTab, kimTab := l.open(t, g.gil), l.open(t, g.kim)
+
+	// In a channel the guest is not in, and about it.
+	a.say(t, g.ada, g.space, g.backroom.Id, "more plans")
+	if got := a.patchChannel(t, g.ada, g.space, g.backroom, object{"name": "den"}); got.status != http.StatusOK {
+		t.Fatalf("rename: status %d", got.status)
+	}
+	kimTab.hears(t, "conversation.changed")
+	a.channel(t, g.ada, g.space, "town", nil)
+	kimTab.hears(t, "conversation.changed")
+	// About a member the guest does not see.
+	if got := a.call(t, g.ada, http.MethodPatch, memberPath(g.space, g.member), object{"role": "admin"}); got.status != http.StatusOK {
+		t.Fatalf("make mia an admin: status %d", got.status)
+	}
+	kimTab.hears(t, "members.changed")
+	l.quiet(t, gilTab, kimTab)
+
+	// About a member the guest shares a channel with.
+	if got := a.call(t, g.kim, http.MethodPatch, memberPath(g.space, g.kimMember), object{"displayName": "Kimberly"}); got.status != http.StatusOK {
+		t.Fatalf("rename kim: status %d", got.status)
+	}
+	kimTab.hears(t, "members.changed")
+	if got := gilTab.hears(t, "member.updated")[0]; got.MemberID != g.kimMember {
+		t.Errorf("the guest heard of a change to %s, want kim", got.MemberID)
+	}
+	// What is said in the shared channel, with the mentions of those who are in it only.
+	a.say(t, g.ada, g.space, g.shared.Id, "ask <@"+g.member.String()+"> or <@"+g.kimMember.String()+">")
+	for _, b := range []*tab{gilTab, kimTab} {
+		got := b.hears(t, "message.created")[0]
+		if got.Message == nil || len(got.Message.Mentions) != 1 || got.Message.Mentions[0].Id != g.kimMember {
+			t.Errorf("%s heard the message %+v", b.who.name, got.Message)
+		}
+	}
+	// A change to the shared channel, which is public.
+	if got := a.patchChannel(t, g.ada, g.space, a.conversation(t, g.ada, g.space, g.shared.Id), object{"topic": "Agenda"}); got.status != http.StatusOK {
+		t.Fatalf("set topic: status %d", got.status)
+	}
+	for _, b := range []*tab{gilTab, kimTab} {
+		if got := b.hears(t, "conversation.changed")[0]; got.ConversationID != g.shared.Id {
+			t.Errorf("%s heard of a change to %s", b.who.name, got.ConversationID)
+		}
+	}
+	// The space itself.
+	current := into[openapi.Space](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space), nil), http.StatusOK)
+	if got := a.call(t, g.ada, http.MethodPatch, spacePath(g.space), object{"name": "Acme Inc"}, ifMatch(current.Etag)); got.status != http.StatusOK {
+		t.Fatalf("rename the space: status %d", got.status)
+	}
+	gilTab.hears(t, "space.changed")
+	kimTab.hears(t, "space.changed")
+	l.quiet(t, gilTab, kimTab)
+
+	// The status of members: only of those the guest sees.
+	statuses := gilTab.watches(t, g.space, g.member, g.kimMember, g.adaMember)
+	if _, ok := statuses[g.member]; ok || len(statuses) != 2 {
+		t.Errorf("the guest is told the status of %v", statuses)
+	}
+}

@@ -22,6 +22,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -88,10 +89,10 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberRef shows a member next to a message or in a list. avatar is the picture of their account, nil
-// without one.
-func memberRef(spaceID, id uuid.UUID, name, status string, avatar *uuid.UUID) openapi.MemberRef {
-	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+// memberRef shows a member next to a message or in a list. role is theirs in the space: everybody sees who
+// is a guest. avatar is the picture of their account, nil without one.
+func memberRef(spaceID, id uuid.UUID, name, status, role string, avatar *uuid.UUID) openapi.MemberRef {
+	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status), Guest: role == string(authz.RoleGuest)}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
@@ -118,9 +119,26 @@ func mentionCounts(ctx context.Context, queries *dbgen.Queries, spaceID, memberI
 	return counts, nil
 }
 
+// guestCounts returns how many guests belong to each of the conversations; one without any is missing.
+func guestCounts(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, conversationIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	counts := map[uuid.UUID]int{}
+	if len(conversationIDs) == 0 {
+		return counts, nil
+	}
+	rows, err := queries.CountGuestsIn(ctx, dbgen.CountGuestsInParams{SpaceID: spaceID, ConversationIds: conversationIDs})
+	if err != nil {
+		return nil, fmt.Errorf("count guests: %w", err)
+	}
+	for _, row := range rows {
+		counts[row.ConversationID] = int(row.Guests)
+	}
+	return counts, nil
+}
+
 // conversationView shows a conversation to one member: own is their membership in it, nil without one,
-// mentions in how many of the messages they have not read they are mentioned.
-func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions int64) openapi.Conversation {
+// mentions in how many of the messages they have not read they are mentioned, guests how many guests
+// belong to it.
+func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions int64, guests int) openapi.Conversation {
 	view := openapi.Conversation{
 		Id:           conversation.ID,
 		Etag:         etag.Of(conversation.Version),
@@ -132,6 +150,7 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 		ArchivedAt:   conversation.ArchivedAt,
 		CreatedBy:    conversation.CreatedBy,
 		MemberCount:  int(conversation.MemberCount),
+		GuestCount:   guests,
 		Participants: []openapi.MemberRef{},
 		LastSeq:      conversation.LastSeq,
 		CreatedAt:    conversation.CreatedAt,
@@ -168,11 +187,12 @@ func membershipOf(ctx context.Context, queries *dbgen.Queries, spaceID, conversa
 	return &row, nil
 }
 
-// SeesConversation reports whether a member sees a conversation of this kind: every public channel, any
-// other only as one of its members. A private channel or a direct message of others is as good as not
-// there (docs/specification.md 3.3). The space export follows the same rule.
-func SeesConversation(kind string, member bool) bool {
-	return member || kind == kindPublic
+// SeesConversation reports whether viewer sees a conversation of this kind: every public channel unless
+// they are a guest, any other only as one of its members. A private channel or a direct message of others
+// is as good as not there, and so is every conversation a guest does not belong to
+// (docs/specification.md 3.3). The space export follows the same rule.
+func SeesConversation(viewer authz.Member, kind string, member bool) bool {
+	return member || (kind == kindPublic && viewer.SeesWholeSpace())
 }
 
 // visible finishes loading a conversation for the acting member: it returns their membership, or
@@ -188,7 +208,7 @@ func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conver
 	if err != nil {
 		return nil, err
 	}
-	if !SeesConversation(conversation.Kind, own != nil) {
+	if !SeesConversation(scope.Member, conversation.Kind, own != nil) {
 		return nil, apierror.NotFound()
 	}
 	return own, nil
@@ -232,7 +252,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Name, row.Status, row.Role, row.AvatarID))
 	}
 	return found, nil
 }
@@ -250,19 +270,79 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 			return openapi.Conversation{}, err
 		}
 	}
-	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID]), nil
+	guests, err := guestCounts(ctx, scope.Queries, scope.Space.ID, []uuid.UUID{conversation.ID})
+	if err != nil {
+		return openapi.Conversation{}, err
+	}
+	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], guests[conversation.ID]), nil
+}
+
+// maxNotifiedGuests bounds how many guests one change tells on their own subject. Nobody comes close; whoever
+// is beyond it learns of the change when their browser loads again.
+const maxNotifiedGuests = 1000
+
+// SeesMember reports whether the acting member sees the member other: everybody does, except a guest, who
+// sees themselves and whoever shares a conversation with them (docs/specification.md 3.3). It is the one
+// rule for lists, searches, suggestions, profiles, pictures, mentions and presence.
+func SeesMember(ctx context.Context, scope *tenant.Scope, other uuid.UUID) (bool, error) {
+	if scope.Member.SeesWholeSpace() || other == scope.Member.ID {
+		return true, nil
+	}
+	shares, err := scope.Queries.SharesConversation(ctx, dbgen.SharesConversationParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, OtherID: other,
+	})
+	if err != nil {
+		return false, fmt.Errorf("check shared conversation: %w", err)
+	}
+	return shares, nil
+}
+
+// seenMembers returns which of ids the acting member sees (SeesMember).
+func seenMembers(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	seen := make(map[uuid.UUID]bool, len(ids))
+	if scope.Member.SeesWholeSpace() {
+		for _, id := range ids {
+			seen[id] = true
+		}
+		return seen, nil
+	}
+	if len(ids) == 0 {
+		return seen, nil
+	}
+	rows, err := scope.Queries.ListVisibleMemberIDs(ctx, dbgen.ListVisibleMemberIDsParams{
+		SpaceID: scope.Space.ID, Ids: ids, GuestID: scope.Member.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("check shared conversations: %w", err)
+	}
+	for _, id := range rows {
+		seen[id] = true
+	}
+	return seen, nil
 }
 
 // conversationChanged tells everybody who can see the conversation to load it again: the whole space for
-// a public channel, and for one that was public until this change, its members otherwise.
-func conversationChanged(outbox *tenant.Outbox, conversation dbgen.Conversation, wasPublic bool) {
-	subject := events.ToConversation(conversation.SpaceID, conversation.ID)
-	if conversation.Kind == kindPublic || wasPublic {
-		subject = events.ToSpace(conversation.SpaceID)
-	}
-	outbox.Emit(subject, openapi.ConversationChangedEvent{
+// a public channel, and for one that was public until this change, its members otherwise. The guests of
+// such a channel do not listen to the whole space; they hear it on their own subject.
+func conversationChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation, wasPublic bool) error {
+	event := openapi.ConversationChangedEvent{
 		Type: openapi.ConversationChanged, SpaceId: conversation.SpaceID, ConversationId: conversation.ID,
+	}
+	if conversation.Kind != kindPublic && !wasPublic {
+		outbox.Emit(events.ToConversation(conversation.SpaceID, conversation.ID), event)
+		return nil
+	}
+	outbox.Emit(events.ToSpace(conversation.SpaceID), event)
+	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
+		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
 	})
+	if err != nil {
+		return fmt.Errorf("list guests of channel: %w", err)
+	}
+	for _, guest := range guests {
+		outbox.Emit(events.ToMember(conversation.SpaceID, guest), event)
+	}
+	return nil
 }
 
 // conversationMembersChanged tells the members of a conversation that somebody came or went. The rest of
@@ -282,6 +362,43 @@ func conversationsChanged(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
 	outbox.Emit(events.ToMember(spaceID, memberID), openapi.ConversationsChangedEvent{
 		Type: openapi.ConversationsChanged, SpaceId: spaceID,
 	})
+}
+
+// TellGuestsAbout tells the guests who share a conversation with one of the members that something about
+// them has changed: their name, role or status, or that they have left. The rest of the space hears
+// members.changed, which guests do not listen to (docs/specification.md 5.8). The caller asks after the
+// change where it adds what guests share, and before it where it takes it away.
+func TellGuestsAbout(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID uuid.UUID, members ...uuid.UUID) error {
+	guests, err := queries.ListGuestsSharingWith(ctx, dbgen.ListGuestsSharingWithParams{SpaceID: spaceID, MemberIds: members, MaxRows: maxNotifiedGuests})
+	if err != nil {
+		return fmt.Errorf("list guests who share a conversation: %w", err)
+	}
+	for _, guest := range guests {
+		for _, member := range members {
+			outbox.Emit(events.ToMember(spaceID, guest), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: member})
+		}
+	}
+	return nil
+}
+
+// tellGuestsOf tells the guests of a conversation that a member has come or gone there: whom they see has
+// changed. The member themselves hears conversations.changed instead.
+func tellGuestsOf(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation, member uuid.UUID) error {
+	guests, err := queries.ListGuestsOfConversation(ctx, dbgen.ListGuestsOfConversationParams{
+		SpaceID: conversation.SpaceID, ConversationID: conversation.ID, MaxRows: maxNotifiedGuests,
+	})
+	if err != nil {
+		return fmt.Errorf("list guests of conversation: %w", err)
+	}
+	for _, guest := range guests {
+		if guest == member {
+			continue
+		}
+		outbox.Emit(events.ToMember(conversation.SpaceID, guest), openapi.MemberUpdatedEvent{
+			Type: openapi.MemberUpdated, SpaceId: conversation.SpaceID, MemberId: member,
+		})
+	}
+	return nil
 }
 
 // everyonesConversationsChanged tells all members of a space at once, after all of them were added to a

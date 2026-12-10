@@ -207,14 +207,15 @@ where space_id = @space_id
 select nacho_remove_old_notifications(@created_before, @max_rows)::integer as removed;
 
 -- name: ListVisibleChannelNames :many
--- The names of the channels among ids that the member may see: public ones and those it belongs to.
+-- The names of the channels among ids that the member may see: public ones unless it is a guest
+-- (sees_public), and those it belongs to.
 select c.id, c.name
 from conversations c
 where c.space_id = @space_id
   and c.id = any (@ids::uuid[])
   and c.deleted_at is null
   and c.name is not null
-  and (c.kind = 'public'
+  and ((c.kind = 'public' and @sees_public::boolean)
        or exists (select 1 from conversation_members cm
                   where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id));
 

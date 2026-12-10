@@ -36,6 +36,8 @@ const (
 	MaxSpacesCreatedPerDay       = 5
 	MaxInvitationsPerSpaceAndDay = 200
 	EmailInvitationDays          = 7
+	// MaxGuestChannels is how many channels one invitation can put a guest into.
+	MaxGuestChannels = 20
 
 	// deletionGrace is how long a deleted space can be restored before worker removes it for good.
 	deletionGrace = 30 * 24 * time.Hour
@@ -67,15 +69,49 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *url
 // What the browsers of the people concerned hear about a change (docs/specification.md 5.8). The events
 // carry no content: whoever receives one loads again what it shows.
 
-// spaceChanged tells the members of a space that its name, icon, settings or deletion have changed.
+// spaceChanged tells the members and the guests of a space that its name, icon, settings or deletion have
+// changed.
 func spaceChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
-	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID})
+	event := openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID}
+	outbox.Emit(events.ToSpace(spaceID), event)
+	outbox.Emit(events.ToGuests(spaceID), event)
 }
 
-// membersChanged tells the members of a space that somebody came or went, or changed role, status or name.
-func membersChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+// membersChanged tells the members of a space that somebody came or went, or changed role, status or name;
+// the guests who share a conversation with one of whom it is about hear it on their own subject. The
+// caller asks after the change where it adds what guests share, before it where it takes it away
+// (notedGuests).
+func membersChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID uuid.UUID, members ...uuid.UUID) error {
 	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: spaceID})
+	return chat.TellGuestsAbout(ctx, queries, outbox, spaceID, members...)
 }
+
+// notedGuests is membersChanged for a change that takes away what guests share with the member: who is to
+// hear of it is read before the change, the events are emitted with tell after it.
+type notedGuests struct {
+	outbox  *tenant.Outbox
+	spaceID uuid.UUID
+	member  uuid.UUID
+	guests  []uuid.UUID
+}
+
+func noteGuests(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, member uuid.UUID) (notedGuests, error) {
+	guests, err := queries.ListGuestsSharingWith(ctx, dbgen.ListGuestsSharingWithParams{SpaceID: spaceID, MemberIds: []uuid.UUID{member}, MaxRows: maxNotifiedGuests})
+	if err != nil {
+		return notedGuests{}, fmt.Errorf("list guests who share a conversation: %w", err)
+	}
+	return notedGuests{outbox: outbox, spaceID: spaceID, member: member, guests: guests}, nil
+}
+
+func (n notedGuests) tell() {
+	n.outbox.Emit(events.ToSpace(n.spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: n.spaceID})
+	for _, guest := range n.guests {
+		n.outbox.Emit(events.ToMember(n.spaceID, guest), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: n.spaceID, MemberId: n.member})
+	}
+}
+
+// maxNotifiedGuests bounds how many guests one change tells on their own subject, as in chat.
+const maxNotifiedGuests = 1000
 
 // membershipsChanged tells an account that it is in other spaces than before, or in another role. A
 // member whose account is gone has nobody to tell.
@@ -142,6 +178,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayInvite:         space.MembersMayInvite,
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
+			GuestsMayMentionChannel:  space.GuestsMayMentionChannel,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
 		},

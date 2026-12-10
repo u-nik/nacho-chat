@@ -134,6 +134,14 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// A guest does not hear `members.changed`: instead, one member they share a conversation with has changed (name, role,
+// status, the conversations they share) or left the Space. The guest reloads that member and, as with
+// `members.changed`, what shows members.
+function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
+  void queryClient.invalidateQueries({ queryKey: memberQueries.one(spaceId, memberId).queryKey, exact: true });
+  membersChanged(queryClient, spaceId);
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -187,6 +195,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "members.changed":
       membersChanged(queryClient, event.spaceId);
+      return;
+    case "member.updated":
+      memberUpdated(queryClient, event.spaceId, event.memberId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

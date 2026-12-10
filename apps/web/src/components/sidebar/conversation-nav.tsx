@@ -7,7 +7,7 @@ import { useConversationName } from "@/components/conversation/use-conversation-
 import { NewDirectDialog } from "@/components/direct/new-direct-dialog";
 import { Button } from "@/components/ui/button";
 import { conversationSections } from "@/lib/conversations";
-import { canCreateChannel } from "@/lib/permissions";
+import { canCreateChannel, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -57,7 +57,7 @@ function Section({ space, title, empty, conversations, nameOf, testId, action, c
 }
 
 // The person's own conversations of the Space in the sidebar: channels and direct messages, each by name. New ones are
-// created from here, and browsing starts here.
+// created from here, and browsing starts here; a guest has no channels to browse.
 export function ConversationNav({ space }: { space: Space }) {
   const messages = useMessages();
   const locale = useLocale();
@@ -97,10 +97,17 @@ export function ConversationNav({ space }: { space: Space }) {
           )
         }
       >
-        <Link to="/s/$slug/channels" params={{ slug: space.slug }} className={SIDEBAR_LINK} data-testid="nav-channels">
-          <Compass aria-hidden="true" />
-          {messages.sidebar.browseChannels}
-        </Link>
+        {seesWholeSpace(space.membership.role) && (
+          <Link
+            to="/s/$slug/channels"
+            params={{ slug: space.slug }}
+            className={SIDEBAR_LINK}
+            data-testid="nav-channels"
+          >
+            <Compass aria-hidden="true" />
+            {messages.sidebar.browseChannels}
+          </Link>
+        )}
       </Section>
       <Section
         space={space}

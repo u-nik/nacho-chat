@@ -14,6 +14,7 @@ const SPACE = {
     membersMayInvite: false,
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
+    guestsMayMentionChannel: false,
     invitationLinksEnabled: true,
     searchLanguage: "de",
   },
@@ -22,6 +23,7 @@ const SPACE = {
 test("the form shows every setting: the switches and the search language", () => {
   assert.deepEqual([...SETTING_SWITCHES, "searchLanguage"].sort(), Object.keys(SPACE.settings).sort());
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
+    "guestsMayMentionChannel",
     "icon",
     "invitationLinksEnabled",
     "membersMayCreateChannels",
@@ -40,6 +42,7 @@ test("if everything changes, everything goes to the server", () => {
     invitationLinksEnabled: false,
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
+    guestsMayMentionChannel: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -51,6 +54,7 @@ test("if everything changes, everything goes to the server", () => {
       invitationLinksEnabled: false,
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
+      guestsMayMentionChannel: true,
       searchLanguage: "en",
     },
   });
@@ -68,6 +72,18 @@ test("the switch for @channel goes to the server alone if only it changes", () =
   assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
     settings: { membersMayMentionChannel: false },
   });
+});
+
+test("the switch for guests and @channel goes to the server alone if only it changes", () => {
+  const draft = { ...settingsDraft(SPACE), guestsMayMentionChannel: true };
+  assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
+    settings: { guestsMayMentionChannel: true },
+  });
+});
+
+test("a server of the previous release does not know the switch for guests: it counts as off", () => {
+  const { guestsMayMentionChannel, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).guestsMayMentionChannel, false);
 });
 
 test("the switch for channels goes to the server alone if only it changes", () => {

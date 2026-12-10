@@ -8,7 +8,7 @@ function message(overrides = {}) {
     conversationId: "c1",
     seq: 7,
     clientId: "k1",
-    author: { id: "m1", name: "Ada", avatarUrl: null, status: "active" },
+    author: { id: "m1", name: "Ada", avatarUrl: null, status: "active", guest: false },
     kind: "text",
     body: "Hallo",
     mentions: [],
@@ -69,7 +69,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   const deleted = message({
     body: "",
     deletedAt: "2030-03-05T12:05:00Z",
-    author: { id: "m1", name: "", avatarUrl: null, status: "removed" },
+    author: { id: "m1", name: "", avatarUrl: null, status: "removed", guest: false },
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
   assert.deepEqual(event?.message, deleted);
@@ -91,6 +91,7 @@ test("a member carries the URL of its picture; if the server names none, it has 
     name: "Ada",
     avatarUrl: address,
     status: "active",
+    guest: false,
   });
   // An older server does not know the field; what is not a URL counts as none.
   for (const avatarUrl of [undefined, null, 7, { url: address }]) {
@@ -98,8 +99,24 @@ test("a member carries the URL of its picture; if the server names none, it has 
   }
 });
 
+test("a member says whether they are a guest; an older server does not, and then nobody is one", () => {
+  const shown = (author) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ author }) })?.message
+      .author.guest;
+  assert.equal(shown({ id: "m1", name: "Ada", avatarUrl: null, status: "active", guest: true }), true);
+  for (const guest of [false, undefined, "ja", 1, null]) {
+    assert.equal(shown({ id: "m1", name: "Ada", avatarUrl: null, status: "active", guest }), false, String(guest));
+  }
+});
+
 test("a message carries its kind, whom it mentions, its reactions, its thread and its revision", () => {
-  const bo = { id: "m2", name: "Bo", avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2", status: "active" };
+  const bo = {
+    id: "m2",
+    name: "Bo",
+    avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2",
+    status: "active",
+    guest: true,
+  };
   const full = message({
     kind: "action",
     mentions: [bo],
@@ -197,7 +214,7 @@ test("what is wrong with the new fields of a message is dropped, not the message
   assert.deepEqual(
     event?.message,
     message({
-      mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active" }],
+      mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active", guest: false }],
       // No event says whether one reacted oneself: it goes to everyone.
       reactions: [{ emoji: "👍", count: 2 }],
     }),
@@ -353,6 +370,16 @@ test("file.blocked names the file and, where it still exists, the conversation",
   for (const field of ["spaceId", "fileId"]) {
     assert.equal(parse({ ...event, [field]: undefined }), null);
     assert.equal(parse({ ...event, [field]: "" }), null);
+  }
+});
+
+test("member.updated names the Space and the member that changed", () => {
+  const event = { type: "member.updated", spaceId: "s1", memberId: "m2" };
+  assert.deepEqual(parse({ ...event, name: "Bo", role: "admin" }), event);
+  for (const field of ["spaceId", "memberId"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null, field);
+    assert.equal(parse({ ...event, [field]: "" }), null, field);
+    assert.equal(parse({ ...event, [field]: 5 }), null, field);
   }
 });
 

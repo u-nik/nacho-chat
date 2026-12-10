@@ -2,11 +2,19 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.15, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-09
+Status: v0.16, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters and guest access; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-10
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.16** (guest access). What the issue does not say is proposed: decided during implementation, without checking back (3.3).
+
+- New role Guest: a guest takes part in the conversations they are put into and sees nothing else of the Space, neither its other channels nor its other members; others see the mark "Guest" wherever the person appears (3.3, decision 34). It is no longer excluded from v1 (1.2).
+- Owners and admins invite a guest by email into at least one channel, optionally with an end date after which a job deactivates the membership, and turn a guest into a member and back (3.4, 5.9). The main channel has no guests (3.5).
+- `authz` answers for guests itself; one rule decides whom a guest sees, and every route, search, suggestion, mention, notification text and status display applies it. Every operation of the API description says with `x-guest` what a guest may do with it, and a test goes through all of them as a guest (5.4, 5.7).
+- A guest's connection does not listen to the Space as a whole but to a subject of its own and its own conversations; the new event `member.updated` tells guests about members they share a conversation with (5.8).
+- Migration `00023`: the role of an invitation, its channels and the end date of a guest, the switch for `@channel` by guests (5.6).
 
 **v0.15** (client files across a rolling update). Everything here is proposed: decided during implementation, without checking back.
 
@@ -220,6 +228,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 31 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17). Platform admins through a realm role that only the ID token carries (5.4); the domains of registration checked by Keycloak's user profile | confirmed; plan limits proposed |
 | 32 | Existing clusters | Resource names from the Helm release; Gateway API as an alternative to Ingress (7.6) | confirmed |
 | 33 | Existing Keycloak | In the same cluster only; supported from the minimum version to the bundled one, tested in CI at both ends with the JARs of the release (5.3, 7.5). A Keycloak outside the cluster is a separate point | confirmed |
+| 34 | Guest access | Role Guest: sees only the conversations they belong to and the members who share one; invited by owners and admins by email into named channels, optionally until an end date; never in the main channel; only guest and member change into each other (3.3) | confirmed in outline (issue #40); the details marked as proposed in 3.3 |
 
 ## 1. Goal and scope
 
@@ -252,7 +261,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 - Subdomain or custom domain per Space (prepared, see 5.13)
 - Billing (plan field and limits per Space are prepared)
 - End-to-end encryption (conflicts with server-side search and notifications)
-- Guest access, link previews, custom emoji, user groups, scheduled messages, pinned messages
+- Link previews, custom emoji, user groups, scheduled messages, pinned messages
 
 ## 2. Terms
 
@@ -293,26 +302,31 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 
 ### 3.3 Roles and permissions
 
-| Action | Owner | Admin | Member |
-|---|---|---|---|
-| Delete the Space | yes | no | no |
-| Export the Space | yes | no | no |
-| Appoint and demote owners | yes | no | no |
-| Change Space settings | yes | yes | no |
-| Assign the roles Admin and Member, deactivate or remove members | yes | yes, except for owners | no |
-| Invite members | yes | yes | configurable per Space |
-| Create channels | yes | yes | configurable per Space |
-| Set default channels | yes | yes | no |
-| Join public channels, write messages | yes | yes | yes |
-| Archive or delete channels | yes | yes | no |
-| Rename a channel | yes | yes | whoever created it |
-| Make a channel private | as a member of the channel | as a member of the channel | whoever created it and belongs to it |
-| Set a channel's topic and description | yes | yes | as a member of the channel |
-| Add others to a channel | as a member; to public channels always | like owners | as a member of the channel |
-| Remove others from a channel | yes | yes | no |
-| Edit and delete own messages | yes | yes | yes |
-| Delete other people's messages | yes | yes | no |
-| Use `@channel` and `@here` | yes | yes | configurable per Space |
+| Action | Owner | Admin | Member | Guest |
+|---|---|---|---|---|
+| Delete the Space | yes | no | no | no |
+| Export the Space | yes | no | no | no |
+| Appoint and demote owners | yes | no | no | no |
+| Change Space settings | yes | yes | no | no |
+| Assign the roles Admin and Member, deactivate or remove members | yes | yes, except for owners | no | no |
+| Turn a member into a guest and a guest into a member | yes | yes | no | no |
+| Invite members | yes | yes | configurable per Space | no |
+| Invite guests | yes | yes | no | no |
+| Create channels | yes | yes | configurable per Space | no |
+| Set default channels | yes | yes | no | no |
+| Browse the channel directory, join public channels | yes | yes | yes | no |
+| Write messages | yes | yes | yes | in their conversations |
+| Archive or delete channels | yes | yes | no | no |
+| Rename a channel | yes | yes | whoever created it | no |
+| Make a channel private | as a member of the channel | as a member of the channel | whoever created it and belongs to it | no |
+| Set a channel's topic and description | yes | yes | as a member of the channel | no |
+| Add others to a channel | as a member; to public channels always | like owners | as a member of the channel, but no guest | no |
+| Add a guest to a channel | as a member; to public channels always | like owners | no | no |
+| Remove others from a channel | yes | yes | no | no |
+| Open a direct message | with anyone | with anyone | with anyone | with whom they see |
+| Edit and delete own messages | yes | yes | yes | yes |
+| Delete other people's messages | yes | yes | no | no |
+| Use `@channel` and `@here` | yes | yes | configurable per Space | configurable per Space, only if members may as well |
 
 Permissions on channels and messages apply in the conversations someone sees (proposed): a private channel and a direct message do not exist even for owners and admins as long as they do not belong to it, and only someone who can read the conversation deletes other people's messages. Nobody edits other people's messages.
 
@@ -329,7 +343,15 @@ Permissions on channels and messages apply in the conversations someone sees (pr
 - Every member can leave the Space and change their display name in the Space; nobody changes the display name for others.
 - Only owners and admins see the members' email addresses; every member sees their own.
 
-The role "Guest" (access only to explicitly granted channels) is provided for in the data model but is not part of v1.
+**Guests** (since v0.16; what is not in the issue is proposed). A guest is someone from outside who takes part in a few conversations of a Space, such as a customer in a project channel.
+
+- A guest sees exactly the conversations they belong to. A public channel they are not in does not exist for them: the API answers as for a channel that does not exist. There is no channel directory for them, and they join no channel on their own; only owners and admins put them into one, by the invitation or later.
+- A guest sees another member only if the two share a conversation that is not deleted: in the member list and its search, in the suggestions of the composer, in the details and the picture of a member, in mentions, in the texts of notifications and in the status display. Whoever wrote, replied or reacted in a conversation of the guest is visible there with their name, as part of what the guest reads. For everyone else the guest gets `404 not_found`, the same answer as for a member who does not exist. A guest opens a direct message only with members they see.
+- A guest mentions only members they see: the token for anybody else stays text and notifies nobody (3.9). `@channel` and `@here` need the Space's switch for members and, on top, one for guests, which is off by default.
+- A guest takes part like a member in what they belong to: they write, edit and delete their own messages, react, reply in threads, upload files, search, set their read state and notification level, leave a channel or the Space and choose their display name. They invite nobody, create no channel, add nobody to a channel, set no topic or description and manage nothing.
+- Nobody is owner or admin while a guest: owners and admins turn a member into a guest and a guest into a member, and nothing else. A member who becomes a guest leaves the main channel and keeps every other conversation; a guest who becomes a member joins the main and the default channels as if they had just joined the Space.
+- Others see the mark "Guest" wherever the person appears: in the member list, next to the name on messages and in suggestions. The member list can be filtered to guests, and the header of a channel shows how many guests belong to it. In the numbers of the Space, which owners and admins see, guests count separately from members.
+- An end date, if the invitation gives one, deactivates the guest when it comes (5.9); the guest is then locked out like any deactivated member and can be let back in, which takes the date away. Whoever turns a guest into a member takes it away as well.
 
 ### 3.4 Invitations
 
@@ -352,6 +374,13 @@ In detail (proposed, implemented this way in M1):
 - If the mail server reports that the invited address does not exist, the email is not retried (5.9). The invitation stays in the list and can be resent or withdrawn.
 - An invitation that has expired or been withdrawn is deleted 30 days later, and with it the invited address.
 
+Guests (since v0.16, proposed in detail):
+
+- Only owners and admins invite guests, and only by email: a link reaches whoever has it, a guest is somebody in particular. The invitation names 1 to 20 channels the inviting person sees, none of them archived and not the main channel, and optionally an end date in the future (3.3).
+- Inviting the address again replaces role, channels and end date. Whoever accepts joins those of the channels that still exist and are not archived, and no default channel. If none is left, the guest still joins and sees nothing until someone adds them to a channel.
+- Whoever comes back through an invitation gets the role the invitation names, not the one they had. Whoever is a member already stays what they are; the invitation is not used up.
+- The invitation, its preview and the list of invitations of an account say that it is one as a guest.
+
 ### 3.5 Channels
 
 - Public channels can be found and joined by all members of the Space. Private channels are visible only to their members; joining only by being added.
@@ -367,6 +396,7 @@ In detail (proposed, implemented this way in M1):
 - Exactly one of the default channels is the main channel. All members always belong to it; nobody can leave it. It is created when the Space is created; owners and admins can make another default channel the main channel.
 - The other default channels can be left.
 - As long as a channel is a default channel, it can be neither archived nor deleted nor made private.
+- Guests do not join default channels and never belong to the main channel (3.3). A guest cannot be added to the main channel (`409 main_channel`), and a channel with guests cannot become the main channel (`409 channel_has_guests`).
 
 In detail (proposed, implemented this way in M2):
 
@@ -452,7 +482,7 @@ In detail (proposed, implemented this way in M3):
 - In the text, a mention is a token: `<@member-id>`, `<@channel>`, `<@here>`, a reference to a channel is `<#conversation-id>`. The client shows names instead and converts while writing; nobody sees a token in the composer. In code (code block and inline code, as the rendering shows them) it does not convert: there, what was typed is what goes out and what is shown.
 - The server does not interpret Markdown (3.7) and therefore reads tokens anywhere in the text, including in a code block. The message names whom it mentions, with their current name; a token with no member of the Space behind it stays text. A reference to a channel is text to the server: the client fetches the name, and whoever may not see the channel sees none.
 - A message mentions at most 50 members by name.
-- In a channel, `@channel` and `@here` may be used by owners and admins or by whoever the Space setting allows (3.15); otherwise the server rejects the message with `403` instead of silently ignoring the token. This also applies to replies, although there both reach only those who follow the thread (3.14). In direct messages, everyone may use them.
+- In a channel, `@channel` and `@here` may be used by owners and admins or by whoever the Space setting allows (3.15); for guests it takes the setting for members and the one for guests (3.3). Otherwise the server rejects the message with `403` instead of silently ignoring the token. This also applies to replies, although there both reach only those who follow the thread (3.14). In direct messages, everyone may use them.
 - An unread message of the history counts as a mention if it mentions the member by name or addresses everyone; own messages do not count, nor do replies in threads (they make the member follow the thread instead, 3.8). Whoever is mentioned by name without belonging to the conversation learns nothing of it. For the counter, `@here` counts like `@channel`; the difference shows in notifications: `@here` notifies only whoever is connected at that moment (3.14).
 - When a message is edited, the mentions of the new text apply. A deleted message loses its mentions and reactions.
 
@@ -932,6 +962,8 @@ The application recognizes platform admins by the realm role `platform-admin` (s
 
 Whoever is not an active member of a Space gets `404 not_found` for everything in it: the same response as for a Space that does not exist. This applies to everyone who was never a member, has been removed or deactivated, or only has an invitation; this way the API does not reveal which Spaces exist. If a member lacks the permission, the response is `403 forbidden`. To verify this, a test goes through all operations of the API description whose path names a Space and compares response and database; a new route is thus covered as soon as it is described.
 
+Guests (since v0.16). The layer answers for guests itself: nowhere does a handler ask for the role, it asks the layer whether the member sees the whole Space, may join channels, may add this person to this channel, and so on. Whom a guest sees is decided by one rule in the server (whoever shares a conversation that is not deleted with them, 3.3), which the member list and search, the details and picture of a member, the mentions, the notification texts, the direct messages and the status display apply alike. Every operation of the API description states with `x-guest` what a guest may do with it: `allowed` (as a member, within the rules of 3.3), `filtered` (answered, but only with what the guest sees) or `forbidden` (`403` even in their own conversations). A second test goes through all operations as a guest: aimed at a channel or member the guest does not see, every operation answers exactly as for one that does not exist; a forbidden one is refused; every other one answers the guest as it answers a member in the same place; no answer carries the name of what the guest does not see, and nothing the guest is refused changes the database.
+
 ### 5.5 Tenant isolation in the database
 
 - Every tenant-scoped table has a column `space_id` that is part of its keys. Foreign keys include `space_id`, so that a record cannot point to data of another Space.
@@ -943,7 +975,7 @@ This is how it is implemented (M1):
 
 - Exactly one package in the server opens transactions on tenant data. It checks the membership, sets `nacho.space_id` and `nacho.account_id` for the duration of the transaction and passes the member's role on to the permission check. The policies read the values through the functions `nacho_space()` and `nacho_account()`; without a value, a table shows nothing.
 - Beyond the Space of the transaction, an account sees only its own data: its memberships and their Spaces for the Space switcher, invitations to its address, and the invitation whose token it presents, with that invitation's Space, while the invitation is open.
-- Three tasks span all Spaces and are functions that run with the privileges of their owner: how many Spaces the account of the transaction has created per day (including deleted ones and ones it has left), which deleted Spaces are due, and the removal of old invitations. They return only numbers and IDs, and they cannot be used to ask about another account. How many Spaces an account is a member of is counted from the rows it sees anyway.
+- Four tasks span all Spaces and are functions that run with the privileges of their owner: how many Spaces the account of the transaction has created per day (including deleted ones and ones it has left), which deleted Spaces are due, the removal of old invitations, and since v0.16 which guests have reached their end date. They return only numbers and IDs, and they cannot be used to ask about another account. How many Spaces an account is a member of is counted from the rows it sees anyway.
 - Jobs act without a member, but never without a Space: they bind their transaction to the Space they were enqueued for.
 - The paths to tenant data without a membership check (joining through an invitation, jobs, the queries across all Spaces) are functions of the same package. A test pins the list of their callers; a new caller thus stands out in review.
 - Everything that changes the members, roles and invitations of a Space or deletes the Space first locks the Space's row and thus runs one after another. Only once it holds the lock does the transaction re-read the Space and the acting person's role and then check the permission: whoever lost their role or membership while waiting acts with what is left. The order of locks is the same everywhere, account, then Space, then member or invitation, so that two changes never wait for each other. The lock does not hold up anyone who only creates something in the Space (messages, later). The only exception is the job that removes old invitations: it runs across all Spaces, locks none and instead skips every invitation that someone is currently changing, for example because the same address is being invited again.
@@ -955,7 +987,7 @@ Added with M2:
 - The database policies show conversations, their members and messages only in the Space of the transaction. Whether a member may read a conversation is checked by the application: that depends on the type of the conversation and on membership in it, and would be expensive as a policy in every query.
 - Across Spaces, a view shows the account of the transaction which conversations it belongs to and how much is unread there, as IDs and numbers. The counters in the Space switcher and the list of what a real-time connection listens to (5.8) are built from it. It does not show deleted Spaces or ended or deactivated memberships.
 - Whatever changes who belongs to a conversation or what kind of channel it is first locks the Space, like every change to members. Sending, editing and deleting a message lock only the conversation: the sequence number is assigned under this lock, and a busy channel does not hold up the rest of the Space. The order is account, Space, conversation, then member, invitation or message.
-- The order also applies where a member enters or leaves several channels at once: whoever joins the Space locks the default channels before the invitation and the member are locked; whoever leaves it or is removed first locks all of their channels, in a fixed order. The lock on a member still allows rows that refer to it. A message that is being written holds its channel and waits for no one; without that, sending and removing would wait for each other until the database aborts one of the two. Exception (M4): the search index jobs (5.9) lock the messages they write without their conversation, several at once in the order of their IDs. Editing and deleting each lock only one message, so that neither side waits for the other in a cycle.
+- The order also applies where a member enters or leaves several channels at once: whoever joins the Space locks the default channels before the invitation and the member are locked, and since v0.16 also the channels of the invitation, which only a guest joins; whoever leaves it or is removed first locks all of their channels, in a fixed order. A member who becomes a guest has the main channel locked before the member, a guest who becomes a member the default channels; the role read for this under the lock of the Space cannot change in the meantime. The lock on a member still allows rows that refer to it. A message that is being written holds its channel and waits for no one; without that, sending and removing would wait for each other until the database aborts one of the two. Exception (M4): the search index jobs (5.9) lock the messages they write without their conversation, several at once in the order of their IDs. Editing and deleting each lock only one message, so that neither side waits for the other in a cycle.
 - Members and messages of a conversation refer directly to the Space as well as to the conversation. When a Space is removed permanently, the database thus deletes them in one step, instead of failing on the references to the Space's members, which disappear in the same pass.
 
 ### 5.6 Data model (core)
@@ -967,8 +999,9 @@ Added with M2:
 | `sessions` | Web sessions with an encrypted refresh token, the IdP used and the associated session at Keycloak |
 | `spaces` | Slug, name, icon as an emoji and the image's identifier, settings, search language, plan, file quota, field for the SSO organization, version, time and grace period of a deletion |
 | `space_icons` | At most one image per Space as its icon, like `account_avatars` (proposed, M4) |
-| `memberships` | Account in a Space: role, display name, status. The ID is the member ID that everything else in the Space refers to |
-| `invitations` | Email or link, token hash, expiry, uses, revocation |
+| `memberships` | Account in a Space: role, display name, status, for a guest the end date (v0.16). The ID is the member ID that everything else in the Space refers to |
+| `invitations` | Email or link, token hash, expiry, uses, revocation, the role it gives and for a guest the end date (v0.16) |
+| `invitation_channels` | The channels an invitation of a guest puts them into (v0.16) |
 | `conversations` | Type (public, private, DM, group DM), name, topic, description, archive status, default channel yes/no, main channel yes/no, who created it, number of members, last sequence number, for direct messages a key made from the participants, version, deletion time |
 | `conversation_members` | Member in a conversation: read state; the notification level if it differs from the default (3.14) |
 | `messages` | Text, author, client ID, sequence number, edit and deletion time, kind (text or an action like `/me`), revision; for a reply, the parent message; on the parent message, the number, last sequence number, time and latest authors of the replies; whether it is in the search index |
@@ -1003,6 +1036,7 @@ If an account is deleted, its membership remains as an anonymized entry without 
 - Whatever several people can edit at the same time (profile, Space) carries a version: as `ETag` in the header and as a field in the body. A change names the version it is based on with `If-Match`. If that is missing, the API answers with `428`; if it is outdated, with `412`, and the client shows the new state instead of overwriting it. A change that changes nothing does not increase the version and leaves no entry in the audit log.
 - The checks run in a fixed order, so that a response reveals nothing the caller may not know: format of the request (`400`, `428`), membership (`404`), permission (`403`), finally the version comparison (`412`).
 - Limits the client must know (maximum counts, time limits, page sizes) are listed as `x-limits` in the description. A test keeps them in sync with the code, like the error codes.
+- Every operation says with `x-guest` what a guest may do with it (`allowed`, `filtered`, `forbidden`, 5.4). A test makes sure that each has one, that a forbidden one lists `forbidden` and that an operation outside a Space is `allowed`.
 - Exports (`getAccountExport`, `getSpaceExport`) respond with a JSON file as an attachment that arrives bit by bit (proposed, M5). `api` reads the permissions and the head of the file before the first byte, so that a rejection remains an ordinary error; it reads the rest page by page, 500 rows at a time, each in a short transaction, so that none stays open while the download lasts. Whatever changes in the meantime is either already in it or not yet. Each page of a Space export checks again whether the owner is still an owner. Instead of one minute for the whole response, each chunk has one minute to go out. If something aborts after the status has gone out, `api` aborts the connection, and the client does not have a complete file. The web client keeps the file in memory until it hands it to the browser to save; the timeout of these calls applies up to the headers, not to the body; for all other calls it includes the body.
 - A request body is at most 64 KiB. The limit applies before the session check, so that unauthenticated callers cannot make the server read arbitrary amounts either; anything above it is `400 invalid_request`. Files do not go through the API but directly to the object storage (5.10). The only exception is the images for avatar and Space icon, at most 512 KiB (5.10).
 - Text that is displayed (names) contains no control characters and none of the common invisible characters such as the zero-width space, Unicode's line and paragraph separators or the marks that reverse the writing direction: a name should neither break nor reverse the text around it, and it shows something. Joiners and variation selectors remain allowed because emoji and several scripts need them, the invisible tag characters only where they spell out the region of a flag. This does not make names unique; they are for display, not a key. Whatever Unicode tells renderers to omit (`Default_Ignorable_Code_Point`, for example the Hangul fillers) also counts as invisible. The same check applies to the name that Google or Microsoft bring along at the first sign-in: if it fails the check or is longer than allowed, the application asks for the name itself. It is not truncated, because a cut can fall in the middle of a character made of several parts. In email addresses, joiners and variation selectors are not allowed either.
@@ -1068,7 +1102,8 @@ None of this changes anything in the database, and nothing is answered with an e
 |---|---|
 | `evt.<space>.conv.<conversation>` | Messages, reactions, changes to the conversation |
 | `evt.<space>.member.<member>` | Personal: added to a conversation, read state from another device, notification |
-| `evt.<space>.space` | Space-wide: new members, new public channels, settings |
+| `evt.<space>.space` | Space-wide: new members, new public channels, settings. Guests do not listen to it |
+| `evt.<space>.guests` | What all guests of the Space hear instead (since v0.16): the Space itself has changed |
 | `acct.<account>` | What concerns the account across all Spaces: it newly belongs to a Space or no longer does (proposed, M2) |
 | `typ.<space>.conv.<conversation>` | Typing signals |
 | `pres.<space>` | Status changes of members |
@@ -1091,7 +1126,8 @@ When a connection is established, `realtime` loads from the database which conve
 | `file.blocked` (M5) | the person who uploaded a file, on all devices, when the virus scan finds something in it (3.11) | Show a notice with the name of the file and mark it as blocked at the composer if it is attached there. The event names the Space, conversation and file and, like every event, not its content: the client loads the name with the file (`GET …/files/{fileId}`), which the person may read even before sending; nobody gets the signature. If it is attached to a message, the message's new state comes as `message.updated` |
 | `conversations.changed` | one member on all devices; the whole Space when everyone joins a channel | Reload the list of one's own conversations, plus the history the client shows in this Space |
 | `read.updated` | one member on all devices | Apply the read state of the conversation |
-| `space.changed`, `members.changed` | everyone in the Space | Reload the settings or the members respectively; for `members.changed` also the list of one's own conversations, spread over one second |
+| `space.changed`, `members.changed` | everyone in the Space; `space.changed` also the guests, `members.changed` not | Reload the settings or the members respectively; for `members.changed` also the list of one's own conversations, spread over one second |
+| `member.updated` (v0.16) | each guest who shares a conversation with the member, on their own subject, when the member joins, leaves, is removed or changes name, role or status | Reload that member and the members; `realtime` reconciles what the guest's connection listens to |
 | `memberships.changed` | the account, in all tabs: when it newly belongs or no longer belongs to a Space, has a different role there or sets itself away (M3) | Reload the list of one's own Spaces |
 | `typing` (M3) | connections of members of the conversation that have reported it as in the foreground, including those of the typing person | Show the person as typing for five seconds, never oneself |
 | `presence` (M3) | connections of members of the Space that have reported the member as shown | Apply the status of the named members |
@@ -1099,6 +1135,8 @@ When a connection is established, `realtime` loads from the database which conve
 A message in an event shows the counters per emoji, but not whether the recipient has reacted themselves: the event goes to everyone alike. The client keeps what it knows about that and reads it from the named reaction when another of the person's own devices added it. For a new reply, three events come in this order: the reply (`message.created`), the parent message with one more reply (`message.updated`) and `threads.changed` to everyone who follows. The last one is one event per follower; whether that holds up for threads with very many followers is not yet measured by the load tests (4.1).
 
 If a public channel becomes private, `conversation.changed` goes to the whole Space once more: whoever does not belong to it learns this way that the channel no longer exists for them.
+
+**Guests** (since v0.16). A guest's connection listens to `evt.<space>.guests` instead of `evt.<space>.space`, and to its member subject and conversations as every member's does: nothing that goes to the Space as a whole reaches it. Whatever a change to a public channel tells the Space also goes to the guests among its members, on their member subjects. A message in a conversation with guests carries in its event only the mentions of members of that conversation, since the event goes to everyone in it alike; the response to the request and every later load carry all mentions the reader may see, and the client resolves a missing one through the member if the reader sees the whole Space. `presence.watch` of a guest is answered only for members the guest sees; the list of them is read when the connection is attached and on every reconciliation.
 
 Only its members learn who joins and leaves a channel, even if it is public: otherwise every browser of the Space would reload the channel on every join. The member count of a public channel someone does not belong to is therefore correct only at the next load. If someone joins the Space, leaves it or is removed, there is no event per channel: the Space hears `members.changed`, and a channel everyone is in would tell it the same thing again. The client then reloads the list of its conversations once, because with the members the member counts of the channels and the names and status in direct messages change. Because all browsers of the Space hear the event at the same moment, each one first waits a random delay of up to one second. Whether that is enough for large Spaces has not been measured: the load tests (4.1) connect only once everyone has joined. Events for invitations and for the changed name of an account do not exist yet; these lists load when opened.
 
@@ -1178,6 +1216,7 @@ Jobs up to M2:
 | `owner_notice` | owner appointed, demoted, deactivated or reactivated, Space deleted or restored | One email per owner (3.3); also to the person who was just demoted or deactivated. If the Space is restored before the notice of the deletion went out, that notice is dropped |
 | `space_purge` | hourly | Permanently remove deleted Spaces after the grace period has expired. If one fails, the others are still processed, and the job reports the error |
 | `invitation_cleanup` | daily | Delete invitations that have been expired or revoked for 30 days (3.4) |
+| `guest_expiry` | every five minutes and at startup (v0.16) | Deactivate the guests whose end date has come (3.3), at most 500 per run, each in its own transaction under the lock of its Space, as an owner would, with "expired" as the reason in the audit log. Whoever has meanwhile become a member, been deactivated or got another date is left alone |
 | `conversation_purge` | a channel is deleted | Remove the channel with its memberships and messages (3.5). It has not been visible since the deletion; the job only cleans up so that removing many messages does not hold up a request. If the Space has meanwhile been permanently removed, there is nothing left to do. If the queue gives up the job after all attempts, the channel stays invisible but stored until someone restarts the job; there is an alert for this (4.4) |
 
 Jobs since M4 (proposed):

@@ -302,7 +302,7 @@ func TestRolesAndMembershipsAreChangedByThoseWhoMay(t *testing.T) {
 		body   object
 		fields []string
 	}{
-		"role v1 does not give":   {object{"role": "guest"}, []string{"role: invalid"}},
+		"role nobody has":         {object{"role": "root"}, []string{"role: invalid"}},
 		"status nobody sets":      {object{"status": "removed"}, []string{"status: invalid"}},
 		"both wrong":              {object{"role": "root", "status": "gone"}, []string{"role: invalid", "status: invalid"}},
 		"name longer than a line": {object{"displayName": strings.Repeat("a", 81)}, []string{"displayName: too_long"}},

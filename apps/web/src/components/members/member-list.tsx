@@ -6,15 +6,21 @@ import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
 import { useMessages } from "@/messages";
-import type { Member, Space } from "@/types";
+import type { Member, Role, Space } from "@/types";
 import { DisplayNameForm } from "./display-name-form";
 import { MemberRow } from "./member-row";
 import { useMemberActions } from "./use-member-actions";
 
+interface MemberListProps {
+  space: Space;
+  // Only the members with this role (the guests); otherwise everybody.
+  role?: Extract<Role, "guest"> | undefined;
+}
+
 // A Space's members across all pages of the API; the button at the end loads the next page.
-export function MemberList({ space }: { space: Space }) {
+export function MemberList({ space, role }: MemberListProps) {
   const messages = useMessages();
-  const query = useInfiniteQuery(memberQueries.list(space.id));
+  const query = useInfiniteQuery(memberQueries.list(space.id, role));
   const handlers = useMemberActions(space);
   const [renaming, setRenaming] = useState<Member | null>(null);
 
@@ -32,16 +38,24 @@ export function MemberList({ space }: { space: Space }) {
   return (
     <div className="flex flex-col gap-4">
       {query.isError && <ErrorNote error={query.error} testId="members-error" />}
-      <ul
-        className="flex flex-col divide-y divide-border rounded-surface border border-border"
-        aria-busy={handlers.busy}
-        data-testid="member-list"
-        data-complete={!query.hasNextPage}
-      >
-        {members.map((member) => (
-          <MemberRow key={member.id} space={space} member={member} handlers={handlers} onRename={setRenaming} />
-        ))}
-      </ul>
+      {members.length === 0 ? (
+        // Only a filtered list can be empty: everybody else sees at least themselves.
+        <p className="rounded-surface border border-border p-6 text-center text-muted" data-testid="members-empty">
+          {messages.members.noGuests}
+        </p>
+      ) : (
+        <ul
+          className="flex flex-col divide-y divide-border rounded-surface border border-border"
+          aria-busy={handlers.busy}
+          data-testid="member-list"
+          data-filter={role ?? "all"}
+          data-complete={!query.hasNextPage}
+        >
+          {members.map((member) => (
+            <MemberRow key={member.id} space={space} member={member} handlers={handlers} onRename={setRenaming} />
+          ))}
+        </ul>
+      )}
       {query.hasNextPage && (
         <div>
           <Button

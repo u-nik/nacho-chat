@@ -74,9 +74,14 @@ func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
 	if created.header.Get("ETag") != acme.Etag || acme.Etag == "" {
 		t.Errorf("ETag header %q, etag of the body %q", created.header.Get("ETag"), acme.Etag)
 	}
-	// The Location leads to what was created.
+	// The Location leads to what was created. Reading it, the owner also gets the numbers of the space.
 	read := a.call(t, ada, http.MethodGet, created.header.Get("Location"), nil)
-	if got := into[openapi.Space](t, read, http.StatusOK); got != acme || read.header.Get("ETag") != acme.Etag {
+	got := into[openapi.Space](t, read, http.StatusOK)
+	if got.Usage == nil || *got.Usage != (openapi.SpaceUsage{Members: 1, Guests: 0}) {
+		t.Errorf("numbers of a new space = %+v, want one member and no guests", got.Usage)
+	}
+	got.Usage = nil
+	if got != acme || read.header.Get("ETag") != acme.Etag {
 		t.Errorf("space read at its Location = %+v with ETag %q, created was %+v", got, read.header.Get("ETag"), acme)
 	}
 	globex := a.space(t, eve, "globex")

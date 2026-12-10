@@ -163,6 +163,21 @@ test("a Space opens in the most recently opened conversation, otherwise in the m
   assert.equal(startConversation([], "c2"), null);
 });
 
+test("a guest has no main channel: their Space opens in their first open channel by name", () => {
+  const items = [
+    direct("d1", [ADA, BEN]),
+    channel("c3", "zeta", { archivedAt: null }),
+    channel("c4", "alt", { archivedAt: "2026-01-01T00:00:00Z" }),
+    channel("c2", "projekt", { archivedAt: null }),
+  ];
+  assert.equal(startConversation(items, null, true)?.id, "c2");
+  // The remembered one still comes first.
+  assert.equal(startConversation(items, "c3", true)?.id, "c3");
+  assert.equal(startConversation([direct("d1", [ADA, BEN])], null, true), null);
+  // Without the hint, a list without a main channel leads nowhere, as before.
+  assert.equal(startConversation(items, null), null);
+});
+
 test("the counter of a Space is the sum of its conversations and caps at 99+", () => {
   const items = [
     channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 3 } }),

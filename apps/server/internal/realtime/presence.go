@@ -138,6 +138,9 @@ type attached struct {
 	signed bool
 	// members is who the account of the connection is, by space.
 	members map[uuid.UUID]uuid.UUID
+	// seen is, for a space in which the account is a guest, whose status the connection may hear: whoever
+	// shares a conversation with the guest, and the guest. A space without an entry hides nobody.
+	seen map[uuid.UUID]map[uuid.UUID]struct{}
 	// watching is the space whose members the connection is told about, uuid.Nil for none.
 	watching uuid.UUID
 }
@@ -224,8 +227,17 @@ func (p *presence) attach(c *client, members []events.Member) {
 		p.conns[c] = conn
 	}
 	current := map[uuid.UUID]uuid.UUID{}
+	seen := map[uuid.UUID]map[uuid.UUID]struct{}{}
 	for _, member := range members {
 		current[member.SpaceID] = member.ID
+		if member.Guest {
+			contacts := make(map[uuid.UUID]struct{}, len(member.Contacts)+1)
+			contacts[member.ID] = struct{}{}
+			for _, id := range member.Contacts {
+				contacts[id] = struct{}{}
+			}
+			seen[member.SpaceID] = contacts
+		}
 	}
 	for space, member := range conn.members {
 		if current[space] != member {
@@ -256,6 +268,7 @@ func (p *presence) attach(c *client, members []events.Member) {
 		}
 	}
 	conn.members = current
+	conn.seen = seen
 	if _, member := current[conn.watching]; !member && conn.watching != uuid.Nil {
 		p.unwatch(c, conn)
 	}
@@ -607,14 +620,12 @@ func presenceEvent(spaceID uuid.UUID, statuses map[uuid.UUID]openapi.PresenceSta
 }
 
 // watch makes a connection hear the status of members of a space: of all of them now, and of each when it
-// changes. It replaces what the connection watched before. Only who belongs to the space watches it.
+// changes. It replaces what the connection watched before. Only who belongs to the space watches it, and a
+// guest only whom they see, as of the last time the connection learned who that is: anybody else is left
+// out as if the pod knew nothing about them.
 func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memberIDs []uuid.UUID) {
 	if len(memberIDs) > MaxWatchedMembers {
 		memberIDs = memberIDs[:MaxWatchedMembers]
-	}
-	members := make(map[uuid.UUID]struct{}, len(memberIDs))
-	for _, id := range memberIDs {
-		members[id] = struct{}{}
 	}
 
 	p.mu.Lock()
@@ -626,6 +637,13 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 	if _, member := conn.members[spaceID]; !member {
 		p.mu.Unlock()
 		return
+	}
+	seen, restricted := conn.seen[spaceID]
+	members := make(map[uuid.UUID]struct{}, len(memberIDs))
+	for _, id := range memberIDs {
+		if _, ok := seen[id]; ok || !restricted {
+			members[id] = struct{}{}
+		}
 	}
 	if conn.watching != spaceID {
 		p.unwatch(c, conn)

@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
@@ -62,6 +63,7 @@ export function ReactionMembers({ spaceId, conversationId, messageId }: Reaction
               <span className="flex size-8 shrink-0 items-center justify-center text-title">{reaction.emoji}</span>
               <Avatar name={reaction.member.name} src={reaction.member.avatarUrl} size="sm" />
               <span className="truncate text-label">{name}</span>
+              <GuestMark guest={reaction.member.guest} />
             </li>
           );
         })}

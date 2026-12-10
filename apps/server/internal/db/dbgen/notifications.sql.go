@@ -680,15 +680,16 @@ where c.space_id = $1
   and c.id = any ($2::uuid[])
   and c.deleted_at is null
   and c.name is not null
-  and (c.kind = 'public'
+  and ((c.kind = 'public' and $3::boolean)
        or exists (select 1 from conversation_members cm
-                  where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $3))
+                  where cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $4))
 `
 
 type ListVisibleChannelNamesParams struct {
-	SpaceID  uuid.UUID
-	Ids      []uuid.UUID
-	MemberID uuid.UUID
+	SpaceID    uuid.UUID
+	Ids        []uuid.UUID
+	SeesPublic bool
+	MemberID   uuid.UUID
 }
 
 type ListVisibleChannelNamesRow struct {
@@ -696,9 +697,15 @@ type ListVisibleChannelNamesRow struct {
 	Name *string
 }
 
-// The names of the channels among ids that the member may see: public ones and those it belongs to.
+// The names of the channels among ids that the member may see: public ones unless it is a guest
+// (sees_public), and those it belongs to.
 func (q *Queries) ListVisibleChannelNames(ctx context.Context, arg ListVisibleChannelNamesParams) ([]ListVisibleChannelNamesRow, error) {
-	rows, err := q.db.Query(ctx, listVisibleChannelNames, arg.SpaceID, arg.Ids, arg.MemberID)
+	rows, err := q.db.Query(ctx, listVisibleChannelNames,
+		arg.SpaceID,
+		arg.Ids,
+		arg.SeesPublic,
+		arg.MemberID,
+	)
 	if err != nil {
 		return nil, err
 	}

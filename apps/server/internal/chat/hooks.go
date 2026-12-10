@@ -83,6 +83,81 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 	return nil
 }
 
+// GuestChannels are the channels an invitation puts a guest into, as GuestJoining has locked them.
+type GuestChannels []dbgen.LockInvitationChannelsRow
+
+// GuestJoining locks the channels of the invitation through which a guest enters the space, in place of
+// the default channels (MemberJoining): conversations come before the invitation and the member (AGENTS.md).
+// Deleted and archived channels and the main channel are left out; nobody joins them as a guest. The caller
+// holds the lock of the space, under which the channels of an invitation do not change.
+func (s *Service) GuestJoining(ctx context.Context, change Change, invitationID uuid.UUID) (GuestChannels, error) {
+	channels, err := change.Queries.LockInvitationChannels(ctx, dbgen.LockInvitationChannelsParams{SpaceID: change.SpaceID, InvitationID: invitationID})
+	if err != nil {
+		return nil, fmt.Errorf("lock channels of invitation: %w", err)
+	}
+	return channels, nil
+}
+
+// GuestJoined puts a guest who enters the space into the channels of their invitation, and into nothing
+// else. As in MemberJoined, nobody is told channel by channel: the space hears that its members have
+// changed, and the guests who now share a channel with the newcomer hear it on their own subject.
+func (s *Service) GuestJoined(ctx context.Context, change Change, memberID uuid.UUID, channels GuestChannels) error {
+	for _, channel := range channels {
+		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: channel.Kind, LastSeq: channel.LastSeq}
+		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// BecomingGuest locks the main channel before the member who is about to become a guest is locked:
+// conversations come before members (AGENTS.md).
+func (s *Service) BecomingGuest(ctx context.Context, change Change) error {
+	if _, err := change.Queries.GetMainConversation(ctx, change.SpaceID); err != nil && !isNoRows(err) {
+		return fmt.Errorf("lock main channel: %w", err)
+	}
+	return nil
+}
+
+// BecameGuest takes a member who has become a guest out of the main channel, which has no guests
+// (docs/specification.md 3.5); BecomingGuest has locked it. Every other conversation stays theirs. Their
+// connections stop listening to the main channel first, then its members hear that one has gone.
+func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.UUID) error {
+	main, err := change.Queries.GetMainConversation(ctx, change.SpaceID)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load main channel: %w", err)
+	}
+	removed, err := change.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
+		SpaceID: change.SpaceID, ConversationID: main.ID, MemberID: memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("take guest out of main channel: %w", err)
+	}
+	conversationsChanged(change.Outbox, change.SpaceID, memberID)
+	if removed == 0 {
+		return nil
+	}
+	if err := countMembers(ctx, change.Queries, &main, -1); err != nil {
+		return err
+	}
+	conversationMembersChanged(change.Outbox, main)
+	return nil
+}
+
+// BecameMember puts a guest who has become a member into the default channels, as if they had just
+// joined the space (MemberJoined); MemberJoining has locked them. Their connections hear it last.
+func (s *Service) BecameMember(ctx context.Context, change Change, memberID uuid.UUID) error {
+	if err := s.MemberJoined(ctx, change, memberID); err != nil {
+		return err
+	}
+	conversationsChanged(change.Outbox, change.SpaceID, memberID)
+	return nil
+}
+
 // MemberLeaving locks the channels of somebody who is about to leave the space or to be removed from it,
 // before the member is locked: conversations come before members (AGENTS.md). Whoever writes in one of
 // them right now is done first, instead of the two waiting for each other.

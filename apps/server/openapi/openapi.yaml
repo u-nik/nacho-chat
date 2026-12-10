@@ -22,6 +22,11 @@ info:
     Tenant-scoped paths start with `/api/v1/spaces/{spaceId}`. Whoever is not an active member there gets
     `not_found`, as if the Space did not exist; `forbidden` means that the member lacks the permission.
 
+    A member with the role `guest` sees only the conversations they belong to and whoever belongs to one of
+    them as well. Every operation states in `x-guest` what a guest gets: `allowed` as any member, `filtered`
+    as any member but narrowed to what they see, `forbidden` the answer `forbidden`. Whatever a guest does not
+    see answers them `not_found`, as if it did not exist, whatever the operation.
+
     Records that a form saves as a whole (profile, settings of a Space) carry an `ETag`. The changing
     operation requires it as `If-Match`: without the header it answers with `precondition_required`, with an
     outdated value with `precondition_failed`.
@@ -69,6 +74,7 @@ x-limits:
   attachmentsPerMessage: 10
   uploadsPerMemberAndHour: 200
   channelsPerSpace: 1000
+  guestChannelsPerInvitation: 20
   pictureBytes: 524288
   pictureSourceSide: 1024
   pictureSide: 256
@@ -96,6 +102,7 @@ paths:
       summary: Build of the responding server
       description: The web client compares the value with its own build and reloads itself if they differ.
       security: []
+      x-guest: allowed
       x-error-codes: [internal]
       responses:
         "200":
@@ -111,6 +118,7 @@ paths:
       operationId: getAccount
       tags: [account]
       summary: The signed-in account
+      x-guest: allowed
       x-error-codes: [unauthenticated, internal]
       responses:
         "200":
@@ -129,6 +137,7 @@ paths:
       tags: [account]
       summary: Change the profile
       description: Changes the given fields of the profile. The person changes the email address at Keycloak.
+      x-guest: allowed
       x-error-codes:
         [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, internal]
       parameters:
@@ -159,6 +168,7 @@ paths:
       description: |
         Names the Spaces in which the person is the last active owner. As long as there are any, the account
         cannot be deleted: the person first appoints another owner there or deletes the Space.
+      x-guest: allowed
       x-error-codes: [unauthenticated, internal]
       responses:
         "200":
@@ -178,6 +188,7 @@ paths:
         the account can no longer sign in. Shortly after, `worker` removes the login at Keycloak and takes the
         person out of every Space: what they wrote remains, with "Deleted user" as the author. This cannot be
         undone. `last_owner` as long as a Space would be left without an active owner (`getAccountDeletion`).
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, invalid_request, last_owner, internal]
       requestBody:
         required: true
@@ -212,6 +223,7 @@ paths:
 
         The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
         yet. If the server aborts while writing, the connection ends before the file is complete.
+      x-guest: allowed
       x-error-codes: [unauthenticated, rate_limited, internal]
       responses:
         "200":
@@ -233,6 +245,7 @@ paths:
       description: |
         The avatar of the account as the server stored it: a JPEG or PNG, square and at most 256 pixels wide.
         `not_found` as long as the account has none.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
@@ -268,6 +281,7 @@ paths:
 
         The avatar applies in all Spaces of the account. The `etag` of the profile does not change: it covers
         what `updateAccount` stores. Others see the new picture as soon as they reload members or messages.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
       requestBody:
         required: true
@@ -290,6 +304,7 @@ paths:
       tags: [account]
       summary: Remove the account's picture
       description: Afterwards clients show the initials again. Without a picture the call changes nothing.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
       responses:
         "200":
@@ -305,6 +320,7 @@ paths:
       operationId: listAccountInvitations
       tags: [invitations]
       summary: Open invitations to the account's email address
+      x-guest: allowed
       x-error-codes: [unauthenticated, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -326,6 +342,7 @@ paths:
       description: |
         Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
         existing membership. Without a name in the profile nobody joins (`name_required`).
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -353,6 +370,7 @@ paths:
         For each Space in which the account is an active member: how many messages in its conversations there
         it has not read, in how many of them it is mentioned, and in how many threads it follows there are new
         replies. The counters in the Space switcher come from this.
+      x-guest: allowed
       x-error-codes: [unauthenticated, internal]
       responses:
         "200":
@@ -368,6 +386,7 @@ paths:
       operationId: getPushConfiguration
       tags: [notifications]
       summary: What a browser registers for Web Push with
+      x-guest: allowed
       x-error-codes: [unauthenticated, internal]
       responses:
         "200":
@@ -389,6 +408,7 @@ paths:
         The list only names what it is about; what a notification shows comes from `getNotification`. The
         service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
         than 30 days is no longer in it.
+      x-guest: allowed
       x-error-codes: [unauthenticated, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -410,6 +430,7 @@ paths:
       description: |
         Ends the session of this browser and the associated session at Keycloak. All tabs and WebSocket
         connections of the session end.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, internal]
       responses:
         "204":
@@ -436,6 +457,7 @@ paths:
         team allows are accepted, and only over HTTPS; anything else is `invalid_request` on the field
         `endpoint`, even when the environment offers no Web Push (`PushConfiguration`). The server never sends
         a payload: a push only wakes the service worker, which asks through this API what is new.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
       requestBody:
         required: true
@@ -457,6 +479,7 @@ paths:
       tags: [notifications]
       summary: Unregister this browser from Web Push
       description: Even without a registration the response is `204`.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
       responses:
         "204":
@@ -474,6 +497,7 @@ paths:
         memberships per account keeps the list small but does not bound it: deleted Spaces do not count, and
         others can reactivate the account in further Spaces. Whoever needs all Spaces follows `nextCursor` to
         the end.
+      x-guest: allowed
       x-error-codes: [unauthenticated, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -496,6 +520,7 @@ paths:
         profile (`name_required`): in the Space, the person appears under their name. Where the installation
         lets only platform admins create Spaces, everyone else gets `forbidden` (`canCreateSpaces` of the
         account says so beforehand).
+      x-guest: allowed
       x-error-codes:
         [unauthenticated, origin_rejected, invalid_request, forbidden, slug_taken, limit_reached, name_required, internal]
       requestBody:
@@ -525,6 +550,7 @@ paths:
       operationId: getSpace
       tags: [spaces]
       summary: A Space with its settings
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, internal]
       responses:
         "200":
@@ -543,6 +569,7 @@ paths:
       tags: [spaces]
       summary: Change name, icon and settings
       description: Owners and admins. The slug is fixed after creation.
+      x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -580,6 +607,7 @@ paths:
       tags: [spaces]
       summary: The ongoing deletion of a Space
       description: Owners only. `not_found` as long as the Space is not deleted.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -598,6 +626,7 @@ paths:
         Owners only. Afterwards nobody can use the Space anymore; for 30 days any owner can undo the deletion,
         after that the Space is finally removed. The slug in the body confirms that this Space is meant. All
         owners learn of it by email.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
         required: true
@@ -631,6 +660,7 @@ paths:
         Owners only, within the time limit. Afterwards the Space is there for all members again. A deleted
         Space does not count toward the Spaces of an account; whoever brings it back needs a free slot for it,
         as when creating (`limit_reached`).
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, limit_reached, internal]
       responses:
         "204":
@@ -655,6 +685,7 @@ paths:
 
         The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
         meantime, the export aborts.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, not_found, forbidden, rate_limited, internal]
       responses:
         "200":
@@ -679,7 +710,9 @@ paths:
         Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
         that contain the text, regardless of case: this is how whoever selects or mentions someone searches
         without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-        for a direct message or a channel.
+        for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
+        whoever shares a conversation with them.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -696,6 +729,11 @@ paths:
           schema:
             type: string
             enum: [active, deactivated]
+        - name: role
+          in: query
+          description: Only members with this role.
+          schema:
+            $ref: "#/components/schemas/Role"
         - name: outside
           in: query
           description: |
@@ -722,6 +760,7 @@ paths:
       tags: [members]
       summary: A member
       description: Also returns removed members, so that their messages keep an author.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, internal]
       responses:
         "200":
@@ -744,6 +783,12 @@ paths:
         can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
         (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
         does itself, and a Space learns nothing about the other Spaces of a member.
+
+        A guest becomes a member and a member a guest, nothing else (`forbidden`): nobody is owner or admin
+        while a guest. Whoever becomes a guest leaves the main channel and keeps every other conversation; whoever
+        stops being one joins the main channel and the default channels, and loses the end date. Reactivating
+        a guest clears the end date as well.
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -774,6 +819,7 @@ paths:
       description: |
         With their own member ID the person leaves the Space; owners and admins remove others according to the
         table of permissions. The last owner cannot leave (`last_owner`).
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, last_owner, internal]
       responses:
         "204":
@@ -788,6 +834,7 @@ paths:
       tags: [invitations]
       summary: Open invitations of a Space
       description: Only for those who may invite. Accepted, revoked and expired ones do not appear.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -809,6 +856,10 @@ paths:
         `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
         already an open invitation for the address, it is renewed and sent again.
         `kind: link` creates a link that can be used several times; its address appears only in this response.
+        `role: guest` invites a guest into the channels it names, with an optional end date: only by e-mail and
+        only by owners and admins (`forbidden` otherwise). The guest joins these channels and no default
+        channel.
+      x-guest: forbidden
       x-error-codes:
         [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       requestBody:
@@ -837,6 +888,7 @@ paths:
       operationId: getSpaceInvitation
       tags: [invitations]
       summary: An open invitation
+      x-guest: forbidden
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -851,6 +903,7 @@ paths:
       operationId: deleteInvitation
       tags: [invitations]
       summary: Revoke an invitation
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:
         "204":
@@ -868,6 +921,7 @@ paths:
       description: |
         Only for invitations by email. The invitation gets a new link and a new time limit; the old link is no
         longer valid.
+      x-guest: forbidden
       x-error-codes:
         [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       responses:
@@ -889,6 +943,7 @@ paths:
       description: |
         Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
         used up. `invitation_not_for_you`: bound to another email address.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, internal]
       responses:
         "200":
@@ -910,6 +965,7 @@ paths:
         Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
         existing membership; the invitation then does not count as used. Without a name in the profile nobody
         joins (`name_required`).
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -937,6 +993,7 @@ paths:
         page of the conversations of that Space: one call instead of four. Each part has the same shape as the
         response of its own route; for a part whose `nextCursor` is set, the client continues reading there.
         If the account is not an active member in the given Space, `conversations` is missing.
+      x-guest: allowed
       x-error-codes: [unauthenticated, invalid_request, internal]
       parameters:
         - name: spaceId
@@ -964,6 +1021,7 @@ paths:
       description: |
         Channels the member belongs to and their direct messages, each with read state. The order is that of
         the IDs; the client sorts for display itself.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -986,8 +1044,10 @@ paths:
       summary: Public channels to browse
       description: |
         All public channels of the Space by name, including archived ones and those the member does not belong
-        to (`membership` is then `null`). `query` narrows to names that contain the text.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+        to (`membership` is then `null`). `query` narrows to names that contain the text. A guest has no
+        directory of channels and gets `forbidden`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, forbidden, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1015,6 +1075,7 @@ paths:
         (`settings.membersMayCreateChannels`). Whoever creates a channel belongs to it. Names are unique per
         Space (`channel_name_taken`). A Space has at most `channelsPerSpace` channels, archived ones included
         (`limit_reached`).
+      x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1057,6 +1118,7 @@ paths:
         active members of the Space; an ID named twice counts once. The caller's own ID, or one that does not
         refer to an active member of the Space, is `invalid_request` on the field `memberIds`. An existing
         conversation is returned even if someone in it is no longer active by now.
+      x-guest: filtered
       x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, internal]
       requestBody:
         required: true
@@ -1096,8 +1158,9 @@ paths:
       tags: [conversations]
       summary: A conversation
       description: |
-        Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
-        including a private channel that exists.
+        Visible are the conversations one belongs to and every public channel; for a guest only the former.
+        Everything else is `not_found`, including a private channel that exists.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, internal]
       responses:
         "200":
@@ -1125,8 +1188,11 @@ paths:
         A default channel can be neither archived nor made private (`default_channel`); the main channel only
         loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
         channel and adds all members of the Space; `addExistingMembers` does that when setting it as a default
-        channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
-        messages cannot be changed (`forbidden`).
+        channel. Neither adds guests: they belong to no default channel they were not put into, and never to
+        the main channel, so a channel with guests becomes the main channel only once they have left it
+        (`channel_has_guests`). An archived channel accepts no change except restoring
+        (`conversation_archived`). Direct messages cannot be changed (`forbidden`). Guests change no channel.
+      x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1138,6 +1204,7 @@ paths:
         - channel_name_taken
         - default_channel
         - main_channel
+        - channel_has_guests
         - conversation_archived
         - internal
       parameters:
@@ -1167,6 +1234,7 @@ paths:
       description: |
         Owners and admins only. The channel is gone for everyone immediately; a job removes its messages. A
         default channel cannot be deleted (`default_channel`), a direct message never (`forbidden`).
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, default_channel, internal]
       responses:
         "204":
@@ -1182,6 +1250,7 @@ paths:
       tags: [conversations]
       summary: Members of a conversation
       description: Sorted by name. Visible like the conversation itself.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -1207,13 +1276,16 @@ paths:
       description: |
         With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
         and in public channels owners and admins do as well. Only active members of the Space are added
-        (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-        message keeps its participants (`forbidden`).
+        (`not_found` otherwise). A guest is added only by owners and admins, and never to the main channel
+        (`main_channel`); a guest neither joins nor adds anybody (`forbidden`). An archived channel takes in
+        nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`).
+      x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - main_channel
         - conversation_archived
         - internal
       responses:
@@ -1240,6 +1312,7 @@ paths:
         the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
         the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
         could enter it again.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, main_channel, internal]
       responses:
         "204":
@@ -1258,6 +1331,7 @@ paths:
         `lastReadSeq` is the sequence number of the last read message. A smaller value than before marks the
         messages after it as unread again. The state applies to all devices of the member. Whoever does not
         belong to the conversation has none (`forbidden` for a public channel).
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
         required: true
@@ -1289,6 +1363,7 @@ paths:
         channels. A muted conversation does not count toward the unread count of the Space; mentions there
         still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
         channel).
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
       requestBody:
         required: true
@@ -1319,6 +1394,7 @@ paths:
         conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
         whether there is more before or after. Deleted messages appear as placeholders without text. Only
         whoever belongs to the conversation reads the history (`forbidden` for a public channel).
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - name: before
@@ -1355,6 +1431,7 @@ paths:
         second one. Whoever sends has read the conversation up to this message; there is no separate
         `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
         no messages (`conversation_archived`).
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1398,6 +1475,7 @@ paths:
       tags: [messages]
       summary: A message
       description: A deleted message is `not_found`.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -1416,6 +1494,7 @@ paths:
         Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
         `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
         (`conversation_archived`).
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1449,6 +1528,7 @@ paths:
         conversation they belong to. The text is gone immediately; a placeholder remains in the history so
         that the sequence stays without gaps. Whoever may delete gets 204 again for a message that is already
         deleted. In an archived channel everything stays as it is (`conversation_archived`).
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, rate_limited, internal]
       responses:
         "204":
@@ -1468,6 +1548,7 @@ paths:
         The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
         newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
         `before` and `after`. A reply has no thread of its own (`not_found`).
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - name: before
@@ -1504,6 +1585,7 @@ paths:
         the thread and has read it up to that point; whoever is mentioned in it and belongs to the
         conversation follows it as well, and with the first reply so does whoever wrote the root message. The
         read state of the conversation stays as it is.
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1550,6 +1632,7 @@ paths:
         The root message and whether the member follows the thread, with their read state there. Every message
         of the history has a thread, even without replies; a reply has none (`not_found`). The root message is
         included even when deleted, as a placeholder.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -1572,6 +1655,7 @@ paths:
       description: |
         Whoever follows finds the thread among their threads and learns of new replies. What was replied up to
         that point counts as read. Whoever already follows keeps their read state.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:
         "200":
@@ -1587,6 +1671,7 @@ paths:
       tags: [threads]
       summary: Stop following a thread
       description: Whoever writes in the thread or is mentioned in it afterwards follows it again.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:
         "204":
@@ -1605,6 +1690,7 @@ paths:
       description: |
         `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
         whoever follows the thread has a read state; for everyone else the call changes nothing.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
         required: true
@@ -1631,6 +1717,7 @@ paths:
       tags: [messages]
       summary: Who reacted to a message
       description: One entry per member and emoji, in the order of the reactions.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -1658,6 +1745,7 @@ paths:
         Once per member and emoji; whoever has already reacted that way gets the message back unchanged. A
         message carries at most 20 different emoji (`limit_reached`). Nobody reacts to a deleted message
         (`not_found`); in an archived channel everything stays as it is (`conversation_archived`).
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1681,6 +1769,7 @@ paths:
       operationId: deleteReaction
       tags: [messages]
       summary: Take back one's own reaction
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1713,6 +1802,7 @@ paths:
         it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
         `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
         nothing. The server removes whatever is not attached to a message after 24 hours.
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -1752,6 +1842,7 @@ paths:
       description: |
         Visible to everyone who reads the conversation in which the file was sent; before that only to the
         person uploading it. `not_found` for everyone else and for a deleted file.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, internal]
       responses:
         "200":
@@ -1769,6 +1860,7 @@ paths:
       description: |
         Only whoever uploaded it, and only as long as it is not attached to a message (otherwise `not_found`):
         a sent file disappears with its message.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, internal]
       responses:
         "204":
@@ -1789,6 +1881,7 @@ paths:
         scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
         and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
         Repeating the confirmation changes nothing and answers with the current state.
+      x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, internal]
       responses:
         "200":
@@ -1814,6 +1907,7 @@ paths:
         the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
         else comes as a download with the type `application/octet-stream`. What counts is the type the server
         read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, internal]
       parameters:
         - name: variant
@@ -1846,6 +1940,7 @@ paths:
       description: |
         For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
         applies or, without it, the initials of the name.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
@@ -1875,6 +1970,7 @@ paths:
         Like `putAccountAvatar`, for the icon of the Space. Allowed for whoever may change the Space (owners
         and admins). The picture takes precedence over the emoji in `icon`; the emoji stays stored. The `etag`
         of the Space does not change. The members learn of it through `space.changed`.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
       requestBody:
         required: true
@@ -1897,6 +1993,7 @@ paths:
       tags: [spaces]
       summary: Remove the picture of the Space
       description: Afterwards the emoji in `icon` applies again. Without a picture the call changes nothing.
+      x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
       responses:
         "200":
@@ -1918,6 +2015,7 @@ paths:
       description: |
         The avatar of the account behind the member, for the members of the Space; also that of a former
         member, as long as their account exists. `not_found` without a picture.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
@@ -1950,6 +2048,7 @@ paths:
         What is offered for selection in the composer after a `/`, with invocation and description in the
         language of the account. The list comes from the server so that a Space can later get commands of its
         own without the client changing. It is short and does not page.
+      x-guest: allowed
       x-error-codes: [unauthenticated, not_found, internal]
       responses:
         "200":
@@ -1981,6 +2080,7 @@ paths:
         the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
         the client opens the search for (`search`). If the command sends a message, `clientId` applies as when
         sending: the same call a second time does not create a second one.
+      x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -2030,6 +2130,7 @@ paths:
 
         The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
         member as author, to a time span and to messages with a file.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -2089,6 +2190,7 @@ paths:
       summary: Threads the member follows
       description: |
         The newest reply first. Only threads from conversations the member still belongs to are included.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -2114,6 +2216,7 @@ paths:
         Title and text in the language of the account, plus the address of the message. Only for the member
         who was notified about the message; for every other member, for a deleted message and for a
         conversation the member no longer belongs to, it is `not_found`.
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, rate_limited, internal]
       responses:
         "200":
@@ -2466,7 +2569,14 @@ components:
           format: date-time
     Role:
       type: string
-      enum: [owner, admin, member]
+      enum: [owner, admin, member, guest]
+      description: |
+        `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+        guest becomes a member and back, and nothing else.
+    InvitedRole:
+      type: string
+      enum: [member, guest]
+      description: The role an invitation gives.
     SearchLanguage:
       type: string
       enum: [de, en]
@@ -2475,7 +2585,7 @@ components:
         the one in which most of what is written there is written.
     SpaceSettings:
       type: object
-      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage]
+      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, guestsMayMentionChannel, invitationLinksEnabled, searchLanguage]
       properties:
         membersMayInvite:
           type: boolean
@@ -2485,6 +2595,9 @@ components:
         membersMayMentionChannel:
           type: boolean
           description: Members without the admin role may also use `@channel` and `@here`.
+        guestsMayMentionChannel:
+          type: boolean
+          description: Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
         invitationLinksEnabled:
           type: boolean
           description: When switched off, invitation links can be neither created nor accepted.
@@ -2498,6 +2611,8 @@ components:
         membersMayCreateChannels:
           type: boolean
         membersMayMentionChannel:
+          type: boolean
+        guestsMayMentionChannel:
           type: boolean
         invitationLinksEnabled:
           type: boolean
@@ -3037,9 +3152,24 @@ components:
             - $ref: "#/components/schemas/SpaceDeletion"
           nullable: true
           description: Set while the Space is deleted and can still be restored.
+        usage:
+          $ref: "#/components/schemas/SpaceUsage"
         createdAt:
           type: string
           format: date-time
+    SpaceUsage:
+      type: object
+      description: |
+        The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+        separately from members.
+      required: [members, guests]
+      properties:
+        members:
+          type: integer
+          description: Active members of every role except guest.
+        guests:
+          type: integer
+          description: Active guests.
     SpaceList:
       type: object
       required: [items, nextCursor]
@@ -3112,6 +3242,13 @@ components:
           type: string
           nullable: true
           description: Only set for owners and admins and in the member's own entry.
+        guestUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
+            and admins and in the guest's own entry.
         joinedAt:
           type: string
           format: date-time
@@ -3146,13 +3283,26 @@ components:
       enum: [email, link]
     Invitation:
       type: object
-      required: [id, kind, createdBy, createdAt, expiresAt, uses]
+      required: [id, kind, role, channelIds, createdBy, createdAt, expiresAt, uses]
       properties:
         id:
           type: string
           format: uuid
         kind:
           $ref: "#/components/schemas/InvitationKind"
+        role:
+          $ref: "#/components/schemas/InvitedRole"
+        channelIds:
+          type: array
+          description: "With `role: guest`, the channels the guest joins that still exist; empty otherwise."
+          items:
+            type: string
+            format: uuid
+        guestUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: "With `role: guest`, the end date the membership gets."
         email:
           type: string
           nullable: true
@@ -3208,6 +3358,29 @@ components:
           minimum: 1
           maximum: 1000
           description: "Only with `kind: link`; unlimited without a value."
+        role:
+          allOf:
+            - $ref: "#/components/schemas/InvitedRole"
+          description: |
+            `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+            the same address again replaces role, channels and end date.
+        channelIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: |
+            "Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+            each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
+            the inviting person does not see `invalid`."
+          items:
+            type: string
+            format: uuid
+        guestUntil:
+          type: string
+          format: date-time
+          description: |
+            "Only with `role: guest`, and in the future: from then on, the membership of the guest is
+            deactivated. None without a value."
     InvitedSpace:
       type: object
       description: What someone sees of a Space they are invited to.
@@ -3219,12 +3392,14 @@ components:
           type: string
     InvitationPreview:
       type: object
-      required: [space, kind, expiresAt, alreadyMember]
+      required: [space, kind, role, expiresAt, alreadyMember]
       properties:
         space:
           $ref: "#/components/schemas/InvitedSpace"
         kind:
           $ref: "#/components/schemas/InvitationKind"
+        role:
+          $ref: "#/components/schemas/InvitedRole"
         expiresAt:
           type: string
           format: date-time
@@ -3233,13 +3408,15 @@ components:
           description: The account is already an active member of the Space.
     AccountInvitation:
       type: object
-      required: [id, space, invitedBy, expiresAt]
+      required: [id, space, invitedBy, role, expiresAt]
       properties:
         id:
           type: string
           format: uuid
         space:
           $ref: "#/components/schemas/InvitedSpace"
+        role:
+          $ref: "#/components/schemas/InvitedRole"
         invitedBy:
           type: string
           description: Name of the inviting person in the Space.
@@ -3299,7 +3476,7 @@ components:
     MemberRef:
       type: object
       description: A member as shown next to a message or in a list.
-      required: [id, name, avatarUrl, status]
+      required: [id, name, avatarUrl, status, guest]
       properties:
         id:
           type: string
@@ -3313,6 +3490,9 @@ components:
           description: As on `Member`.
         status:
           $ref: "#/components/schemas/MemberStatus"
+        guest:
+          type: boolean
+          description: The member is a guest; everybody sees it next to their name.
     ConversationKind:
       type: string
       enum: [public, private, dm, group_dm]
@@ -3355,6 +3535,7 @@ components:
         - archivedAt
         - createdBy
         - memberCount
+        - guestCount
         - participants
         - lastSeq
         - membership
@@ -3376,10 +3557,10 @@ components:
           type: string
         isDefault:
           type: boolean
-          description: Default channel that new members of the Space join automatically.
+          description: Default channel that new members of the Space join automatically; guests do not.
         isMain:
           type: boolean
-          description: The main channel of the Space, which everyone belongs to.
+          description: The main channel of the Space, which everyone belongs to except guests.
         archivedAt:
           type: string
           format: date-time
@@ -3391,6 +3572,9 @@ components:
           description: Member ID; empty for the main channel of a Space that predates channels.
         memberCount:
           type: integer
+        guestCount:
+          type: integer
+          description: How many of the members of the conversation are guests; they count in `memberCount` as well.
         participants:
           type: array
           description: The participants of a direct message, at most eight; empty for channels.
@@ -4095,8 +4279,8 @@ components:
       type: object
       description: |
         A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
-        public channel itself changes, the event goes to all members of the Space, otherwise to those of the
-        conversation. Only the members of the conversation learn who joins and leaves, even for a public
+        public channel itself changes, the event goes to all members of the Space and to the guests of the
+        channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
         channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
         channel. If a member changes how much they want to hear from the conversation
         (`putNotificationLevel`), the event goes only to this member, on all devices.
@@ -4202,9 +4386,9 @@ components:
         members, their roles, their status or their names (`members.changed`). The client reloads what it
         shows of it; with `members.changed` also the list of its conversations, because with a member of the
         Space, members of its channels come and go as well, and direct messages show the names and status of
-        their participants. Goes to all members of the Space. Restoring a deleted Space reports no
-        `space.changed`: nobody is connected to a deleted Space. Whoever brings it back hears
-        `memberships.changed`.
+        their participants. Goes to all members of the Space; to guests only `space.changed`, and in place of
+        `members.changed` they hear `member.updated`. Restoring a deleted Space reports no `space.changed`:
+        nobody is connected to a deleted Space. Whoever brings it back hears `memberships.changed`.
       required: [type, spaceId]
       properties:
         type:
@@ -4223,6 +4407,23 @@ components:
         type:
           type: string
           enum: [memberships.changed]
+    MemberUpdatedEvent:
+      type: object
+      description: |
+        A member a guest shares a conversation with has changed: name, role, status, or the conversations they
+        share; or they left the Space. The guest's client reloads that member and its list of conversations,
+        as with `members.changed`, which a guest does not hear. Goes only to these guests, on all devices.
+      required: [type, spaceId, memberId]
+      properties:
+        type:
+          type: string
+          enum: [member.updated]
+        spaceId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
     TypingEvent:
       type: object
       description: |

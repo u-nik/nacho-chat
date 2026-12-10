@@ -40,6 +40,7 @@ type memberRow struct {
 	AccountName  string
 	AccountEmail string
 	AvatarID     *uuid.UUID
+	GuestUntil   *time.Time
 }
 
 // memberName is the name a member goes by in the space.
@@ -50,8 +51,9 @@ func memberName(displayName, accountName string) string {
 	return accountName
 }
 
-// memberView shows a member to viewer. The address is for those who manage the space and for the member
-// itself, and no longer for anybody once the member has been removed.
+// memberView shows a member to viewer. The address and the end date of a guest are for those who manage
+// the space and for the member itself, and the address no longer for anybody once the member has been
+// removed.
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
@@ -64,6 +66,10 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
 		email := row.AccountEmail
 		view.Email = &email
+	}
+	if row.GuestUntil != nil && row.Role == string(authz.RoleGuest) && viewer.SeesEmail(row.ID) {
+		until := *row.GuestUntil
+		view.GuestUntil = &until
 	}
 	if row.AvatarID != nil {
 		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
@@ -83,6 +89,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	return memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+		GuestUntil: row.GuestUntil,
 	}), nil
 }
 
@@ -93,15 +100,18 @@ type memberCursor struct {
 
 // MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
 // picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
-// with that status, Outside those who do not belong to that conversation: whom one may still add.
+// with that status, Role those with that role, Outside those who do not belong to that conversation: whom
+// one may still add.
 type MemberFilter struct {
 	Query   *string
 	Status  *openapi.ListMembersParamsStatus
+	Role    *openapi.Role
 	Outside *uuid.UUID
 }
 
 // ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
-// it. A conversation in filter that the actor may not see is not_found, as it is everywhere else.
+// it. A conversation in filter that the actor may not see is not_found, as it is everywhere else. A guest
+// gets only whom they see (chat.SeesMember).
 func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, filter MemberFilter, cursor *string, limit *int) (openapi.MemberList, error) {
 	list := openapi.MemberList{Items: []openapi.Member{}}
 	size, err := page.Limit(limit)
@@ -123,6 +133,13 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		}
 		status = string(*filter.Status)
 	}
+	role := ""
+	if filter.Role != nil {
+		if !authz.Role(*filter.Role).Valid() {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "role", Code: apierror.FieldInvalid}})
+		}
+		role = string(*filter.Role)
+	}
 	var position memberCursor
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
@@ -137,9 +154,15 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				return err
 			}
 		}
+		var guest *uuid.UUID
+		if !scope.Member.SeesWholeSpace() {
+			guest = &scope.Member.ID
+		}
 		rows, err := scope.Queries.ListMembers(ctx, dbgen.ListMembersParams{
 			SpaceID:   spaceID,
 			Status:    status,
+			Role:      role,
+			Guest:     guest,
 			Outside:   filter.Outside,
 			Search:    search,
 			AfterName: position.Name,
@@ -154,6 +177,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
 				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
+				GuestUntil: row.GuestUntil,
 			}))
 		}
 		if more {
@@ -167,28 +191,28 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	return list, err
 }
 
-// GetMember returns one member, also one that has been removed: messages keep pointing at it.
+// GetMember returns one member, also one that has been removed: messages keep pointing at it. A guest gets
+// only whom they see (chat.SeesMember).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		var err error
+		seen, err := chat.SeesMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			return apierror.NotFound()
+		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 		return err
 	})
 	return view, err
 }
 
-// lockMember puts every change to roles and memberships of a space in a row and returns the member to be
-// changed. What scope knows about who acts is as of the lock, so rights are checked after it. A removed
-// member is gone as far as managing members goes.
-func lockMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
-	if err := scope.Lock(ctx); err != nil {
-		return dbgen.LockMemberRow{}, err
-	}
-	return lockedMember(ctx, scope, memberID)
-}
-
-// lockedMember is lockMember for a caller that holds the lock of the space already.
+// lockedMember returns the member to be changed, locked, for a caller that holds the lock of the space
+// (Scope.Lock), which puts every change to roles and memberships of a space in a row. What scope knows about
+// who acts is as of that lock, so rights are checked after it. A removed member is gone as far as managing
+// members goes.
 func lockedMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (dbgen.LockMemberRow, error) {
 	target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: memberID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -226,7 +250,9 @@ func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
 }
 
 // UpdateMember changes role, status or display name of a member. Whoever sends a field needs the right to
-// change it, whether or not the value differs from what is stored.
+// change it, whether or not the value differs from what is stored. A member who becomes a guest leaves the
+// main channel; a guest who becomes a member joins the default channels. Either way, and on reactivation,
+// the end date of the guest goes.
 func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, body openapi.MemberUpdate) (openapi.Member, error) {
 	fields := &validate.Fields{}
 	var displayName *string
@@ -246,14 +272,30 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		target, err := lockMember(ctx, scope, memberID)
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		// A guest learns nothing about whom they do not see, not even that they lack the right.
+		seen, err := chat.SeesMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			return apierror.NotFound()
+		}
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+		becomesGuest, stopsBeingGuest, err := s.lockChannelsForRole(ctx, scope, change, memberID, body.Role)
+		if err != nil {
+			return err
+		}
+		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
 		}
 		current := authz.Role(target.Role)
 		next := dbgen.UpdateMembershipParams{
 			SpaceID: spaceID, ID: memberID,
-			Role: target.Role, Status: target.Status, DisplayName: target.DisplayName,
+			Role: target.Role, Status: target.Status, DisplayName: target.DisplayName, GuestUntil: target.GuestUntil,
 		}
 		if displayName != nil {
 			if !scope.Member.CanRename(target.ID) {
@@ -291,6 +333,11 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if next.Role == target.Role && next.Status == target.Status && next.DisplayName == target.DisplayName {
 			view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 			return err
+		}
+		// The end date belongs to a guest, and to a stay that has not been extended: whoever lets a guest
+		// back in or makes them a member takes it away.
+		if next.Role != string(authz.RoleGuest) || (next.Status == statusActive && target.Status != statusActive) {
+			next.GuestUntil = nil
 		}
 
 		wasOwner, isOwner := activeOwner(target.Role, target.Status), activeOwner(next.Role, next.Status)
@@ -351,14 +398,26 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
-		// Whoever is locked out stops listening to the space before it hears of that; whoever is let back in
-		// listens before their browser asks (docs/specification.md 5.8).
+		// Whoever is locked out, or becomes a guest, stops listening to the space before it hears of that;
+		// whoever is let back in listens before their browser asks (docs/specification.md 5.8).
 		moved := next.Role != target.Role || next.Status != target.Status
-		lockedOut := next.Status != target.Status && next.Status != statusActive
+		lockedOut := (next.Status != target.Status && next.Status != statusActive) || becomesGuest
 		if moved && lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
-		membersChanged(scope.Outbox, spaceID)
+		switch {
+		case becomesGuest:
+			if err := s.channels.BecameGuest(ctx, change, memberID); err != nil {
+				return err
+			}
+		case stopsBeingGuest:
+			if err := s.channels.BecameMember(ctx, change, memberID); err != nil {
+				return err
+			}
+		}
+		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID); err != nil {
+			return err
+		}
 		if moved && !lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
 		}
@@ -368,12 +427,48 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	return view, err
 }
 
+// lockChannelsForRole locks the channels a change of role moves the member into or out of, before the
+// member is locked (AGENTS.md): the main channel for a member who becomes a guest, the default channels for
+// a guest who becomes a member. It reports which of the two the change is, as far as the actor may make it;
+// the caller holds the lock of the space, under which no role changes, and checks the right again.
+func (s *Service) lockChannelsForRole(ctx context.Context, scope *tenant.Scope, change chat.Change, memberID uuid.UUID, role *openapi.Role) (becomesGuest, stopsBeingGuest bool, err error) {
+	if role == nil {
+		return false, false, nil
+	}
+	current, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: memberID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, apierror.NotFound()
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("load member: %w", err)
+	}
+	from, to := authz.Role(current.Role), authz.Role(*role)
+	if current.Status == statusRemoved || from == to || !scope.Member.CanSetRole(from, to) {
+		return false, false, nil
+	}
+	switch {
+	case to == authz.RoleGuest:
+		return true, false, s.channels.BecomingGuest(ctx, change)
+	case from == authz.RoleGuest:
+		return false, true, s.channels.MemberJoining(ctx, change)
+	}
+	return false, false, nil
+}
+
 // RemoveMember ends a membership: one's own to leave the space, somebody else's to remove them. The row
 // stays, so that what the member wrote keeps its author.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
+		}
+		// A guest learns nothing about whom they do not see, not even that they lack the right.
+		seen, err := chat.SeesMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			return apierror.NotFound()
 		}
 		// The channels the member is taken out of are locked before the member is, as everywhere
 		// (AGENTS.md): a message that is being sent there holds the channel and waits for nobody.
@@ -388,6 +483,11 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		self := target.ID == scope.Member.ID
 		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
 			return apierror.Forbidden()
+		}
+		// The guests who share a channel with the member are read before the member leaves it.
+		noted, err := noteGuests(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
+		if err != nil {
+			return err
 		}
 		wasOwner := activeOwner(target.Role, target.Status)
 		if wasOwner {
@@ -423,7 +523,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
-		membersChanged(scope.Outbox, spaceID)
+		noted.tell()
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)

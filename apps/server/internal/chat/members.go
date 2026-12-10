@@ -55,7 +55,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID),
+				Member:   memberRef(spaceID, row.ID, row.Name, row.Status, row.Role, row.AvatarID),
 				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
@@ -73,7 +73,8 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 
 // AddConversationMember puts a member into a channel: oneself to join a public one, somebody else to add
 // them. It reports whether the member was added; for somebody who belongs to the channel already it
-// returns the membership there is.
+// returns the membership there is. A guest neither joins nor adds; only whoever manages the space adds a
+// guest, and never to the main channel (docs/specification.md 3.3).
 func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID, conversationID, memberID uuid.UUID) (openapi.ConversationMember, bool, error) {
 	var result openapi.ConversationMember
 	var added bool
@@ -89,7 +90,11 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 			return apierror.Forbidden()
 		}
 		self := memberID == scope.Member.ID
-		if !self && !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
+		public := conversation.Kind == kindPublic
+		switch {
+		case self && !scope.Member.CanJoinChannels():
+			return apierror.Forbidden()
+		case !self && !scope.Member.CanAddToChannel(own != nil, public, false):
 			return apierror.Forbidden()
 		}
 		target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID})
@@ -100,7 +105,15 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		result.Member = memberRef(spaceID, target.ID, target.Name, target.Status, target.AvatarID)
+		if guest := target.Role == string(authz.RoleGuest); guest {
+			if !scope.Member.CanAddToChannel(own != nil, public, true) {
+				return apierror.Forbidden()
+			}
+			if conversation.IsMain {
+				return apierror.MainChannel()
+			}
+		}
+		result.Member = memberRef(spaceID, target.ID, target.Name, target.Status, target.Role, target.AvatarID)
 		result.Role = openapi.Role(target.Role)
 
 		existing := own
@@ -134,6 +147,9 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		}
 		result.JoinedAt = joined.JoinedAt
 		conversationMembersChanged(scope.Outbox, conversation)
+		if err := tellGuestsOf(ctx, scope.Queries, scope.Outbox, conversation, memberID); err != nil {
+			return err
+		}
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		return nil
 	})
@@ -196,6 +212,6 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		conversationMembersChanged(scope.Outbox, conversation)
-		return nil
+		return tellGuestsOf(ctx, scope.Queries, scope.Outbox, conversation, memberID)
 	})
 }

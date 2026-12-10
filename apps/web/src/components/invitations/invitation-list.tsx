@@ -2,8 +2,10 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link2, Mail } from "lucide-react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
+import { guestLastDay } from "@/lib/invitations";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -46,6 +48,16 @@ export function InvitationList({ space }: { space: Space }) {
             const byEmail = invitation.kind === "email";
             const Icon = byEmail ? Mail : Link2;
             const expires = texts.expires(formatDate(locale, invitation.expiresAt));
+            const guest = invitation.role === "guest";
+            // A guest invitation says into how many channels and until when; the expiry concerns the link itself.
+            const guestTerms = guest
+              ? [
+                  texts.channels(invitation.channelIds.length),
+                  ...(invitation.guestUntil == null
+                    ? []
+                    : [messages.members.guestUntil(formatDate(locale, guestLastDay(invitation.guestUntil)))]),
+                ].join(" · ")
+              : null;
             return (
               <li
                 key={invitation.id}
@@ -56,6 +68,9 @@ export function InvitationList({ space }: { space: Space }) {
                 data-expires-at={invitation.expiresAt}
                 data-uses={invitation.uses}
                 data-max-uses={invitation.maxUses ?? undefined}
+                data-role={invitation.role}
+                data-channels={guest ? invitation.channelIds.length : undefined}
+                data-guest-until={invitation.guestUntil ?? undefined}
               >
                 <span
                   aria-hidden="true"
@@ -64,7 +79,15 @@ export function InvitationList({ space }: { space: Space }) {
                   <Icon className="size-4" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <p className="truncate text-label">{invitation.email ?? texts.link}</p>
+                  <p className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-label">{invitation.email ?? texts.link}</span>
+                    <GuestMark guest={guest} />
+                  </p>
+                  {guestTerms !== null && (
+                    <p className="truncate text-caption text-muted" data-testid="invitation-guest-terms">
+                      {guestTerms}
+                    </p>
+                  )}
                   <p className="truncate text-caption text-muted">
                     {byEmail ? expires : `${expires} · ${texts.uses(invitation.uses, invitation.maxUses ?? null)}`}
                   </p>

@@ -99,10 +99,14 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 		if err != nil {
 			return err
 		}
+		guests, err := guestCounts(ctx, scope.Queries, spaceID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id]))
+			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], guests[id]))
 		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
@@ -120,7 +124,8 @@ type channelCursor struct {
 }
 
 // ListChannels returns a page of the public channels of a space by name, for browsing: also archived
-// ones and those the member has not joined. query narrows the list to names that contain it.
+// ones and those the member has not joined. query narrows the list to names that contain it. A guest has no
+// such directory.
 func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int, query *string) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
@@ -145,6 +150,9 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		search = strings.ToLower(strings.TrimSpace(*query))
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.SeesWholeSpace() {
+			return apierror.Forbidden()
+		}
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
 			SpaceID:   spaceID,
 			MemberID:  scope.Member.ID,
@@ -165,12 +173,17 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		if err != nil {
 			return err
 		}
+		guests, err := guestCounts(ctx, scope.Queries, spaceID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
 			if row.LastReadSeq != nil && row.JoinedAt != nil {
 				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			}
-			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[row.Conversation.ID]))
+			id := row.Conversation.ID
+			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], guests[id]))
 		}
 		if more {
 			last := rows[len(rows)-1].Conversation
@@ -330,9 +343,11 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 		if err != nil {
 			return err
 		}
-		conversationChanged(scope.Outbox, conversation, false)
+		if err := conversationChanged(ctx, scope.Queries, scope.Outbox, conversation, false); err != nil {
+			return err
+		}
 		conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
-		result = conversationView(conversation, own, nil, 0)
+		result = conversationView(conversation, own, nil, 0, 0)
 		return nil
 	})
 	return result, err
@@ -519,7 +534,7 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 		}
 		manages := scope.Member.Can(authz.ManageChannels, scope.Settings())
 		switch {
-		case (update.topic != nil || update.description != nil) && own == nil && !manages:
+		case (update.topic != nil || update.description != nil) && !scope.Member.CanDescribeChannel(own != nil):
 			return apierror.Forbidden()
 		case (update.name != nil || update.private) && !scope.Member.CanRenameChannel(conversation.CreatedBy):
 			return apierror.Forbidden()
@@ -538,7 +553,17 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 			return err
 		}
 		changed := changedChannelFields(conversation, next)
-		// Everybody belongs to the main channel; a default channel takes them in when asked to.
+		if next.IsMain && !conversation.IsMain {
+			// Guests never belong to the main channel; they leave the channel before it becomes one.
+			guests, err := guestCounts(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID})
+			if err != nil {
+				return err
+			}
+			if guests[conversationID] > 0 {
+				return apierror.ChannelHasGuests()
+			}
+		}
+		// Everybody but the guests belongs to the main channel; a default channel takes them in when asked to.
 		addEveryone := (next.IsMain && !conversation.IsMain) || (next.IsDefault && update.addExistingMembers)
 		if len(changed) == 0 && !addEveryone {
 			result, err = view(ctx, scope, conversation, own)
@@ -585,7 +610,9 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 				return err
 			}
 		}
-		conversationChanged(scope.Outbox, updated, conversation.Kind == kindPublic)
+		if err := conversationChanged(ctx, scope.Queries, scope.Outbox, updated, conversation.Kind == kindPublic); err != nil {
+			return err
+		}
 		if added > 0 {
 			everyonesConversationsChanged(scope.Outbox, spaceID)
 		}
@@ -612,8 +639,7 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 	if err := recordChannel(ctx, scope, audit.ChannelUpdated, former.ID, map[string]any{"changed": []string{"main"}}); err != nil {
 		return err
 	}
-	conversationChanged(scope.Outbox, former, false)
-	return nil
+	return conversationChanged(ctx, scope.Queries, scope.Outbox, former, false)
 }
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
@@ -650,7 +676,6 @@ func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, co
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, nil); err != nil {
 			return err
 		}
-		conversationChanged(scope.Outbox, conversation, false)
-		return nil
+		return conversationChanged(ctx, scope.Queries, scope.Outbox, conversation, false)
 	})
 }
