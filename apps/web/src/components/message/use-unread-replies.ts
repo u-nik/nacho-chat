@@ -1,10 +1,12 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
+import { hasErrorCode } from "@/lib/api/errors";
 import { threadQueries } from "@/lib/queries/threads";
 import { unreadReplies } from "@/lib/threads";
 import type { ThreadList } from "@/types";
 
 const NOTHING_LOADED: ThreadList[] = [];
+const NOTHING_MARKED: ReadonlyMap<string, number> = new Map();
 
 interface UnreadReplies {
   // By root message: how many replies of its thread the person has not read. Only threads they follow and that have
@@ -31,13 +33,28 @@ export function useUnreadReplies(spaceId: string, conversationId: string): Unrea
     }
   }, [hasNextPage, isFetching, isError, fetchNextPage]);
 
+  // Whoever no longer belongs to the conversation (left on another device, and this page has not heard yet) follows
+  // nothing there. That answer is no failure to report: nothing is marked, and the history goes once the page learns.
+  const gone = isError && (hasErrorCode(query.error, "forbidden") || hasErrorCode(query.error, "not_found"));
   const pages = data?.pages ?? NOTHING_LOADED;
-  const counts = useMemo(() => unreadReplies(pages, conversationId), [pages, conversationId]);
+  const counts = useMemo(
+    () => (gone ? NOTHING_MARKED : unreadReplies(pages, conversationId)),
+    [gone, pages, conversationId],
+  );
 
   return {
     counts,
-    status: isError ? "failed" : data === undefined || hasNextPage || isFetching ? "pending" : "ready",
-    error: isError ? query.error : null,
+    // After such an answer the list can be asked for again (the person came back): until that answer, nothing is sure.
+    status: gone
+      ? isFetching
+        ? "pending"
+        : "ready"
+      : isError
+        ? "failed"
+        : data === undefined || hasNextPage || isFetching
+          ? "pending"
+          : "ready",
+    error: isError && !gone ? query.error : null,
     retry: () => void (query.isFetchNextPageError ? fetchNextPage() : refetch()),
   };
 }

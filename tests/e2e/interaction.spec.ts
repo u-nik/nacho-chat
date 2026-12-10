@@ -437,8 +437,9 @@ test("a conversation that opens right after its thread was read elsewhere marks 
     const spreadDelay = 0.4375 * 1000;
     const later = window.setTimeout.bind(window);
     const held: (() => void)[] = [];
-    const control = window as unknown as { holdSpread: boolean; releaseSpread: () => void };
+    const control = window as unknown as { holdSpread: boolean; heldSpread: () => number; releaseSpread: () => void };
     control.holdSpread = false;
+    control.heldSpread = () => held.length;
     control.releaseSpread = () => {
       control.holdSpread = false;
       for (const run of held.splice(0)) {
@@ -453,21 +454,6 @@ test("a conversation that opens right after its thread was read elsewhere marks 
       return later(handler, timeout, ...rest);
     }) as typeof window.setTimeout;
   });
-  let listening = false;
-  let heard = () => {};
-  const changed = new Promise<void>((resolve) => {
-    heard = resolve;
-  });
-  await page.routeWebSocket(/\/ws$/, (socket) => {
-    const server = socket.connectToServer();
-    server.onMessage((message) => {
-      socket.send(message);
-      const type = typeof message === "string" ? (JSON.parse(message) as { type?: string }).type : undefined;
-      if (listening && type === "threads.changed") {
-        heard();
-      }
-    });
-  });
   await page.reload();
   await expectConversation(page, main.name);
   const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
@@ -481,15 +467,16 @@ test("a conversation that opens right after its thread was read elsewhere marks 
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
 
   // Anna looks elsewhere in the Space; what the history marked stays behind, shown by nobody. She reads the thread on
-  // another device, and this page hears of it.
+  // another device, and this page hears of it: what it does after the delay waits, so it has handled the event.
   await openView(page, "members");
   const release = await holdReads(page, THREAD_LIST_PATH, (url) => url.searchParams.has("conversationId"));
   await page.evaluate(() => {
     (window as unknown as { holdSpread: boolean }).holdSpread = true;
   });
-  listening = true;
   await readThread(page, main, root, 1);
-  await changed;
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { heldSpread: () => number }).heldSpread()))
+    .toBeGreaterThan(0);
 
   // Back in the conversation while what the page does after its delay is still held: the marks went when the page
   // heard, not when its delay was over.
@@ -501,6 +488,39 @@ test("a conversation that opens right after its thread was read elsewhere marks 
   await release();
   await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
   await expect(summary).toHaveAttribute("data-unread", "0");
+});
+
+test("an answer that the person no longer belongs to the conversation shows no failure for its marks", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [root] = await postMessages(page, main, ["Wann treffen wir uns?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+  await postReplies(bensPage, main, root, ["Um zehn"]);
+  const summary = messageAt(page, 1).getByTestId("thread-summary");
+  await expect(summary).toHaveAttribute("data-unread", "1");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+
+  // From now on the threads of this conversation are answered as the server answers whoever no longer belongs to it,
+  // as after leaving a channel on another device before this page has heard of it. The main channel itself cannot be
+  // left; the answer stands in for one that can.
+  guard.allowStatus(403, THREAD_LIST_PATH);
+  await page.route(
+    (url) => THREAD_LIST_PATH.test(url.pathname) && url.searchParams.has("conversationId"),
+    (route) => route.fulfill(apiError(403, "forbidden")),
+  );
+  await postReplies(bensPage, main, root, ["Oder um elf"]);
+  await expect(summary).toHaveAttribute("data-replies", "2");
+
+  // The page asks again and hears that the person follows nothing here: no mark, and no failure to report.
+  await expect(summary).toHaveAttribute("data-unread", "0");
+  await expect(history(page)).toHaveAttribute("data-thread-marks", "ready");
+  await expect(page.getByTestId("thread-marks-error")).toHaveCount(0);
 });
 
 test("followed threads asked for before an interruption are asked for again after it", async ({ page, newSession }) => {
