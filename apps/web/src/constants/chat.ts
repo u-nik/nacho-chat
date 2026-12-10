@@ -57,6 +57,10 @@ export const ANNOUNCEMENT_LENGTH = 160;
 // becomes the query.
 export const CHANNEL_SEARCH_DELAY_MS = 300;
 
+// This is how long the input of a picker that asks the server (members, channels, the quick switcher, "Written by")
+// rests before it becomes the query: a burst of typing is one call (specification 5.12).
+export const SEARCH_SETTLE_MS = 150;
+
 // At most this often the composer says that someone is typing; for this long the others show it if nothing follows
 // (specification 5.8).
 export const TYPING_SIGNAL_INTERVAL_MS = 3000;

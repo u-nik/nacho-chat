@@ -1,4 +1,4 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page, Request, Route } from "@playwright/test";
 import {
   apiError,
   controlEvents,
@@ -15,12 +15,14 @@ import {
 } from "./support/app.ts";
 import {
   bodyAt,
+  changeChannel,
   conversationLink,
   createChannel,
   expectConversation,
   history,
   joinChannel,
   mainChannel,
+  memberOption,
   messageAt,
   openConversation,
   openDirect,
@@ -73,6 +75,8 @@ const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messag
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 // The counters of the account, which the page asks for again after `threads.changed`.
 const UNREAD_PATH = "/api/v1/account/unread";
+// The public channels of a Space: browsing, searching and looking up references.
+const CHANNELS_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 
 /** The entry is selected in the suggestion list, and the input names it as the active one to assistive technology. */
 async function expectActiveSuggestion(input: Locator, entry: Locator): Promise<void> {
@@ -1286,10 +1290,43 @@ test("a mention added while editing comes from the suggestion list and reaches t
   await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-mentions", "0");
 });
 
+test("typing a name quickly asks the server once, not once per letter", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const searched: string[] = [];
+  const noteSearch = (request: Request) => {
+    const url = new URL(request.url());
+    const query = url.searchParams.get("query");
+    if (request.method() === "GET" && MEMBERS_PATH.test(url.pathname) && query !== null) {
+      searched.push(query);
+    }
+  };
+  page.on("request", noteSearch);
+
+  // In the composer: `@` and the name in one go are one search, for the whole name.
+  const input = page.getByTestId("composer-input");
+  await input.pressSequentially(`@${ben.name}`);
+  await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
+  expect(searched).toEqual([ben.name]);
+  await input.press("Escape");
+  await input.fill("");
+
+  // In a picker the same: the selection of people for a direct message.
+  searched.length = 0;
+  await page.getByTestId("new-direct").click();
+  const picker = page.getByTestId("member-picker");
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  await page.getByTestId("member-search").pressSequentially(ben.name);
+  await expect(picker).toHaveAttribute("data-settled", "true");
+  await expect(page.getByTestId("member-option")).toHaveCount(1);
+  await expect(memberOption(page, ben)).toBeVisible();
+  expect(searched).toEqual([ben.name]);
+  page.off("request", noteSearch);
+});
+
 test("a channel reference comes from the suggestion list, goes out as an ID, and leads there", async ({
   page,
   newSession,
-  guard,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const target = await createChannel(page, space, `ziel-${unique()}`);
@@ -1316,8 +1353,8 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await expect(reference).toHaveAttribute("data-known", "true");
   await expect(reference).toHaveText(`#${target.name}`);
 
-  // A private channel stays unknown to whoever does not belong to it: its name is not shown.
-  guard.allowStatus(404, new RegExp(`/conversations/${secret.id}$`));
+  // A private channel stays hidden from whoever does not belong to it: the reference says so, with a lock, and does not
+  // show the name. The server answers as for a channel that does not exist.
   await input.pressSequentially(`und in #${secret.name}`);
   await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Tab");
@@ -1325,8 +1362,52 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await input.press("Enter");
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveText(`#${secret.name}`);
   const hidden = bodyAt(bensPage, 2).getByTestId("mention");
+  await expect(hidden).toHaveAttribute("data-hidden", "true");
   await expect(hidden).toHaveAttribute("data-known", "false");
   await expect(hidden).not.toContainText(secret.name);
+
+  // A message that refers to several channels Ben does not know asks for all of them in one call.
+  const lookups: string[][] = [];
+  const noteLookup = (request: Request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && CHANNELS_PATH.test(url.pathname) && url.searchParams.has("id")) {
+      lookups.push(url.searchParams.getAll("id"));
+    }
+  };
+  bensPage.on("request", noteLookup);
+  await input.pressSequentially(`beide: #${target.name}`);
+  await expect(suggestion(page, `channel:${target.id}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Tab");
+  await input.pressSequentially(`und #${secret.name}`);
+  await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
+  await input.press("Tab");
+  await input.press("Enter");
+  const both = bodyAt(bensPage, 3).getByTestId("mention");
+  await expect(both).toHaveCount(2);
+  await expect(both.first()).toHaveText(`#${target.name}`);
+  await expect(both.last()).toHaveAttribute("data-hidden", "true");
+  bensPage.off("request", noteLookup);
+  expect(lookups).toEqual([[target.id, secret.id].sort()]);
+
+  // Once a referenced channel becomes private, the reference says so at once. Only the lookup that asked for it loads
+  // again; those of the other messages know nothing that changed.
+  const third = await createChannel(page, space, `drittes-${unique()}`);
+  await postMessages(page, main, [`Neu: <#${third.id}>`]);
+  const turned = bodyAt(bensPage, 4).getByTestId("mention");
+  await expect(turned).toHaveText(`#${third.name}`);
+  lookups.length = 0;
+  bensPage.on("request", noteLookup);
+  await changeChannel(page, third, { private: true });
+  await expect(turned).toHaveAttribute("data-hidden", "true");
+  // A reference that Markdown decodes first is not looked up: it shows from Ben's own list or stays unknown.
+  await postMessages(page, main, [`Siehe &lt;#${main.id}&gt; und &lt;#${target.id}&gt;`]);
+  const decoded = bodyAt(bensPage, 5).getByTestId("mention");
+  await expect(decoded).toHaveCount(2);
+  await expect(decoded.first()).toHaveText(`#${main.name}`);
+  await expect(decoded.last()).toHaveAttribute("data-known", "false");
+  await expect(decoded.last()).not.toHaveAttribute("data-hidden", "true");
+  bensPage.off("request", noteLookup);
+  expect(lookups).toEqual([[third.id]]);
 
   await reference.click();
   await expect(bensPage.getByTestId("conversation-name")).toHaveText(target.name);

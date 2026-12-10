@@ -709,7 +709,10 @@ export interface paths {
         /**
          * Public channels to browse
          * @description All public channels of the Space by name, including archived ones and those the member does not belong
-         *     to (`membership` is then `null`). `query` narrows to names that contain the text.
+         *     to (`membership` is then `null`). `query` narrows to names that contain the text, `id` to the channels
+         *     named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
+         *     text names in one call: a private channel is missing from the answer, like one that does not exist or
+         *     no longer does, and like a channel of another Space.
          */
         get: operations["listChannels"];
         put?: never;
@@ -1395,7 +1398,9 @@ export interface paths {
          *
          *     Every command checks the same permissions as the route that does the same thing, and answers with its
          *     errors. Members and channels appear in the arguments as identifiers (`<@id>`, `<#id>`), as in a
-         *     message; a channel can also be given by its name.
+         *     message; a channel can also be given by its name. A command whose arguments name no members and
+         *     channels (`mentions` is false, such as `/topic`) reads `plainText` where the request carries it, so
+         *     that a name chosen in the input stays a name.
          *
          *     The result is an effect without output, a message (`message`) or a reply that only the person running
          *     the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
@@ -2517,8 +2522,20 @@ export interface components {
              * @description As with `MessageCreate`; counts if the command sends a message.
              */
             clientId: string;
-            /** @description The input from the slash on, for example `/topic New topic`. */
+            /**
+             * @description The input from the slash on, for example `/topic New topic`, with identifiers in place of the
+             *     members and channels chosen in the input (`<@id>`, `<#id>`).
+             */
             text: string;
+            /**
+             * @description The same input as it is in the field, with names instead of identifiers. The server takes the
+             *     arguments from this text for a command whose arguments name no members and channels (`mentions` in
+             *     the list of commands, such as `/topic`) and from `text` for every other one, so that a client does
+             *     not need the list to send a command. Without it, `text` applies to every command. Where it is
+             *     read, it is checked like `text` and must start with the same command; a command that reads `text`
+             *     leaves it aside, since a name can be longer than the identifier in its place.
+             */
+            plainText?: string;
             /**
              * Format: uuid
              * @description The root message if the command was in the composer of a thread: a message it sends is then a
@@ -4038,6 +4055,11 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Part of the name. */
                 query?: string;
+                /**
+                 * @description Only these channels, at most as many as a page holds (`pageSizeMax`). Repeated for several
+                 *     (`?id=…&id=…`).
+                 */
+                id?: string[];
             };
             header?: never;
             path: {

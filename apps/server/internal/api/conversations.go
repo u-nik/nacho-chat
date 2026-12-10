@@ -82,7 +82,7 @@ func (s *Server) ListChannels(ctx context.Context, request openapi.ListChannelsR
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListChannels(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query)
+	list, err := s.chat.ListChannels(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit, request.Params.Query, request.Params.Id)
 	if err != nil {
 		return nil, err
 	}

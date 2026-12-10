@@ -917,7 +917,16 @@ type CommandRun struct {
 	// ClientId As with `MessageCreate`; counts if the command sends a message.
 	ClientId openapi_types.UUID `json:"clientId"`
 
-	// Text The input from the slash on, for example `/topic New topic`.
+	// PlainText The same input as it is in the field, with names instead of identifiers. The server takes the
+	// arguments from this text for a command whose arguments name no members and channels (`mentions` in
+	// the list of commands, such as `/topic`) and from `text` for every other one, so that a client does
+	// not need the list to send a command. Without it, `text` applies to every command. Where it is
+	// read, it is checked like `text` and must start with the same command; a command that reads `text`
+	// leaves it aside, since a name can be longer than the identifier in its place.
+	PlainText *string `json:"plainText,omitempty"`
+
+	// Text The input from the slash on, for example `/topic New topic`, with identifiers in place of the
+	// members and channels chosen in the input (`<@id>`, `<#id>`).
 	Text string `json:"text"`
 
 	// ThreadRootId The root message if the command was in the composer of a thread: a message it sends is then a
@@ -2349,6 +2358,10 @@ type ListChannelsParams struct {
 
 	// Query Part of the name.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Id Only these channels, at most as many as a page holds (`pageSizeMax`). Repeated for several
+	// (`?id=…&id=…`).
+	Id *[]openapi_types.UUID `form:"id,omitempty" json:"id,omitempty"`
 }
 
 // ListConversationsParams defines parameters for ListConversations.
@@ -3515,6 +3528,19 @@ func (siw *ServerInterfaceWrapper) ListChannels(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		}
 		return
 	}

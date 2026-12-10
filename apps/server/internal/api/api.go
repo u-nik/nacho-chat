@@ -100,8 +100,8 @@ var followingPages = map[ratelimit.Class]ratelimit.Class{
 }
 
 // followingPage tells a page after the first of a plain list: one with a cursor and without a search. An
-// empty cursor starts from the front, and a search is asked with every keystroke; both stay in the bucket of
-// the list itself.
+// empty cursor starts from the front, and a search is asked again whenever the typing rests; both stay in
+// the bucket of the list itself.
 func followingPage(r *http.Request) bool {
 	query := r.URL.Query()
 	return query.Get("cursor") != "" && query.Get("query") == ""

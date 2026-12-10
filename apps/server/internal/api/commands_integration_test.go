@@ -368,6 +368,87 @@ func TestCommandsOnChannelsGoByTheRightsOfTheirRoutes(t *testing.T) {
 	}
 }
 
+func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	dev := a.channel(t, ada, acme, "dev", nil)
+	typed := func(text string) object { return object{"plainText": text} }
+
+	// A topic stays as it was typed: the names chosen in the input are no identifiers there.
+	a.ran(t, ada, acme, dev.Id, "/topic Ask "+mention(bobMember.Id)+" in "+channelRef(general.Id), typed("/topic Ask @Bob in #general"))
+	if got := a.conversation(t, ada, acme, dev.Id); got.Topic != "Ask @Bob in #general" {
+		t.Errorf("topic = %q", got.Topic)
+	}
+	a.ran(t, ada, acme, dev.Id, "/topic", typed("/topic"))
+	if got := a.conversation(t, ada, acme, dev.Id); got.Topic != "" {
+		t.Errorf("topic after /topic alone = %q", got.Topic)
+	}
+	a.ran(t, ada, acme, dev.Id, "/RENAME "+channelRef(general.Id), typed("/RENAME #engineering"))
+	if got := a.conversation(t, ada, acme, dev.Id); got.Name != "engineering" {
+		t.Errorf("name = %q", got.Name)
+	}
+	if got := a.ran(t, ada, acme, dev.Id, "/search "+mention(bobMember.Id)+" plans", typed("/search @Bob plans")); got.Search == nil || *got.Search != "@Bob plans" {
+		t.Errorf("/search = %+v", got)
+	}
+
+	// A command whose arguments name members and channels reads the identifiers.
+	said := a.ran(t, ada, acme, general.Id, "/me greets "+mention(bobMember.Id), typed("/me greets @Bob"))
+	if said.Message == nil || said.Message.Body != "greets "+mention(bobMember.Id) || !slices.Equal(refNames(said.Message.Mentions), []string{"Bob"}) {
+		t.Errorf("/me = %+v", said.Message)
+	}
+	// As typed, the channel would be one that does not exist.
+	if got := a.ran(t, bob, acme, general.Id, "/join "+channelRef(dev.Id), typed("/join #nowhere")); got.ConversationId == nil || *got.ConversationId != dev.Id {
+		t.Errorf("/join = %+v", got)
+	}
+	opened := a.ran(t, ada, acme, general.Id, "/dm "+mention(bobMember.Id)+" hi", typed("/dm @Bob hi"))
+	if opened.ConversationId == nil || opened.Message == nil || opened.Message.Body != "hi" {
+		t.Errorf("/dm = %+v", opened)
+	}
+	// It leaves the input as typed aside, even one that would be too long: names are longer than their ids.
+	for _, plain := range []string{"/me " + strings.Repeat("x", 10101), "/topic waves", "me"} {
+		if got := a.ran(t, ada, acme, general.Id, "/me waves", typed(plain)); got.Message == nil || got.Message.Body != "waves" {
+			t.Errorf("/me with %.20q as typed = %+v", plain, got.Message)
+		}
+	}
+	// One that takes nothing still takes nothing; wrong arguments are always a mistake in the text.
+	if got := a.run(t, ada, acme, general.Id, "/who", typed("/who is here")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"text: invalid"}) {
+		t.Errorf("/who with text only as typed: status %d, body %q", got.status, got.body)
+	}
+	if got := a.run(t, ada, acme, general.Id, "/who is here", typed("/who")); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"text: invalid"}) {
+		t.Errorf("/who with text only in the text: status %d, body %q", got.status, got.body)
+	}
+
+	// What the input as typed brings is checked like the text, and names the same command.
+	for plain, want := range map[string]string{
+		"":                                     "plainText: invalid",
+		"topic Lunch":                          "plainText: invalid",
+		"/":                                    "plainText: invalid",
+		"/topic \x00":                          "plainText: invalid",
+		"/rename lunch":                        "plainText: invalid",
+		"/topic " + strings.Repeat("x", 10101): "plainText: too_long",
+	} {
+		got := a.run(t, ada, acme, dev.Id, "/topic Lunch", typed(plain))
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{want}) {
+			t.Errorf("%.20q as typed: status %d, body %.200q, want %s", plain, got.status, got.body, want)
+		}
+	}
+	if got := a.conversation(t, ada, acme, dev.Id); got.Topic != "" {
+		t.Errorf("a refused command set the topic to %q", got.Topic)
+	}
+	// A command that does not exist stays one, whatever the input as typed says.
+	if got := a.run(t, ada, acme, dev.Id, "/dance", typed("/topic dance")); !got.failed(t, http.StatusBadRequest, "unknown_command") {
+		t.Errorf("unknown command with a known one as typed: status %d, body %q", got.status, got.body)
+	}
+	// Who cannot see the conversation learns nothing from either field.
+	eve := a.person(t, "eve")
+	if got := a.run(t, eve, acme, dev.Id, "/topic x", typed("/topic x")); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("an outsider: status %d, body %q", got.status, got.body)
+	}
+}
+
 func TestAwayIsWhatSomebodySaysAboutThemselves(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")

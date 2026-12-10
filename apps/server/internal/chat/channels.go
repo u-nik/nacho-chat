@@ -120,12 +120,22 @@ type channelCursor struct {
 }
 
 // ListChannels returns a page of the public channels of a space by name, for browsing: also archived
-// ones and those the member has not joined. query narrows the list to names that contain it.
-func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int, query *string) (openapi.ConversationList, error) {
+// ones and those the member has not joined. query narrows the list to names that contain it, ids to those
+// channels: whoever reads references to channels learns this way, in one call, which of them they can see.
+// A private channel is missing from the answer like one that does not exist (docs/specification.md 3.5).
+func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int, query *string, ids *[]uuid.UUID) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
+	}
+	only := []uuid.UUID{}
+	if ids != nil {
+		// As many as a page holds: more would be a list that pages by what the client asked for.
+		if len(*ids) > page.MaxLimit {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "id", Code: apierror.FieldInvalid}})
+		}
+		only = *ids
 	}
 	var position channelCursor
 	if err := page.Decode(cursor, &position); err != nil {
@@ -146,12 +156,13 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 	}
 	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
-			SpaceID:   spaceID,
-			MemberID:  scope.Member.ID,
-			Search:    search,
-			AfterName: position.Name,
-			AfterID:   position.ID,
-			MaxRows:   int32(size + 1),
+			SpaceID:    spaceID,
+			MemberID:   scope.Member.ID,
+			Search:     search,
+			ChannelIds: only,
+			AfterName:  position.Name,
+			AfterID:    position.ID,
+			MaxRows:    int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list channels: %w", err)
