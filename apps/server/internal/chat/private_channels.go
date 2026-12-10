@@ -103,7 +103,7 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 		if channel.ActiveMemberCount > 0 {
 			return apierror.ChannelHasMembers()
 		}
-		if err := s.discard(ctx, scope.Tx, scope.Queries, spaceID, channel.ID); err != nil {
+		if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, channel.ID); err != nil {
 			return err
 		}
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, channel.ID, map[string]any{"reason": "orphaned"}); err != nil {
