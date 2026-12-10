@@ -35,6 +35,6 @@ export type {
   Thread,
   ThreadList,
 } from "./message";
-export type { NotificationChannels, NotificationLevel, NotificationRef } from "./notification";
+export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
 export type { Schema } from "./schema";
 export type { InvitedSpace, Role, SearchLanguage, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";

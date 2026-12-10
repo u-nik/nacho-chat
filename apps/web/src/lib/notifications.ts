@@ -1,4 +1,4 @@
-import type { NotificationLevel, NotificationRef } from "../types/index.ts";
+import type { NotificationKind, NotificationLevel, NotificationRef } from "../types/index.ts";
 
 // A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
@@ -107,12 +107,15 @@ export function playsSound(verdict: WorkerVerdict, activated: boolean | undefine
   return verdict.shown && verdict.sound && activated !== false;
 }
 
-// The number on the app's icon: the unread direct messages and mentions across all Spaces, from the list of unread
-// notifications. Every message counts once, even a direct message that mentions the person. The service worker counts
-// the same way (public/sw.js, badgeCount).
+// What the number on the app's icon counts: the unread direct messages and mentions across all Spaces. The page and the
+// service worker (public/sw.js, BADGE_KINDS) ask the list of unread notifications for these kinds only.
+export const BADGE_KINDS = ["direct", "mention"] as const satisfies readonly NotificationKind[];
+
+// The number on the app's icon, from the list of unread notifications. Every message counts once, even a direct message
+// that mentions the person. A server of the previous release lists every kind: the count leaves out the others itself.
+// The service worker counts the same way (public/sw.js, badgeCount).
 export function badgeCount(notifications: readonly Pick<NotificationRef, "kind">[]): number {
-  return notifications.filter((notification) => notification.kind === "direct" || notification.kind === "mention")
-    .length;
+  return notifications.filter((notification) => (BADGE_KINDS as readonly string[]).includes(notification.kind)).length;
 }
 
 // Web Push needs the browser's permission and the switch in the profile.

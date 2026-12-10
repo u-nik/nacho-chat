@@ -24,9 +24,10 @@ const PACE_MS = 1500;
 const BADGE = "/badge.png";
 // Required on every writing request (apps/server/internal/api); the page sends it the same way.
 const CSRF_HEADER = "X-Nacho-Csrf";
-// The app's icon counts what is unread among this many of the newest notifications, as the page does
-// (APP_BADGE_PAGE in src/constants/chat.ts).
+// What the app's icon counts, as on the page (APP_BADGE_PAGE in src/constants/chat.ts, BADGE_KINDS in
+// src/lib/notifications.ts): the unread direct messages and mentions, at most this many.
 const BADGE_PAGE = 100;
+const BADGE_KINDS = ["direct", "mention"];
 // The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -196,9 +197,11 @@ async function closeAll() {
 // The number on the app's icon (Badging API): the unread direct messages and mentions across all Spaces. Every
 // message counts once, as on the page (badgeCount in src/lib/notifications.ts).
 function badgeCount(items) {
-  return items.filter(
-    (item) => item !== null && typeof item === "object" && (item.kind === "direct" || item.kind === "mention"),
-  ).length;
+  return items.filter((item) => item !== null && typeof item === "object" && BADGE_KINDS.includes(item.kind)).length;
+}
+
+function isList(value) {
+  return value !== null && typeof value === "object" && Array.isArray(value.items);
 }
 
 // Nothing depends on the badge: where the browser lacks it or refuses it (iOS without the permission for
@@ -214,18 +217,22 @@ async function setBadge(count) {
   }
 }
 
-// After a push, the icon shows what is unread now. If the worker cannot learn it, the icon keeps its number.
-async function updateBadge() {
+// After a push, the icon shows what is unread now. The list the push has read serves if it holds everything
+// unread; otherwise the worker asks for the two kinds. If it cannot learn it, the icon keeps its number.
+async function updateBadge(read) {
   if (typeof self.navigator.setAppBadge !== "function") {
     return;
   }
-  let list;
-  try {
-    list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}`);
-  } catch {
-    return;
+  let list = isList(read) && read.nextCursor === null ? read : null;
+  if (list === null) {
+    const kinds = BADGE_KINDS.map((kind) => `&kind=${kind}`).join("");
+    try {
+      list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}${kinds}`);
+    } catch {
+      return;
+    }
   }
-  await setBadge(badgeCount(list !== null && typeof list === "object" && Array.isArray(list.items) ? list.items : []));
+  await setBadge(badgeCount(isList(list) ? list.items : []));
 }
 
 // The person has signed out: whatever this device knew about their account and still shows disappears, the number
@@ -354,6 +361,7 @@ function isRef(value) {
   );
 }
 
+// Shows what is new and returns the list it read, null if it could read none.
 async function announce() {
   const state = await readState();
   let list;
@@ -361,13 +369,13 @@ async function announce() {
     list = await getJSON(`/api/v1/notifications?limit=${PAGE}`);
   } catch {
     await showUnknown(null);
-    return;
+    return null;
   }
   // The API lists the newest notification first.
-  const refs = list !== null && typeof list === "object" && Array.isArray(list.items) ? list.items.filter(isRef) : [];
+  const refs = isList(list) ? list.items.filter(isRef) : [];
   if (refs.length === 0) {
     // Everything has been read in the meantime.
-    return;
+    return list;
   }
   const more = typeof list.nextCursor === "string";
   const oldest = refs[refs.length - 1];
@@ -423,15 +431,17 @@ async function announce() {
     }
     return next;
   });
+  return list;
 }
 
 self.addEventListener("push", (event) => {
   event.waitUntil(
     inTurn(async () => {
+      let read = null;
       try {
-        await announce();
+        read = await announce();
       } finally {
-        await updateBadge();
+        await updateBadge(read);
       }
     }),
   );

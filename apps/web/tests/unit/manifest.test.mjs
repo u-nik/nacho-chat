@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { APP_NAME } from "../../src/constants/app.ts";
+import { PRODUCT_NAME } from "../../src/constants/app.ts";
 
 // The manifest and the icons lie in public/, which Vite copies into the build as they are; api serves them from there
 // (apps/server/internal/web). scripts/app-manifest.mjs writes them, and `npm run lint` checks that they are current.
@@ -23,8 +23,8 @@ function inPublic(path) {
 
 test("the manifest names the app and opens it in a window of its own at the start", () => {
   // api puts the installation's name in place of the product name; the build carries the product name.
-  assert.equal(manifest.name, APP_NAME);
-  assert.equal(manifest.short_name, APP_NAME);
+  assert.equal(manifest.name, PRODUCT_NAME);
+  assert.equal(manifest.short_name, PRODUCT_NAME);
   assert.equal(manifest.id, "/");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");

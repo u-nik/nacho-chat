@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  BADGE_KINDS,
   asksToShow,
   badgeCount,
   isWorkerGo,
@@ -131,6 +132,7 @@ test("what a run of the Web Push subscription does follows from browser, wish an
 });
 
 test("the app's icon counts unread direct messages and mentions, not replies in threads or other messages", () => {
+  assert.deepEqual(BADGE_KINDS, ["direct", "mention"]);
   assert.equal(badgeCount([]), 0);
   assert.equal(
     badgeCount([{ kind: "direct" }, { kind: "mention" }, { kind: "thread" }, { kind: "message" }, { kind: "direct" }]),

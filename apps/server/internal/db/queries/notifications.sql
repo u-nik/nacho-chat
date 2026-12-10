@@ -178,10 +178,12 @@ where space_id = @space_id
 -- What the account of the transaction was notified about and which of it it has not read, across all its
 -- Spaces, the newest notification first: ordered by when it was created, not by the message. An older
 -- message can get its notification later than a newer one.
--- before_at and before_id are the last entry of the previous page.
+-- before_at and before_id are the last entry of the previous page; kinds names the kinds listed, empty for
+-- all of them.
 select space_id, conversation_id, message_id, kind, created_at
 from own_notifications
 where (created_at, message_id) < (@before_at::timestamptz, @before_id::uuid)
+  and (coalesce(cardinality(@kinds::text[]), 0) = 0 or kind = any(@kinds::text[]))
 order by created_at desc, message_id desc
 limit @max_rows;
 

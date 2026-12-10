@@ -388,7 +388,12 @@ func TestAppName(t *testing.T) {
 			t.Errorf("%q: %q, %v", value, cfg.AppName, err)
 		}
 	}
-	for _, value := range []string{" Acme", "Acme ", "Acme\nChat", "Acme\tChat", strings.Repeat("a", 41), "\xff"} {
+	invalid := []string{
+		" Acme", "Acme ", "Acme\nChat", "Acme\tChat", strings.Repeat("a", 41), "\xff",
+		// Spaces beyond ASCII at either end, and a line separator: the chart's schema refuses them as well.
+		"\u00a0Acme", "Acme\u3000", "Acme\u2028Chat", "Acme\u0085",
+	}
+	for _, value := range invalid {
 		setAPIEnv(t, map[string]string{"NACHO_APP_NAME": value})
 		cfg, err := LoadAPI()
 		if err == nil || !strings.Contains(err.Error(), "NACHO_APP_NAME") || cfg.AppName != "" {

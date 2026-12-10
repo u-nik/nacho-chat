@@ -8,7 +8,6 @@ import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
-import { notificationQueries } from "@/lib/queries/notifications";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
   applyMessage,
@@ -212,9 +211,8 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
 }
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
-// (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts), which
-// changes only the number on the app's icon here, and a toast reports `file.blocked` (blocked-file.ts); `message.updated`
-// brings the file's new state.
+// (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts) and a
+// toast reports `file.blocked` (blocked-file.ts); `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
     case "hello":
@@ -234,11 +232,8 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "typing":
     case "presence":
-    case "file.blocked":
-      return;
     case "notification.created":
-      // The app's icon counts the unread notifications; only the installed app asks for them (use-app-badge.ts).
-      void queryClient.invalidateQueries({ queryKey: notificationQueries.badge().queryKey, exact: true });
+    case "file.blocked":
       return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);

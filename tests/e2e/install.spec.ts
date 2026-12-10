@@ -153,25 +153,44 @@ test("the installed app counts the unread direct messages and mentions of all Sp
 }) => {
   guard.allowSignedOut();
   await installedApp(page);
-  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // Ben uses a tab in the browser: it asks the server for nothing that only the app's icon would show.
+  const asked: string[] = [];
+  const tab = async () => {
+    const opened = await newSession();
+    opened.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/v1/notifications") {
+        asked.push(request.url());
+      }
+    });
+    return opened;
+  };
+  const { space, bensPage, main } = await spaceWithTwo(page, tab);
   // Anna looks at nothing that would read the messages.
   await openProfile(page);
   await expect.poll(() => lastBadge(page)).toBe(0);
   const annasId = await ownMemberId(page, space);
+  const bensId = await ownMemberId(bensPage, space);
 
-  // A message in the channel that names nobody does not count; the direct message does.
+  // A message in the channel that names nobody does not count; the direct message does. The app asks at most once
+  // every two seconds.
   const benInChannel = await mainChannel(bensPage, space);
   await postMessages(bensPage, benInChannel, ["Für alle"]);
   const direct = await openDirect(bensPage, space, [annasId]);
   await postMessages(bensPage, direct, ["Unter vier Augen"]);
-  await expect.poll(() => lastBadge(page)).toBe(1);
+  await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(1);
   await postMessages(bensPage, benInChannel, [`Schau mal, <@${annasId}>`]);
-  await expect.poll(() => lastBadge(page)).toBe(2);
+  await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(2);
 
   // What Anna reads no longer counts: the Space opens at the channel she was in last.
   await railItem(page, space.slug).click();
   await expectConversation(page, main.name);
-  await expect.poll(() => lastBadge(page)).toBe(1);
+  await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(1);
+
+  // Ben's tab hears of Anna's message to him like any other notification, and still asks nothing.
+  const annasDirect = await openDirect(page, space, [bensId]);
+  await postMessages(page, annasDirect, ["Gelesen"]);
+  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-unread", "1");
+  expect(asked).toEqual([]);
 
   await signOut(page);
   await expect.poll(() => lastBadge(page)).toBe(0);

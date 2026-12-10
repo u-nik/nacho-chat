@@ -503,14 +503,16 @@ func LoadAPI() (API, error) {
 const appNameLength = 40
 
 // appName reads the name under which browsers install the app; without the variable, the product name of the
-// build applies.
+// build applies. It is one line: no control characters and no line or paragraph separators, and no space of any
+// kind at either end. The values schema of the chart says the same (.infra/values.schema.json).
 func (r *reader) appName() string {
 	const name = "NACHO_APP_NAME"
 	value := r.optional(name, "")
 	if value == "" {
 		return ""
 	}
-	if !utf8.ValidString(value) || value != strings.TrimSpace(value) || strings.ContainsFunc(value, unicode.IsControl) ||
+	breaks := func(c rune) bool { return unicode.IsControl(c) || unicode.In(c, unicode.Zl, unicode.Zp) }
+	if !utf8.ValidString(value) || value != strings.TrimSpace(value) || strings.ContainsFunc(value, breaks) ||
 		utf8.RuneCountInString(value) > appNameLength {
 		r.fail(name, fmt.Sprintf("expected one line of at most %d characters without spaces at either end", appNameLength))
 		return ""

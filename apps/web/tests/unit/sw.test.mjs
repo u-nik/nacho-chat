@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { APP_BADGE_PAGE } from "../../src/constants/chat.ts";
-import { badgeCount } from "../../src/lib/notifications.ts";
+import { BADGE_KINDS, badgeCount } from "../../src/lib/notifications.ts";
 
 // The service worker is not a module and does not live in src/lib: it runs here in its own context, with stand-ins
 // for everything the browser gives it.
@@ -67,7 +67,7 @@ const ADA = "00000000-0000-7000-8000-0000000000ad";
 const BOB = "00000000-0000-7000-8000-0000000000b0";
 const LIST = "/api/v1/notifications?limit=20";
 // What the app's icon counts, as the page asks for it (notificationQueries.badge).
-const BADGE = `/api/v1/notifications?limit=${APP_BADGE_PAGE}`;
+const BADGE = `/api/v1/notifications?limit=${APP_BADGE_PAGE}${BADGE_KINDS.map((kind) => `&kind=${kind}`).join("")}`;
 // The moment a notification was created: at(1) before at(2).
 const at = (second) => new Date(Date.UTC(2030, 2, 5, 12, 0, 0) + second * 1000).toISOString();
 
@@ -1113,27 +1113,47 @@ test("after a push the app's icon counts the unread direct messages and mentions
   const unread = [ref(6, "direct"), ref(5, "thread"), ref(4, "mention"), ref(3, "message"), ref(2, "direct")];
   const worker = world({
     badge: true,
-    routes: {
-      [LIST]: { items: unread, nextCursor: null },
-      [detail(6)]: note(6),
-      [BADGE]: { items: unread, nextCursor: null },
-    },
+    routes: { [LIST]: { items: unread, nextCursor: null }, [detail(6)]: note(6) },
   });
   await worker.dispatch("push");
-  // Showing comes first; the icon follows with what is unread now.
-  assert.deepEqual(worker.made.fetched, [LIST, detail(6), BADGE]);
+  // The list the push has read holds everything unread: the icon needs no second request.
+  assert.deepEqual(worker.made.fetched, [LIST, detail(6)]);
   assert.deepEqual(worker.made.badges, [3]);
   // The page counts the same way (src/lib/notifications.ts).
   assert.equal(badgeCount(unread), 3);
 });
 
-test("once everything is read, a push clears the icon", async () => {
+test("if more is unread than the push reads, the worker asks for the two kinds", async () => {
+  const counted = [ref(9, "direct"), ref(8, "mention"), ref(1, "direct")];
   const worker = world({
     badge: true,
-    routes: { [LIST]: { items: [], nextCursor: null }, [BADGE]: { items: [], nextCursor: null } },
+    routes: {
+      [LIST]: { items: [ref(9, "direct"), ref(7, "thread")], nextCursor: "x" },
+      [detail(9)]: note(9),
+      [BADGE]: { items: counted, nextCursor: null },
+    },
   });
   await worker.dispatch("push");
+  assert.deepEqual(worker.made.fetched, [LIST, detail(9), BADGE]);
+  assert.deepEqual(worker.made.badges, [3]);
+  // A server of the previous release ignores the kinds and lists all of them: the count leaves out the others.
+  const older = world({
+    badge: true,
+    routes: {
+      [LIST]: { items: [ref(9, "direct")], nextCursor: "x" },
+      [detail(9)]: note(9),
+      [BADGE]: { items: [ref(9, "direct"), ref(7, "thread"), ref(5, "message")], nextCursor: "y" },
+    },
+  });
+  await older.dispatch("push");
+  assert.deepEqual(older.made.badges, [1]);
+});
+
+test("once everything is read, a push clears the icon", async () => {
+  const worker = world({ badge: true, routes: { [LIST]: { items: [], nextCursor: null } } });
+  await worker.dispatch("push");
   assert.deepEqual(worker.made.shown, []);
+  assert.deepEqual(worker.made.fetched, [LIST]);
   assert.deepEqual(worker.made.badges, [0]);
 });
 
@@ -1146,15 +1166,12 @@ test("if the worker cannot learn what is unread, the icon keeps its number", asy
   // The session has expired.
   const expired = world({ badge: true, routes: { [LIST]: 401, [BADGE]: 401 } });
   await expired.dispatch("push");
+  assert.deepEqual(expired.made.fetched, [LIST, BADGE]);
   assert.deepEqual(expired.made.badges, []);
   // A browser that refuses the badge (iOS without the permission) still gets its notification.
   const refusing = world({
     badge: "refuses",
-    routes: {
-      [LIST]: { items: [ref(1, "direct")], nextCursor: null },
-      [detail(1)]: note(1),
-      [BADGE]: { items: [ref(1, "direct")], nextCursor: null },
-    },
+    routes: { [LIST]: { items: [ref(1, "direct")], nextCursor: null }, [detail(1)]: note(1) },
   });
   await refusing.dispatch("push");
   assert.deepEqual(tags(refusing), [n(1)]);

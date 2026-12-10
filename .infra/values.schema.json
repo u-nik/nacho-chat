@@ -895,7 +895,7 @@
     "appName": {
       "type": "string",
       "maxLength": 40,
-      "pattern": "^([^\\s\\p{Cc}]([^\\p{Cc}]*[^\\s\\p{Cc}])?)?$"
+      "pattern": "^([^\\s\\p{Z}\\p{Cc}]([^\\p{Cc}\\p{Zl}\\p{Zp}]*[^\\s\\p{Z}\\p{Cc}])?)?$"
     },
     "smtp": {
       "type": "object",

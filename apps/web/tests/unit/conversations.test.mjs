@@ -13,6 +13,7 @@ import {
   mergeConversation,
   mutedTotal,
   neighbourConversation,
+  nothingUnread,
   reportedCount,
   reportedUnread,
   spaceMentions,
@@ -419,4 +420,23 @@ test("the label of a Space names what its counter consists of: a thread is not a
     { kind: "threads", count: 2 },
     { kind: "mentions", count: 1 },
   ]);
+});
+
+test("only where nothing is unread in any Space may a tab clear the app's icon", () => {
+  const space = (spaceId, unreadCount, mentionCount, threadCount) => ({
+    spaceId,
+    unreadCount,
+    mentionCount,
+    threadCount,
+    mutedCount: 0,
+  });
+  // Not loaded yet: nothing is known.
+  assert.equal(nothingUnread(undefined), false);
+  assert.equal(nothingUnread({ spaces: [] }), true);
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 0, 0, 0)] }), true);
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 2, 0, 0)] }), false);
+  // A mention in a muted conversation is not in the unread count, but it still counts on the icon.
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 1, 0)] }), false);
+  // A mention in a reply sits in a followed thread.
+  assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 1)] }), false);
 });

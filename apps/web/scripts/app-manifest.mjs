@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
-import { APP_NAME } from "../src/constants/app.ts";
+import { PRODUCT_NAME } from "../src/constants/app.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const LOGO = "public/favicon.svg";
@@ -373,8 +373,8 @@ function manifest(colors) {
   return `${JSON.stringify(
     {
       id: "/",
-      name: APP_NAME,
-      short_name: APP_NAME,
+      name: PRODUCT_NAME,
+      short_name: PRODUCT_NAME,
       start_url: "/",
       scope: "/",
       display: "standalone",
