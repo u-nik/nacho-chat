@@ -146,12 +146,16 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           <div data-testid="thread-root">
             <MessageRow row={rootRow} anchor={false} highlighted={false} {...rowProps(thread.root.id)} />
           </div>
-          <div className="flex items-center gap-3 px-6 py-2" data-testid="thread-replies-count" data-count={replyCount}>
+          <div
+            className="flex items-center gap-3 px-4 md:px-6 py-2"
+            data-testid="thread-replies-count"
+            data-count={replyCount}
+          >
             <span className="text-caption text-muted">{replyCount === 0 ? texts.none : texts.replies(replyCount)}</span>
             <span aria-hidden="true" className="h-px flex-1 bg-border" />
           </div>
           {thread.hasOlder && (
-            <div className="flex justify-center px-6 py-2">
+            <div className="flex justify-center px-4 md:px-6 py-2">
               <Button
                 variant="secondary"
                 size="sm"
@@ -222,7 +226,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
       </div>
       {thread.error !== null && (
         <div
-          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"
+          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-4 md:px-6 py-2"
           data-testid="thread-error"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1">

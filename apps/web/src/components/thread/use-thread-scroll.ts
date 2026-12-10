@@ -224,6 +224,22 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
     }
   });
 
+  // The visible area shrinks when the on-screen keyboard opens: whoever was at the end stays there.
+  const resized = useEffectEvent(() => {
+    if (sticks.current) {
+      jumpToEnd();
+    }
+  });
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => resized());
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+
   const sent = useEffectEvent(jumpToEnd);
   const sentAt = useRef(lastQueuedAt);
   useLayoutEffect(() => {

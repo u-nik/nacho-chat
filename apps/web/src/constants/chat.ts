@@ -100,6 +100,8 @@ export const EMOJI_SEARCH_RESULTS = 64;
 export const EMOJI_SUGGESTIONS = 8;
 // The picker's grid has this many emoji per row, the skin tones of one emoji this many.
 export const EMOJI_COLUMNS = 8;
+// With a finger every emoji is a target of 44 px: fewer fit next to each other.
+export const EMOJI_COLUMNS_COARSE = 6;
 export const EMOJI_VARIANT_COLUMNS = 6;
 // A finger or a pen held this long on an emoji asks for its skin tones, as a right click does.
 export const LONG_PRESS_MS = 500;
@@ -139,3 +141,8 @@ export const APP_BADGE_PAGE = 100;
 
 // The app's window asks for the badge's number at most once per interval while the counters keep changing.
 export const APP_BADGE_PACE_MS = 2000;
+
+// On a touch screen, holding a message this long opens its menu; whoever moves the finger further than this meanwhile
+// is scrolling.
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP_PX = 10;

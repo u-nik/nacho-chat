@@ -9,6 +9,7 @@ import {
   isChannel,
   isMuted,
   levelled,
+  listCounts,
   mentionTotal,
   mergeConversation,
   mutedTotal,
@@ -16,6 +17,7 @@ import {
   nothingUnread,
   reportedCount,
   reportedUnread,
+  spaceCounts,
   spaceMentions,
   spaceMuted,
   spaceThreads,
@@ -23,6 +25,7 @@ import {
   startConversation,
   unreadBadge,
   unreadTotal,
+  waitingAcross,
   waitingIn,
   withConversation,
   withMessageSeq,
@@ -333,6 +336,42 @@ test("besides unread messages a Space counts mentions and unread threads", () =>
   });
   assert.equal(withSpaceUnread(counts, "s1", 3, 1), counts);
   assert.notEqual(withSpaceUnread(counts, "s1", 3, 0), counts);
+});
+
+test("in the Space rail the shown Space counts its list, the others the counter; a deleted one counts nothing", () => {
+  const counts = {
+    spaces: [
+      { spaceId: "s1", unreadCount: 3, mentionCount: 1, threadCount: 2 },
+      { spaceId: "s2", unreadCount: 4, mentionCount: 2, threadCount: 1 },
+      { spaceId: "s3", unreadCount: 5, mentionCount: 5, threadCount: 5 },
+    ],
+  };
+  const listed = listCounts(
+    list(
+      channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 1, mentionCount: 1 } }),
+      channel("c2", "b", { membership: { lastReadSeq: 0, unreadCount: 6, notificationLevel: "muted" } }),
+    ),
+  );
+  assert.deepEqual(listed, { unread: 1, mentions: 1 });
+  const s1 = { id: "s1", deletion: null };
+  const s2 = { id: "s2" };
+  const gone = { id: "s3", deletion: { deletedAt: "2026-12-01T00:00:00Z" } };
+  assert.deepEqual(spaceCounts(s1, counts, listed), { unread: 1, mentions: 1, threads: 2 }, "threads from the counter");
+  assert.deepEqual(spaceCounts(s1, counts, undefined), { unread: 3, mentions: 1, threads: 2 });
+  assert.deepEqual(spaceCounts(gone, counts, undefined), { unread: 0, mentions: 0, threads: 0 });
+  assert.deepEqual(spaceCounts(s2, undefined, undefined), { unread: 0, mentions: 0, threads: 0 });
+  // The button that opens the drawer names the sum of all Spaces.
+  assert.deepEqual(waitingAcross([s1, s2, gone], counts, "s1", listed), [
+    { kind: "unread", count: 5 },
+    { kind: "threads", count: 3 },
+    { kind: "mentions", count: 3 },
+  ]);
+  assert.deepEqual(waitingAcross([s1, s2, gone], counts, null, listed), [
+    { kind: "unread", count: 7 },
+    { kind: "threads", count: 3 },
+    { kind: "mentions", count: 3 },
+  ]);
+  assert.deepEqual(waitingAcross([gone], counts, null, undefined), []);
 });
 
 test("a muted conversation does not count toward the Space's unread messages, its mentions do", () => {

@@ -7,6 +7,7 @@ import {
   expectInSpace,
   expectShell,
   holdReads,
+  expectLayersClosed,
   holdResponses,
   memberRow,
   openView,
@@ -757,7 +758,7 @@ test("a reopened thread shows the new-messages divider before what was added sin
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
 });
 
-test("in a narrow window the thread is shown instead of the conversation", async ({ page }) => {
+test("in a narrow window the thread lies over the conversation, which stays in place", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -767,27 +768,34 @@ test("in a narrow window the thread is shown instead of the conversation", async
   await replyInThread(page, "Antwort");
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
+  await history(page).evaluate((element) => element.setAttribute("data-probe", "stayed"));
 
-  // Below the width for columns only the thread remains; it names itself in the window title.
+  // Below the width for columns the thread lies over the conversation; it names itself in the window title. The
+  // conversation stays in place beneath it, out of reach.
   await page.setViewportSize({ width: 600, height: 900 });
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expect(thread(page).getByTestId("thread-context")).toHaveText(main.name);
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("inert", "");
   await expect(page).toHaveTitle(`Thread in ${main.name} · ${space.name} · Nacho`);
 
   // Closing leads back to the conversation, the summary back into the thread.
   await thread(page).getByTestId("thread-close").click();
-  await expectConversation(page, main.name);
   await expect(thread(page)).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
+  await expect(page.getByTestId("conversation-name")).toHaveText(main.name);
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
-  await messageAt(page, 1).getByTestId("thread-summary").click();
+  await inHistory(page, 1).getByTestId("thread-summary").click();
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
 
-  // When the window is wide again, both are side by side.
+  // When the window is wide again, both are side by side, and the conversation is still the same.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectConversation(page, main.name);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
+  await expect(history(page)).toHaveAttribute("data-probe", "stayed");
 });
 
 test("the permalink of a reply opens its thread and highlights it", async ({
@@ -2122,6 +2130,7 @@ test("keyboard shortcuts can be rebound: the binding applies at once, stays on t
   await expect(switcher).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
+  await expectLayersClosed(page);
 
   // It stays after a reload, and the button in the sidebar shows it.
   await page.reload();

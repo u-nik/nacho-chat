@@ -4,7 +4,7 @@ import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
 const CHIP =
-  "flex h-8 items-center gap-1 rounded-full border border-border bg-surface px-2 text-label hover:bg-surface-raised disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
+  "flex h-8 items-center gap-1 rounded-full pointer-coarse:h-touch border border-border bg-surface px-2 text-label hover:bg-surface-raised disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
 
 interface MessageReactionsProps {
   message: Message;

@@ -43,6 +43,21 @@
   --code-token-inserted: light-dark(oklch(0.46 0.12 150), oklch(0.8 0.13 150));
   --code-token-deleted: light-dark(oklch(0.5 0.19 27), oklch(0.78 0.14 25));
   --code-token-changed: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
+
+  /* The part of the window that is visible (use-visual-viewport.ts sets these): on a phone, the on-screen keyboard and
+     the browser's bars take the rest. Without JavaScript, the dynamic viewport. */
+  --app-top: 0px;
+  --app-height: 100dvh;
+  /* What the device's frame covers: notch, rounded corners, home indicator (viewport-fit=cover in index.html). While
+     the on-screen keyboard is open, it covers the bottom edge instead. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+:root[data-keyboard="open"] {
+  --safe-bottom: 0px;
 }
 
 :root[data-theme="light"] {
@@ -103,6 +118,10 @@
   --text-code: 0.8125rem;
   --text-code--line-height: 1.25rem;
   --text-code--font-weight: 400;
+  /* Input fields on touch devices: below 16 px, Safari on iOS zooms into the page when a field takes focus. */
+  --text-entry: 1rem;
+  --text-entry--line-height: 1.5rem;
+  --text-entry--font-weight: 400;
 
   --radius-*: initial;
   --radius-control: 0.5rem;
@@ -111,6 +130,62 @@
 
   --shadow-*: initial;
   --shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08);
+
+  /* The smallest target for a finger (WCAG 2.5.5): every control on a touch device (pointer-coarse) is this large. */
+  --spacing-touch: 2.75rem;
+}
+
+/* The device's frame as padding (DESIGN.md, Spacing and sizes). */
+@utility pt-safe {
+  padding-top: var(--safe-top);
+}
+
+@utility pr-safe {
+  padding-right: var(--safe-right);
+}
+
+@utility pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+
+@utility pl-safe {
+  padding-left: var(--safe-left);
+}
+
+/* On a touch device, a control drawn smaller than a finger (switch, checkbox) takes taps in an invisible area of 44 px
+   around its middle. */
+@utility touch-target {
+  @media (pointer: coarse) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--spacing-touch));
+      height: max(100%, var(--spacing-touch));
+      translate: -50% -50%;
+    }
+  }
+}
+
+/* A layer at the bottom edge of the visible area, above the on-screen keyboard: a sheet from the bottom. */
+@utility bottom-viewport {
+  top: calc(var(--app-top) + var(--app-height));
+  translate: 0 -100%;
+}
+
+/* A layer that takes the whole visible area inside the device's frame: a dialog below 640 px. */
+@utility fill-viewport {
+  top: calc(var(--app-top) + var(--safe-top));
+  right: var(--safe-right);
+  left: var(--safe-left);
+  width: auto;
+  max-width: none;
+  height: calc(var(--app-height) - var(--safe-top) - var(--safe-bottom));
+  max-height: none;
+  translate: none;
 }
 
 @layer base {
@@ -132,6 +207,19 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
+  }
+
+  /* Interactive elements react to a tap at once; a double tap does not zoom, pinching still does (WCAG 1.4.4). */
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  label,
+  [role="button"],
+  [role="menuitem"],
+  [role="option"] {
+    touch-action: manipulation;
   }
 
   :focus-visible {

@@ -35,7 +35,27 @@ export function isComposing(event: Pick<KeyPress, "isComposing" | "keyCode">): b
   return event.isComposing || event.keyCode === 229;
 }
 
-// Enter sends, Shift+Enter starts a new line; during a composition, Enter only confirms its selection.
-export function isSubmitKey(event: KeyPress): boolean {
-  return event.key === "Enter" && !event.shiftKey && !isComposing(event);
+// Enter sends, Shift+Enter starts a new line; during a composition, Enter only confirms its selection. Where Enter does
+// not send (`enterSends`), it always starts a new line, and the button sends.
+export function isSubmitKey(event: KeyPress, enterSends = true): boolean {
+  return enterSends && event.key === "Enter" && !event.shiftKey && !isComposing(event);
+}
+
+// Whether Enter sends: always with a mouse or a trackpad; on a touch screen (`coarse`) only once a hardware keyboard has
+// shown itself. The on-screen keyboard has no Enter of its own for a new line, and the width says nothing about it.
+export function enterSends(coarse: boolean, keyboardSeen: boolean): boolean {
+  return !coarse || keyboardSeen;
+}
+
+// Whether a key press comes from a hardware keyboard: on-screen keyboards report no modifier keys.
+export function revealsKeyboard(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
+  return (
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.key === "Shift" ||
+    event.key === "Control" ||
+    event.key === "Alt" ||
+    event.key === "Meta"
+  );
 }

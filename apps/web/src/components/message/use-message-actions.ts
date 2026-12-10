@@ -34,6 +34,9 @@ function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
+  // The text with names instead of IDs, as in the editing field: on a touch screen, a long press opens the menu instead
+  // of selecting.
+  copyText: (message: Message) => void;
   // Null in the thread: there the read state only moves forward.
   markUnread: ((message: Message) => void) | null;
   startEdit: (message: Message) => void;
@@ -246,6 +249,17 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         clipboard
           .writeText(message.permalink)
           .then(() => toast.success(texts.linkCopied, { testId: "toast-link-copied" }), refused);
+      },
+      copyText: (message) => {
+        const clipboard: Clipboard | undefined = navigator.clipboard;
+        const refused = () =>
+          toast.error(texts.copyTextFailed, { description: texts.copyRefused, testId: "toast-copy-failed" });
+        if (clipboard === undefined) {
+          refused();
+          return;
+        }
+        const { text } = startedEdit(message, (id) => cachedChannelName(queryClient, spaceId, id));
+        clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
       },
       markUnread,
       startEdit: (message) => {

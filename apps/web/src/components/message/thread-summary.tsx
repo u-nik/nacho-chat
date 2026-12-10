@@ -31,7 +31,7 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
   return (
     <button
       type="button"
-      className="flex min-h-8 w-fit max-w-full flex-wrap items-center gap-x-2 rounded-control text-label hover:underline"
+      className="flex min-h-8 w-fit max-w-full pointer-coarse:min-h-touch flex-wrap items-center gap-x-2 rounded-control text-label hover:underline"
       onClick={() => onOpen(message)}
       data-testid="thread-summary"
       data-replies={thread.replyCount}

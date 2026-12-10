@@ -24,6 +24,12 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+  interface HistoryState {
+    // The entry belongs to an open layer: going back closes it (src/lib/layers.ts).
+    layer?: boolean;
+    // The thread was opened from the conversation in the entry before: closing goes back there.
+    threadOpened?: boolean;
+  }
 }
 
 declare global {

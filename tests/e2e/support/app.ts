@@ -64,6 +64,16 @@ export function railItem(page: Page, slug: string): Locator {
   return page.locator(`[data-testid="space-rail-item"][data-slug="${slug}"]`);
 }
 
+/** The open dialog or drawer has its own history entry: from then on, back closes it. */
+export async function expectLayerEntry(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(true);
+}
+
+/** No history entry of a closed dialog or drawer is left: its step back does not race a reload or a new address. */
+export async function expectLayersClosed(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(false);
+}
+
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */
 export async function expectInSpace(page: Page, space: SpaceSeed): Promise<void> {
   await expect(page.getByTestId("space-name")).toHaveText(space.name);

@@ -13,7 +13,6 @@ import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationLink } from "./conversation-link";
 import { SIDEBAR_LINK } from "./sidebar-link";
-import { useConversationHotkeys } from "./use-conversation-hotkeys";
 
 interface SectionProps {
   space: Space;
@@ -43,9 +42,9 @@ function Section({ space, title, empty, conversations, nameOf, testId, action, c
           {empty}
         </p>
       ) : (
-        <ul className="flex gap-1 overflow-x-auto md:flex-col md:overflow-x-visible" data-testid={testId}>
+        <ul className="flex flex-col gap-1" data-testid={testId}>
           {conversations.map((conversation) => (
-            <li key={conversation.id} className="min-w-0 shrink-0 md:shrink">
+            <li key={conversation.id} className="min-w-0">
               <ConversationLink space={space} conversation={conversation} name={nameOf(conversation)} />
             </li>
           ))}
@@ -64,7 +63,6 @@ export function ConversationNav({ space }: { space: Space }) {
   const { data } = useSuspenseQuery(conversationQueries.list(space.id));
   const nameOf = useConversationName(space);
   const sections = conversationSections(data.items, nameOf, locale);
-  useConversationHotkeys(space, [...sections.channels, ...sections.directs]);
   const [dialog, setDialog] = useState<"channel" | "direct" | null>(null);
   const nav = useRef<HTMLDivElement>(null);
   const close = (open: boolean) => {

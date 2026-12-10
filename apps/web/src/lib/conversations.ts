@@ -5,6 +5,7 @@ type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
 type MemberRef = components["schemas"]["MemberRef"];
 type NotificationLevel = components["schemas"]["NotificationLevel"];
+type Space = components["schemas"]["Space"];
 type UnreadCounts = components["schemas"]["UnreadCounts"];
 
 export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
@@ -154,6 +155,57 @@ export function mentionTotal(items: readonly Conversation[]): number {
 
 export function unreadBadge(count: number): string {
   return count > UNREAD_BADGE_MAX ? `${UNREAD_BADGE_MAX}+` : String(count);
+}
+
+// The sum of a Space's conversation list.
+export interface ListCounts {
+  unread: number;
+  mentions: number;
+}
+
+export function listCounts(list: ConversationList): ListCounts {
+  return { unread: unreadTotal(list.items), mentions: mentionTotal(list.items) };
+}
+
+export interface SpaceCounts extends ListCounts {
+  threads: number;
+}
+
+// What a Space counts in the Space rail. For the Space shown the sum of its list applies, which events and fetches keep
+// more precise than the counter of all Spaces; the threads come from that counter. A deleted Space counts nothing.
+export function spaceCounts(
+  space: Pick<Space, "id" | "deletion">,
+  counts: UnreadCounts | undefined,
+  listed: ListCounts | undefined,
+): SpaceCounts {
+  if (space.deletion != null) {
+    return { unread: 0, mentions: 0, threads: 0 };
+  }
+  return {
+    unread: listed?.unread ?? spaceUnread(counts, space.id),
+    mentions: listed?.mentions ?? spaceMentions(counts, space.id),
+    threads: spaceThreads(counts, space.id),
+  };
+}
+
+// What waits in all of the person's Spaces together, each counted as the Space rail counts it; `listed` is the sum of
+// the shown Space's list.
+export function waitingAcross(
+  spaces: readonly Pick<Space, "id" | "deletion">[],
+  counts: UnreadCounts | undefined,
+  shownId: string | null,
+  listed: ListCounts | undefined,
+): Waiting[] {
+  let unread = 0;
+  let mentions = 0;
+  let threads = 0;
+  for (const space of spaces) {
+    const counted = spaceCounts(space, counts, space.id === shownId ? listed : undefined);
+    unread += counted.unread;
+    mentions += counted.mentions;
+    threads += counted.threads;
+  }
+  return waitingIn(unread, threads, mentions);
 }
 
 export interface Waiting {

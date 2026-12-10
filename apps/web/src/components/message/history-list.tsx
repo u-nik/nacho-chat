@@ -151,7 +151,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <p className="px-6 pt-6 pb-2 text-caption text-muted" data-testid="history-start">
+                    <p className="px-4 md:px-6 pt-6 pb-2 text-caption text-muted" data-testid="history-start">
                       {texts.start}
                     </p>
                   )}
@@ -229,7 +229,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
       </div>
       {history.error !== null && (
         <div
-          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-6 py-2"
+          className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border px-4 md:px-6 py-2"
           data-testid="history-error"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1">

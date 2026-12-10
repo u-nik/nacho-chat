@@ -19,5 +19,12 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: "phone.spec.ts" },
+    // A phone in portrait, in the engines of Android and iOS (docs/specification.md 3.16).
+    { name: "phone-chromium", use: { ...devices["Pixel 7"] }, testMatch: "phone.spec.ts" },
+    // WebKit hides the caret for Playwright's screenshot with an inline <style>, which the CSP rejects and the guard
+    // reports; the trace keeps the pictures of a failure.
+    { name: "phone-webkit", use: { ...devices["iPhone 13"], screenshot: "off" }, testMatch: "phone.spec.ts" },
+  ],
 });

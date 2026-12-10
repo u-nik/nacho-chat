@@ -201,6 +201,9 @@ export const de = {
     deletedSpace: (name: string) => `${name} (gelöscht)`,
     invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
+    navigation: "Navigation",
+    // Der Knopf zur Navigation mit dem, was in den Spaces wartet (waitingIn).
+    navigationLabel: (waiting: readonly string[]) => ["Navigation öffnen", ...waiting].join(", "),
     // Ein Space in der Space-Leiste mit dem, was dort wartet (waitingIn).
     waiting: { unread, threads: threadsWithReplies, mentions } satisfies Record<Waiting["kind"], unknown>,
     spaceLabel: (name: string, waiting: readonly string[]) => [name, ...waiting].join(", "),
@@ -489,11 +492,15 @@ export const de = {
     linkCopied: "Link kopiert",
     copyFailed: "Der Link wurde nicht kopiert",
     copyRefused: "Der Browser hat den Zugriff auf die Zwischenablage abgelehnt.",
+    copyText: "Text kopieren",
+    textCopied: "Text kopiert",
+    copyTextFailed: "Der Text wurde nicht kopiert",
     markUnread: "Als ungelesen markieren",
     markUnreadFailed: "Die Nachricht wurde nicht als ungelesen markiert",
     edit: "Bearbeiten",
     editLabel: "Nachricht bearbeiten",
     editHint: "Enter speichert, Umschalt+Enter beginnt eine neue Zeile, Escape bricht ab.",
+    editHintTouch: "Enter beginnt eine neue Zeile.",
     editFailed: "Die Nachricht wurde nicht geändert",
     delete: "Löschen",
     deleteFailed: "Die Nachricht wurde nicht gelöscht",
@@ -691,6 +698,7 @@ export const de = {
   composer: {
     label: (name: string) => `Nachricht an ${name}`,
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
+    hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,

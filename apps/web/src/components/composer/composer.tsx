@@ -3,6 +3,7 @@ import { type DragEvent, useId, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { ErrorNote } from "@/components/layout/error-note";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
@@ -45,9 +46,12 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const tooLong = remaining !== null && remaining < 0;
   // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
+  // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
+  // column; next to it, it is a popover at the caret's line.
+  const sheet = !useWideLayout();
   return (
     <form
-      className="flex shrink-0 flex-col gap-1 border-t border-border px-6 pt-1 pb-3 data-[dragging=true]:bg-surface-raised"
+      className="relative flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-1 pb-3 data-[dragging=true]:bg-surface-raised md:px-6"
       onSubmit={(event) => {
         event.preventDefault();
         composer.submit();
@@ -103,7 +107,13 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         onRetry={attachments.retry}
         onRemove={attachments.remove}
       />
-      <SuggestionPopover suggestions={suggestions} inputRef={composer.inputRef} onIds={composer.onIds} side="top">
+      <SuggestionPopover
+        suggestions={suggestions}
+        inputRef={composer.inputRef}
+        onIds={composer.onIds}
+        side="top"
+        sheet={sheet}
+      >
         <div className="flex items-end gap-2">
           <AttachButton disabled={command.running} onFiles={attachments.add} />
           <label htmlFor={id} className="sr-only">
@@ -122,7 +132,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
               aria-invalid={tooLong ? true : undefined}
               {...composer.fieldProps}
-              className="max-h-60 min-h-10 flex-1 resize-none"
+              className="max-h-60 min-h-10 flex-1 resize-none pointer-coarse:min-h-touch"
               onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
               onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
               onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
@@ -173,7 +183,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         </div>
       </SuggestionPopover>
       <p id={hintId} className="sr-only">
-        {texts.hint}
+        {composer.enterSends ? texts.hint : texts.hintTouch}
       </p>
       {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
     </form>
