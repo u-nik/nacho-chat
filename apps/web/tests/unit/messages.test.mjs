@@ -23,6 +23,7 @@ import {
   summarize,
   withoutFile,
 } from "../../src/lib/messages.ts";
+import { withOwnChange } from "../../src/lib/reactions.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
@@ -429,4 +430,40 @@ test("a file is the last content of a message only without text and without othe
   assert.equal(isLastContent(message(1, { body: "", attachments: one }), "f-1"), true);
   assert.equal(isLastContent(message(1, { body: "", attachments: two }), "f-1"), false);
   assert.equal(isLastContent(message(1, { body: "with words", attachments: one }), "f-1"), false);
+});
+
+test("an event about the own reaction under one spelling leaves the mark of the other as it was", () => {
+  const plain = "\u2764";
+  const picture = "\u2764\uFE0F";
+  // A server of the previous release lists both spellings; the picture is the person's, the plain heart someone else's.
+  const before = message(2, {
+    revision: 2,
+    reactions: [
+      { emoji: plain, count: 1, reacted: false },
+      { emoji: picture, count: 1, reacted: true },
+    ],
+  });
+  // The person takes the picture back there; the event lists only the plain heart.
+  const heard = message(2, { revision: 3, reactions: [{ emoji: plain, count: 1 }] });
+  const change = { emoji: picture, memberId: "ich", added: false };
+  assert.deepEqual(newerMessage(before, withOwnChange(heard, change, "ich", before)).reactions, [
+    { emoji: plain, count: 1, reacted: false },
+  ]);
+  // Had the person held both, the plain heart stays theirs.
+  const both = message(2, {
+    revision: 2,
+    reactions: [
+      { emoji: plain, count: 1, reacted: true },
+      { emoji: picture, count: 1, reacted: true },
+    ],
+  });
+  assert.deepEqual(newerMessage(both, withOwnChange(heard, change, "ich", both)).reactions, [
+    { emoji: plain, count: 1, reacted: true },
+  ]);
+  // An event about someone else that merges the two (a server of this release) still keeps the person's mark.
+  const merged = message(2, { revision: 3, reactions: [{ emoji: plain, count: 2 }] });
+  const other = { emoji: plain, memberId: "ben", added: true };
+  assert.deepEqual(newerMessage(before, withOwnChange(merged, other, "ich", before)).reactions, [
+    { emoji: plain, count: 2, reacted: true },
+  ]);
 });

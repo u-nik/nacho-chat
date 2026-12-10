@@ -131,15 +131,23 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 18); err != nil {
 		t.Fatalf("up after an interruption: %v", err)
 	}
 	// Once more from the top, as if the version had not been written either.
 	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 18"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 18); err != nil {
 		t.Fatalf("up after the version went missing: %v", err)
+	}
+	// The function that reads across all Spaces is not open to everyone, not even for a moment.
+	var public bool
+	if err := conn.QueryRowContext(ctx, "select has_function_privilege('public', 'nacho_spaces_with_unkeyed_reactions(integer)', 'execute')").Scan(&public); err != nil {
+		t.Fatal(err)
+	}
+	if public {
+		t.Error("everyone may call nacho_spaces_with_unkeyed_reactions")
 	}
 	var policies, columns int
 	if err := conn.QueryRowContext(ctx, "select count(*) from pg_policies where tablename = 'reactions' and policyname = 'reactions_update'").Scan(&policies); err != nil {
@@ -156,7 +164,7 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 	if _, err := provider.DownTo(ctx, 17); err != nil {
 		t.Fatalf("down to 17 again: %v", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 18); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 }
@@ -188,7 +196,7 @@ func TestTheMigrationOfReactionKeysWaitsForARequestWithoutADeadlock(t *testing.T
 	}
 	migrated := make(chan error, 1)
 	go func() {
-		_, err := provider.Up(ctx)
+		_, err := provider.UpTo(ctx, 18)
 		migrated <- err
 	}()
 	// The migration has come as far as accounts and waits for the request.
