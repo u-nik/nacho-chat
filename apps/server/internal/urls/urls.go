@@ -100,6 +100,17 @@ func SpaceIcon(spaceID, picture string) string {
 	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
+// InvitationIcon and AccountInvitationIcon are where somebody who is invited asks for the icon of the space:
+// no member yet, they do not get it from SpaceIcon. The one names the invitation by the token of its link,
+// the other, for an invitation to the address of the account, by its id.
+func InvitationIcon(token, picture string) string {
+	return "/api/v1/invitations/" + url.PathEscape(token) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+func AccountInvitationIcon(invitationID, picture string) string {
+	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {

@@ -44,10 +44,13 @@ var doors = map[string][]string{
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 	},
-	// The invitation behind a token, for somebody who is not a member yet.
+	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
+	// of its space with it: only for whoever the invitation is open to, the check PreviewInvitation makes
+	// before it shows them the space.
 	"PresentInvitationToken": {
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/invitations.go: AddressOf",
+		"internal/spaces/invitations.go: InvitationIcon",
 		"internal/spaces/invitations.go: PreviewInvitation",
 	},
 	// Questions across spaces that the schema answers through functions, and the look at an invitation

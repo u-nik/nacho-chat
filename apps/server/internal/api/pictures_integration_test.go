@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 )
@@ -350,4 +352,271 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 	if got := a.request(t, ada.client, http.MethodPut, "/api/v1/account/avatar", header, bytes.NewReader(large)); !got.failed(t, http.StatusForbidden, "origin_rejected") {
 		t.Errorf("an upload without the CSRF header: status %d, body %q", got.status, got.body)
 	}
+}
+
+// version is the picture an address of the API names.
+func version(t *testing.T, address string) string {
+	t.Helper()
+	_, picture, found := strings.Cut(address, "?v=")
+	if !found || picture == "" {
+		t.Fatalf("the address %s names no picture", address)
+	}
+	return picture
+}
+
+// Whoever follows the link of an invitation sees the picture of the space as long as the invitation is open
+// to them, and nowhere else: not through a link that no longer counts, and not under the address the space
+// gives its members.
+func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	preview := func(who *person, token string) answer {
+		t.Helper()
+		return a.call(t, who, http.MethodGet, "/api/v1/invitations/"+token, nil)
+	}
+	icon := func(token string) string {
+		return "/api/v1/invitations/" + token + "/icon"
+	}
+	hidden := func(what string, who *person, token string) {
+		t.Helper()
+		if got := a.call(t, who, http.MethodGet, icon(token), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s: the picture: status %d, body %q, want 404 not_found", what, got.status, got.body)
+		}
+	}
+
+	// A space without a picture names none, and there is none to get.
+	_, token := a.link(t, ada, acme, nil)
+	if got := into[openapi.InvitationPreview](t, preview(bob, token), http.StatusOK); got.Space.IconUrl != nil {
+		t.Fatalf("the preview of a space without a picture names %s", *got.Space.IconUrl)
+	}
+	hidden("a space without a picture", bob, token)
+
+	ofAcme := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), asPNG(t, plain(96, 96, color.NRGBA{R: 240, G: 160, A: 255}))), http.StatusOK)
+	ofGlobex := into[openapi.Space](t, a.setPicture(t, eve, spacePath(globex, "/icon"), asPNG(t, plain(48, 48, color.NRGBA{B: 200, A: 255}))), http.StatusOK)
+	if ofAcme.IconUrl == nil || ofGlobex.IconUrl == nil {
+		t.Fatal("a space names no icon after the upload")
+	}
+
+	// Behind a link, to everybody who is signed in: the picture of the space, answered like that of a member.
+	shownTo := into[openapi.InvitationPreview](t, preview(bob, token), http.StatusOK).Space
+	if shownTo.IconUrl == nil || *shownTo.IconUrl != icon(token)+"?v="+version(t, *ofAcme.IconUrl) {
+		t.Fatalf("iconUrl of the preview = %v, want %s with the picture the space names", shownTo.IconUrl, icon(token))
+	}
+	asMember, _ := a.shown(t, ada, *ofAcme.IconUrl)
+	got, size := a.shown(t, bob, *shownTo.IconUrl)
+	if got.status != http.StatusOK || size != image.Pt(96, 96) {
+		t.Fatalf("the picture behind a link: status %d, size %v, want the picture of 96 by 96", got.status, size)
+	}
+	if !bytes.Equal(got.body, asMember.body) || got.header.Get("Content-Type") != asMember.header.Get("Content-Type") {
+		t.Errorf("behind a link comes %d bytes of %s, a member gets %d bytes of %s", len(got.body), got.header.Get("Content-Type"),
+			len(asMember.body), asMember.header.Get("Content-Type"))
+	}
+	if keep := got.header.Get("Cache-Control"); keep != "private, max-age=31536000, immutable" {
+		t.Errorf("asked for by its version, the picture comes with Cache-Control %q", keep)
+	}
+	for name, address := range map[string]string{"without a version": icon(token), "with another version": icon(token) + "?v=" + version(t, *ofGlobex.IconUrl)} {
+		if got, size := a.shown(t, bob, address); size != image.Pt(96, 96) || got.header.Get("Cache-Control") != "private, no-cache" {
+			t.Errorf("asked for %s: size %v, Cache-Control %q", name, size, got.header.Get("Cache-Control"))
+		}
+	}
+	if got := a.call(t, bob, http.MethodGet, icon(token)+"?v=nonsense", nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("a version that is none: status %d, body %q", got.status, got.body)
+	}
+	// The address the space gives its members stays closed to somebody who is only invited.
+	if got := a.call(t, bob, http.MethodGet, *ofAcme.IconUrl, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the icon of the space itself for somebody who is invited: status %d, body %q", got.status, got.body)
+	}
+	// A token opens its own space and no other: that of another space leads to the picture of that one.
+	_, other := a.link(t, eve, globex, nil)
+	if _, size := a.shown(t, bob, icon(other)); size != image.Pt(48, 48) {
+		t.Errorf("the link of another space shows a picture of %v, want that of its own space", size)
+	}
+
+	// By e-mail, only to the account with the invited address.
+	invitation := a.invite(t, ada, acme, bob.email)
+	mailed := a.tokenIn(t, a.mails(t, bob.email, 1)[0])
+	byMail := into[openapi.InvitationPreview](t, preview(bob, mailed), http.StatusOK).Space
+	if byMail.IconUrl == nil || !strings.HasPrefix(*byMail.IconUrl, icon(mailed)+"?v=") {
+		t.Fatalf("iconUrl of the preview of an invitation by e-mail = %v", byMail.IconUrl)
+	}
+	if got, size := a.shown(t, bob, *byMail.IconUrl); got.status != http.StatusOK || size != image.Pt(96, 96) {
+		t.Errorf("the picture for the invited address: status %d, size %v", got.status, size)
+	}
+	if got := preview(cy, mailed); !got.failed(t, http.StatusForbidden, "invitation_not_for_you") {
+		t.Fatalf("the preview for another address: status %d, body %q", got.status, got.body)
+	}
+	hidden("an invitation to another address", cy, mailed)
+
+	// Revoked, the invitation shows nothing any more.
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/invitations/", invitation.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("revoke: status %d, body %q", got.status, got.body)
+	}
+	if got := preview(bob, mailed); !got.failed(t, http.StatusGone, "invitation_gone") {
+		t.Fatalf("the preview after revoking: status %d, body %q", got.status, got.body)
+	}
+	hidden("a revoked invitation", bob, mailed)
+
+	// Nor does a link that is used up, to nobody: whoever it led into the space is a member now, and the
+	// preview, which still leads them there, names the address of the space.
+	_, once := a.link(t, ada, acme, object{"maxUses": 1})
+	if got := a.call(t, cy, http.MethodPut, acceptance(once), nil); got.status != http.StatusCreated {
+		t.Fatalf("use the link: status %d, body %q", got.status, got.body)
+	}
+	hidden("a link that is used up", bob, once)
+	hidden("a link that is used up, as the member it made", cy, once)
+	inside := into[openapi.InvitationPreview](t, preview(cy, once), http.StatusOK)
+	if !inside.AlreadyMember || inside.Space.IconUrl == nil || *inside.Space.IconUrl != *ofAcme.IconUrl {
+		t.Fatalf("the preview of a used-up link for the member it made = %+v with iconUrl %v, want the address of the space %s",
+			inside, inside.Space.IconUrl, *ofAcme.IconUrl)
+	}
+	if got, size := a.shown(t, cy, *inside.Space.IconUrl); got.status != http.StatusOK || size != image.Pt(96, 96) {
+		t.Errorf("the picture the preview names to a member: status %d, size %v", got.status, size)
+	}
+	// A member behind a link that still counts is somebody signed in like everybody else.
+	if owner := into[openapi.InvitationPreview](t, preview(ada, token), http.StatusOK); !owner.AlreadyMember || owner.Space.IconUrl == nil || *owner.Space.IconUrl != *ofAcme.IconUrl {
+		t.Errorf("the preview of an open link for the owner = %+v with iconUrl %v", owner, owner.Space.IconUrl)
+	}
+	if got, _ := a.shown(t, ada, icon(token)); got.status != http.StatusOK {
+		t.Errorf("the picture behind an open link for a member: status %d", got.status)
+	}
+
+	// Run out, switched off for the space, or a token nobody handed out.
+	runOut, late := a.link(t, ada, acme, nil)
+	a.sql(t, "update invitations set expires_at = now() - interval '1 second' where id = $1", runOut.Id)
+	hidden("a link that has run out", bob, late)
+	for _, enabled := range []bool{false, true} {
+		current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+		switched := a.call(t, ada, http.MethodPatch, spacePath(acme), object{"settings": object{"invitationLinksEnabled": enabled}}, ifMatch(current.Etag))
+		if switched.status != http.StatusOK {
+			t.Fatalf("switch links to %v: status %d, body %q", enabled, switched.status, switched.body)
+		}
+		if !enabled {
+			hidden("links switched off", bob, token)
+		}
+	}
+	if got, _ := a.shown(t, bob, icon(token)); got.status != http.StatusOK {
+		t.Errorf("the picture behind a link after links are back on: status %d", got.status)
+	}
+	for name, bad := range map[string]string{"short": "abc", "unknown": strings.Repeat("A", 43), "not base64": strings.Repeat("!", 43)} {
+		hidden("a "+name+" token", bob, bad)
+	}
+
+	// A deleted space shows nothing through its invitations, to its members neither.
+	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": "acme"}); got.status != http.StatusCreated {
+		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
+	}
+	hidden("a deleted space", bob, token)
+	hidden("a deleted space, as a member", cy, token)
+	hidden("a deleted space, as the owner", ada, token)
+}
+
+// An invitation to the address of an account is offered to it with the picture of the space, without the
+// link at hand. The picture goes to that account alone, and only as long as the invitation is offered.
+func TestAnInvitationOfferedToAnAccountShowsThePictureOfTheSpace(t *testing.T) {
+	a := newApp(t)
+	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
+	acme, globex, initech := a.space(t, ada, "acme"), a.space(t, eve, "globex"), a.space(t, eve, "initech")
+	offered := func(who *person) map[uuid.UUID]openapi.InvitedSpace {
+		t.Helper()
+		list := into[openapi.AccountInvitationList](t, a.call(t, who, http.MethodGet, "/api/v1/account/invitations", nil), http.StatusOK)
+		spaces := map[uuid.UUID]openapi.InvitedSpace{}
+		for _, item := range list.Items {
+			spaces[item.Id] = item.Space
+		}
+		return spaces
+	}
+	icon := func(invitation uuid.UUID) string {
+		return "/api/v1/account/invitations/" + invitation.String() + "/icon"
+	}
+	hidden := func(what string, who *person, address string) {
+		t.Helper()
+		if got := a.call(t, who, http.MethodGet, address, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s: the picture: status %d, body %q, want 404 not_found", what, got.status, got.body)
+		}
+	}
+	ofAcme := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), asPNG(t, plain(96, 96, color.NRGBA{R: 240, G: 160, A: 255}))), http.StatusOK)
+	into[openapi.Space](t, a.setPicture(t, eve, spacePath(globex, "/icon"), asPNG(t, plain(48, 48, color.NRGBA{B: 200, A: 255}))), http.StatusOK)
+
+	toAcme := a.invite(t, ada, acme, "BOB@example.com")
+	toGlobex := a.invite(t, eve, globex, bob.email)
+	toInitech := a.invite(t, eve, initech, bob.email)
+	spaces := offered(bob)
+	if len(spaces) != 3 {
+		t.Fatalf("bob is offered %d invitations, want 3", len(spaces))
+	}
+	// A space without a picture names none, and there is none to get.
+	if spaces[toInitech.Id].IconUrl != nil {
+		t.Errorf("an invitation into a space without a picture names %s", *spaces[toInitech.Id].IconUrl)
+	}
+	hidden("a space without a picture", bob, icon(toInitech.Id))
+
+	want := icon(toAcme.Id) + "?v=" + version(t, *ofAcme.IconUrl)
+	if got := spaces[toAcme.Id].IconUrl; got == nil || *got != want {
+		t.Fatalf("iconUrl of the invitation offered = %v, want %s", got, want)
+	}
+	got, size := a.shown(t, bob, want)
+	if got.status != http.StatusOK || size != image.Pt(96, 96) || got.header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Fatalf("the picture of an invitation offered: status %d, size %v, Cache-Control %q", got.status, size, got.header.Get("Cache-Control"))
+	}
+	if got, _ := a.shown(t, bob, icon(toAcme.Id)); got.header.Get("Cache-Control") != "private, no-cache" {
+		t.Errorf("asked for without a version, the picture comes with Cache-Control %q", got.header.Get("Cache-Control"))
+	}
+	if globexIcon := spaces[toGlobex.Id].IconUrl; globexIcon == nil {
+		t.Error("the invitation into the second space with a picture names none")
+	} else if _, size := a.shown(t, bob, *globexIcon); size != image.Pt(48, 48) {
+		t.Errorf("the invitation into another space shows a picture of %v, want that of its own space", size)
+	}
+
+	// Nobody else gets it by the id of the invitation: not the one who invited, who is a member and has the
+	// address of the space for it, and not somebody from another space.
+	hidden("asked for by the one who invited", ada, want)
+	hidden("asked for by somebody from another space", eve, want)
+	hidden("an invitation that does not exist", bob, icon(uuid.New()))
+	if got := a.call(t, bob, http.MethodGet, "/api/v1/account/invitations/nonsense/icon", nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("an id that is none: status %d, body %q", got.status, got.body)
+	}
+	// The address the space gives its members stays closed to somebody who is only invited.
+	hidden("the icon of the space itself for somebody who is invited", bob, *ofAcme.IconUrl)
+	// An invitation link is for whoever has it, not for an address: its id opens nothing here.
+	link, _ := a.link(t, ada, acme, nil)
+	hidden("the id of an invitation link", bob, icon(link.Id))
+
+	// Revoked or run out, an invitation is not offered any more, and its picture goes with it.
+	if got := a.call(t, eve, http.MethodDelete, spacePath(globex, "/invitations/", toGlobex.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("revoke: status %d, body %q", got.status, got.body)
+	}
+	hidden("a revoked invitation", bob, icon(toGlobex.Id))
+	again := a.invite(t, eve, globex, bob.email)
+	if _, size := a.shown(t, bob, icon(again.Id)); size != image.Pt(48, 48) {
+		t.Errorf("a new invitation after the revoked one shows a picture of %v", size)
+	}
+	a.sql(t, "update invitations set expires_at = now() - interval '1 second' where id = $1", again.Id)
+	hidden("an invitation that has run out", bob, icon(again.Id))
+
+	// Accepted, it is used: the member sees the picture in the space from now on.
+	if got := a.call(t, bob, http.MethodPut, "/api/v1/account/invitations/"+toAcme.Id.String()+"/acceptance", nil); got.status != http.StatusCreated {
+		t.Fatalf("accept: status %d, body %q", got.status, got.body)
+	}
+	hidden("an accepted invitation", bob, want)
+	if got, _ := a.shown(t, bob, *ofAcme.IconUrl); got.status != http.StatusOK {
+		t.Errorf("the icon of the space for its new member: status %d", got.status)
+	}
+	// Somebody who is in already is not offered a new invitation to their space, nor its picture by that id.
+	renewed := a.invite(t, ada, acme, bob.email)
+	if _, isOffered := offered(bob)[renewed.Id]; isOffered {
+		t.Error("a member is offered an invitation to their own space")
+	}
+	hidden("an invitation to a member", bob, icon(renewed.Id))
+
+	// A deleted space offers nothing.
+	last := a.invite(t, eve, globex, bob.email)
+	if _, size := a.shown(t, bob, icon(last.Id)); size != image.Pt(48, 48) {
+		t.Fatalf("the invitation before the space is deleted shows a picture of %v", size)
+	}
+	if got := a.call(t, eve, http.MethodPut, spacePath(globex, "/deletion"), object{"slug": "globex"}); got.status != http.StatusCreated {
+		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
+	}
+	hidden("a deleted space", bob, icon(last.Id))
 }

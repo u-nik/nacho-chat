@@ -168,7 +168,8 @@ func Enter(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
 	return setSpace(ctx, tx, spaceID)
 }
 
-// PresentInvitationToken lets the transaction see the invitation with this token and the space it leads to.
+// PresentInvitationToken lets the transaction see the invitation with this token and, while the invitation
+// is open, the space it leads to with the picture that is its icon.
 func PresentInvitationToken(ctx context.Context, tx pgx.Tx, tokenHash []byte) error {
 	if _, err := tx.Exec(ctx, "select set_config('nacho.invitation_token', encode($1, 'hex'), true)", tokenHash); err != nil {
 		return fmt.Errorf("present invitation token: %w", err)

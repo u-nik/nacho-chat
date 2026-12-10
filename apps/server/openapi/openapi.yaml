@@ -344,6 +344,39 @@ paths:
           $ref: "#/components/responses/AcceptanceCreated"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/invitations/{invitationId}/icon:
+    parameters:
+      - $ref: "#/components/parameters/InvitationId"
+    get:
+      operationId: getAccountInvitationIcon
+      tags: [invitations]
+      summary: The icon of the inviting Space as a picture, for an invitation to the account's address
+      description: |
+        For the account whose email address the invitation names, as long as the invitation is open: what
+        `listAccountInvitations` offers. `not_found` for everyone else, for an invitation that is expired,
+        revoked or used, for a deleted Space and as long as the Space has no picture; then the emoji in
+        `icon` applies or, without it, the initials of the name.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The picture
+          headers:
+            Cache-Control:
+              description: |
+                If the request names the current picture with `v`, the browser may keep the response: this
+                address never serves a different one. Otherwise it asks anew every time.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/unread:
     get:
       operationId: getUnread
@@ -897,6 +930,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvitationPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/invitations/{token}/icon:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    get:
+      operationId: getInvitationIcon
+      tags: [invitations]
+      summary: The icon of the inviting Space as a picture, behind an invitation link
+      description: |
+        For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
+        every signed-in account for an invitation link, only the account with the invited address for an
+        invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
+        `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
+        to another address, and for a member behind such a link as well; to members `getInvitation` names
+        `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
+        or, without it, the initials of the name.
+      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The picture
+          headers:
+            Cache-Control:
+              description: |
+                If the request names the current picture with `v`, the browser may keep the response: this
+                address never serves a different one. Otherwise it asks anew every time.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
         default:
           $ref: "#/components/responses/Error"
   /api/v1/invitations/{token}/acceptance:
@@ -1847,7 +1916,8 @@ paths:
       summary: The icon of the Space as a picture
       description: |
         For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
-        applies or, without it, the initials of the name.
+        applies or, without it, the initials of the name. Whoever is only invited asks `getInvitationIcon`
+        or `getAccountInvitationIcon`.
       x-error-codes: [unauthenticated, not_found, invalid_request, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
@@ -3222,12 +3292,20 @@ components:
     InvitedSpace:
       type: object
       description: What someone sees of a Space they are invited to.
-      required: [name, icon]
+      required: [name, icon, iconUrl]
       properties:
         name:
           type: string
         icon:
           type: string
+        iconUrl:
+          type: string
+          nullable: true
+          description: |
+            Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
+            behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
+            `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+            precedence over the emoji in `icon`.
     InvitationPreview:
       type: object
       required: [space, kind, expiresAt, alreadyMember]

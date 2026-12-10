@@ -32,6 +32,8 @@ import (
 //	globex: eve (owner), ada (member), one open e-mail invitation to bob, one audit entry;
 //	        the channel general with both and one message of eve that ada has not read, and a direct
 //	        conversation of the two with one message of eve that ada has not read
+//
+// dan has an account and nothing else: no membership, no invitation.
 type world struct {
 	database *testenv.DB
 	owner    *pgx.Conn
@@ -39,6 +41,7 @@ type world struct {
 
 	acme, globex      uuid.UUID
 	ada, bob, cy, eve uuid.UUID
+	dan               uuid.UUID
 	adaInAcme         uuid.UUID
 	bobInAcme         uuid.UUID
 	cyInAcme          uuid.UUID
@@ -91,7 +94,7 @@ func newWorld(t *testing.T) *world {
 		exec("insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, $4, $5)", spaceID, memberID, accountID, role, status)
 		return memberID
 	}
-	w.ada, w.bob, w.cy, w.eve = account("ada"), account("bob"), account("cy"), account("eve")
+	w.ada, w.bob, w.cy, w.eve, w.dan = account("ada"), account("bob"), account("cy"), account("eve"), account("dan")
 	w.acme, w.globex = space("acme"), space("globex")
 	w.adaInAcme = member(w.acme, w.ada, "owner", "active")
 	w.bobInAcme = member(w.acme, w.bob, "member", "active")
@@ -474,6 +477,22 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
 			}
 		}
+		// Nor their pictures: a membership shows them inside the space only, and changes none from outside.
+		if got := count(t, tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("ada sees %d pictures of spaces without being in one", got)
+		}
+		for _, statement := range []string{
+			"update space_icons set id = gen_random_uuid() where space_id = $1",
+			"delete from space_icons where space_id = $1",
+		} {
+			tag, err := tx.Exec(ctx, statement, w.acme)
+			if err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+			if tag.RowsAffected() != 0 {
+				t.Errorf("without being in the space, %q changed %d pictures", statement, tag.RowsAffected())
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -484,6 +503,9 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 	err = w.tenants.AsAccount(ctx, w.cy, func(work *tenant.Account) error {
 		if got := count(t, work.Tx, "select count(*) from spaces"); got != 0 {
 			t.Errorf("a deactivated member sees %d spaces", got)
+		}
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("a deactivated member sees %d pictures of spaces", got)
 		}
 		return nil
 	})
@@ -509,6 +531,15 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if got := count(t, tx, "select count(*) from memberships where space_id = $1", w.globex); got != 0 {
 			t.Errorf("an invited person sees %d members of the space", got)
 		}
+		// With the space he is invited to comes its picture, and no other: not that of acme, where he is a
+		// member and gets it inside the space.
+		if all, ofGlobex := count(t, tx, "select count(*) from space_icons"), count(t, tx, "select count(*) from space_icons where space_id = $1", w.globex); all != 1 || ofGlobex != 1 {
+			t.Errorf("an invited person sees %d pictures of spaces, %d of them that of the space he is invited to; want its one", all, ofGlobex)
+		}
+		icon, err := queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{ID: w.globexInvitation, Email: "bob@example.com", AccountID: &w.bob})
+		if err != nil || len(icon.Data) == 0 {
+			t.Errorf("the picture behind bob's invitation: %d bytes, error = %v", len(icon.Data), err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -525,6 +556,25 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if len(invitations) != 0 {
 			t.Errorf("eve got %d invitations by naming somebody else's address", len(invitations))
 		}
+		// Nor a picture: the invitation of her own space to bob shows her none either.
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("eve sees %d pictures of spaces without an invitation to her", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// dan belongs nowhere and is invited nowhere. Naming bob's address gets him as far as the schema lets
+	// him see the invitation: not at all.
+	err = w.tenants.AsAccount(ctx, w.dan, func(work *tenant.Account) error {
+		if got := count(t, work.Tx, "select count(*) from space_icons"); got != 0 {
+			t.Errorf("somebody without a space and an invitation sees %d pictures of spaces", got)
+		}
+		_, err := work.Queries.GetInvitedSpaceIcon(ctx, dbgen.GetInvitedSpaceIconParams{ID: w.globexInvitation, Email: "bob@example.com", AccountID: &w.dan})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("the picture behind bob's invitation, asked for by somebody else: error = %v, want no row", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -536,6 +586,8 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 
+	// icons are the pictures of spaces the token shows, and how many of them are that of acme.
+	var icons, ofAcme int
 	look := func(token []byte) (invitations, spaces, members int) {
 		t.Helper()
 		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, _ *dbgen.Queries) error {
@@ -545,6 +597,8 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 			invitations = count(t, tx, "select count(*) from invitations")
 			spaces = count(t, tx, "select count(*) from spaces")
 			members = count(t, tx, "select count(*) from memberships")
+			icons = count(t, tx, "select count(*) from space_icons")
+			ofAcme = count(t, tx, "select count(*) from space_icons where space_id = $1", w.acme)
 			return nil
 		})
 		if err != nil {
@@ -555,8 +609,12 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 	if invitations, spaces, members := look(w.acmeToken); invitations != 1 || spaces != 1 || members != 0 {
 		t.Errorf("with the token: %d invitations, %d spaces, %d members; want 1, 1, 0", invitations, spaces, members)
 	}
-	if invitations, spaces, _ := look([]byte("no-token-hash-anybody-handed-out")); invitations != 0 || spaces != 0 {
-		t.Errorf("with a token nobody handed out: %d invitations, %d spaces", invitations, spaces)
+	// With the space comes its picture, and no other.
+	if icons != 1 || ofAcme != 1 {
+		t.Errorf("with the token: %d pictures of spaces, %d of them that of acme; want its one", icons, ofAcme)
+	}
+	if invitations, spaces, _ := look([]byte("no-token-hash-anybody-handed-out")); invitations != 0 || spaces != 0 || icons != 0 {
+		t.Errorf("with a token nobody handed out: %d invitations, %d spaces, %d pictures", invitations, spaces, icons)
 	}
 
 	// The lock needs the space: a token alone reads the invitation but cannot hold it.
@@ -574,6 +632,19 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 		if tag.RowsAffected() != 0 {
 			t.Error("a token alone could change its invitation")
 		}
+		// The picture is to look at: a token neither replaces nor removes it.
+		for _, statement := range []string{
+			"update space_icons set id = gen_random_uuid() where space_id = $1",
+			"delete from space_icons where space_id = $1",
+		} {
+			tag, err := tx.Exec(ctx, statement, w.acme)
+			if err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+			if tag.RowsAffected() != 0 {
+				t.Errorf("with a token alone, %q changed %d pictures", statement, tag.RowsAffected())
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -588,8 +659,9 @@ func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 		if _, err := w.owner.Exec(ctx, statement, w.acmeInvitation); err != nil {
 			t.Fatal(err)
 		}
-		if invitations, spaces, _ := look(w.acmeToken); invitations != 1 || spaces != 0 {
-			t.Errorf("%s: %d invitations, %d spaces; want the invitation to stay readable and the space to be hidden", name, invitations, spaces)
+		if invitations, spaces, _ := look(w.acmeToken); invitations != 1 || spaces != 0 || icons != 0 {
+			t.Errorf("%s: %d invitations, %d spaces, %d pictures; want the invitation to stay readable and the space to be hidden with its picture",
+				name, invitations, spaces, icons)
 		}
 	}
 }
