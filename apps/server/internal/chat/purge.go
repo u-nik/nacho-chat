@@ -48,6 +48,11 @@ func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error
 		if err != nil {
 			return fmt.Errorf("delete files of channel: %w", err)
 		}
+		// The previews go with their messages; the pictures stay for a while like the files.
+		err = scope.Queries.NotePreviewImagesOfConversationRemoved(ctx, dbgen.NotePreviewImagesOfConversationRemovedParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("note pictures of previews of channel: %w", err)
+		}
 		// The statement only removes what is marked as deleted; running it twice removes nothing more.
 		removed, err := scope.Queries.PurgeConversation(ctx, dbgen.PurgeConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
 		if err != nil {

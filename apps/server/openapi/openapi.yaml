@@ -1954,6 +1954,77 @@ paths:
           description: The message is not pinned.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+      - $ref: "#/components/parameters/PreviewPosition"
+    delete:
+      operationId: deleteLinkPreview
+      tags: [messages]
+      summary: Remove the preview of a link
+      description: |
+        Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
+        the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
+        it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
+        archived channel everything stays as it is (`conversation_archived`).
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: The message without the preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+      - $ref: "#/components/parameters/PreviewPosition"
+    get:
+      operationId: getLinkPreviewImage
+      tags: [messages]
+      summary: Picture of a link preview
+      description: |
+        Redirects to a signed, short-lived address in the object storage, like `getFileContent` for a
+        thumbnail: only for whoever reads the conversation, and `not_found` while the preview has no picture.
+        The picture was made by the server, a JPEG or PNG. `v` in the address names the picture; the route
+        does not need it, but a browser keeps a new picture apart from an old one.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: v
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "303":
+          description: Redirect to the object storage
+          headers:
+            Location:
+              description: The signed address.
+              required: true
+              schema:
+                type: string
+            Cache-Control:
+              description: How long a browser may keep the redirect.
+              required: true
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/files:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2651,6 +2722,15 @@ components:
       schema:
         type: string
         format: uuid
+    PreviewPosition:
+      name: position
+      in: path
+      required: true
+      description: Place of the link among the first three links of the text, from 0 (`LinkPreview.position`).
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 2
     FileId:
       name: fileId
       in: path
@@ -3008,7 +3088,7 @@ components:
         the one in which most of what is written there is written.
     SpaceSettings:
       type: object
-      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage]
+      required: [membersMayInvite, membersMayCreateChannels, membersMayMentionChannel, invitationLinksEnabled, searchLanguage, linkPreviews]
       properties:
         membersMayInvite:
           type: boolean
@@ -3023,6 +3103,13 @@ components:
           description: When switched off, invitation links can be neither created nor accepted.
         searchLanguage:
           $ref: "#/components/schemas/SearchLanguage"
+        linkPreviews:
+          type: boolean
+          description: |
+            Links in new and edited messages get a preview (specification 3.19). Switched off, no page is
+            fetched any more, also not for links still waiting; previews already shown stay. Where the
+            installation has switched previews off (`linkPreviews` in the public configuration), the setting
+            has no effect.
     SpaceSettingsUpdate:
       type: object
       properties:
@@ -3033,6 +3120,8 @@ components:
         membersMayMentionChannel:
           type: boolean
         invitationLinksEnabled:
+          type: boolean
+        linkPreviews:
           type: boolean
         searchLanguage:
           allOf:
@@ -4391,6 +4480,15 @@ components:
             `revision` increases, and the conversation hears `message.updated`.
           items:
             $ref: "#/components/schemas/File"
+        previews:
+          type: array
+          description: |
+            Previews of the first three links in the text, in the order of the links, only those with
+            something to show; empty for a deleted message. A pod of the previous release leaves the field out.
+            When a preview is ready or removed, `revision` increases, and the conversation hears
+            `message.updated`.
+          items:
+            $ref: "#/components/schemas/LinkPreview"
         threadRootId:
           type: string
           format: uuid
@@ -4449,6 +4547,48 @@ components:
         nextCursor:
           type: string
           nullable: true
+    LinkPreview:
+      type: object
+      description: What a page says about itself, fetched by the server once (specification 3.19).
+      required: [position, url, host, title, description, siteName, image]
+      properties:
+        position:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`.
+        url:
+          type: string
+          description: The link as the text has it.
+        host:
+          type: string
+          description: Host of the link, for display.
+        title:
+          type: string
+          maxLength: 200
+          description: Title of the page; empty if it has none but a description.
+        description:
+          type: string
+          maxLength: 300
+        siteName:
+          type: string
+          maxLength: 100
+          description: Name of the site; empty if the page does not say.
+        image:
+          allOf:
+            - $ref: "#/components/schemas/LinkPreviewImage"
+          nullable: true
+    LinkPreviewImage:
+      type: object
+      required: [url, width, height]
+      properties:
+        url:
+          type: string
+          description: Address of the picture (`getLinkPreviewImage`), relative to the application.
+        width:
+          type: integer
+        height:
+          type: integer
     MessageList:
       type: object
       required: [items]

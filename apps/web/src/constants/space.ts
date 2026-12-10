@@ -3,13 +3,21 @@ import type { components } from "../lib/api/schema";
 // Suggestions in the "Icon" field; any other emoji can be typed.
 export const SPACE_ICON_SUGGESTIONS = ["🌮", "🚀", "💬", "🏡", "🎨", "🧪", "📚", "🌱"] as const;
 
-// The switches in the form, in its order.
-export const SETTING_SWITCHES = [
+type SwitchKey = keyof components["schemas"]["SpaceSettings"];
+
+// The switches about what members may do, in the order of the form.
+export const RIGHT_SWITCHES = [
   "membersMayInvite",
   "invitationLinksEnabled",
   "membersMayCreateChannels",
   "membersMayMentionChannel",
-] as const satisfies readonly (keyof components["schemas"]["SpaceSettings"])[];
+] as const satisfies readonly SwitchKey[];
+
+// The switches about what messages show; the form leaves them out where the installation does not offer them.
+export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly SwitchKey[];
+
+// Every switch the form saves.
+export const SETTING_SWITCHES = [...RIGHT_SWITCHES, ...MESSAGE_SWITCHES] as const;
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
 

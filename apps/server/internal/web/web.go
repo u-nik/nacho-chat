@@ -66,6 +66,9 @@ type PublicConfig struct {
 	Registration bool `json:"registration"`
 	// AppName is the name of the app, as in the manifest: the installation's own or the product name.
 	AppName string `json:"appName"`
+	// LinkPreviews says whether the installation offers link previews; without, the settings of a Space
+	// leave out the switch for them.
+	LinkPreviews bool `json:"linkPreviews"`
 }
 
 type Site struct {
@@ -94,9 +97,9 @@ type Site struct {
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
 // reach it: the client uploads files there and shows images from there (docs/specification.md 5.10). appName
-// is the name under which browsers install the app; empty keeps the product name of the build. assets answer for
-// files of other builds; nil leaves them 404.
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, assets *Assets) (*Site, error) {
+// is the name under which browsers install the app; empty keeps the product name of the build. linkPreviews says
+// whether the installation offers link previews. assets answer for files of other builds; nil leaves them 404.
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, linkPreviews bool, assets *Assets) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -119,6 +122,7 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		AccountConsoleURL: accountConsoleURL,
 		Registration:      registration.Offered(),
 		AppName:           name,
+		LinkPreviews:      linkPreviews,
 	})
 	if err != nil {
 		return nil, err

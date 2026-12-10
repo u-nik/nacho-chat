@@ -1,0 +1,137 @@
+package linkpreview
+
+import (
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func own(host string) bool {
+	return host == "app.nacho.example" || strings.HasSuffix(host, ".app.nacho.example")
+}
+
+func TestLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"a bare link", "see https://example.com/a?b=c for more", []string{"https://example.com/a?b=c"}},
+		{"www without scheme", "www.example.com/page", []string{"http://www.example.com/page"}},
+		{"punctuation after it", "Look: https://example.com/x. Or (https://example.org/y)!", []string{"https://example.com/x", "https://example.org/y"}},
+		{"parentheses in it", "https://en.wikipedia.org/wiki/Go_(game), right", []string{"https://en.wikipedia.org/wiki/Go_(game)"}},
+		{"markup around it", "*https://example.com/bold*", []string{"https://example.com/bold"}},
+		{"a link with text", "[the docs](https://example.com/docs) and [other](<https://example.org/a b>)", []string{"https://example.com/docs", "https://example.org/a%20b"}},
+		{"a link as its own text", "[https://example.com/text](https://example.com/target)", []string{"https://example.com/target"}},
+		{"in angle brackets", "<https://example.com/auto>", []string{"https://example.com/auto"}},
+		{"the first three", "https://a.example https://b.example https://c.example https://d.example", []string{"https://a.example", "https://b.example", "https://c.example"}},
+		{"the same twice", "https://a.example and https://a.example and https://b.example", []string{"https://a.example", "https://b.example"}},
+		{"in the order they stand", "[x](https://b.example) https://a.example <https://c.example>", []string{"https://b.example", "https://a.example", "https://c.example"}},
+		{"in inline code", "run `curl https://inside.example` or see https://outside.example", []string{"https://outside.example"}},
+		{"in inline code of two backticks", "``a ` https://inside.example`` https://outside.example", []string{"https://outside.example"}},
+		{"a backtick without its pair", "`https://outside.example", []string{"https://outside.example"}},
+		{"in a fenced block", "```\nhttps://inside.example\n```\nhttps://outside.example", []string{"https://outside.example"}},
+		{"in a fenced block with tildes", "~~~go\nhttps://inside.example\n~~~~\nhttps://outside.example", []string{"https://outside.example"}},
+		{"in a fence that never closes", "https://before.example\n```\nhttps://inside.example", []string{"https://before.example"}},
+		{"in a fence in a quote", "> ```\n> https://inside.example\n> ```\n> https://outside.example", []string{"https://outside.example"}},
+		{"in an indented block", "Code:\n\n    https://inside.example\n\nhttps://outside.example", []string{"https://outside.example"}},
+		{"indented under a list item", "- item\n\n    https://item.example", []string{"https://item.example"}},
+		{"to the installation", "https://app.nacho.example/s/acme and https://x.app.nacho.example/ and https://other.example", []string{"https://other.example"}},
+		{"other schemes", "ftp://example.com mailto:a@example.com http://example.com:80/ok", []string{"http://example.com:80/ok"}},
+		{"another port is the guard's to refuse", "https://example.com:8443/", []string{"https://example.com:8443/"}},
+		{"a host without a dot is no bare link", "http://localhost/ but <http://localhost/a>", []string{"http://localhost/a"}},
+		{"credentials", "https://user:secret@example.com/", nil},
+		{"inside a word", "xhttps://example.com", nil},
+		{"mentions are no links", "<@0190b7f6-0000-7000-8000-000000000001> <#0190b7f6-0000-7000-8000-000000000002>", nil},
+		{"nothing", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Links(tc.text, own, 3); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestALinkTooLongGetsNoPreview(t *testing.T) {
+	long := "https://example.com/" + strings.Repeat("a", MaxURLLength)
+	if got := Links(long+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func base(t *testing.T) *url.URL {
+	t.Helper()
+	address, err := url.Parse("https://example.com/blog/post?id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return address
+}
+
+func TestReadPrefersOpenGraph(t *testing.T) {
+	page := Read([]byte(`<!doctype html><html><head>
+		<title>Plain title</title>
+		<meta name="twitter:title" content="Twitter title">
+		<meta property="og:title" content="  Open   Graph
+			title ">
+		<meta property="og:description" content="What it is &amp; why">
+		<meta property="og:site_name" content="Example">
+		<meta property="og:image" content="/images/card.png">
+		<meta name="description" content="not read">
+	</head><body><meta property="og:title" content="in the body"></body></html>`), "text/html; charset=utf-8", base(t))
+	if page.Title != "Open Graph title" || page.Description != "What it is & why" || page.SiteName != "Example" {
+		t.Fatalf("page %+v", page)
+	}
+	if page.Image == nil || page.Image.String() != "https://example.com/images/card.png" {
+		t.Fatalf("image %v", page.Image)
+	}
+}
+
+func TestReadFallsBackToTwitterAndTitle(t *testing.T) {
+	page := Read([]byte(`<html><head><title>The &lt;title&gt;</title>
+		<meta name="twitter:description" content="From the card">
+		<meta name="twitter:image" content="https://cdn.example/x.jpg"></head></html>`), "text/html", base(t))
+	if page.Title != "The <title>" || page.Description != "From the card" || page.Image.String() != "https://cdn.example/x.jpg" {
+		t.Fatalf("page %+v", page)
+	}
+}
+
+func TestReadWithoutTagsIsEmpty(t *testing.T) {
+	page := Read([]byte(`<html><head><meta name="description" content="not read"></head><body><h1>Hi</h1></body></html>`), "text/html", base(t))
+	if !page.Empty() || page.Image != nil {
+		t.Fatalf("page %+v", page)
+	}
+}
+
+func TestReadDecodesOtherEncodings(t *testing.T) {
+	latin1 := []byte("<html><head><title>Gr\xfc\xdfe aus K\xf6ln</title></head></html>")
+	if page := Read(latin1, "text/html; charset=ISO-8859-1", base(t)); page.Title != "Grüße aus Köln" {
+		t.Fatalf("from the header: %q", page.Title)
+	}
+	named := []byte("<html><head><meta charset=\"windows-1252\"><title>\x93Quoted\x94</title></head></html>")
+	if page := Read(named, "text/html", base(t)); page.Title != "“Quoted”" {
+		t.Fatalf("from the page: %q", page.Title)
+	}
+}
+
+func TestReadShortensAndCleansTexts(t *testing.T) {
+	long := strings.Repeat("word ", 100)
+	page := Read([]byte(`<head><meta property="og:title" content="`+long+`"><meta property="og:description" content="a&#8203;b&#x202e;c&#7;d"></head>`), "text/html", base(t))
+	if n := len([]rune(page.Title)); n > MaxTitleLength || !strings.HasSuffix(page.Title, "word…") {
+		t.Fatalf("title of %d characters: %q", n, page.Title)
+	}
+	if page.Description != "abcd" {
+		t.Fatalf("description %q", page.Description)
+	}
+}
+
+func TestReadRefusesImagesThatAreNoWebAddress(t *testing.T) {
+	for _, image := range []string{"javascript:alert(1)", "data:image/png;base64,AAAA", "ftp://example.com/x.png", "//"} {
+		page := Read([]byte(`<head><meta property="og:image" content="`+image+`"><title>t</title></head>`), "text/html", base(t))
+		if page.Image != nil {
+			t.Errorf("%s: %v", image, page.Image)
+		}
+	}
+}

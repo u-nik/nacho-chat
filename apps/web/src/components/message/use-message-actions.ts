@@ -34,6 +34,7 @@ function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<
   });
 }
 const PIN_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}";
+const PREVIEW_PATH = `${MESSAGE_PATH}/previews/{position}` as const;
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
@@ -67,6 +68,8 @@ export interface MessageActionHandlers {
   showReactions: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
+  // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
+  removePreview: (message: Message, position: number, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
@@ -280,6 +283,12 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (_error, variables) => reload(variables.params.path),
   });
 
+  const { mutate: dropPreview } = $api.useMutation("delete", PREVIEW_PATH, {
+    meta: { errorToast: messages.linkPreviews.removeFailed },
+    onSuccess: (message, variables) => applyMessage(queryClient, variables.params.path.spaceId, message, false),
+    onError: (_error, variables) => reload(variables.params.path),
+  });
+
   const handlers = useMemo<MessageActionHandlers>(() => {
     const texts = messages.message;
     const target = (message: Message) => ({ params: { path: { spaceId, conversationId, messageId: message.id } } });
@@ -399,6 +408,19 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           unpin(target(message));
         }
       },
+      removePreview: async (message, position, done) => {
+        const confirmed = await alert({
+          title: messages.linkPreviews.confirmRemove.title,
+          description: messages.linkPreviews.confirmRemove.description,
+          confirm: messages.linkPreviews.confirmRemove.confirm,
+        });
+        if (confirmed) {
+          dropPreview(
+            { params: { path: { spaceId, conversationId, messageId: message.id, position } } },
+            { onSuccess: done },
+          );
+        }
+      },
       openThread,
     };
   }, [
@@ -416,6 +438,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     removeReaction,
     pin,
     unpin,
+    dropPreview,
     resetEdit,
   ]);
 

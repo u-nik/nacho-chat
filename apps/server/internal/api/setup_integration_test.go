@@ -78,6 +78,9 @@ type app struct {
 	limits *testLimits
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
+	// previews calls the pages of links for the worker; without one, worker leaves every link without a
+	// preview, as where the installation switched them off.
+	previews chat.Fetcher
 }
 
 // testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
@@ -230,6 +233,8 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)
+	// As in every installation that does not switch them off.
+	chatService.LinkPreviews(nil)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, settings)
 	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
@@ -275,7 +280,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
-		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation,
+		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

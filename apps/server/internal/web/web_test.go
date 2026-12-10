@@ -74,7 +74,7 @@ func newSiteFrom(t *testing.T, replaced map[string]string, registration installa
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration, appName, nil)
+	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration, appName, true, nil)
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true,"appName":"Nacho"}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true,"appName":"Nacho","linkPreviews":true}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")

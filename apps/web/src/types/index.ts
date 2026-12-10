@@ -26,6 +26,7 @@ export type {
   Command,
   CommandReply,
   CommandResult,
+  LinkPreview,
   MemberReaction,
   Message,
   MessageList,

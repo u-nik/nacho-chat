@@ -188,6 +188,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
+			LinkPreviews:             space.LinkPreviews,
 		},
 		Membership: openapi.SpaceMembership{MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away},
 		CreatedAt:  space.CreatedAt,

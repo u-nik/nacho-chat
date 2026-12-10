@@ -206,6 +206,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayCreateChannels", update.MembersMayCreateChannels, space.MembersMayCreateChannels},
 		{"settings.membersMayMentionChannel", update.MembersMayMentionChannel, space.MembersMayMentionChannel},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
+		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
 			changed = append(changed, setting.name)
@@ -231,6 +232,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
+		update.LinkPreviews = body.Settings.LinkPreviews
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
 				fields.Add(searchLanguageSetting, apierror.FieldInvalid)

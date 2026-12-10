@@ -629,3 +629,60 @@ func TestDatabaseStringOmitsPassword(t *testing.T) {
 		t.Errorf("String = %q", got)
 	}
 }
+
+// Link previews are on unless the installation switches them off; the calls to the outside have no lists,
+// no further ranges and no proxy unless it names them.
+func TestLinkPreviewsAndOutboundCalls(t *testing.T) {
+	setAPIEnv(t, nil)
+	api, err := LoadAPI()
+	if err != nil || !api.LinkPreviews {
+		t.Fatalf("api by default: %v, %v", api.LinkPreviews, err)
+	}
+	worker, err := LoadWorker()
+	if err != nil || !worker.LinkPreviews {
+		t.Fatalf("worker by default: %v, %v", worker.LinkPreviews, err)
+	}
+	if o := worker.Outbound; o.AllowHosts != nil || o.DenyHosts != nil || o.InternalHosts != nil || o.BlockedRanges != nil || o.Proxy != nil {
+		t.Fatalf("outbound by default: %+v", o)
+	}
+
+	setAPIEnv(t, map[string]string{
+		"NACHO_LINK_PREVIEWS":           "false",
+		"NACHO_OUTBOUND_ALLOW_HOSTS":    "example.com, wiki.example.org",
+		"NACHO_OUTBOUND_DENY_HOSTS":     "intern.example.com",
+		"NACHO_OUTBOUND_INTERNAL_HOSTS": "pages.nacho.svc.cluster.local",
+		"NACHO_OUTBOUND_BLOCKED_RANGES": "34.118.224.0/20, 2600:1900::1/44",
+		"NACHO_OUTBOUND_PROXY":          "http://proxy.internal:3128",
+	})
+	if api, err := LoadAPI(); err != nil || api.LinkPreviews {
+		t.Fatalf("api switched off: %v, %v", api.LinkPreviews, err)
+	}
+	worker, err = LoadWorker()
+	if err != nil || worker.LinkPreviews {
+		t.Fatalf("worker switched off: %v, %v", worker.LinkPreviews, err)
+	}
+	o := worker.Outbound
+	if !slices.Equal(o.AllowHosts, []string{"example.com", "wiki.example.org"}) || !slices.Equal(o.DenyHosts, []string{"intern.example.com"}) ||
+		!slices.Equal(o.InternalHosts, []string{"pages.nacho.svc.cluster.local"}) {
+		t.Errorf("hosts: %+v", o)
+	}
+	if len(o.BlockedRanges) != 2 || o.BlockedRanges[0].String() != "34.118.224.0/20" || o.BlockedRanges[1].String() != "2600:1900::/44" {
+		t.Errorf("ranges: %v", o.BlockedRanges)
+	}
+	if o.Proxy == nil || o.Proxy.String() != "http://proxy.internal:3128" {
+		t.Errorf("proxy: %v", o.Proxy)
+	}
+
+	for name, value := range map[string]string{
+		"NACHO_LINK_PREVIEWS":           "off",
+		"NACHO_OUTBOUND_ALLOW_HOSTS":    "https://example.com",
+		"NACHO_OUTBOUND_DENY_HOSTS":     "Example.com",
+		"NACHO_OUTBOUND_BLOCKED_RANGES": "10.0.0.1",
+		"NACHO_OUTBOUND_PROXY":          "socks5://proxy:1080",
+	} {
+		setAPIEnv(t, map[string]string{name: value})
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+}

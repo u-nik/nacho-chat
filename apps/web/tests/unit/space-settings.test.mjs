@@ -15,6 +15,7 @@ const SPACE = {
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
     invitationLinksEnabled: true,
+    linkPreviews: true,
     searchLanguage: "de",
   },
 };
@@ -24,6 +25,7 @@ test("the form shows every setting: the switches and the search language", () =>
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
     "icon",
     "invitationLinksEnabled",
+    "linkPreviews",
     "membersMayCreateChannels",
     "membersMayInvite",
     "membersMayMentionChannel",
@@ -40,6 +42,7 @@ test("if everything changes, everything goes to the server", () => {
     invitationLinksEnabled: false,
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
+    linkPreviews: false,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -51,6 +54,7 @@ test("if everything changes, everything goes to the server", () => {
       invitationLinksEnabled: false,
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
+      linkPreviews: false,
       searchLanguage: "en",
     },
   });
@@ -83,4 +87,9 @@ test("only what changed is sent, without whitespace at the edges", () => {
   assert.deepEqual(settingsUpdate({ icon: " " }), { icon: "" });
   assert.deepEqual(settingsUpdate({}), {});
   assert.deepEqual(settingsUpdate({ invitationLinksEnabled: false }), { settings: { invitationLinksEnabled: false } });
+});
+
+test("a pod of the previous release does not name the switch for link previews: it counts as on", () => {
+  const { linkPreviews: _, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).linkPreviews, true);
 });

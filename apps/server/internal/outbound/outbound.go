@@ -1,0 +1,460 @@
+// Package outbound is the only way a role calls an address that comes from users: today the links of
+// messages, later the custom commands and webhooks of a Space (docs/specification.md 3.10, 3.19). Web
+// Push keeps its own, stricter list of push services (internal/push).
+//
+// What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
+// installation allows. Which address a name stands for is checked when the connection is made, by the
+// Control function of the dialer: a DNS answer cannot change between the check and the use. Refused are
+// loopback, private, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to
+// the internet, for IPv4 and IPv6, and the ranges of the cluster the installation names. A redirect is
+// checked the same way, at most three of them. A call takes at most five seconds and reads at most as
+// much as the caller allows; it sends no cookies, no credentials and a fixed user agent.
+//
+// Logs and errors name the host and the status, never the path or the query: both can carry what a member
+// wrote (docs/specification.md 4.3).
+package outbound
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
+
+const (
+	// UserAgent is how every call introduces itself: a site that wants nothing to do with previews can
+	// refuse it by name.
+	UserAgent = "Mozilla/5.0 (compatible; Nacho link preview)"
+	// Timeout is how long one call may take in all: connecting, redirects and reading the body.
+	Timeout = 5 * time.Second
+	// MaxRedirects is how often a call follows a redirect.
+	MaxRedirects = 3
+	// maxHeaderBytes bounds the header of an answer.
+	maxHeaderBytes = 64 << 10
+)
+
+// Results of a call, as the metric counts them.
+const (
+	resultOK       = "ok"
+	resultRefused  = "refused"
+	resultStatus   = "status"
+	resultTooLarge = "too_large"
+	resultTimeout  = "timeout"
+	resultError    = "error"
+)
+
+var (
+	// ErrRefused means the address may not be called: scheme, port, credentials, a host the installation
+	// does not allow, or a name that leads into a refused range.
+	ErrRefused = errors.New("outbound: address refused")
+	// ErrTooLarge means the answer is larger than the caller allows.
+	ErrTooLarge = errors.New("outbound: answer too large")
+	// ErrTimeout means the call took longer than Timeout.
+	ErrTimeout = errors.New("outbound: call took too long")
+	// ErrFailed means the call failed otherwise: no connection, TLS, a broken answer.
+	ErrFailed = errors.New("outbound: call failed")
+	// errRedirects means more redirects than MaxRedirects.
+	errRedirects = errors.New("outbound: too many redirects")
+)
+
+// StatusError is an answer other than 200.
+type StatusError struct {
+	Status int
+}
+
+func (e *StatusError) Error() string {
+	return "outbound: answered with status " + strconv.Itoa(e.Status)
+}
+
+// Config is what an installation sets about calls to the outside (docs/operations.md).
+type Config struct {
+	// AllowHosts, if not empty, are the only hosts called: each the name itself or one below it.
+	AllowHosts []string
+	// DenyHosts are never called, nor anything below them. The roles add the names of the installation
+	// itself.
+	DenyHosts []string
+	// InternalHosts may lead into the refused ranges: hosts inside the network that the operating team
+	// trusts, such as an intranet. Exactly these names, nothing below them. Locally, the page server of the
+	// browser tests.
+	InternalHosts []string
+	// BlockedRanges are refused besides the built-in ones: the pod and service ranges of the cluster where
+	// they are not private addresses.
+	BlockedRanges []netip.Prefix
+	// Proxy carries every call if set. It resolves names and connects itself, so the check of addresses
+	// is its task then; the client still checks the address itself, the host lists and addresses written
+	// as numbers.
+	Proxy *url.URL
+	// ExtraPorts are called besides 80 and 443. Nothing in the configuration of a role sets them: they are
+	// for tests, whose servers listen where the system puts them.
+	ExtraPorts []string
+}
+
+// Client calls addresses from users. It counts its calls by purpose and result (prometheus.Collector).
+type Client struct {
+	allow    []string
+	deny     []string
+	internal []string
+	ranges   []netip.Prefix
+	ports    []string
+	proxied  bool
+	client   *http.Client
+	calls    *prometheus.CounterVec
+	// timeout is Timeout; tests wait less.
+	timeout time.Duration
+	// lookup resolves a name; tests answer in its place.
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
+// Purposes of calls, the label of the metric.
+const (
+	PurposeLinkPreview = "link_preview"
+)
+
+// New builds the client of a role.
+func New(config Config) *Client {
+	c := &Client{
+		allow:    normalized(config.AllowHosts),
+		deny:     normalized(config.DenyHosts),
+		internal: normalized(config.InternalHosts),
+		ranges:   append(slices.Clone(builtInRanges), config.BlockedRanges...),
+		ports:    append([]string{"80", "443"}, config.ExtraPorts...),
+		proxied:  config.Proxy != nil,
+		timeout:  Timeout,
+		calls: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "nacho_outbound_requests_total",
+			Help: "Calls to addresses from users, by purpose and result: ok, refused, status, too_large, timeout or error.",
+		}, []string{"purpose", "result"}),
+		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
+	}
+	// Every result from the start: a rate over a counter that appears late misses its first increase.
+	for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
+		c.calls.WithLabelValues(PurposeLinkPreview, result)
+	}
+	transport := &http.Transport{
+		// Only the proxy the installation names, never one from the environment of the process.
+		Proxy:                  nil,
+		DialContext:            c.dial,
+		ForceAttemptHTTP2:      true,
+		TLSHandshakeTimeout:    Timeout,
+		ResponseHeaderTimeout:  Timeout,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		MaxIdleConns:           16,
+		IdleConnTimeout:        30 * time.Second,
+	}
+	if config.Proxy != nil {
+		transport.Proxy = http.ProxyURL(config.Proxy)
+		// The only connection is the one to the proxy, which the installation chose itself.
+		transport.DialContext = (&net.Dialer{Timeout: Timeout}).DialContext
+	}
+	c.client = &http.Client{
+		Transport: transport,
+		// No cookies: Jar stays nil.
+		CheckRedirect: func(request *http.Request, via []*http.Request) error {
+			if len(via) > MaxRedirects {
+				return errRedirects
+			}
+			return c.check(request.URL)
+		},
+	}
+	return c
+}
+
+func (c *Client) Describe(ch chan<- *prometheus.Desc) { c.calls.Describe(ch) }
+
+func (c *Client) Collect(ch chan<- prometheus.Metric) { c.calls.Collect(ch) }
+
+func normalized(hosts []string) []string {
+	var out []string
+	for _, host := range hosts {
+		if host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), "."); host != "" {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// below reports whether host is one of names or lies below one of them.
+func below(host string, names []string) bool {
+	for _, name := range names {
+		if host == name || strings.HasSuffix(host, "."+name) {
+			return true
+		}
+	}
+	return false
+}
+
+// hostOf is the host of an address as the lists compare it: lower case, without a final dot.
+func hostOf(address *url.URL) string {
+	return strings.TrimSuffix(strings.ToLower(address.Hostname()), ".")
+}
+
+// Check reports whether an address may be called at all, before anything is resolved: ErrRefused if not.
+// Where the name leads is checked only when connecting.
+func (c *Client) Check(address *url.URL) error {
+	return c.check(address)
+}
+
+func (c *Client) check(address *url.URL) error {
+	if address.Scheme != "http" && address.Scheme != "https" {
+		return fmt.Errorf("%w: scheme", ErrRefused)
+	}
+	if address.User != nil || address.Opaque != "" {
+		return fmt.Errorf("%w: credentials", ErrRefused)
+	}
+	host := hostOf(address)
+	if host == "" {
+		return fmt.Errorf("%w: no host", ErrRefused)
+	}
+	if port := address.Port(); port != "" && !slices.Contains(c.ports, port) {
+		return fmt.Errorf("%w: port", ErrRefused)
+	}
+	if below(host, c.deny) {
+		return fmt.Errorf("%w: host denied", ErrRefused)
+	}
+	if len(c.allow) > 0 && !below(host, c.allow) {
+		return fmt.Errorf("%w: host not allowed", ErrRefused)
+	}
+	// Through a proxy no connection of this client sees where a name leads; an address written as a number
+	// is checked here at least.
+	if c.proxied && !slices.Contains(c.internal, host) {
+		if ip, err := netip.ParseAddr(host); err == nil && c.blocked(ip) {
+			return fmt.Errorf("%w: address", ErrRefused)
+		}
+	}
+	return nil
+}
+
+// dial connects to an address of the form host:port. Each address the name stands for is checked by the
+// Control function of the dialer, at the moment of connecting.
+func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	internal := slices.Contains(c.internal, host)
+	dialer := &net.Dialer{
+		Timeout: Timeout,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			if internal {
+				return nil
+			}
+			target, err := netip.ParseAddrPort(address)
+			if err != nil || c.blocked(target.Addr()) {
+				return fmt.Errorf("%w: address", ErrRefused)
+			}
+			return nil
+		},
+	}
+	var ips []netip.Addr
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ips = []netip.Addr{ip}
+	} else if ips, err = c.lookup(ctx, host); err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, ip := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if len(errs) == 0 {
+		return nil, fmt.Errorf("%w: no address", ErrFailed)
+	}
+	return nil, errors.Join(errs...)
+}
+
+// Answer is what a call brought back.
+type Answer struct {
+	// URL is where the answer came from, after redirects.
+	URL *url.URL
+	// MediaType is what the header says the body is, without parameters; Charset is its parameter.
+	MediaType string
+	Charset   string
+	Body      []byte
+	// Cut says that the body went on beyond what was read.
+	Cut bool
+}
+
+// Request names what to call and how much to read of it.
+type Request struct {
+	Purpose string
+	URL     *url.URL
+	// Accept is the header of that name.
+	Accept string
+	// Limit is how many bytes of the body are read at most.
+	Limit int64
+	// Cut lets a longer body be cut at Limit instead of being ErrTooLarge: an HTML page is read up to where
+	// it stops mattering, an image only whole.
+	Cut bool
+}
+
+// Get calls an address and reads its answer. The error is one of ErrRefused, ErrTooLarge, ErrTimeout,
+// ErrFailed or a *StatusError; none of them names the address.
+func (c *Client) Get(ctx context.Context, request Request) (Answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	host := hostOf(request.URL)
+	answer, status, err := c.get(ctx, request)
+	result := classify(ctx, err)
+	if result != resultOK {
+		err = errorOf(result, status, err)
+	}
+	c.calls.WithLabelValues(request.Purpose, result).Inc()
+	// Host and status only: the path and the query may carry what a member wrote.
+	slog.InfoContext(ctx, "outbound call", "purpose", request.Purpose, "host", host, "status", status, "result", result)
+	return answer, err
+}
+
+func (c *Client) get(ctx context.Context, request Request) (Answer, int, error) {
+	if err := c.check(request.URL); err != nil {
+		return Answer{}, 0, err
+	}
+	call, err := http.NewRequestWithContext(ctx, http.MethodGet, request.URL.String(), nil)
+	if err != nil {
+		return Answer{}, 0, fmt.Errorf("%w: request", ErrRefused)
+	}
+	call.Header.Set("User-Agent", UserAgent)
+	if request.Accept != "" {
+		call.Header.Set("Accept", request.Accept)
+	}
+	response, err := c.client.Do(call)
+	if err != nil {
+		return Answer{}, 0, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return Answer{}, response.StatusCode, &StatusError{Status: response.StatusCode}
+	}
+	if !request.Cut && response.ContentLength > request.Limit {
+		return Answer{}, response.StatusCode, ErrTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, request.Limit+1))
+	if err != nil {
+		return Answer{}, response.StatusCode, err
+	}
+	answer := Answer{URL: response.Request.URL, Body: body}
+	if int64(len(body)) > request.Limit {
+		if !request.Cut {
+			return Answer{}, response.StatusCode, ErrTooLarge
+		}
+		answer.Body, answer.Cut = body[:request.Limit], true
+	}
+	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {
+		answer.MediaType, answer.Charset = mediaType, params["charset"]
+	}
+	return answer, response.StatusCode, nil
+}
+
+// classify names the result of a call for the metric.
+func classify(ctx context.Context, err error) string {
+	var status *StatusError
+	switch {
+	case err == nil:
+		return resultOK
+	case errors.Is(err, ErrRefused):
+		return resultRefused
+	case errors.As(err, &status):
+		return resultStatus
+	case errors.Is(err, ErrTooLarge):
+		return resultTooLarge
+	case errors.Is(err, context.DeadlineExceeded), ctx.Err() != nil:
+		return resultTimeout
+	case errors.Is(err, errRedirects):
+		return resultRefused
+	}
+	var timeout interface{ Timeout() bool }
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return resultTimeout
+	}
+	return resultError
+}
+
+// errorOf is the error of a call as the caller gets it: one of the errors of this package, which never
+// name the address. What the standard library reports names it (url.Error) and stays here.
+func errorOf(result string, status int, err error) error {
+	switch result {
+	case resultRefused:
+		return ErrRefused
+	case resultStatus:
+		return &StatusError{Status: status}
+	case resultTooLarge:
+		return ErrTooLarge
+	case resultTimeout:
+		return ErrTimeout
+	}
+	return ErrFailed
+}
+
+// builtInRanges are the addresses no call may reach: everything that does not lead to the internet.
+var builtInRanges = func() []netip.Prefix {
+	var prefixes []netip.Prefix
+	for _, cidr := range []string{
+		"0.0.0.0/8",       // this network
+		"10.0.0.0/8",      // private
+		"100.64.0.0/10",   // carrier-grade NAT
+		"127.0.0.0/8",     // loopback
+		"169.254.0.0/16",  // link-local, the metadata services of cloud providers among them
+		"172.16.0.0/12",   // private
+		"192.0.0.0/24",    // IETF protocol assignments
+		"192.0.2.0/24",    // documentation
+		"192.88.99.0/24",  // 6to4 relays
+		"192.168.0.0/16",  // private
+		"198.18.0.0/15",   // benchmarking
+		"198.51.100.0/24", // documentation
+		"203.0.113.0/24",  // documentation
+		"224.0.0.0/4",     // multicast
+		"240.0.0.0/4",     // reserved, the broadcast address among them
+		"::/128",          // unspecified
+		"::1/128",         // loopback
+		"::/96",           // IPv4-compatible, outdated
+		"64:ff9b::/96",    // NAT64: leads to an IPv4 address of the gateway's choosing
+		"64:ff9b:1::/48",  // local NAT64
+		"100::/64",        // discard
+		"2001::/32",       // Teredo
+		"2001:db8::/32",   // documentation
+		"2002::/16",       // 6to4
+		"fc00::/7",        // unique local
+		"fe80::/10",       // link-local
+		"fec0::/10",       // site-local, outdated
+		"ff00::/8",        // multicast
+	} {
+		prefixes = append(prefixes, netip.MustParsePrefix(cidr))
+	}
+	return prefixes
+}()
+
+// blocked reports whether ip lies in a refused range. An IPv4 address written as IPv6 counts as the IPv4
+// address it is.
+func (c *Client) blocked(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.Zone() != "" {
+		return true
+	}
+	for _, prefix := range c.ranges {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}

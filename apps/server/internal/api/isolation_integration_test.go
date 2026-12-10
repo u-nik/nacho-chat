@@ -119,6 +119,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{fileId}", w.file.String(),
 		"{scheduledMessageId}", w.scheduled.String(),
 		"{emoji}", "%F0%9F%91%8D",
+		"{position}", "0",
 	).Replace(pattern)
 }
 
@@ -178,6 +179,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'link preview ' || t::text from link_previews t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
 			union all select 'push subscription ' || t::text from push_subscriptions t

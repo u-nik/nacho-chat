@@ -497,6 +497,19 @@ export const en: Messages = {
     unknownChannel: "unknown channel",
     hiddenChannel: "private or deleted channel",
   },
+  linkPreviews: {
+    list: "Link previews",
+    label: (name) => `Preview: ${name}`,
+    remove: (name) => `Remove the preview of ${name}`,
+    removeShort: "Remove preview",
+    removeFailed: "The preview was not removed",
+    confirmRemove: {
+      title: "Remove preview?",
+      description:
+        "The preview disappears for everybody and does not come back after editing. The link stays in the text.",
+      confirm: "Remove",
+    },
+  },
   files: {
     attach: "Attach files",
     pending: "Attached files",
@@ -1002,6 +1015,7 @@ export const en: Messages = {
     picture: "Picture as icon",
     pictureHint: "Takes precedence over the emoji. Nacho crops it to a square.",
     rights: "Member permissions",
+    messages: "Messages",
     switches: {
       membersMayInvite: {
         label: "Members may invite",
@@ -1018,6 +1032,10 @@ export const en: Messages = {
       membersMayMentionChannel: {
         label: "Members may use @channel and @here",
         hint: "Otherwise only owners and admins mention a whole channel. In direct messages everybody may.",
+      },
+      linkPreviews: {
+        label: "Previews of links",
+        hint: "Nacho fetches the page behind the first three links of a message and shows its title, description and picture below it.",
       },
     },
     search: {

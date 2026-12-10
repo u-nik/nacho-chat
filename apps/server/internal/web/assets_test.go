@@ -223,7 +223,7 @@ func buildSite(t *testing.T, files map[string]string, bucket Bucket, at *clock) 
 		assets.listEvery = 5 * time.Millisecond
 	}
 	site, err := NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example",
-		installation.Registration{Mode: installation.RegistrationOpen}, "", assets)
+		installation.Registration{Mode: installation.RegistrationOpen}, "", true, assets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1151,7 +1151,7 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", nil); err == nil {
+		if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", false, nil); err == nil {
 			t.Errorf("%s: NewSite accepted the build", name)
 		}
 	}
@@ -1174,7 +1174,7 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 	if err := large.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", nil); err == nil {
+	if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", false, nil); err == nil {
 		t.Error("too large: NewSite accepted the build")
 	}
 }
