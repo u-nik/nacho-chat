@@ -13,7 +13,7 @@
 insert into message_search (space_id, message_id, search)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
-                   regexp_replace(m.body, '<[@#][0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
                    regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
 from messages m
 join spaces s on s.id = m.space_id
@@ -43,7 +43,7 @@ where space_id = @space_id
 -- page.
 select sqlc.embed(m),
        ts_headline(nacho_search_config(@search_language),
-                   regexp_replace(m.body, '<[@#][0-9a-z-]+>', ' ', 'g'),
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config(@search_language), @query),
                    'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
 from (

@@ -56,6 +56,12 @@ func checkChannelName(fields *validate.Fields, field, value string) string {
 	return value
 }
 
+// CheckHandle checks the handle of a user group and returns it without surrounding space: a handle follows the
+// rules of a channel name (docs/specification.md 3.21).
+func CheckHandle(fields *validate.Fields, field, value string) string {
+	return checkChannelName(fields, field, value)
+}
+
 type conversationCursor struct {
 	ID uuid.UUID `json:"i"`
 }

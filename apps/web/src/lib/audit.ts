@@ -167,6 +167,9 @@ function objectName(object: AuditObject, words: AuditTexts): string {
       return memberName(object, object.id, words);
     case "conversation":
       return conversationName(object, object.id, words);
+    case "group":
+      // A group goes by its handle, as a mention names it.
+      return object.name === null || object.name === "" ? object.id : `@${object.name}`;
     default:
       return object.name === null || object.name === "" ? object.id : object.name;
   }

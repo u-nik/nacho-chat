@@ -17,6 +17,8 @@ export interface ThreadView {
   root: Message;
   following: boolean;
   lastReadSeq: number;
+  // For whoever does not follow: the latest reply that notified them through a group and that they have not read.
+  noticeSeq: number | null;
   replies: Message[];
   // The replies with what is above them, at the end what has not been sent yet.
   rows: HistoryRow[];
@@ -125,6 +127,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     root: thread.root,
     following: thread.following,
     lastReadSeq: thread.lastReadSeq,
+    noticeSeq: thread.noticeSeq,
     replies,
     rows,
     hasOlder,

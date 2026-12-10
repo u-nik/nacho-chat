@@ -18,6 +18,10 @@ interface MemberPickerProps {
   space: Space;
   // Only those who do not belong to this conversation yet.
   outside?: string;
+  // The person themselves can be chosen too (a group); otherwise they are left out.
+  withSelf?: boolean;
+  // Whoever is known to be chosen already elsewhere (a group's loaded members) is not offered.
+  excluded?: readonly string[];
   selected: readonly Member[];
   onToggle: (member: Member) => void;
   // The maximum is reached: nobody more can be added to the selection.
@@ -28,12 +32,14 @@ interface MemberPickerProps {
   noneTestId: string;
 }
 
-// A selection from the active members of the Space, without the person themselves. The search runs on the server once
-// the typing rests, and the list pages further on request: a large Space is never loaded in full. Whoever is selected
-// appears at the top, even if the search no longer finds them.
+// A selection from the active members of the Space, without the person themselves unless `withSelf`. The search runs on
+// the server once the typing rests, and the list pages further on request: a large Space is never loaded in full.
+// Whoever is selected appears at the top, even if the search no longer finds them.
 export function MemberPicker({
   space,
   outside,
+  withSelf = false,
+  excluded,
   selected,
   onToggle,
   full = false,
@@ -56,7 +62,10 @@ export function MemberPicker({
   });
   const loaded = found.data?.pages.flatMap((page) => page.items) ?? [];
   const current = found.isPlaceholderData || waiting ? stillMatching(loaded, query) : loaded;
-  const shown = [...selected, ...offeredMembers(current, space.membership.memberId, selected)];
+  const shown = [
+    ...selected,
+    ...offeredMembers(current, withSelf ? null : space.membership.memberId, selected, excluded),
+  ];
   // The response to the current search is there.
   const settled = found.isSuccess && !found.isPlaceholderData && !waiting;
 

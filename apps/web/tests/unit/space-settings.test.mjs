@@ -14,6 +14,7 @@ const SPACE = {
     membersMayInvite: false,
     membersMayCreateChannels: true,
     membersMayMentionChannel: true,
+    membersMayManageGroups: false,
     invitationLinksEnabled: true,
     linkPreviews: true,
     searchLanguage: "de",
@@ -28,6 +29,7 @@ test("the form shows every setting: the switches and the search language", () =>
     "linkPreviews",
     "membersMayCreateChannels",
     "membersMayInvite",
+    "membersMayManageGroups",
     "membersMayMentionChannel",
     "name",
     "searchLanguage",
@@ -43,6 +45,7 @@ test("if everything changes, everything goes to the server", () => {
     membersMayCreateChannels: false,
     membersMayMentionChannel: false,
     linkPreviews: false,
+    membersMayManageGroups: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -55,8 +58,16 @@ test("if everything changes, everything goes to the server", () => {
       membersMayCreateChannels: false,
       membersMayMentionChannel: false,
       linkPreviews: false,
+      membersMayManageGroups: true,
       searchLanguage: "en",
     },
+  });
+});
+
+test("the switch for groups goes to the server alone if only it changes", () => {
+  const draft = { ...settingsDraft(SPACE), membersMayManageGroups: true };
+  assert.deepEqual(settingsUpdate(changedFields(settingsDraft(SPACE), draft)), {
+    settings: { membersMayManageGroups: true },
   });
 });
 

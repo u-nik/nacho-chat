@@ -8,6 +8,7 @@ import { conversationQueries } from "@/lib/queries/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { ConversationList } from "@/types";
+import { GroupMention } from "./group-mention";
 import { type MentionScope, useMentionScope } from "./use-mention-scope";
 
 const MARK = "rounded-control border px-1 font-medium";
@@ -117,6 +118,15 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
   }
   if (kind === "conversation") {
     return <ChannelReference scope={scope} conversationId={id} />;
+  }
+  if (kind === "group") {
+    // A group that does not exist (any more) stays what is in the text.
+    const group = scope.groupMentions.find((entry) => entry.id === id);
+    return group === undefined ? (
+      <span>{children}</span>
+    ) : (
+      <GroupMention spaceId={scope.spaceId} group={group} className={cn(MARK, PLAIN)} />
+    );
   }
   const member = scope.mentions.find((entry) => entry.id === id);
   if (member === undefined) {

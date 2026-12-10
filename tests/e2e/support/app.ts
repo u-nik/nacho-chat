@@ -14,7 +14,7 @@ export interface SpaceSeed {
   slug: string;
 }
 
-export type SpaceView = "members" | "invitations" | "settings" | "channels" | "search" | "audit-log";
+export type SpaceView = "members" | "groups" | "invitations" | "settings" | "channels" | "search" | "audit-log";
 
 /** A space that does not exist yet. */
 export function newSpace(): SpaceSeed {

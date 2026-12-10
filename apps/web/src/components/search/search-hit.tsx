@@ -63,6 +63,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             space={space}
             mentions={message.mentions}
             mentionsAll={message.mentionsAll}
+            groupMentions={message.groupMentions}
             matches={matches}
             // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"

@@ -23,6 +23,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   default_channel: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
+  group_handle_taken: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },

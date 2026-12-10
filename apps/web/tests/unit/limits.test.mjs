@@ -70,6 +70,14 @@ test("name, topic and description of a channel have the same length limits when 
   }
 });
 
+test("handle, name and description of a group have the same length limits when creating and updating", () => {
+  for (const schema of [schemas.GroupCreate, schemas.GroupUpdate]) {
+    assert.equal(schema.properties.handle.maxLength, LIMITS.groupHandleLength);
+    assert.equal(schema.properties.name.maxLength, NAME_MAX_LENGTH);
+    assert.equal(schema.properties.description.maxLength, LIMITS.groupDescriptionLength);
+  }
+});
+
 test("a direct message names the others: one fewer than the participants it may have", () => {
   const { memberIds } = schemas.DirectConversationOpen.properties;
   assert.equal(memberIds.minItems, 1);

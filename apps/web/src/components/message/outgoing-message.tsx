@@ -38,7 +38,13 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
         {!grouped && <p className="truncate text-label">{author.name}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
           {entry.body !== "" && (
-            <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />
+            <MessageBody
+              body={entry.body}
+              space={space}
+              mentions={entry.mentions}
+              mentionsAll={entry.mentionsAll}
+              groupMentions={entry.groupMentions}
+            />
           )}
           <OutgoingAttachments attachments={entry.attachments} />
         </div>

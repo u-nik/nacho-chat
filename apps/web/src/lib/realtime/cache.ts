@@ -1,9 +1,10 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
+import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
@@ -25,6 +26,8 @@ import {
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
+import { mayHoldNotice } from "@/lib/read-state";
+import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
 
 // What the browser computes itself or loads from the build does not change with an interruption.
@@ -147,6 +150,9 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
+  // loaded: they reload spread out, like the conversations.
+  groupsChanged(queryClient, spaceId);
   spread(() => {
     void (async () => {
       // By the time the delay is over, the person may have lost the Space themselves: the event then applied to them as
@@ -185,21 +191,30 @@ function invitationsChanged(queryClient: QueryClient, spaceId: string | undefine
   void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
+// A group of the Space is new, changed or deleted, or someone joined or left it. Every browser of the Space hears it at
+// the same moment: what is open reloads after its own delay, the rest when it is shown next.
+function groupsChanged(queryClient: QueryClient, spaceId: string): void {
+  if (!isMemberOf(queryClient, spaceId)) {
+    return;
+  }
+  const list = { queryKey: groupQueries.list(spaceId).queryKey, exact: true };
+  const members = { queryKey: groupKeys.members(spaceId) };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  void queryClient.invalidateQueries({ ...members, refetchType: "none" });
+  // A fetch already under way read the groups before this change; its end would remove the mark that counting a new
+  // message relies on (applyMessage).
+  reloadAfterFetch(queryClient, list.queryKey);
+  spread(() => {
+    void queryClient.refetchQueries({ ...list, type: "active" });
+    void queryClient.refetchQueries({ ...members, type: "active" });
+  });
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
-  const detail = { queryKey: threadQueries.detail(spaceId, conversationId, messageId).queryKey, exact: true };
-  if (isObserved(queryClient, detail.queryKey)) {
-    void queryClient.invalidateQueries(detail);
-  } else if (queryClient.isFetching(detail) > 0) {
-    // The thread is opening right now: its fetch started before this event.
-    reloadAfterFetch(queryClient, detail.queryKey);
-  } else {
-    // Nobody shows the thread: its state is dropped instead of briefly counting as the current one the next time it
-    // opens. From it, the "New" line would appear in the wrong place or not at all.
-    queryClient.removeQueries(detail);
-  }
+  reloadThread(queryClient, threadQueries.detail(spaceId, conversationId, messageId).queryKey);
   // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters and for the
   // marks in the conversation's history after its own delay. Marks that nobody shows go at once: a conversation that
   // opens within the delay would show them from memory.
@@ -213,6 +228,35 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
       reloadThreadsOf(queryClient, spaceId, conversationId);
     }
   });
+}
+
+// A thread as the person sees it reloads if it is shown; otherwise its state is dropped.
+function reloadThread(queryClient: QueryClient, queryKey: QueryKey): void {
+  const detail = { queryKey, exact: true };
+  if (isObserved(queryClient, detail.queryKey)) {
+    void queryClient.invalidateQueries(detail);
+  } else if (queryClient.isFetching(detail) > 0) {
+    // The thread is opening right now: its fetch started before this event.
+    reloadAfterFetch(queryClient, detail.queryKey);
+  } else {
+    // Nobody shows the thread: its state is dropped instead of briefly counting as the current one the next time it
+    // opens. From it, the "New" line would appear in the wrong place or not at all.
+    queryClient.removeQueries(detail);
+  }
+}
+
+// A mention notified the person in a conversation. If it was a reply in a thread they do not follow, through a group
+// (specification 3.21), the thread learns of it only by reloading (`noticeSeq`), and only then reports that they have
+// read it. The event names no thread: every thread of the conversation the person has loaded or is loading without
+// following it reloads; a thread they follow knows its read state already.
+function mentionArrived(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: threadKeys.detailsIn(spaceId, conversationId) })) {
+    if (mayHoldNotice(queryClient.getQueryData<Thread>(query.queryKey))) {
+      reloadThread(queryClient, query.queryKey);
+    }
+  }
 }
 
 // One of the person's scheduled messages in the Space is new, changed, sent, failed or deleted, perhaps on another device.
@@ -232,8 +276,9 @@ function scheduledChanged(queryClient: QueryClient, spaceId: string): void {
 }
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
-// (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts) and a
-// toast reports `file.blocked` (blocked-file.ts); `message.updated` brings the file's new state.
+// (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts), which
+// reloads only the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
+// `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
     case "hello":
@@ -254,9 +299,13 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "threads.changed":
       threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
       return;
+    case "notification.created":
+      if (event.kind === "mention") {
+        mentionArrived(queryClient, event.spaceId, event.conversationId);
+      }
+      return;
     case "typing":
     case "presence":
-    case "notification.created":
     case "file.blocked":
       return;
     case "conversation.changed":
@@ -273,6 +322,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "invitations.changed":
       invitationsChanged(queryClient, event.spaceId);
+      return;
+    case "groups.changed":
+      groupsChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

@@ -38,7 +38,7 @@ interface SpaceEntry {
  * A request to the API in the session of the page. It carries what the server expects from a writing request from the
  * browser. Tests use it to create what the UI does not create (yet) or what would take too long to type.
  */
-async function call<T>(page: Page, method: string, path: string, data?: unknown, etag?: string): Promise<T> {
+export async function call<T>(page: Page, method: string, path: string, data?: unknown, etag?: string): Promise<T> {
   const response = await page.request.fetch(path, {
     method,
     headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1", ...(etag === undefined ? {} : { "If-Match": etag }) },

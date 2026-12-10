@@ -30,3 +30,35 @@ export function readReportDue(facts: ReadingFacts): boolean {
     facts.lastLoadedSeq !== facts.failedSeq
   );
 }
+
+// What currently holds about reading a thread.
+export interface ThreadReadingFacts {
+  following: boolean;
+  // The read state of whoever follows; 0 for everybody else.
+  lastReadSeq: number;
+  // For whoever does not follow: the latest reply that notified them through a group and that they have not read yet.
+  noticeSeq: number | null;
+  // The highest loaded sequence number in the thread.
+  lastSeq: number;
+  // The end of the thread is in view, and the window is visible and focused.
+  watching: boolean;
+  reporting: boolean;
+  sending: boolean;
+  failedSeq: number | null;
+}
+
+// Whether a thread, as the cache has it, may lack a notice that a mention just brought (specification 3.21): one the
+// person does not follow, and one whose first fetch is still running, whose answer may predate the notification.
+export function mayHoldNotice(thread: { following: boolean } | undefined): boolean {
+  return thread?.following !== true;
+}
+
+// Whether the read state in a thread is due to be reported now: for whoever follows it, as soon as something after it
+// is in view; for whoever does not follow but was notified there through a group (3.14), once that reply is in view.
+// The server then marks it read; the person still does not follow.
+export function threadReadDue(facts: ThreadReadingFacts): boolean {
+  const unread = facts.following
+    ? facts.lastSeq > facts.lastReadSeq
+    : facts.noticeSeq !== null && facts.lastSeq >= facts.noticeSeq;
+  return unread && facts.watching && !facts.reporting && !facts.sending && facts.lastSeq !== facts.failedSeq;
+}

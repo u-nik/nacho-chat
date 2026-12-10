@@ -57,6 +57,20 @@ function parseMembers(value: unknown): Schemas["MemberRef"][] {
   return value.map(parseMember).filter((member) => member !== null);
 }
 
+// The groups a message mentions, with their handle; one that cannot be read is dropped and its token stays text.
+function parseGroups(value: unknown): Schemas["GroupRef"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const groups: Schemas["GroupRef"][] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && isId(entry.id) && isId(entry.handle)) {
+      groups.push({ id: entry.id, handle: entry.handle });
+    }
+  }
+  return groups;
+}
+
 // The counts per emoji. Whether one has reacted oneself is not in an event: it goes to everyone.
 function parseReactions(value: unknown): Schemas["Reaction"][] {
   if (!Array.isArray(value)) {
@@ -194,8 +208,9 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews) is missing
-// in events from an older server and then gets the value of a message without any of it.
+// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews) and with
+// groups (groupMentions) is missing in events from an older server and then gets the value of a message without any
+// of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -225,6 +240,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     body: value.body,
     mentions: parseMembers(value.mentions),
     mentionsAll: value.mentionsAll === true,
+    groupMentions: parseGroups(value.groupMentions),
     reactions: parseReactions(value.reactions),
     threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
     thread: parseThread(value.thread),
@@ -300,6 +316,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "conversations.changed":
     case "space.changed":
     case "members.changed":
+    case "groups.changed":
     case "scheduled.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":

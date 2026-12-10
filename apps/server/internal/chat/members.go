@@ -245,3 +245,56 @@ func forgetLeftBehind(ctx context.Context, queries *dbgen.Queries, spaceID, conv
 	}
 	return nil
 }
+
+// AddGroupToChannel puts the active members of a group who do not belong to a channel yet into it, once:
+// the channel keeps no link to the group (docs/specification.md 3.21). Whoever may add others to the channel
+// may do this. It returns how many members joined.
+func (s *Service) AddGroupToChannel(ctx context.Context, accountID, spaceID, conversationID, groupID uuid.UUID) (int, error) {
+	var added int
+	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Behind the lock of the space, the group and the status of its members stay as they are.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		conversation, own, err := lock(ctx, scope, conversationID)
+		if err != nil {
+			return err
+		}
+		if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
+			return apierror.Forbidden()
+		}
+		if _, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID}); errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		} else if err != nil {
+			return fmt.Errorf("load group: %w", err)
+		}
+		if conversation.ArchivedAt != nil {
+			return apierror.ConversationArchived()
+		}
+		joined, err := scope.Queries.AddGroupToConversation(ctx, dbgen.AddGroupToConversationParams{
+			SpaceID: spaceID, ConversationID: conversationID, GroupID: groupID, LastReadSeq: conversation.LastSeq,
+		})
+		if err != nil {
+			return fmt.Errorf("add members of group to channel: %w", err)
+		}
+		added = len(joined)
+		if added == 0 {
+			return nil
+		}
+		if err := countMembers(ctx, scope.Queries, &conversation, int32(added)); err != nil {
+			return err
+		}
+		// Nobody asked to be put there: who did it is on record, as for a single member.
+		err = recordChannel(ctx, scope, audit.ChannelMemberAdded, conversationID, map[string]any{"group": groupID.String(), "count": added})
+		if err != nil {
+			return err
+		}
+		conversationMembersChanged(scope.Outbox, conversation)
+		// Last: each connection listens to the channel before its browser asks (docs/specification.md 5.8).
+		for _, memberID := range joined {
+			conversationsChanged(scope.Outbox, spaceID, memberID)
+		}
+		return nil
+	})
+	return added, err
+}

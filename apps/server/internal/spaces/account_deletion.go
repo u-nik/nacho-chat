@@ -272,6 +272,9 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
+		if err := leaveGroups(ctx, scope, memberID); err != nil {
+			return err
+		}
 	}
 	if err := forgetMemberAvatar(ctx, scope, target); err != nil {
 		return err

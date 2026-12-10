@@ -40,3 +40,11 @@ test("a direct message has, including oneself, at most as many participants as i
   assert.equal(isDirectSelection(most, DIRECT_OTHERS_MAX), true);
   assert.equal(isDirectSelection([...most, "mx"], DIRECT_OTHERS_MAX), false);
 });
+
+test("a group may include the person themselves; whoever is in it already is not offered", () => {
+  const found = [{ id: "self" }, { id: "a" }, { id: "b" }];
+  assert.deepEqual(
+    offeredMembers(found, null, [], ["b"]).map((member) => member.id),
+    ["self", "a"],
+  );
+});

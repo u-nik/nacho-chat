@@ -442,6 +442,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
+		if err := leaveGroups(ctx, scope, memberID); err != nil {
+			return err
+		}
 		membersChanged(scope.Outbox, spaceID)
 		// Their picture in the space went with the membership: whoever shows them shows that of the account.
 		if target.AvatarID != nil {

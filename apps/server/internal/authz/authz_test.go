@@ -36,6 +36,8 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"clean up private channels of others", authz.CleanUpPrivateChannels, open, true, false, false},
 		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true},
 		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false},
+		{"create a group, members may", authz.CreateGroup, authz.Settings{MembersMayManageGroups: true}, true, true, true},
+		{"create a group, members may not", authz.CreateGroup, open, true, true, false},
 		{"an action nobody defined", authz.Action(999), open, false, false, false},
 	}
 	for _, tc := range cases {
@@ -212,6 +214,33 @@ func TestMessagesAreEditedByTheirAuthorAndDeletedByManagersToo(t *testing.T) {
 		}
 		if got := actor.CanDeleteMessage(other); got != manages {
 			t.Errorf("%q deletes a message of somebody else: allowed = %t, want %t", role, got, manages)
+		}
+	}
+}
+
+// Owners and admins manage every group; a member only one of their own, and only while the space lets members
+// manage groups (docs/specification.md 3.21).
+func TestManagingAGroup(t *testing.T) {
+	open := authz.Settings{MembersMayManageGroups: true}
+	closed := authz.Settings{}
+	mia := member(authz.RoleMember)
+	cases := []struct {
+		name      string
+		who       authz.Member
+		createdBy uuid.UUID
+		settings  authz.Settings
+		want      bool
+	}{
+		{"an owner, a group of somebody else", member(authz.RoleOwner), uuid.New(), closed, true},
+		{"an admin, a group of somebody else", member(authz.RoleAdmin), uuid.New(), closed, true},
+		{"a member, their own group, members may", mia, mia.ID, open, true},
+		{"a member, their own group, members may not", mia, mia.ID, closed, false},
+		{"a member, a group of somebody else", mia, uuid.New(), open, false},
+		{"a role v1 never assigns, their own group", authz.Member{ID: mia.ID, Role: "guest"}, mia.ID, open, false},
+	}
+	for _, tc := range cases {
+		if got := tc.who.CanManageGroup(tc.createdBy, tc.settings); got != tc.want {
+			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
 		}
 	}
 }

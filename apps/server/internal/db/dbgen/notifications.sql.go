@@ -13,12 +13,14 @@ import (
 )
 
 const addNotifications = `-- name: AddNotifications :many
-insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending)
-select $1, cm.member_id, $2, $3, $4, $5, $6, $7
+insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
+                           not_following)
+select $1, cm.member_id, $2, $3, $4, $5, $6, $7,
+       $8
 from conversation_members cm
 where cm.space_id = $1
   and cm.conversation_id = $3
-  and cm.member_id = any ($8::uuid[])
+  and cm.member_id = any ($9::uuid[])
   and cm.notification_level is distinct from 'muted'
   and exists (select 1
               from memberships m
@@ -39,10 +41,12 @@ type AddNotificationsParams struct {
 	ThreadRootID   *uuid.UUID
 	Seq            int64
 	MailPending    bool
+	NotFollowing   bool
 	MemberIds      []uuid.UUID
 }
 
-// One row per member for the message, all for the same reason; whoever already has one is skipped by the
+// One row per member for the message, all for the same reason; not_following marks a reply's notification for
+// members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
 // query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 // conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 // for each other.
@@ -60,6 +64,7 @@ func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsPara
 		arg.ThreadRootID,
 		arg.Seq,
 		arg.MailPending,
+		arg.NotFollowing,
 		arg.MemberIds,
 	)
 	if err != nil {
@@ -196,6 +201,37 @@ where session_id = $1
 func (q *Queries) DeletePushSubscription(ctx context.Context, sessionID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deletePushSubscription, sessionID)
 	return err
+}
+
+const deleteThreadNotices = `-- name: DeleteThreadNotices :execrows
+delete from notifications
+where space_id = $1
+  and member_id = $2
+  and thread_root_id = $3
+  and not_following
+  and seq <= $4
+`
+
+type DeleteThreadNoticesParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	RootID   *uuid.UUID
+	Seq      int64
+}
+
+// The member has read the thread up to seq without following it: what notified them there through a group is
+// read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
+func (q *Queries) DeleteThreadNotices(ctx context.Context, arg DeleteThreadNoticesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteThreadNotices,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.RootID,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const dropPushSubscription = `-- name: DropPushSubscription :exec
@@ -401,6 +437,30 @@ func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificat
 	return i, err
 }
 
+const getThreadNotice = `-- name: GetThreadNotice :one
+select coalesce(max(seq), 0)::bigint as notice_seq
+from notifications
+where space_id = $1
+  and member_id = $2
+  and thread_root_id = $3
+  and not_following
+`
+
+type GetThreadNoticeParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	RootID   *uuid.UUID
+}
+
+// The latest reply of the thread that notified the member, who does not follow it, through a group and that they
+// have not read: 0 if there is none (replies count from 1).
+func (q *Queries) GetThreadNotice(ctx context.Context, arg GetThreadNoticeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getThreadNotice, arg.SpaceID, arg.MemberID, arg.RootID)
+	var notice_seq int64
+	err := row.Scan(&notice_seq)
+	return notice_seq, err
+}
+
 const holdConversation = `-- name: HoldConversation :one
 select id
 from conversations
@@ -564,7 +624,8 @@ where n.space_id = $1
   and n.mail_claim = $3
   and cm.notification_level is distinct from 'muted'
   and case when n.thread_root_id is null then n.seq > cm.last_read_seq
-           else ts.root_id is not null and n.seq > ts.last_read_seq end
+           when ts.root_id is not null then n.seq > ts.last_read_seq
+           else n.not_following end
 group by n.conversation_id, c.kind, c.name, n.kind
 order by min(n.created_at), n.conversation_id, n.kind
 limit $4
@@ -728,35 +789,48 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 }
 
 const listThreadNotificationCandidates = `-- name: ListThreadNotificationCandidates :many
-select ts.member_id, a.id as account_id, a.notify_push, a.notify_email, ts.last_read_seq,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+       coalesce((select ts.last_read_seq from thread_subscriptions ts
+                 where ts.space_id = cm.space_id and ts.root_id = $1 and ts.member_id = cm.member_id),
+                0)::bigint as last_read_seq,
        exists (select 1 from mentions x
-               where x.space_id = ts.space_id and x.message_id = $1 and x.member_id = ts.member_id) as named,
+               where x.space_id = cm.space_id and x.message_id = $2 and x.member_id = cm.member_id) as named,
+       exists (select 1 from thread_subscriptions ts
+               where ts.space_id = cm.space_id and ts.root_id = $1 and ts.member_id = cm.member_id) as follows,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
-from thread_subscriptions ts
+from (select ts.member_id
+      from thread_subscriptions ts
+      where ts.space_id = $3
+        and ts.root_id = $1
+      union
+      select x.member_id
+      from mentions x
+      where x.space_id = $3
+        and x.message_id = $2
+        and x.member_id is not null) concerned
 join conversation_members cm
-  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
-join memberships ms on ms.space_id = ts.space_id and ms.id = ts.member_id and ms.status = 'active'
+  on cm.space_id = $3 and cm.conversation_id = $4 and cm.member_id = concerned.member_id
+join memberships ms on ms.space_id = cm.space_id and ms.id = cm.member_id and ms.status = 'active'
 join accounts a on a.id = ms.account_id
-where ts.space_id = $2
-  and ts.root_id = $3
-  and ts.member_id <> $4
-  and ts.member_id > $5
+where cm.member_id <> $5
+  and cm.member_id > $6
   and cm.notification_level is distinct from 'muted'
-  and (not $6::boolean
-       or ts.member_id in (select x.member_id from mentions x
-                           where x.space_id = $2 and x.message_id = $1))
-order by ts.member_id
-limit $7
+  and (not $7::boolean
+       or cm.member_id in (select x.member_id from mentions x
+                           where x.space_id = $3 and x.message_id = $2))
+order by cm.member_id
+limit $8
 `
 
 type ListThreadNotificationCandidatesParams struct {
-	MessageID uuid.UUID
-	SpaceID   uuid.UUID
-	RootID    uuid.UUID
-	AuthorID  uuid.UUID
-	AfterID   uuid.UUID
-	NamedOnly bool
-	MaxRows   int32
+	RootID         uuid.UUID
+	MessageID      uuid.UUID
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	AfterID        uuid.UUID
+	NamedOnly      bool
+	MaxRows        int32
 }
 
 type ListThreadNotificationCandidatesRow struct {
@@ -766,17 +840,21 @@ type ListThreadNotificationCandidatesRow struct {
 	NotifyEmail bool
 	LastReadSeq int64
 	Named       bool
+	Follows     bool
 	HasPush     bool
 }
 
-// Whom a reply concerns, except whoever wrote it: who follows the thread, still belongs to its conversation and
-// has not muted it. Whoever a reply names already follows the thread (3.8); named_only only lets those
-// through. last_read_seq is the read state of the member in the thread.
+// Whom a reply concerns, except whoever wrote it: who follows the thread, and whom the reply mentions, as long as
+// they still belong to its conversation and have not muted it. Whoever a reply names already follows the thread
+// (3.8); whom it mentions through a group does not (follows is false), and the notification counts as unread
+// until they read the thread (3.14). named_only only lets those through whom it mentions. last_read_seq is the
+// read state of the member in the thread, 0 for whoever does not follow it.
 func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg ListThreadNotificationCandidatesParams) ([]ListThreadNotificationCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listThreadNotificationCandidates,
+		arg.RootID,
 		arg.MessageID,
 		arg.SpaceID,
-		arg.RootID,
+		arg.ConversationID,
 		arg.AuthorID,
 		arg.AfterID,
 		arg.NamedOnly,
@@ -796,6 +874,7 @@ func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg List
 			&i.NotifyEmail,
 			&i.LastReadSeq,
 			&i.Named,
+			&i.Follows,
 			&i.HasPush,
 		); err != nil {
 			return nil, err

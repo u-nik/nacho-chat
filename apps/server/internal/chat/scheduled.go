@@ -248,7 +248,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 		if !isNoRows(err) {
 			return fmt.Errorf("look up scheduled message of client: %w", err)
 		}
-		if err := mayMention(scope, conversation, ready.named); err != nil {
+		if err := mayMention(ctx, scope, conversation, ready.named); err != nil {
 			return err
 		}
 		if conversation.ArchivedAt != nil {
@@ -469,7 +469,7 @@ func (s *Service) checkScheduledText(ctx context.Context, scope *tenant.Scope, r
 	if err != nil {
 		return fmt.Errorf("load conversation: %w", err)
 	}
-	return mayMention(scope, conversation, mentionsIn(text))
+	return mayMention(ctx, scope, conversation, mentionsIn(text))
 }
 
 // DeleteScheduledMessage deletes one's own scheduled message with its files.

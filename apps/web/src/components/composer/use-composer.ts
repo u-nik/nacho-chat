@@ -9,6 +9,7 @@ import {
   copiedMentions,
   encodeMentions,
   insertMention,
+  mentionedGroups,
   mentionedMembers,
   NO_MENTIONS,
   splitMentions,
@@ -195,6 +196,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       {
         mentions: mentionedMembers(submission.body, mentions.ranges),
         mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
+        groupMentions: mentionedGroups(submission.body, mentions.ranges),
       },
       attachments.take(),
     );

@@ -32,8 +32,13 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const actions = useChannelMemberActions(space, conversation);
   // null: the list. Otherwise the selection of those who are to be added.
   const [selected, setSelected] = useState<Member[] | null>(null);
+  // The groups whose members are to be added.
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
   const id = useId();
-  useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
+  useFormDialogGuard({
+    dirty: selected !== null && (selected.length > 0 || selectedGroups.length > 0),
+    busy: actions.busy,
+  });
 
   const rights = channelRights(space.membership, conversation);
   const ownId = space.membership.memberId;
@@ -48,14 +53,22 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         conversation={conversation}
         selected={selected}
         onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
-        onAdd={async (memberIds) => {
-          const left = await actions.add(memberIds);
-          setSelected((current) => {
-            const rest = current?.filter((member) => left.includes(member.id)) ?? [];
-            return rest.length === 0 ? null : rest;
-          });
+        selectedGroups={selectedGroups}
+        onToggleGroup={(group) =>
+          setSelectedGroups((current) =>
+            current.includes(group.id) ? current.filter((entry) => entry !== group.id) : [...current, group.id],
+          )
+        }
+        onAdd={async (memberIds, groupIds) => {
+          const left = await actions.add(memberIds, groupIds);
+          const rest = selected.filter((member) => left.memberIds.includes(member.id));
+          setSelectedGroups([...left.groupIds]);
+          setSelected(rest.length === 0 && left.groupIds.length === 0 ? null : rest);
         }}
-        onBack={() => setSelected(null)}
+        onBack={() => {
+          setSelected(null);
+          setSelectedGroups([]);
+        }}
         busy={actions.busy}
       />
     );

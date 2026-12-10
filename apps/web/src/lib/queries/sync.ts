@@ -18,14 +18,16 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
+import { mentionedThroughGroups } from "@/lib/groups";
 import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
-import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
+import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
@@ -36,16 +38,6 @@ import { unreadQueries } from "./unread";
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
 // client's own calls and for events (src/lib/realtime). Both arrive in any order and therefore run through the same
 // code.
-
-// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
-// showing the query right now), it stays that way.
-function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
-  const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
-  write();
-  if (stale) {
-    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
-  }
-}
 
 // A Space's list counts only while someone shows it: then events and fetches keep it complete.
 function shownList(queryClient: QueryClient, spaceId: string): ConversationList | undefined {
@@ -255,7 +247,8 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   reloadUnread(queryClient);
 }
 
-// The person no longer follows the thread; the response to that carries nothing.
+// The person no longer follows the thread; the response to that carries nothing. What notified them there through a
+// group goes with following (the server marks it read).
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,
@@ -264,7 +257,7 @@ export function dropThreadFollow(
 ): void {
   const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
   if (thread !== undefined) {
-    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0 });
+    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0, noticeSeq: null });
   }
 }
 
@@ -329,7 +322,22 @@ export function applyMessage(
     applyRoot(queryClient, spaceId, message);
     return;
   }
-  const mentioned = message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId);
+  // A group mention counts as a mention of its members (specification 3.21); without the Space's groups as they are now,
+  // only the server knows whether the person is one of them.
+  const groupsKey = groupQueries.list(spaceId).queryKey;
+  const throughGroup = own
+    ? false
+    : mentionedThroughGroups(
+        queryClient.getQueryData(groupsKey),
+        message.groupMentions,
+        queryClient.getQueryState(groupsKey)?.isInvalidated ?? false,
+      );
+  const mentioned =
+    message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
+  if (throughGroup === null && !mentioned) {
+    void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+    reloadUnreadSoon(queryClient);
+  }
   const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
   const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted);
   switch (counted.kind) {

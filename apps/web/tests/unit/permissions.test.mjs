@@ -4,6 +4,7 @@ import {
   assignableRoles,
   canAddToChannel,
   canCreateChannel,
+  canCreateGroup,
   canCreateSpaces,
   canDeleteMessage,
   canDeleteSpace,
@@ -13,8 +14,10 @@ import {
   canExportSpace,
   canInvite,
   canManageChannels,
+  canManageGroup,
   canManageMember,
   canMentionChannel,
+  canMentionGroup,
   canReadAuditLog,
   canRemoveFile,
   canRenameChannel,
@@ -207,4 +210,31 @@ test("@channel and @here: managers always, members with the switch, everyone in 
   for (const kind of ["dm", "group_dm"]) {
     assert.equal(canMentionChannel("member", off, kind), true, kind);
   }
+});
+
+test("owners and admins create and manage every group; members only with the switch, and only their own", () => {
+  const on = { membersMayManageGroups: true };
+  const off = { membersMayManageGroups: false };
+  assert.deepEqual(
+    ROLES.map((role) => canCreateGroup(role, off)),
+    [true, true, false],
+  );
+  assert.equal(canCreateGroup("member", on), true);
+  for (const role of ["owner", "admin"]) {
+    assert.equal(canManageGroup({ memberId: "me", role }, off, "someone"), true, role);
+  }
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, on, "me"), true);
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, on, "someone"), false, "somebody else's group");
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, off, "me"), false, "without the switch");
+});
+
+test("a group up to 50 active members may be mentioned by anybody; a larger one in a channel needs @channel", () => {
+  const off = { membersMayMentionChannel: false };
+  const on = { membersMayMentionChannel: true };
+  assert.equal(canMentionGroup("member", off, "public", 50), true);
+  assert.equal(canMentionGroup("member", off, "private", 51), false);
+  assert.equal(canMentionGroup("member", on, "public", 51), true);
+  assert.equal(canMentionGroup("admin", off, "public", 1000), true);
+  assert.equal(canMentionGroup("member", off, "dm", 1000), true, "in a direct message everybody may");
+  assert.equal(canMentionGroup("member", off, "group_dm", 1000), true);
 });

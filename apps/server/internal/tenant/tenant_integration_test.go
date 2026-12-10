@@ -108,6 +108,12 @@ func newWorld(t *testing.T) *world {
 	for _, own := range [][2]uuid.UUID{{w.acme, w.adaInAcme}, {w.globex, w.adaInGlobex}} {
 		exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", own[0], own[1], id(t))
 	}
+	// A user group in each space, with a member.
+	for spaceID, memberID := range map[uuid.UUID]uuid.UUID{w.acme: w.bobInAcme, w.globex: w.adaInGlobex} {
+		groupID := id(t)
+		exec("insert into user_groups (space_id, id, handle, name, created_by) values ($1, $2, 'design', 'Design', $3)", spaceID, groupID, memberID)
+		exec("insert into user_group_members (space_id, group_id, member_id) values ($1, $2, $3)", spaceID, groupID, memberID)
+	}
 
 	w.acmeInvitation, w.acmeToken = id(t), []byte("token-hash-of-the-acme-link-0001")
 	exec(`insert into invitations (space_id, id, kind, token_hash, created_by, expires_at)

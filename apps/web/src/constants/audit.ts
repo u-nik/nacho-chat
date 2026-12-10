@@ -16,6 +16,7 @@ export const AUDIT_GROUPS = {
   ],
   invitations: ["invitation.created", "invitation.renewed", "invitation.revoked"],
   channels: ["channel.created", "channel.updated", "channel.deleted", "channel.member_added", "channel.member_removed"],
+  groups: ["group.created", "group.updated", "group.deleted", "group.member_added", "group.member_removed"],
   content: ["message.deleted", "message.file_removed", "file.blocked"],
 } as const satisfies Record<string, readonly AuditAction[]>;
 

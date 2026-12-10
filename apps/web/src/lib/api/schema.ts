@@ -537,6 +537,122 @@ export interface paths {
         patch: operations["updateMember"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Groups of a Space
+         * @description Every member of the Space sees every group, sorted by handle. A Space has at most `groupsPerSpace`
+         *     groups: whoever needs all of them for the `@` list reads a few pages.
+         */
+        get: operations["listGroups"];
+        put?: never;
+        /**
+         * Create a group
+         * @description Owners and admins create groups, members do if the Space allows it (`settings.membersMayManageGroups`);
+         *     they then manage the groups they created. The group starts without members. Handles are unique among
+         *     the groups of the Space (`group_handle_taken`) and follow the rules of a channel name; `channel` and `here`
+         *     are reserved for `@channel` and `@here` (`reserved` on the field). A Space has at
+         *     most `groupsPerSpace` groups (`limit_reached`).
+         */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /** A group */
+        get: operations["getGroup"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a group
+         * @description Whoever may change the group deletes it. Its token stays text in the messages that mentioned it; whom
+         *     they mentioned stays as it was.
+         */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a group
+         * @description Changes handle, name and description, based on the version that was read (`If-Match`). Owners and
+         *     admins change every group; a member only one they created, and only while the Space allows it
+         *     (`settings.membersMayManageGroups`). Messages keep mentioning the group under its new handle.
+         */
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/groups/{groupId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Members of a group
+         * @description Sorted by name; every member of the Space sees them. Deactivated members stay in the group and appear
+         *     with their status; they count for nothing.
+         */
+        get: operations["listGroupMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/groups/{groupId}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add a member to a group
+         * @description Whoever may change the group adds members. Only active members of the Space are added (`not_found`
+         *     otherwise). A group has at most `membersPerGroup` members (`limit_reached`).
+         */
+        put: operations["putGroupMember"];
+        post?: never;
+        /**
+         * Remove a member from a group
+         * @description Whoever may change the group removes members. A member who does not belong to the group is
+         *     `not_found`.
+         */
+        delete: operations["deleteGroupMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/invitations": {
         parameters: {
             query?: never;
@@ -907,7 +1023,15 @@ export interface paths {
          */
         get: operations["listConversationMembers"];
         put?: never;
-        post?: never;
+        /**
+         * Add the members of a group to a channel
+         * @description Adds the active members of the group who do not belong to the channel yet, once: the channel keeps no
+         *     link to the group, and later changes to the group change nothing here. Whoever may add others to the
+         *     channel may do this (`putConversationMember`). An archived channel takes in nobody
+         *     (`conversation_archived`), a direct message keeps its participants (`forbidden`). A group that does not
+         *     exist is `not_found`.
+         */
+        post: operations["addConversationMembers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1030,6 +1154,11 @@ export interface paths {
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
          *     `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
          *     no messages (`conversation_archived`).
+         *
+         *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
+         *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
+         *     active members need the permission for `@channel` (`forbidden`); this also applies to replies and
+         *     edits.
          */
         post: operations["createMessage"];
         delete?: never;
@@ -1182,7 +1311,8 @@ export interface paths {
         /**
          * Set the read state in a thread
          * @description `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
-         *     whoever follows the thread has a read state; for everyone else the call changes nothing.
+         *     whoever follows the thread has a read state. For everyone else the call only marks read what notified
+         *     them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
          */
         put: operations["putThreadReadState"];
         post?: never;
@@ -1982,6 +2112,8 @@ export interface components {
             membersMayCreateChannels: boolean;
             /** @description Members without the admin role may also use `@channel` and `@here`. */
             membersMayMentionChannel: boolean;
+            /** @description Members without the admin role may also create groups, and manage the groups they created. */
+            membersMayManageGroups: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
@@ -1997,6 +2129,7 @@ export interface components {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
             membersMayMentionChannel?: boolean;
+            membersMayManageGroups?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
             /**
@@ -2362,16 +2495,17 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
             /** Format: uuid */
             id: string;
             /**
-             * @description The name as it is now; for an invitation by email that is still open, its address. Empty (`""`)
+             * @description The name as it is now; for an invitation by email that is still open, its address; for a user
+             *     group, its handle. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -2416,6 +2550,8 @@ export interface components {
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
              *       added at once.
              *     - `channel.member_removed`: `member`.
+             *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
+             *     - `group.member_added`, `group.member_removed`: `member`.
              *     - `message.deleted`: `conversation` and `author`.
              *     - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
              *     - `file.blocked`: `signature`, what the virus scan found.
@@ -2659,8 +2795,8 @@ export interface components {
             unreadCount: number;
             /**
              * Format: int64
-             * @description How many of these messages mention the member, directly or with `@channel` and `@here`.
-             *     Own messages do not count.
+             * @description How many of these messages mention the member, directly, through a group they belonged to when the
+             *     message was sent, or with `@channel` and `@here`. Own messages do not count.
              */
             mentionCount: number;
             /**
@@ -2767,6 +2903,74 @@ export interface components {
             items: components["schemas"]["ConversationMember"][];
             nextCursor: string | null;
         };
+        ConversationMembersAddition: {
+            /**
+             * Format: uuid
+             * @description The group whose active members join the channel.
+             */
+            groupId: string;
+        };
+        ConversationMembersAdded: {
+            /** @description How many members the channel took in. */
+            added: number;
+        };
+        /** @description A group as a message shows it. */
+        GroupRef: {
+            /** Format: uuid */
+            id: string;
+            handle: string;
+        };
+        Group: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            /**
+             * @description What a message mentions it by, with `@` in front. Rules of a channel name; unique among the groups of
+             *     the Space.
+             */
+            handle: string;
+            name: string;
+            description: string;
+            /** @description Its active members; deactivated ones stay in the group and count for nothing. */
+            memberCount: number;
+            /**
+             * @description The requesting member belongs to the group: a message that mentions it now mentions them, and the client
+             *     counts it as a mention when it arrives.
+             */
+            belongs: boolean;
+            /**
+             * Format: uuid
+             * @description The member who created the group; with `membersMayManageGroups`, they manage it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GroupList: {
+            items: components["schemas"]["Group"][];
+            nextCursor: string | null;
+        };
+        GroupCreate: {
+            handle: string;
+            name: string;
+            description?: string;
+        };
+        GroupUpdate: {
+            handle?: string;
+            name?: string;
+            description?: string;
+        };
+        /** @description A member of a group, with their role in the Space. */
+        GroupMember: {
+            member: components["schemas"]["MemberRef"];
+            role: components["schemas"]["Role"];
+            /** Format: date-time */
+            addedAt: string;
+        };
+        GroupMemberList: {
+            items: components["schemas"]["GroupMember"][];
+            nextCursor: string | null;
+        };
         ReadStateUpdate: {
             /**
              * Format: int64
@@ -2835,7 +3039,7 @@ export interface components {
             kind: components["schemas"]["MessageKind"];
             /**
              * @description Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
-             *     `<@member-ID>`, `<@channel>`, `<@here>` and `<#conversation-ID>`.
+             *     `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`.
              */
             body: string;
             /**
@@ -2845,6 +3049,11 @@ export interface components {
             mentions: components["schemas"]["MemberRef"][];
             /** @description The text contains `<@channel>` or `<@here>`. */
             mentionsAll: boolean;
+            /**
+             * @description The groups of the Space mentioned in the text, with their current handle, at most
+             *     `groupMentionsPerMessage`. The token of a group that does not exist (any more) stays text.
+             */
+            groupMentions: components["schemas"]["GroupRef"][];
             /** @description One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20. */
             reactions: components["schemas"]["Reaction"][];
             /**
@@ -3175,6 +3384,13 @@ export interface components {
              * @description Replies after the read state; 0 if the member does not follow the thread.
              */
             unreadCount: number;
+            /**
+             * Format: int64
+             * @description For a member who does not follow the thread: the latest reply that notified them through a group
+             *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
+             *     (`putThreadReadState`) marks it read; the member still does not follow.
+             */
+            noticeSeq: number | null;
         };
         /** @description A hit of the search. */
         SearchResult: {
@@ -3416,17 +3632,18 @@ export interface components {
         };
         /**
          * @description Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-         *     members, their roles, their status or their display names in the Space (`members.changed`). The
-         *     client reloads what it shows of it; with `members.changed` also the list of its conversations,
-         *     because with a member of the Space, members of its channels come and go as well, and direct messages
-         *     show the names and status of their participants. Goes to all members of the Space. Restoring a
-         *     deleted Space reports no `space.changed`: nobody is connected to a deleted Space. Every active member
-         *     hears `memberships.changed` instead. A new display name also comes as `member.updated`; from the next
-         *     release on, only that way.
+         *     members, their roles, their status or their display names in the Space (`members.changed`), or its
+         *     groups or who belongs to them (`groups.changed`). The client reloads what it shows of it; with
+         *     `members.changed` also the list of its conversations, because with a member of the Space, members of its
+         *     channels come and go as well, and direct messages show the names and status of their participants, and
+         *     the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
+         *     Goes to all members of the Space. Restoring a deleted Space reports no `space.changed`: nobody is
+         *     connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
+         *     name also comes as `member.updated`; from the next release on, only that way.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
-            type: "space.changed" | "members.changed";
+            type: "space.changed" | "members.changed" | "groups.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -3621,6 +3838,7 @@ export interface components {
         MemberId: string;
         InvitationId: string;
         ConversationId: string;
+        GroupId: string;
         MessageId: string;
         /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
         PreviewPosition: number;
@@ -4462,6 +4680,231 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listGroups: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCreate"];
+            };
+        };
+        responses: {
+            /** @description The created group */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed group */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listGroupMembers: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMemberList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member already belonged to the group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMember"];
+                };
+            };
+            /** @description The member now belongs to the group. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMember"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                groupId: components["parameters"]["GroupId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member no longer belongs to the group. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listInvitations: {
         parameters: {
             query?: {
@@ -4975,6 +5418,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationMemberList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    addConversationMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationMembersAddition"];
+            };
+        };
+        responses: {
+            /** @description How many members were added; 0 if all of them belonged to the channel already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMembersAdded"];
                 };
             };
             default: components["responses"]["Error"];

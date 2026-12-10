@@ -323,6 +323,7 @@ func TestMentionsAreReadFromTheText(t *testing.T) {
 		{"without brackets", "@channel @here", nil, false},
 		// The server does not read Markdown: a mention in code is one.
 		{"inside code", "`" + at(ada) + "`", []uuid.UUID{ada}, false},
+		{"a group is no member", "<@&" + ada.String() + ">", nil, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -334,14 +335,49 @@ func TestMentionsAreReadFromTheText(t *testing.T) {
 	}
 }
 
+func TestGroupMentionsAreReadFromTheText(t *testing.T) {
+	design, ops := uuid.MustParse("0193a7c0-0000-7000-8000-00000000000a"), uuid.MustParse("0193a7c0-0000-7000-8000-00000000000b")
+	of := func(id uuid.UUID) string { return "<@&" + id.String() + ">" }
+	cases := []struct {
+		name, body string
+		groups     []uuid.UUID
+		named      bool
+	}{
+		{"nothing", "hello @design", nil, false},
+		{"one group", "hello " + of(design), []uuid.UUID{design}, true},
+		{"each once, in the order they appear", of(ops) + of(design) + of(ops), []uuid.UUID{ops, design}, true},
+		{"a member is no group", "<@" + design.String() + ">", nil, true},
+		{"everybody names nobody", "<@channel>", nil, false},
+		{"upper case is no id the client writes", "<@&" + strings.ToUpper(design.String()) + ">", nil, false},
+		{"not quite an id", "<@&0193a7c0-0000-7000-8000-00000000000>", nil, false},
+		{"inside code", "`" + of(design) + "`", []uuid.UUID{design}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mentionsIn(tc.body)
+			if !slices.Equal(got.groups, tc.groups) || got.named() != tc.named {
+				t.Errorf("mentionsIn(%q) = groups %v, named %t; want %v, %t", tc.body, got.groups, got.named(), tc.groups, tc.named)
+			}
+		})
+	}
+}
+
 func TestAThreadIsReadUpToWhereItsFollowerIs(t *testing.T) {
 	root := openapi.Message{Id: uuid.New()}
-	if got := threadView(root, 5, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
+	if got := threadView(root, 5, nil, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
 		t.Errorf("a thread nobody follows = %+v", got)
 	}
 	read := int64(3)
-	if got := threadView(root, 5, &read); !got.Following || got.LastReadSeq != 3 || got.UnreadCount != 2 {
+	if got := threadView(root, 5, &read, nil); !got.Following || got.LastReadSeq != 3 || got.UnreadCount != 2 || got.NoticeSeq != nil {
 		t.Errorf("a thread read up to 3 of 5 = %+v", got)
+	}
+	// Only who does not follow has notices: a follower's read state says it all.
+	notice := int64(4)
+	if got := threadView(root, 5, nil, &notice); got.Following || got.NoticeSeq == nil || *got.NoticeSeq != 4 {
+		t.Errorf("a thread that notified somebody who does not follow it = %+v", got)
+	}
+	if got := threadView(root, 5, &read, &notice); got.NoticeSeq != nil {
+		t.Errorf("a follower got a notice: %+v", got)
 	}
 }
 

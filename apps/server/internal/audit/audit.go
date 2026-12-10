@@ -38,6 +38,13 @@ const (
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
 	ChannelMemberRemoved = "channel.member_removed"
+	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
+	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
+	GroupCreated       = "group.created"
+	GroupUpdated       = "group.updated"
+	GroupDeleted       = "group.deleted"
+	GroupMemberAdded   = "group.member_added"
+	GroupMemberRemoved = "group.member_removed"
 	// A message was deleted by somebody other than its author.
 	MessageDeleted = "message.deleted"
 	// A file was removed from a sent message by somebody other than its author. Data names the file by its name
@@ -54,6 +61,7 @@ var Actions = []string{
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
 }
@@ -80,6 +88,7 @@ const (
 	TargetConversation = "conversation"
 	TargetMessage      = "message"
 	TargetFile         = "file"
+	TargetGroup        = "group"
 )
 
 type Event struct {

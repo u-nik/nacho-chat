@@ -8,6 +8,11 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} mention` : `${count} mentions`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+const groups = (count: number) => (plural.select(count) === "one" ? `${count} group` : `${count} groups`);
+const chosen = (memberCount: number, groupCount: number) =>
+  [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
+    .filter((part) => part !== null)
+    .join(" and ");
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
@@ -106,6 +111,7 @@ export const en: Messages = {
   errors: {
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
+    group_handle_taken: "There is already a group with this handle.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
@@ -265,6 +271,7 @@ export const en: Messages = {
     nav: {
       manage: "Administration",
       members: "Members",
+      groups: "Groups",
       invitations: "Invitations",
       settings: "Settings",
     },
@@ -409,10 +416,14 @@ export const en: Messages = {
       adding: {
         title: "Add members",
         none: "All active members of the space already belong to the channel.",
-        submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
+        submit: (memberCount, groupCount) =>
+          memberCount + groupCount === 0 ? "Add" : `Add ${chosen(memberCount, groupCount)}`,
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,
         failed: "Not everyone was added",
+        groups: "Groups",
+        groupsHint: "Their active members are added once. Later changes to the group do not change the channel.",
+        noGroups: "There are no groups in this space.",
       },
     },
     leave: {
@@ -504,6 +515,13 @@ export const en: Messages = {
     newTab: "(opens in a new tab)",
     unknownChannel: "unknown channel",
     hiddenChannel: "private or deleted channel",
+    group: {
+      label: (handle) => `Group @${handle}, show members`,
+      members: (count) => members(count),
+      loading: "Loading members …",
+      empty: "The group has no members.",
+      more: "and more",
+    },
   },
   linkPreviews: {
     list: "Link previews",
@@ -803,7 +821,7 @@ export const en: Messages = {
     emoji: "Insert emoji",
     suggestions: {
       label: {
-        member: "Members to mention",
+        member: "Members and groups to mention",
         channel: "Channels to refer to",
         emoji: "Emoji",
         command: "Commands",
@@ -812,6 +830,7 @@ export const en: Messages = {
         channel: "Everyone in this conversation",
         here: "Everyone who is here right now",
       },
+      group: (name, count) => `Group ${name}, ${members(count)}`,
     },
     command: {
       onlyYou: "Only you can see this.",
@@ -958,6 +977,81 @@ export const en: Messages = {
         "Shown next to your name in this space only, instead of your profile picture. Nacho crops it to a square.",
     },
   },
+  groups: {
+    title: "Groups",
+    description: "A group mentions everyone who belongs to it with one name.",
+    list: "Groups of this space",
+    empty: "There are no groups in this space yet.",
+    failed: "The groups could not be loaded.",
+    count: members,
+    actionsFor: (handle) => `Actions for @${handle}`,
+    handle: "Handle",
+    handleHint: "This is how the group is mentioned, with @ in front: lowercase letters, digits and hyphens.",
+    handlePlaceholder: "e.g. design-team",
+    handleErrors: (max) => ({
+      required: "Please enter a handle.",
+      too_short: "This is too short.",
+      too_long: `At most ${max} characters.`,
+      invalid: "Lowercase letters, digits and hyphens only, and not hyphens alone.",
+      reserved: "This handle is reserved. Please choose another one.",
+      not_allowed: "This handle is not allowed.",
+      taken: "There is already a group with this handle.",
+    }),
+    name: "Name",
+    namePlaceholder: "e.g. Design team",
+    descriptionLabel: "Description",
+    descriptionHint: "What the group stands for. Everyone in the space sees it.",
+    tooLong: (max) => `At most ${max} characters.`,
+    create: {
+      open: "Create group",
+      title: "Create group",
+      description: "You add members afterwards.",
+      submit: "Create group",
+      submitting: "Creating …",
+      created: (handle) => `@${handle} has been created`,
+      limitReached: (max) => `A space has at most ${max} groups. Delete another one first.`,
+    },
+    edit: {
+      open: "Edit",
+      title: (handle) => `Edit @${handle}`,
+      description: "Messages then mention the group under its new handle.",
+      saved: "Group saved",
+    },
+    delete: {
+      open: "Delete",
+      confirm: {
+        title: (handle) => `Delete @${handle}?`,
+        text: "Whoever the group mentioned in old messages stays mentioned; there it then appears only as text. This cannot be undone.",
+        confirm: "Delete group",
+      },
+      done: (handle) => `@${handle} has been deleted`,
+      failed: "The group was not deleted",
+    },
+    members: {
+      open: "Members",
+      title: (handle) => `Members of @${handle}`,
+      description: "Who belongs to this group. Deactivated members stay in it but do not count.",
+      empty: "The group has no members yet.",
+      add: "Add",
+      remove: (name) => `Remove ${name} from the group`,
+      removed: (name) => `${name} no longer belongs to the group`,
+      removeFailed: "The member was not removed",
+      confirmRemove: {
+        title: (name, handle) => `Remove ${name} from @${handle}?`,
+        description: "Mentioning the group no longer reaches the person. Earlier messages stay as they are.",
+        confirm: "Remove",
+      },
+      limitReached: (max) => `A group has at most ${max} members.`,
+      adding: {
+        title: "Add members",
+        none: "All active members of the space already belong to the group.",
+        submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
+        submitting: "Adding …",
+        added: (count) => `${members(count)} added`,
+        failed: "Not everyone was added",
+      },
+    },
+  },
   invitations: {
     title: "Invitations",
     description: "Invite people by email or share a link.",
@@ -1047,7 +1141,11 @@ export const en: Messages = {
       },
       membersMayMentionChannel: {
         label: "Members may use @channel and @here",
-        hint: "Otherwise only owners and admins mention a whole channel. In direct messages everybody may.",
+        hint: "Otherwise only owners and admins mention a whole channel or a group of more than 50 members. In direct messages everybody may.",
+      },
+      membersMayManageGroups: {
+        label: "Members may create groups",
+        hint: "They then manage the groups they created. Otherwise only owners and admins create groups.",
       },
       linkPreviews: {
         label: "Previews of links",
@@ -1112,6 +1210,7 @@ export const en: Messages = {
         members: "Members",
         invitations: "Invitations",
         channels: "Channels",
+        groups: "User groups",
         content: "Messages and files",
       },
       wholeGroup: {
@@ -1119,6 +1218,7 @@ export const en: Messages = {
         members: "Everything about members",
         invitations: "Everything about invitations",
         channels: "Everything about channels",
+        groups: "Everything about user groups",
         content: "Everything about messages and files",
       },
       actions: {
@@ -1141,6 +1241,11 @@ export const en: Messages = {
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
+        "group.created": "Group created",
+        "group.updated": "Group changed",
+        "group.deleted": "Group deleted",
+        "group.member_added": "Added to a group",
+        "group.member_removed": "Removed from a group",
         "message.deleted": "Message deleted",
         "message.file_removed": "File removed from a message",
         "file.blocked": "File blocked",
@@ -1175,6 +1280,9 @@ export const en: Messages = {
       "settings.invitationLinksEnabled": "invitation links",
       "settings.membersMayCreateChannels": "members may create channels",
       "settings.membersMayMentionChannel": "@channel and @here for members",
+      "settings.membersMayManageGroups": "members may manage groups",
+      "settings.linkPreviews": "link previews",
+      handle: "handle",
       topic: "topic",
       description: "description",
       private: "visibility",
@@ -1234,6 +1342,12 @@ export const en: Messages = {
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
+      "group.created": ({ actor, target }) => `${actor} created the group ${target}`,
+      "group.updated": ({ actor, target, changed }) =>
+        changed === "" ? `${actor} changed the group ${target}` : `${actor} changed the group ${target}: ${changed}`,
+      "group.deleted": ({ actor, target }) => `${actor} deleted the group ${target}`,
+      "group.member_added": ({ actor, target, member }) => `${actor} added ${member} to the group ${target}`,
+      "group.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from the group ${target}`,
       "message.deleted": ({ actor, author, conversation }) =>
         `${actor} deleted a message by ${author} in ${conversation}`,
       "message.file_removed": ({ actor, author, conversation, fileName }) =>

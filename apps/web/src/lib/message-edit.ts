@@ -23,12 +23,15 @@ interface Editable {
   id: string;
   body: string;
   mentions: readonly { id: string; name: string }[];
+  // A message of a server from before groups carries none.
+  groupMentions?: readonly { id: string; handle: string }[];
 }
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even
-// where two people have the same name. `channelName` gives a channel's name if it is known.
+// where two people have the same name, and a group with its handle. `channelName` gives a channel's name if it is
+// known.
 export function startedEdit(message: Editable, channelName: (id: string) => string | null): MessageEdit {
-  const decoded = decodeMentions(message.body, message.mentions, channelName);
+  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions);
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded) };
 }
 

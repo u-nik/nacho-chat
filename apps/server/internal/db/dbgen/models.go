@@ -175,6 +175,7 @@ type Mention struct {
 	Seq            int64
 	AuthorID       uuid.UUID
 	MemberID       *uuid.UUID
+	GroupID        *uuid.UUID
 }
 
 type Message struct {
@@ -216,6 +217,7 @@ type Notification struct {
 	MailClaim      *int64
 	MailClaimedAt  *time.Time
 	CreatedAt      time.Time
+	NotFollowing   bool
 }
 
 type OwnConversation struct {
@@ -316,6 +318,7 @@ type Space struct {
 	SearchLanguage           string
 	IconImageID              *uuid.UUID
 	LinkPreviews             bool
+	MembersMayManageGroups   bool
 }
 
 type SpaceIcon struct {
@@ -333,4 +336,23 @@ type ThreadSubscription struct {
 	ConversationID uuid.UUID
 	LastReadSeq    int64
 	CreatedAt      time.Time
+}
+
+type UserGroup struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Handle      string
+	Name        string
+	Description string
+	CreatedBy   uuid.UUID
+	Version     int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type UserGroupMember struct {
+	SpaceID  uuid.UUID
+	GroupID  uuid.UUID
+	MemberID uuid.UUID
+	AddedAt  time.Time
 }

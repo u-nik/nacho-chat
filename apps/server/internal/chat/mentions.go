@@ -15,12 +15,13 @@ import (
 )
 
 // In the text of a message a mention is the id of who is meant, so that a new name does not break what
-// was written: <@member id>, <@channel> and <@here> for everybody in the conversation, <#conversation id>
-// for a channel (docs/specification.md 3.9). The server reads them wherever they stand, code or not: it
-// does not interpret Markdown (3.7).
+// was written: <@member id>, <@channel> and <@here> for everybody in the conversation, <@&group id> for the
+// members of a user group, <#conversation id> for a channel (docs/specification.md 3.9, 3.21). The server
+// reads them wherever they stand, code or not: it does not interpret Markdown (3.7).
 var (
 	memberToken   = regexp.MustCompile(`<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 	everyoneToken = regexp.MustCompile(`<@(?:channel|here)>`)
+	groupToken    = regexp.MustCompile(`<@&([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 	channelToken  = regexp.MustCompile(`<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 )
 
@@ -28,23 +29,38 @@ var (
 // only those who are connected. The difference shows in who is notified (docs/specification.md 3.14).
 const channelWide = "<@channel>"
 
-// mentioned is whom a text names: members, each once and in the order they first appear, and whether it
-// addresses everybody.
+// mentioned is whom a text names: members and groups, each once and in the order they first appear, and
+// whether it addresses everybody.
 type mentioned struct {
 	members  []uuid.UUID
+	groups   []uuid.UUID
 	everyone bool
 }
 
-func mentionsIn(body string) mentioned {
-	var found mentioned
-	for _, match := range memberToken.FindAllStringSubmatch(body, -1) {
+// tokenIDs returns the ids a token stands for in body, each once, in the order they first appear.
+func tokenIDs(token *regexp.Regexp, body string) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, match := range token.FindAllStringSubmatch(body, -1) {
 		id, err := uuid.Parse(match[1])
-		if err == nil && !slices.Contains(found.members, id) {
-			found.members = append(found.members, id)
+		if err == nil && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-	found.everyone = everyoneToken.MatchString(body)
-	return found
+	return ids
+}
+
+func mentionsIn(body string) mentioned {
+	return mentioned{
+		members:  tokenIDs(memberToken, body),
+		groups:   tokenIDs(groupToken, body),
+		everyone: everyoneToken.MatchString(body),
+	}
+}
+
+// named reports whether the text mentions anybody by name or through a group: whom the notification job
+// tells first.
+func (m mentioned) named() bool {
+	return len(m.members) > 0 || len(m.groups) > 0
 }
 
 // mentionCountEvents is how many members an edit tells one by one that it changed their count of unread

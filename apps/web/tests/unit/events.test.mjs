@@ -13,6 +13,7 @@ function message(overrides = {}) {
     body: "Hallo",
     mentions: [],
     mentionsAll: false,
+    groupMentions: [],
     reactions: [],
     threadRootId: null,
     thread: null,
@@ -77,11 +78,12 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, files, pins and link previews may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins and link previews may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
     mentionsAll,
+    groupMentions,
     reactions,
     threadRootId,
     thread,
@@ -93,6 +95,25 @@ test("what came with threads, reactions, mentions, files, pins and link previews
   } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
+});
+
+test("a message names the groups it mentions with their handle; what cannot be read of them is dropped", () => {
+  const design = { id: "g1", handle: "design" };
+  const named = message({ groupMentions: [design] });
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: named })?.message,
+    named,
+  );
+  const odd = message({ groupMentions: [{ ...design, name: "Design" }, { id: "g2" }, { id: "", handle: "x" }, "g3"] });
+  assert.deepEqual(
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: odd })?.message.groupMentions,
+    [design],
+  );
+  assert.deepEqual(
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ groupMentions: 5 }) })
+      ?.message.groupMentions,
+    [],
+  );
 });
 
 test("a member carries the URL of its picture; if the server names none, it has none", () => {
@@ -408,7 +429,13 @@ test("file.blocked names the file and, where it still exists, the conversation",
 });
 
 test("events of a Space name it", () => {
-  for (const type of ["conversations.changed", "space.changed", "members.changed", "scheduled.changed"]) {
+  for (const type of [
+    "conversations.changed",
+    "space.changed",
+    "members.changed",
+    "scheduled.changed",
+    "groups.changed",
+  ]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);
     assert.equal(parse({ type, spaceId: "" }), null);

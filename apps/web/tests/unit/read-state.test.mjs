@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readReportDue } from "../../src/lib/read-state.ts";
+import { mayHoldNotice, readReportDue, threadReadDue } from "../../src/lib/read-state.ts";
 
 const READING = {
   lastReadSeq: 4,
@@ -36,4 +36,41 @@ test("what is marked unread stays, and a report never runs twice", () => {
 test("a state whose report failed is not retried in a loop", () => {
   assert.equal(readReportDue({ ...READING, failedSeq: 7 }), false);
   assert.equal(readReportDue({ ...READING, failedSeq: 6 }), true);
+});
+
+const THREAD = {
+  following: true,
+  lastReadSeq: 2,
+  noticeSeq: null,
+  lastSeq: 5,
+  watching: true,
+  reporting: false,
+  sending: false,
+  failedSeq: null,
+};
+
+test("whoever follows a thread reports reading what came after their read state", () => {
+  assert.equal(threadReadDue(THREAD), true);
+  assert.equal(threadReadDue({ ...THREAD, lastSeq: 2 }), false);
+  assert.equal(threadReadDue({ ...THREAD, watching: false }), false);
+  assert.equal(threadReadDue({ ...THREAD, reporting: true }), false);
+  assert.equal(threadReadDue({ ...THREAD, sending: true }), false);
+  assert.equal(threadReadDue({ ...THREAD, failedSeq: 5 }), false, "a failed report is not repeated in a loop");
+});
+
+test("whoever does not follow reports reading only a reply a group notified them of, once it is in view", () => {
+  const outside = { ...THREAD, following: false, lastReadSeq: 0 };
+  assert.equal(threadReadDue(outside), false, "without a notice there is no read state");
+  assert.equal(threadReadDue({ ...outside, noticeSeq: 4 }), true);
+  assert.equal(threadReadDue({ ...outside, noticeSeq: 5 }), true);
+  assert.equal(threadReadDue({ ...outside, noticeSeq: 6 }), false, "the reply is not loaded yet");
+  assert.equal(threadReadDue({ ...outside, noticeSeq: 4, watching: false }), false);
+});
+
+test("a mention may bring a notice to a thread the person does not follow, or one that is still loading", () => {
+  assert.equal(mayHoldNotice({ following: false }), true);
+  // Its first answer may predate the notification.
+  assert.equal(mayHoldNotice(undefined), true);
+  // A thread the person follows knows its read state already.
+  assert.equal(mayHoldNotice({ following: true }), false);
 });

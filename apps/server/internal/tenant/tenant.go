@@ -90,6 +90,7 @@ func (s *Scope) Settings() authz.Settings {
 		MembersMayInvite:         s.Space.MembersMayInvite,
 		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
 		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
+		MembersMayManageGroups:   s.Space.MembersMayManageGroups,
 	}
 }
 

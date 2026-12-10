@@ -13,6 +13,7 @@ import {
   insertAt,
   insertMention,
   isSettled,
+  mentionedGroups,
   mentionedMembers,
   mentionToken,
   NO_MENTIONS,
@@ -31,6 +32,8 @@ const DEV_ID = "33333333-3333-4333-8333-333333333333";
 const ADA = { kind: "member", id: ADA_ID, name: "Ada Lovelace" };
 const ANNA = { kind: "member", id: ANNA_ID, name: "Ada" };
 const DEV = { kind: "channel", id: DEV_ID, name: "entwicklung" };
+const DESIGN_ID = "44444444-4444-4444-8444-444444444444";
+const DESIGN = { kind: "group", id: DESIGN_ID, name: "design-team" };
 
 // The text as it goes out when the picks stand at their names, as a draft of an older version reads them.
 function encode(text, picks, broadcast) {
@@ -50,6 +53,45 @@ test("a text splits into text and the IDs in it", () => {
   ]);
   assert.deepEqual(splitMentions("ohne alles"), [{ kind: "text", text: "ohne alles" }]);
   assert.deepEqual(splitMentions(""), []);
+});
+
+test("a group is <@&ID> in the text: shown and typed by its handle with @", () => {
+  assert.deepEqual(splitMentions(`An <@&${DESIGN_ID}> und <@${ADA_ID}>`), [
+    { kind: "text", text: "An " },
+    { kind: "group", id: DESIGN_ID },
+    { kind: "text", text: " und " },
+    { kind: "member", id: ADA_ID },
+  ]);
+  assert.equal(mentionToken({ kind: "group", id: DESIGN_ID }), `<@&${DESIGN_ID}>`);
+  assert.equal(pickText(DESIGN), "@design-team");
+  assert.equal(
+    encodeMentions(
+      "@design-team und @Ada",
+      [
+        { ...DESIGN, at: 0 },
+        { ...ANNA, at: 17 },
+      ],
+      false,
+    ),
+    `<@&${DESIGN_ID}> und <@${ANNA_ID}>`,
+  );
+  assert.equal(encodeMentions("`@design-team`", [{ ...DESIGN, at: 1 }], false), "`@design-team`");
+  assert.deepEqual(mentionedGroups(`Hallo <@&${DESIGN_ID}>!`, [{ ...DESIGN, at: 6 }]), [
+    { id: DESIGN_ID, handle: "design-team" },
+  ]);
+  for (const text of ["<@&design>", `<@& ${DESIGN_ID}>`, `<&${DESIGN_ID}>`]) {
+    assert.deepEqual(splitMentions(text), [{ kind: "text", text }], text);
+  }
+});
+
+test("for editing, a group becomes its handle again; one the message does not name stays an ID", () => {
+  const unknownGroup = "55555555-5555-4555-8555-555555555555";
+  const body = `<@&${DESIGN_ID}> und <@&${unknownGroup}>`;
+  const decoded = decodeMentions(body, [], () => null, undefined, [{ id: DESIGN_ID, handle: "design-team" }]);
+  assert.equal(decoded.text, `@design-team und <@&${unknownGroup}>`);
+  assert.deepEqual(decoded.ranges, [{ ...DESIGN, at: 0 }]);
+  assert.equal(encodeMentions(decoded.text, decoded.ranges, false), body);
+  assert.deepEqual(decodeMentions(body, [], () => null).ranges, [], "without the groups, nothing is known");
 });
 
 test("what is not an ID stays text", () => {

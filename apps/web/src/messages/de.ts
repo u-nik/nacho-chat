@@ -32,6 +32,12 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
+// Was „Hinzufügen“ im Channel aufnimmt: Mitglieder und Gruppen, die es gewählt hat.
+const chosen = (memberCount: number, groupCount: number) =>
+  [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
+    .filter((part) => part !== null)
+    .join(" und ");
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
@@ -134,6 +140,7 @@ export const de = {
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
+    group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
@@ -295,6 +302,7 @@ export const de = {
     nav: {
       manage: "Verwaltung",
       members: "Mitglieder",
+      groups: "Gruppen",
       invitations: "Einladungen",
       settings: "Einstellungen",
     },
@@ -440,10 +448,15 @@ export const de = {
       adding: {
         title: "Mitglieder hinzufügen",
         none: "Alle aktiven Mitglieder des Space gehören dem Channel schon an.",
-        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submit: (memberCount: number, groupCount: number) =>
+          memberCount + groupCount === 0 ? "Hinzufügen" : `${chosen(memberCount, groupCount)} hinzufügen`,
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
+        groups: "Gruppen",
+        groupsHint:
+          "Ihre aktiven Mitglieder kommen einmal dazu. Spätere Änderungen an der Gruppe ändern am Channel nichts.",
+        noGroups: "In diesem Space gibt es keine Gruppen.",
       },
     },
     leave: {
@@ -536,6 +549,13 @@ export const de = {
     newTab: "(öffnet in einem neuen Tab)",
     unknownChannel: "unbekannter Channel",
     hiddenChannel: "privater oder gelöschter Channel",
+    group: {
+      label: (handle: string) => `Gruppe @${handle}, Mitglieder anzeigen`,
+      members: (count: number) => members(count),
+      loading: "Mitglieder werden geladen …",
+      empty: "Die Gruppe hat keine Mitglieder.",
+      more: "und weitere",
+    },
   },
   linkPreviews: {
     list: "Vorschauen der Links",
@@ -844,7 +864,7 @@ export const de = {
     emoji: "Emoji einfügen",
     suggestions: {
       label: {
-        member: "Mitglieder zum Erwähnen",
+        member: "Mitglieder und Gruppen zum Erwähnen",
         channel: "Channels zum Verweisen",
         emoji: "Emoji",
         command: "Commands",
@@ -853,6 +873,7 @@ export const de = {
         channel: "Alle in dieser Konversation",
         here: "Alle, die gerade da sind",
       },
+      group: (name: string, count: number) => `Gruppe ${name}, ${members(count)}`,
     },
     command: {
       onlyYou: "Nur du siehst das.",
@@ -1002,6 +1023,82 @@ export const de = {
         "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
     },
   },
+  groups: {
+    title: "Gruppen",
+    description: "Eine Gruppe erwähnt mit einem Namen alle, die zu ihr gehören.",
+    list: "Gruppen dieses Space",
+    empty: "In diesem Space gibt es noch keine Gruppen.",
+    failed: "Die Gruppen konnten nicht geladen werden.",
+    count: members,
+    actionsFor: (handle: string) => `Aktionen für @${handle}`,
+    handle: "Handle",
+    handleHint: "Damit erwähnt man die Gruppe, mit @ davor: Kleinbuchstaben, Ziffern und Bindestriche.",
+    handlePlaceholder: "z. B. design-team",
+    handleErrors: (max: number): Record<FieldErrorCode | "taken", string> => ({
+      required: "Bitte gib ein Handle an.",
+      too_short: "Das ist zu kurz.",
+      too_long: `Höchstens ${max} Zeichen.`,
+      invalid: "Nur Kleinbuchstaben, Ziffern und Bindestriche, und nicht nur Bindestriche.",
+      reserved: "Dieses Handle ist reserviert. Bitte wähle ein anderes.",
+      not_allowed: "Dieses Handle ist nicht erlaubt.",
+      taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    }),
+    name: "Name",
+    namePlaceholder: "z. B. Design-Team",
+    descriptionLabel: "Beschreibung",
+    descriptionHint: "Wofür die Gruppe steht. Das sehen alle im Space.",
+    tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    create: {
+      open: "Gruppe anlegen",
+      title: "Gruppe anlegen",
+      description: "Mitglieder fügst du danach hinzu.",
+      submit: "Gruppe anlegen",
+      submitting: "Wird angelegt …",
+      created: (handle: string) => `@${handle} ist angelegt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Gruppen. Lösche zuerst eine andere.`,
+    },
+    edit: {
+      open: "Bearbeiten",
+      title: (handle: string) => `@${handle} bearbeiten`,
+      description: "Nachrichten erwähnen die Gruppe danach unter ihrem neuen Handle.",
+      saved: "Gruppe gespeichert",
+    },
+    delete: {
+      open: "Löschen",
+      confirm: {
+        title: (handle: string) => `@${handle} löschen?`,
+        text: "Wen die Gruppe in alten Nachrichten erwähnt hat, bleibt erwähnt; dort steht sie danach nur noch als Text. Das lässt sich nicht zurücknehmen.",
+        confirm: "Gruppe löschen",
+      },
+      done: (handle: string) => `@${handle} ist gelöscht`,
+      failed: "Die Gruppe wurde nicht gelöscht",
+    },
+    members: {
+      open: "Mitglieder",
+      title: (handle: string) => `Mitglieder von @${handle}`,
+      description: "Wer zu dieser Gruppe gehört. Deaktivierte Mitglieder bleiben in ihr, zählen aber nicht.",
+      empty: "Die Gruppe hat noch keine Mitglieder.",
+      add: "Hinzufügen",
+      remove: (name: string) => `${name} aus der Gruppe entfernen`,
+      removed: (name: string) => `${name} gehört der Gruppe nicht mehr an`,
+      removeFailed: "Das Mitglied wurde nicht entfernt",
+      confirmRemove: {
+        title: (name: string, handle: string) => `${name} aus @${handle} entfernen?`,
+        description:
+          "Wer die Gruppe erwähnt, erreicht die Person dann nicht mehr. Bisherige Nachrichten bleiben, wie sie sind.",
+        confirm: "Entfernen",
+      },
+      limitReached: (max: number) => `Eine Gruppe hat höchstens ${max} Mitglieder.`,
+      adding: {
+        title: "Mitglieder hinzufügen",
+        none: "Alle aktiven Mitglieder des Space gehören der Gruppe schon an.",
+        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submitting: "Wird hinzugefügt …",
+        added: (count: number) => `${members(count)} hinzugefügt`,
+        failed: "Nicht alle wurden hinzugefügt",
+      },
+    },
+  },
   invitations: {
     title: "Einladungen",
     description: "Lade Personen per E-Mail ein oder teile einen Link.",
@@ -1092,7 +1189,11 @@ export const de = {
       },
       membersMayMentionChannel: {
         label: "Mitglieder dürfen @channel und @here verwenden",
-        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
+        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel oder eine Gruppe mit mehr als 50 Mitgliedern. In Direktnachrichten darf es jede Person.",
+      },
+      membersMayManageGroups: {
+        label: "Mitglieder dürfen Gruppen anlegen",
+        hint: "Sie verwalten dann die Gruppen, die sie angelegt haben. Sonst legen nur Owner und Admins Gruppen an.",
       },
       linkPreviews: {
         label: "Vorschauen für Links",
@@ -1157,6 +1258,7 @@ export const de = {
         members: "Mitglieder",
         invitations: "Einladungen",
         channels: "Channels",
+        groups: "Gruppen",
         content: "Nachrichten und Dateien",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
@@ -1164,6 +1266,7 @@ export const de = {
         members: "Alles zu Mitgliedern",
         invitations: "Alles zu Einladungen",
         channels: "Alles zu Channels",
+        groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
       } satisfies Record<AuditGroup, string>,
       actions: {
@@ -1186,6 +1289,11 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "group.created": "Gruppe angelegt",
+        "group.updated": "Gruppe geändert",
+        "group.deleted": "Gruppe gelöscht",
+        "group.member_added": "Zu einer Gruppe hinzugefügt",
+        "group.member_removed": "Aus einer Gruppe entfernt",
         "message.deleted": "Nachricht gelöscht",
         "message.file_removed": "Datei aus einer Nachricht entfernt",
         "file.blocked": "Datei gesperrt",
@@ -1222,6 +1330,9 @@ export const de = {
       "settings.invitationLinksEnabled": "Einladungslinks",
       "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
+      "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.linkPreviews": "Link-Vorschauen",
+      handle: "Handle",
       topic: "Thema",
       description: "Beschreibung",
       private: "Sichtbarkeit",
@@ -1291,6 +1402,14 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "group.created": ({ actor, target }) => `${actor} hat die Gruppe ${target} angelegt`,
+      "group.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat die Gruppe ${target} geändert`
+          : `${actor} hat die Gruppe ${target} geändert: ${changed}`,
+      "group.deleted": ({ actor, target }) => `${actor} hat die Gruppe ${target} gelöscht`,
+      "group.member_added": ({ actor, target, member }) => `${actor} hat ${member} zur Gruppe ${target} hinzugefügt`,
+      "group.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus der Gruppe ${target} entfernt`,
       "message.deleted": ({ actor, author, conversation }) =>
         `${actor} hat eine Nachricht von ${author} in ${conversation} gelöscht`,
       "message.file_removed": ({ actor, author, conversation, fileName }) =>
