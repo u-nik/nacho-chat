@@ -200,7 +200,8 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           {texts.loadingNewer}
         </p>
       )}
-      {scroll.positioned && !scroll.atBottom && unread > 0 && (
+      {/* Also without anything unread when the newest messages are not loaded: scrolling there would load page by page. */}
+      {scroll.positioned && !scroll.atBottom && (unread > 0 || !history.atEnd) && (
         <Button
           size="sm"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-raised"
@@ -208,10 +209,10 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             history.readOn();
             scroll.jumpToEnd();
           }}
-          data-testid="new-messages"
+          data-testid={unread > 0 ? "new-messages" : "history-jump-latest"}
         >
           <ArrowDown aria-hidden="true" />
-          {texts.newMessages}
+          {unread > 0 ? texts.newMessages : texts.jumpToLatest}
         </Button>
       )}
       {history.error !== null && (

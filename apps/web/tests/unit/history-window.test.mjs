@@ -191,7 +191,7 @@ test("what arrives for a range the window has dropped is not written into it", a
 
 // What a view does with its slice when it goes (use-history.ts, use-thread.ts).
 function shed(queryClient, atEnd) {
-  return trimUnlessShown(queryClient, KEY, atEnd ? latestPage : null);
+  return trimUnlessShown(queryClient, KEY, (slice) => (atEnd ? latestPage(slice) : null));
 }
 
 test("a window nobody shows any more keeps its newest page", async () => {

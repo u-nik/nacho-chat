@@ -77,7 +77,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   that stops earlier, the next page is added below and the reading position stays.
 - Both slices keep at most `HISTORY_PAGES_MAX` pages (`HISTORY_WINDOW` in `src/lib/messages.ts`): a page loaded at one
   end drops the one at the other, and the reading position stays put. Without its newest page a slice no longer reaches
-  the end: new messages do not join it, and the jump to the end loads it afresh. Whatever a view remembers per row
+  the end: new messages do not join it, the jump to the end is offered even with nothing unread and loads it afresh, and
+  the view follows what is added at its bottom only while it follows the end of the conversation. Whatever a view remembers per row
   (measured heights) goes with the row, and a thread holds its place by a reply, not by its distance from an end. When
   its view goes, a slice sheds its pages (`trimUnlessShown` in `src/lib/queries/changes.ts` with `latestPage`): its
   newest stays, or nothing if it no longer reached the end.

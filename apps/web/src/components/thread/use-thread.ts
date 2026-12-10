@@ -88,7 +88,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   // none of use to the next view, which opens at the end or at a linked reply (useThreadOpening).
   const shed = useEffectEvent(() => {
     const repliesKey = threadQueries.replies(spaceId, conversationId, rootId).queryKey;
-    void trimUnlessShown<History>(queryClient, repliesKey, atEnd ? latestPage : null);
+    void trimUnlessShown<History>(queryClient, repliesKey, (slice) => (atEnd ? latestPage(slice) : null));
   });
   useEffect(() => () => shed(), []);
 

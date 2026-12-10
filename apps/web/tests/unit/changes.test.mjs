@@ -614,7 +614,7 @@ test("a query nobody shows keeps what the trim leaves of it; one that is shown s
   await turn();
   await trimUnlessShown(queryClient, KEY, lastOnly);
   assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
-  await trimUnlessShown(queryClient, KEY, null);
+  await trimUnlessShown(queryClient, KEY, () => null);
   assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });
 
   hide();
@@ -628,13 +628,13 @@ test("a query nobody shows keeps what the trim leaves of it; one that is shown s
   assert.equal(cacheStamp(queryClient, KEY), stamp);
 });
 
-test("without a trim, a query nobody shows goes; where nothing is, nothing happens", async () => {
+test("a query nobody shows goes if nothing of it is of use; where nothing is, nothing happens", async () => {
   const queryClient = client();
   await trimUnlessShown(queryClient, KEY, lastOnly);
-  await trimUnlessShown(queryClient, KEY, null);
+  await trimUnlessShown(queryClient, KEY, () => null);
   assert.equal(queryClient.getQueryState(KEY), undefined);
   queryClient.setQueryData(KEY, { n: [1, 2] });
-  await trimUnlessShown(queryClient, KEY, null);
+  await trimUnlessShown(queryClient, KEY, () => null);
   assert.equal(queryClient.getQueryState(KEY), undefined);
 });
 
@@ -669,7 +669,7 @@ test("a view that shows the query again before the trim keeps it whole", async (
   await turn();
   // A view goes and its successor comes in the same moment (another link into the same conversation).
   hide();
-  const trimmed = trimUnlessShown(queryClient, KEY, null);
+  const trimmed = trimUnlessShown(queryClient, KEY, () => null);
   const hideAgain = show(queryClient, () => ({ n: [1, 2, 3] }));
   await trimmed;
   assert.deepEqual(queryClient.getQueryData(KEY), { n: [1, 2, 3] });

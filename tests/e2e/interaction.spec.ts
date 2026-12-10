@@ -1225,6 +1225,7 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   await expect(scroller).toHaveAttribute("data-last-seq", String(total));
   await expect(scroller).toHaveAttribute("data-at-bottom", "true");
   expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
+  expect(asked).toHaveLength(1);
 
   // Up to 20 pages everything stays, and the thread reaches its end.
   let replies = await repliesView(page);
@@ -1233,14 +1234,10 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   }
   expect(replies).toMatchObject({ first: total - REPLIES_KEPT + 1, last: total });
   await expect(scroller).toHaveAttribute("data-at-end", "true");
-  // The 21st page drops the newest one: the thread no longer reaches its end, and nothing loads it back by itself.
-  replies = await loadOlderReplies(page);
-  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: REPLIES_PAGE + 1, last: total - REPLIES_PAGE });
-  await expect(scroller).toHaveAttribute("data-at-end", "false");
-  await expect(scroller).toHaveAttribute("data-last-seq", String(total - REPLIES_PAGE));
-  expect(asked).toHaveLength(21);
+  expect(asked).toHaveLength(20);
 
-  // Whoever closes the thread there and opens it again finds it at its end, with one page.
+  // Whoever closes the thread there and opens it again finds its newest page only, without asking the server: what
+  // paging loaded went with the view.
   await thread(page).getByTestId("thread-close").click();
   await expect(thread(page)).toHaveCount(0);
   await openThread(page, messageAt(page, 1));
@@ -1248,17 +1245,22 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   await expect(scroller).toHaveAttribute("data-at-bottom", "true");
   await expect(replyAt(page, total)).toBeInViewport();
   expect(await repliesView(page)).toMatchObject({ count: REPLIES_PAGE, first: total - REPLIES_PAGE + 1, last: total });
-  expect(asked).toHaveLength(22);
+  expect(asked).toHaveLength(20);
 
-  // Back to the start of the thread: 22 pages, of which 20 stay.
+  // Back to the start of the thread: 22 pages, of which 20 stay. The 21st drops the newest page: from then on the
+  // thread no longer reaches its end, and nothing loads it back by itself.
   replies = await repliesView(page);
-  while (replies.first > 1) {
+  while (replies.count < REPLIES_KEPT) {
     replies = await loadOlderReplies(page);
   }
+  replies = await loadOlderReplies(page);
+  expect(replies).toMatchObject({ count: REPLIES_KEPT, first: REPLIES_PAGE + 1, last: total - REPLIES_PAGE });
+  await expect(scroller).toHaveAttribute("data-at-end", "false");
+  replies = await loadOlderReplies(page);
   expect(replies).toMatchObject({ count: REPLIES_KEPT, first: 1, last: REPLIES_KEPT });
   await expect(thread(page).getByTestId("thread-load-older")).toHaveCount(0);
   await expect(scroller).toHaveAttribute("data-at-end", "false");
-  expect(asked).toHaveLength(43);
+  expect(asked).toHaveLength(41);
 
   // A reply that arrives now does not join what is loaded, and the page does not load the range again for it.
   await postReplies(bensPage, main, root, ["Inzwischen von Ben"]);
@@ -1278,7 +1280,7 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   await expect.poll(async () => Math.abs((await replyY(page, REPLIES_KEPT)) - reading)).toBeLessThanOrEqual(2);
   expect((await repliesView(page)).count).toBe(REPLIES_KEPT);
   await expect(scroller).toHaveAttribute("data-at-bottom", "false");
-  expect(asked).toHaveLength(44);
+  expect(asked).toHaveLength(42);
   expect(asked.at(-1)).toContain(`after=${REPLIES_KEPT}`);
 
   // On to the end, page by page: there the thread reaches its end again, with Ben's reply.
@@ -1288,7 +1290,7 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   }
   await expect(scroller).toHaveAttribute("data-at-end", "true");
   expect((await repliesView(page)).count).toBeLessThanOrEqual(REPLIES_KEPT);
-  expect(asked).toHaveLength(46);
+  expect(asked).toHaveLength(44);
 
   // One page of older replies drops the end once more. A reply written from there loads the end first and shows it.
   await loadOlderReplies(page);

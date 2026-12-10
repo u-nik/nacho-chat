@@ -109,12 +109,12 @@ export function adoptResponse(
   }
 }
 
-// A query that nobody shows any more keeps only what `trim` leaves of its data. Without a `trim`, nothing of it is of
-// use to the next view: it goes and loads fresh then.
+// A query that nobody shows any more keeps only what `trim` leaves of its data. If `trim` leaves nothing (null),
+// nothing of it is of use to the next view: it goes and loads fresh then.
 export async function trimUnlessShown<T>(
   queryClient: QueryClient,
   queryKey: QueryKey,
-  trim: ((data: T) => T) | null,
+  trim: (data: T) => T | null,
 ): Promise<void> {
   // A fetch still in flight (a loader reloading the query for whoever comes next) writes all it fetched when it ends:
   // only then is there something to trim.
@@ -128,11 +128,11 @@ export async function trimUnlessShown<T>(
   if (data === undefined) {
     return;
   }
-  if (trim === null) {
+  const kept = trim(data);
+  if (kept === null) {
     queryClient.removeQueries({ queryKey, exact: true, type: "inactive" });
     return;
   }
-  const kept = trim(data);
   if (kept === data) {
     return;
   }

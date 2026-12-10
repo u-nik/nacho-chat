@@ -102,7 +102,7 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
   // that no longer reaches the end has none of use there.
   const shed = useEffectEvent(() => {
     const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
-    void trimUnlessShown<Slice>(queryClient, historyKey, atEnd ? latestPage : null);
+    void trimUnlessShown<Slice>(queryClient, historyKey, (slice) => (atEnd ? latestPage(slice) : null));
   });
   useEffect(() => () => shed(), []);
 
