@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readReportDue, threadReadDue } from "../../src/lib/read-state.ts";
+import { mayHoldNotice, readReportDue, threadReadDue } from "../../src/lib/read-state.ts";
 
 const READING = {
   lastReadSeq: 4,
@@ -65,4 +65,12 @@ test("whoever does not follow reports reading only a reply a group notified them
   assert.equal(threadReadDue({ ...outside, noticeSeq: 5 }), true);
   assert.equal(threadReadDue({ ...outside, noticeSeq: 6 }), false, "the reply is not loaded yet");
   assert.equal(threadReadDue({ ...outside, noticeSeq: 4, watching: false }), false);
+});
+
+test("a mention may bring a notice to a thread the person does not follow, or one that is still loading", () => {
+  assert.equal(mayHoldNotice({ following: false }), true);
+  // Its first answer may predate the notification.
+  assert.equal(mayHoldNotice(undefined), true);
+  // A thread the person follows knows its read state already.
+  assert.equal(mayHoldNotice({ following: true }), false);
 });

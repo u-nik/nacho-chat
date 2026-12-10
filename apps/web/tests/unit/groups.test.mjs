@@ -97,4 +97,8 @@ test("a message mentions the person through a group they belong to, as far as th
   assert.equal(mentionedThroughGroups(groups, [{ id: "g9" }, { id: "g1" }]), true);
   // Without the list, only the server knows.
   assert.equal(mentionedThroughGroups(undefined, [{ id: "g1" }]), null);
+  // So it does while an event has marked the list as outdated: the person may have joined or left a group since.
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g1" }], true), null);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g2" }], true), null);
+  assert.equal(mentionedThroughGroups(groups, [], true), false);
 });

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { withoutGroup } from "@/lib/groups";
-import { groupQueries } from "@/lib/queries/groups";
+import { groupQueries, writeGroupList } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Group, Space } from "@/types";
 
@@ -21,7 +21,7 @@ export function useGroupActions(space: Space): GroupActions {
   const removal = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/groups/{groupId}", {
     meta: { errorToast: texts.failed },
     onSuccess: (_nothing, variables) => {
-      queryClient.setQueryData(listKey, (list) => withoutGroup(list, variables.params.path.groupId));
+      writeGroupList(queryClient, space.id, (list) => withoutGroup(list, variables.params.path.groupId));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
     },
     onError: () => void queryClient.invalidateQueries({ queryKey: listKey, exact: true }),

@@ -26,6 +26,7 @@ import {
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
+import { mayHoldNotice } from "@/lib/read-state";
 import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
 
@@ -200,6 +201,9 @@ function groupsChanged(queryClient: QueryClient, spaceId: string): void {
   const members = { queryKey: groupKeys.members(spaceId) };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
   void queryClient.invalidateQueries({ ...members, refetchType: "none" });
+  // A fetch already under way read the groups before this change; its end would remove the mark that counting a new
+  // message relies on (applyMessage).
+  reloadAfterFetch(queryClient, list.queryKey);
   spread(() => {
     void queryClient.refetchQueries({ ...list, type: "active" });
     void queryClient.refetchQueries({ ...members, type: "active" });
@@ -249,8 +253,7 @@ function mentionArrived(queryClient: QueryClient, spaceId: string, conversationI
   for (const query of queryClient
     .getQueryCache()
     .findAll({ queryKey: threadKeys.detailsIn(spaceId, conversationId) })) {
-    // A thread whose first fetch is still running may have been answered before the notification existed.
-    if (queryClient.getQueryData<Thread>(query.queryKey)?.following !== true) {
+    if (mayHoldNotice(queryClient.getQueryData<Thread>(query.queryKey))) {
       reloadThread(queryClient, query.queryKey);
     }
   }

@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
@@ -63,3 +63,18 @@ export const groupKeys = {
   membersOf: (spaceId: string, groupId: string) =>
     ["get", GROUP_MEMBERS_PATH, { params: { path: { spaceId, groupId } } }] as const,
 };
+
+// Writes the response of the person's own change into the list of groups. A write by hand removes the list's "outdated"
+// mark, on which counting a new message relies (applyMessage): if a reload is still pending, the mark stays.
+export function writeGroupList(
+  queryClient: QueryClient,
+  spaceId: string,
+  change: (list: GroupList | undefined) => GroupList | undefined,
+): void {
+  const queryKey = groupQueries.list(spaceId).queryKey;
+  const outdated = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
+  queryClient.setQueryData(queryKey, change);
+  if (outdated) {
+    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+  }
+}

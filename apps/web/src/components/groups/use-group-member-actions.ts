@@ -7,7 +7,7 @@ import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { withMemberCount } from "@/lib/groups";
 import { memberLabel } from "@/lib/members";
-import { groupKeys, groupQueries } from "@/lib/queries/groups";
+import { groupKeys, groupQueries, writeGroupList } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Group, MemberRef, Space } from "@/types";
 
@@ -75,7 +75,7 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
           pages: list.pages.map((page, index) => (index === 0 ? { ...page, items: [added, ...page.items] } : page)),
         };
       });
-      queryClient.setQueryData(listKey, (list) => withMemberCount(list, groupId, 1));
+      writeGroupList(queryClient, spaceId, (list) => withMemberCount(list, groupId, 1));
     },
   });
 

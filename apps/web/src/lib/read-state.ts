@@ -47,6 +47,12 @@ export interface ThreadReadingFacts {
   failedSeq: number | null;
 }
 
+// Whether a thread, as the cache has it, may lack a notice that a mention just brought (specification 3.21): one the
+// person does not follow, and one whose first fetch is still running, whose answer may predate the notification.
+export function mayHoldNotice(thread: { following: boolean } | undefined): boolean {
+  return thread?.following !== true;
+}
+
 // Whether the read state in a thread is due to be reported now: for whoever follows it, as soon as something after it
 // is in view; for whoever does not follow but was notified there through a group (3.14), once that reply is in view.
 // The server then marks it read; the person still does not follow.
