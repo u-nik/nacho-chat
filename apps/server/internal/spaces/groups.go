@@ -38,7 +38,8 @@ func handleTaken(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "user_groups_space_id_handle_key"
 }
 
-func groupView(group dbgen.UserGroup, memberCount int32) openapi.Group {
+// belongs says whether the member who asks is in the group.
+func groupView(group dbgen.UserGroup, memberCount int32, belongs bool) openapi.Group {
 	return openapi.Group{
 		Id:          group.ID,
 		Etag:        etag.Of(group.Version),
@@ -46,20 +47,21 @@ func groupView(group dbgen.UserGroup, memberCount int32) openapi.Group {
 		Name:        group.Name,
 		Description: group.Description,
 		MemberCount: int(memberCount),
+		Belongs:     belongs,
 		CreatedBy:   group.CreatedBy,
 		CreatedAt:   group.CreatedAt,
 	}
 }
 
 func loadGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (openapi.Group, error) {
-	row, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: scope.Space.ID, ID: groupID})
+	row, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: scope.Space.ID, ID: groupID, MemberID: scope.Member.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return openapi.Group{}, apierror.NotFound()
 	}
 	if err != nil {
 		return openapi.Group{}, fmt.Errorf("load group: %w", err)
 	}
-	return groupView(row.UserGroup, row.MemberCount), nil
+	return groupView(row.UserGroup, row.MemberCount, row.Belongs), nil
 }
 
 // lockGroup puts every change to a group behind the lock of the space, which all changes to who is addressed
@@ -114,14 +116,14 @@ func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID
 	}
 	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListGroups(ctx, dbgen.ListGroupsParams{
-			SpaceID: spaceID, AfterHandle: position.Handle, AfterID: position.ID, MaxRows: int32(size + 1),
+			SpaceID: spaceID, MemberID: scope.Member.ID, AfterHandle: position.Handle, AfterID: position.ID, MaxRows: int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list groups: %w", err)
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, groupView(row.UserGroup, row.MemberCount))
+			list.Items = append(list.Items, groupView(row.UserGroup, row.MemberCount, row.Belongs))
 		}
 		if more {
 			last := rows[len(rows)-1].UserGroup
@@ -199,7 +201,7 @@ func (s *Service) CreateGroup(ctx context.Context, actor Actor, spaceID uuid.UUI
 			return err
 		}
 		groupsChanged(scope.Outbox, spaceID)
-		view = groupView(group, 0)
+		view = groupView(group, 0, false)
 		return nil
 	})
 	return view, err

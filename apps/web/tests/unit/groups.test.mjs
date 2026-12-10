@@ -8,18 +8,20 @@ import {
   groupDraftProblems,
   groupHandleProblem,
   groupUpdate,
+  mentionedThroughGroups,
   withGroup,
   withMemberCount,
   withoutGroup,
 } from "../../src/lib/groups.ts";
 
-const group = (id, handle, memberCount = 0) => ({
+const group = (id, handle, memberCount = 0, belongs = false) => ({
   id,
   etag: '"1"',
   handle,
   name: handle,
   description: "",
   memberCount,
+  belongs,
   createdBy: "m1",
   createdAt: "2030-03-05T12:00:00Z",
 });
@@ -76,4 +78,19 @@ test("the list takes a new or renamed group at its place by handle, digits as nu
   assert.equal(withGroup(undefined, group("g3", "alle")), undefined);
   assert.equal(withMemberCount(list, "g1", 1)?.items[0]?.memberCount, 1);
   assert.equal(withMemberCount(list, "g1", -1)?.items[0]?.memberCount, 0);
+});
+
+test("a message mentions the person through a group they belong to, as far as the groups are known", () => {
+  const groups = { items: [group("g1", "design", 3, true), group("g2", "backend", 4, false)], nextCursor: null };
+  assert.equal(mentionedThroughGroups(groups, []), false);
+  assert.equal(mentionedThroughGroups(undefined, []), false);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g1" }]), true);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g2" }]), false);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g2" }, { id: "g1" }]), true);
+  // A message names only groups that exist: one the list lacks is newer than the list.
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g9" }]), null);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g2" }, { id: "g9" }]), null);
+  assert.equal(mentionedThroughGroups(groups, [{ id: "g9" }, { id: "g1" }]), true);
+  // Without the list, only the server knows.
+  assert.equal(mentionedThroughGroups(undefined, [{ id: "g1" }]), null);
 });

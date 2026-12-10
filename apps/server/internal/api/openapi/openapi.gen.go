@@ -1701,6 +1701,9 @@ type FocusSignalType string
 
 // Group defines model for Group.
 type Group struct {
+	// Belongs The requesting member belongs to the group: a message that mentions it now mentions them, and the client
+	// counts it as a mention when it arrives.
+	Belongs   bool      `json:"belongs"`
 	CreatedAt time.Time `json:"createdAt"`
 
 	// CreatedBy The member who created the group; with `membersMayManageGroups`, they manage it.

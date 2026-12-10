@@ -230,25 +230,30 @@ select g.space_id, g.id, g.handle, g.name, g.description, g.created_by, g.versio
        (select count(*)
         from user_group_members gm
         join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
-        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count
+        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count,
+       exists (select 1 from user_group_members gm
+               where gm.space_id = g.space_id and gm.group_id = g.id and gm.member_id = $1) as belongs
 from user_groups g
-where g.space_id = $1
-  and g.id = $2
+where g.space_id = $2
+  and g.id = $3
 `
 
 type GetGroupParams struct {
-	SpaceID uuid.UUID
-	ID      uuid.UUID
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+	ID       uuid.UUID
 }
 
 type GetGroupRow struct {
 	UserGroup   UserGroup
 	MemberCount int32
+	Belongs     bool
 }
 
 // A group with the number of its active members: a deactivated member stays in it and counts for nothing.
+// belongs says whether member_id is in it: a message that mentions the group mentions them.
 func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (GetGroupRow, error) {
-	row := q.db.QueryRow(ctx, getGroup, arg.SpaceID, arg.ID)
+	row := q.db.QueryRow(ctx, getGroup, arg.MemberID, arg.SpaceID, arg.ID)
 	var i GetGroupRow
 	err := row.Scan(
 		&i.UserGroup.SpaceID,
@@ -261,6 +266,7 @@ func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (GetGroupRow
 		&i.UserGroup.CreatedAt,
 		&i.UserGroup.UpdatedAt,
 		&i.MemberCount,
+		&i.Belongs,
 	)
 	return i, err
 }
@@ -396,15 +402,18 @@ select g.space_id, g.id, g.handle, g.name, g.description, g.created_by, g.versio
        (select count(*)
         from user_group_members gm
         join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
-        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count
+        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count,
+       exists (select 1 from user_group_members gm
+               where gm.space_id = g.space_id and gm.group_id = g.id and gm.member_id = $1) as belongs
 from user_groups g
-where g.space_id = $1
-  and (g.handle collate name_order, g.id) > ($2::text, $3::uuid)
+where g.space_id = $2
+  and (g.handle collate name_order, g.id) > ($3::text, $4::uuid)
 order by g.handle collate name_order, g.id
-limit $4
+limit $5
 `
 
 type ListGroupsParams struct {
+	MemberID    uuid.UUID
 	SpaceID     uuid.UUID
 	AfterHandle string
 	AfterID     uuid.UUID
@@ -414,12 +423,14 @@ type ListGroupsParams struct {
 type ListGroupsRow struct {
 	UserGroup   UserGroup
 	MemberCount int32
+	Belongs     bool
 }
 
 // The groups of the Space by handle, in the order of names (5.6); after_handle and after_id are the last entry
-// of the previous page.
+// of the previous page. belongs as in GetGroup.
 func (q *Queries) ListGroups(ctx context.Context, arg ListGroupsParams) ([]ListGroupsRow, error) {
 	rows, err := q.db.Query(ctx, listGroups,
+		arg.MemberID,
 		arg.SpaceID,
 		arg.AfterHandle,
 		arg.AfterID,
@@ -443,6 +454,7 @@ func (q *Queries) ListGroups(ctx context.Context, arg ListGroupsParams) ([]ListG
 			&i.UserGroup.CreatedAt,
 			&i.UserGroup.UpdatedAt,
 			&i.MemberCount,
+			&i.Belongs,
 		); err != nil {
 			return nil, err
 		}

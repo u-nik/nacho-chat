@@ -113,8 +113,12 @@ func TestGroupsAreManagedByOwnersAndAdminsOrWhoCreatedThem(t *testing.T) {
 	}
 	// Every member sees the group and who is in it.
 	listed := into[openapi.GroupList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/groups"), nil), http.StatusOK)
-	if len(listed.Items) != 1 || listed.Items[0].Id != design.Id || listed.Items[0].MemberCount != 1 {
+	if len(listed.Items) != 1 || listed.Items[0].Id != design.Id || listed.Items[0].MemberCount != 1 || !listed.Items[0].Belongs {
 		t.Errorf("bob lists %+v", listed.Items)
+	}
+	// Whether one belongs to it is one's own: the owner who made the group is not in it.
+	if got := into[openapi.Group](t, a.call(t, ada, http.MethodGet, groupPath(acme, design.Id), nil), http.StatusOK); got.Belongs || got.MemberCount != 1 {
+		t.Errorf("ada sees %+v", got)
 	}
 	if got := a.groupMembers(t, bob, acme, design.Id); !slices.Equal(got, []string{"Bob"}) {
 		t.Errorf("bob sees the members %v", got)

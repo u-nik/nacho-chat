@@ -10,11 +10,14 @@ where space_id = @space_id;
 
 -- name: GetGroup :one
 -- A group with the number of its active members: a deactivated member stays in it and counts for nothing.
+-- belongs says whether member_id is in it: a message that mentions the group mentions them.
 select sqlc.embed(g),
        (select count(*)
         from user_group_members gm
         join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
-        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count
+        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count,
+       exists (select 1 from user_group_members gm
+               where gm.space_id = g.space_id and gm.group_id = g.id and gm.member_id = @member_id) as belongs
 from user_groups g
 where g.space_id = @space_id
   and g.id = @id;
@@ -28,12 +31,14 @@ for update;
 
 -- name: ListGroups :many
 -- The groups of the Space by handle, in the order of names (5.6); after_handle and after_id are the last entry
--- of the previous page.
+-- of the previous page. belongs as in GetGroup.
 select sqlc.embed(g),
        (select count(*)
         from user_group_members gm
         join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
-        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count
+        where gm.space_id = g.space_id and gm.group_id = g.id)::integer as member_count,
+       exists (select 1 from user_group_members gm
+               where gm.space_id = g.space_id and gm.group_id = g.id and gm.member_id = @member_id) as belongs
 from user_groups g
 where g.space_id = @space_id
   and (g.handle collate name_order, g.id) > (@after_handle::text, @after_id::uuid)

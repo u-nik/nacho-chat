@@ -263,7 +263,7 @@ func (s *Service) AddGroupToChannel(ctx context.Context, accountID, spaceID, con
 		if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
 			return apierror.Forbidden()
 		}
-		if _, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: spaceID, ID: groupID}); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID}); errors.Is(err, pgx.ErrNoRows) {
 			return apierror.NotFound()
 		} else if err != nil {
 			return fmt.Errorf("load group: %w", err)

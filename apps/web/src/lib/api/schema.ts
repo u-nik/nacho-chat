@@ -2930,6 +2930,11 @@ export interface components {
             /** @description Its active members; deactivated ones stay in the group and count for nothing. */
             memberCount: number;
             /**
+             * @description The requesting member belongs to the group: a message that mentions it now mentions them, and the client
+             *     counts it as a mention when it arrives.
+             */
+            belongs: boolean;
+            /**
              * Format: uuid
              * @description The member who created the group; with `membersMayManageGroups`, they manage it.
              */

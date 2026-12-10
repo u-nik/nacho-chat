@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
 import { Area } from "@/components/layout/area";
@@ -9,6 +10,7 @@ import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
 import { Button } from "@/components/ui/button";
 import { canEditSpaceSettings, canInvite } from "@/lib/permissions";
+import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { OwnStatus } from "./own-status";
@@ -20,6 +22,9 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const params = { slug: space.slug };
   const role = space.membership.role;
+  // The groups of the Space stay loaded while it is open: whether a new message mentions the person through a group
+  // decides its counter (specification 3.21). Without them, the counters ask the server.
+  useQuery(groupQueries.list(space.id));
   return (
     <aside className="flex min-h-0 flex-1 flex-col bg-background" data-testid="space-sidebar" data-role={role}>
       <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4">

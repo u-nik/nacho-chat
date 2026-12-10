@@ -18,6 +18,7 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
+import { mentionedThroughGroups } from "@/lib/groups";
 import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
@@ -26,6 +27,7 @@ import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
+import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
@@ -330,7 +332,17 @@ export function applyMessage(
     applyRoot(queryClient, spaceId, message);
     return;
   }
-  const mentioned = message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId);
+  // A group mention counts as a mention of its members (specification 3.21); without the Space's groups, only the server
+  // knows whether the person is one of them.
+  const throughGroup = own
+    ? false
+    : mentionedThroughGroups(queryClient.getQueryData(groupQueries.list(spaceId).queryKey), message.groupMentions);
+  const mentioned =
+    message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
+  if (throughGroup === null && !mentioned) {
+    void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+    reloadUnreadSoon(queryClient);
+  }
   const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
   const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted);
   switch (counted.kind) {

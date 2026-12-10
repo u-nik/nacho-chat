@@ -4749,7 +4749,7 @@ components:
           type: string
     Group:
       type: object
-      required: [id, etag, handle, name, description, memberCount, createdBy, createdAt]
+      required: [id, etag, handle, name, description, memberCount, belongs, createdBy, createdAt]
       properties:
         id:
           type: string
@@ -4768,6 +4768,11 @@ components:
         memberCount:
           type: integer
           description: Its active members; deactivated ones stay in the group and count for nothing.
+        belongs:
+          type: boolean
+          description: |
+            The requesting member belongs to the group: a message that mentions it now mentions them, and the client
+            counts it as a mention when it arrives.
         createdBy:
           type: string
           format: uuid

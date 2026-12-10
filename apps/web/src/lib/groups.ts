@@ -91,3 +91,24 @@ export function withMemberCount(list: GroupList | undefined, groupId: string, de
     ),
   };
 }
+
+// Whether a new message mentions the person through one of its groups, as far as the groups of the Space are known:
+// null if the list is not loaded or lacks one of them (it is older than the group). Whom a group mention reaches is
+// decided by the server at the moment of sending; the person's membership as the list has it now is the same as long
+// as no event is missing.
+export function mentionedThroughGroups(
+  groups: GroupList | undefined,
+  mentioned: readonly { id: string }[],
+): boolean | null {
+  if (mentioned.length === 0) {
+    return false;
+  }
+  if (groups === undefined) {
+    return null;
+  }
+  const known = mentioned.map((group) => groups.items.find((entry) => entry.id === group.id));
+  if (known.some((group) => group?.belongs === true)) {
+    return true;
+  }
+  return known.includes(undefined) ? null : false;
+}
