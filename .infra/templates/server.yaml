@@ -195,6 +195,11 @@ spec:
             - name: NACHO_SPACE_CREATION
               value: {{ $.Values.spaces.creation | quote }}
             {{- end }}
+            {{- if and (eq $role "api") $.Values.appName }}
+            # The name under which browsers install the app; api writes it into the manifest.
+            - name: NACHO_APP_NAME
+              value: {{ $.Values.appName | quote }}
+            {{- end }}
             {{- if and (ne $role "realtime") $.Values.push.enabled }}
             # Web Push: api gives browsers the public part of the key and checks their addresses, worker
             # sends. Both read the same key and the same list of push services.

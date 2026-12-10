@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Keyboard, LogOut, UserRound } from "lucide-react";
+import { Download, Keyboard, LogOut, UserRound } from "lucide-react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
 import {
@@ -10,18 +10,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { install } from "@/lib/browser-install";
 import { showOverlay } from "@/lib/overlays";
 import { useMessages } from "@/messages";
 import { Avatar } from "./avatar";
+import { useInstallWay } from "./use-install-way";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// The account menu at the foot of the Space rail: profile, keyboard shortcuts and sign out.
+// The account menu at the foot of the Space rail: profile, keyboard shortcuts, installing the app where the browser
+// offers it, and sign out.
 export function AccountMenu() {
   const messages = useMessages();
   const account = useSignedInAccount();
   const { signOut, busy, error } = useSignOut();
   const shortcutKeys = useHotkeyLabel("shortcuts.show");
+  const installable = useInstallWay() === "prompt";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -55,6 +59,13 @@ export function AccountMenu() {
           {messages.hotkeys.open}
           {shortcutKeys !== null && <kbd className="ml-auto font-mono text-code text-muted">{shortcutKeys}</kbd>}
         </DropdownMenuItem>
+        {installable && (
+          // The browser shows its own dialog; the menu closes.
+          <DropdownMenuItem onSelect={() => void install()} data-testid="install-app">
+            <Download aria-hidden="true" />
+            {messages.accountMenu.install}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={busy}
           // The menu stays open: it shows the progress and, if signing out fails, the error.

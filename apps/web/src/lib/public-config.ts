@@ -6,6 +6,8 @@ const schema = z.object({
   accountConsoleUrl: z.url({ protocol: /^https?$/ }),
   // Whether anybody may register on this installation; without, no page offers it (Keycloak would refuse).
   registration: z.boolean(),
+  // The name of the app: the installation's own or the product name (apps/server/internal/web, NACHO_APP_NAME).
+  appName: z.string().min(1),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

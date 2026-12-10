@@ -1,4 +1,4 @@
-import type { NotificationLevel } from "../types/index.ts";
+import type { NotificationLevel, NotificationRef } from "../types/index.ts";
 
 // A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
@@ -105,6 +105,14 @@ export function asksToShow(access: NotificationAccess): boolean {
 // person has never interacted with: the browser would refuse. `activated` is undefined where the browser does not say.
 export function playsSound(verdict: WorkerVerdict, activated: boolean | undefined): boolean {
   return verdict.shown && verdict.sound && activated !== false;
+}
+
+// The number on the app's icon: the unread direct messages and mentions across all Spaces, from the list of unread
+// notifications. Every message counts once, even a direct message that mentions the person. The service worker counts
+// the same way (public/sw.js, badgeCount).
+export function badgeCount(notifications: readonly Pick<NotificationRef, "kind">[]): number {
+  return notifications.filter((notification) => notification.kind === "direct" || notification.kind === "mention")
+    .length;
 }
 
 // Web Push needs the browser's permission and the switch in the profile.

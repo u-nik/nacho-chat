@@ -199,7 +199,7 @@ func (c *clock) Advance(d time.Duration) {
 func buildSite(t *testing.T, files map[string]string, bucket Bucket, at *clock) (*Site, *Assets) {
 	t.Helper()
 	dir := t.TempDir()
-	all := map[string]string{"index.html": document}
+	all := map[string]string{"index.html": document, "manifest.webmanifest": manifest}
 	for name, content := range files {
 		all[name] = content
 	}
@@ -223,7 +223,7 @@ func buildSite(t *testing.T, files map[string]string, bucket Bucket, at *clock) 
 		assets.listEvery = 5 * time.Millisecond
 	}
 	site, err := NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example",
-		installation.Registration{Mode: installation.RegistrationOpen}, assets)
+		installation.Registration{Mode: installation.RegistrationOpen}, "", assets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1137,7 +1137,7 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 		"long name":    {"assets/" + strings.Repeat("a", maxNameLength) + "-abcdefgh.js": "x"},
 	} {
 		dir := t.TempDir()
-		for file, content := range map[string]string{"index.html": document} {
+		for file, content := range map[string]string{"index.html": document, "manifest.webmanifest": manifest} {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -1151,13 +1151,15 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, nil); err == nil {
+		if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", nil); err == nil {
 			t.Errorf("%s: NewSite accepted the build", name)
 		}
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(document), 0o644); err != nil {
-		t.Fatal(err)
+	for file, content := range map[string]string{"index.html": document, "manifest.webmanifest": manifest} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Mkdir(filepath.Join(dir, "assets"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1172,7 +1174,7 @@ func TestNewSiteRefusesAFileOtherBuildsCouldNotServe(t *testing.T) {
 	if err := large.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, nil); err == nil {
+	if _, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "", installation.Registration{}, "", nil); err == nil {
 		t.Error("too large: NewSite accepted the build")
 	}
 }

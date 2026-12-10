@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
@@ -109,6 +111,9 @@ type API struct {
 	RateLimitFactor int
 	// Installation is who may register and who may create Spaces.
 	Installation installation.Settings
+	// AppName is the name under which browsers install the app of this installation; empty for the product
+	// name the web client was built with (docs/specification.md 3.16).
+	AppName string
 }
 
 type Realtime struct {
@@ -489,7 +494,28 @@ func LoadAPI() (API, error) {
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	cfg.Installation = r.installation()
+	cfg.AppName = r.appName()
 	return cfg, r.err()
+}
+
+// appNameLength is how many characters the name of the app may have: it stands under an icon and in the title
+// of a window.
+const appNameLength = 40
+
+// appName reads the name under which browsers install the app; without the variable, the product name of the
+// build applies.
+func (r *reader) appName() string {
+	const name = "NACHO_APP_NAME"
+	value := r.optional(name, "")
+	if value == "" {
+		return ""
+	}
+	if !utf8.ValidString(value) || value != strings.TrimSpace(value) || strings.ContainsFunc(value, unicode.IsControl) ||
+		utf8.RuneCountInString(value) > appNameLength {
+		r.fail(name, fmt.Sprintf("expected one line of at most %d characters without spaces at either end", appNameLength))
+		return ""
+	}
+	return value
 }
 
 func LoadRealtime() (Realtime, error) {

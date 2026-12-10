@@ -892,6 +892,11 @@
         "creation"
       ]
     },
+    "appName": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^([^\\s\\p{Cc}]([^\\p{Cc}]*[^\\s\\p{Cc}])?)?$"
+    },
     "smtp": {
       "type": "object",
       "properties": {

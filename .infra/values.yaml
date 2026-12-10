@@ -287,6 +287,9 @@ spaces:
   # Who may create Spaces: everyone (every account with a confirmed address) or platform-admins (people with the
   # realm role platform-admin in Keycloak).
   creation: everyone
+# The name under which browsers install the app (docs/specification.md 3.16): in the manifest, under the icon on a
+# home screen and at the end of the window title. Empty: the product name, Nacho. One line of at most 40 characters.
+appName: ""
 
 # The SMTP server through which Keycloak (sign-in, password) and the worker role (invitations, notices to
 # Owners) send emails.

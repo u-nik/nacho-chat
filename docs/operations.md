@@ -292,6 +292,16 @@ kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-a
 
 The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
 
+The name under which browsers install the app (specification 3.16, 7.1) is the product name, Nacho, unless the
+installation sets its own; it also ends the window title:
+
+```yaml
+appName: Example Chat   # one line, at most 40 characters
+```
+
+An app that is already installed takes a new name when the browser next reads the manifest, which on some systems
+happens only after a while or never: there, whoever installed it installs it anew.
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:

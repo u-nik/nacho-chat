@@ -1,7 +1,7 @@
-// Nacho's service worker (docs/specification.md 3.14): it shows notifications and opens the app. It buffers nothing
-// and answers no fetch from the page. A push carries no payload, it only wakes the worker: the worker asks the API
-// what is new, with the browser's session. An open page hands it what it hears of; the worker alone decides whether
-// that is shown, so that several tabs show one notification.
+// Nacho's service worker (docs/specification.md 3.14): it shows notifications, keeps the number on the app's icon and
+// opens the app. It buffers nothing and answers no fetch from the page. A push carries no payload, it only wakes the
+// worker: the worker asks the API what is new, with the browser's session. An open page hands it what it hears of; the
+// worker alone decides whether that is shown, so that several tabs show one notification.
 
 const DATABASE = "nacho-notifications";
 const STORE = "state";
@@ -24,6 +24,9 @@ const PACE_MS = 1500;
 const BADGE = "/badge.png";
 // Required on every writing request (apps/server/internal/api); the page sends it the same way.
 const CSRF_HEADER = "X-Nacho-Csrf";
+// The app's icon counts what is unread among this many of the newest notifications, as the page does
+// (APP_BADGE_PAGE in src/constants/chat.ts).
+const BADGE_PAGE = 100;
 // The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -190,11 +193,48 @@ async function closeAll() {
   }
 }
 
-// The person has signed out: whatever this device knew about their account and still shows disappears.
+// The number on the app's icon (Badging API): the unread direct messages and mentions across all Spaces. Every
+// message counts once, as on the page (badgeCount in src/lib/notifications.ts).
+function badgeCount(items) {
+  return items.filter(
+    (item) => item !== null && typeof item === "object" && (item.kind === "direct" || item.kind === "mention"),
+  ).length;
+}
+
+// Nothing depends on the badge: where the browser lacks it or refuses it (iOS without the permission for
+// notifications), the icon stays as it is.
+async function setBadge(count) {
+  if (typeof self.navigator.setAppBadge !== "function") {
+    return;
+  }
+  try {
+    await (count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge());
+  } catch {
+    // The app's counters show the same.
+  }
+}
+
+// After a push, the icon shows what is unread now. If the worker cannot learn it, the icon keeps its number.
+async function updateBadge() {
+  if (typeof self.navigator.setAppBadge !== "function") {
+    return;
+  }
+  let list;
+  try {
+    list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}`);
+  } catch {
+    return;
+  }
+  await setBadge(badgeCount(list !== null && typeof list === "object" && Array.isArray(list.items) ? list.items : []));
+}
+
+// The person has signed out: whatever this device knew about their account and still shows disappears, the number
+// on the icon too.
 async function forget() {
   drop();
   await changeState(() => null);
   await closeAll();
+  await setBadge(0);
 }
 
 // A page says who is signed in. If it is someone other than last time (the session expired without a sign-out),
@@ -208,6 +248,7 @@ async function meet(accountId) {
   if (other) {
     drop();
     await closeAll();
+    await setBadge(0);
   }
 }
 
@@ -385,7 +426,15 @@ async function announce() {
 }
 
 self.addEventListener("push", (event) => {
-  event.waitUntil(inTurn(announce));
+  event.waitUntil(
+    inTurn(async () => {
+      try {
+        await announce();
+      } finally {
+        await updateBadge();
+      }
+    }),
+  );
 });
 
 // What the worker answers a page that handed it a notification: whether it was shown, and whether the page plays

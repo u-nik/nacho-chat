@@ -7,6 +7,7 @@ import { ExportButton } from "@/components/export/export-button";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
 import { DeviceNotifications } from "@/components/notifications/device-notifications";
+import { HomeScreenHint } from "@/components/notifications/home-screen-hint";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/account")({
@@ -24,6 +25,7 @@ function Profile() {
         description={messages.notify.device.text}
         testId="profile-device-notifications"
       >
+        <HomeScreenHint />
         <DeviceNotifications />
       </Section>
       <Section title={messages.profile.security.title} description={messages.profile.security.text}>

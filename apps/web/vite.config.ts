@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { APP_NAME } from "./src/constants/app";
 
 // api replaces both markers on every delivery (apps/server/internal/web); as a JSON string, index.html stays valid.
 const NONCE_PLACEHOLDER = "__NACHO_CSP_NONCE__";
@@ -26,7 +27,12 @@ function devPublicConfig(): Plugin {
     transformIndexHtml: (html) =>
       html.replace(
         CONFIG_PLACEHOLDER,
-        JSON.stringify({ build: "dev", accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL, registration: true }),
+        JSON.stringify({
+          build: "dev",
+          accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL,
+          registration: true,
+          appName: APP_NAME,
+        }),
       ),
   };
 }

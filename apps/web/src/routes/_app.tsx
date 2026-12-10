@@ -9,6 +9,7 @@ import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { useVersionReload } from "@/components/layout/use-version-reload";
 import { NotificationPrompt } from "@/components/notifications/notification-prompt";
+import { useAppBadge } from "@/components/notifications/use-app-badge";
 import { useNotificationSetup } from "@/components/notifications/use-notification-setup";
 import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
@@ -68,6 +69,7 @@ function AppLayout() {
   useVersionReload();
   useFileDropGuard();
   useNotificationSetup();
+  useAppBadge();
   const account = useSignedInAccount();
   const content = useRef<HTMLDivElement>(null);
   // Before everything else: without a name the person cannot appear in any Space. The URL stays, and things continue
