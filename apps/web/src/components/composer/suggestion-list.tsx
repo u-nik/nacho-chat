@@ -85,6 +85,8 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
       shouldFilter={false}
       value={activeKey ?? ""}
       onValueChange={onActiveKey}
+      // Focus stays in the text field, even on a click or a tap into the list.
+      onMouseDown={(event) => event.preventDefault()}
       data-testid="suggestions"
       data-kind={kind}
     >

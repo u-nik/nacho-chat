@@ -19,7 +19,7 @@ interface EmojiButtonsProps {
 // grid offers them (`useSkinVariants`).
 export function EmojiButtons({ options, columns, tabStop, onPick, onKeyDown, tonedHintId }: EmojiButtonsProps) {
   return (
-    <div className={cn("grid gap-1", COLUMNS[columns])}>
+    <div className={cn("grid justify-items-center gap-1", COLUMNS[columns])}>
       {options.map((option) => (
         <button
           key={option.id}
@@ -29,7 +29,7 @@ export function EmojiButtons({ options, columns, tabStop, onPick, onKeyDown, ton
           aria-describedby={option.toned ? tonedHintId : undefined}
           tabIndex={option.id === tabStop ? 0 : -1}
           // A finger that stays on the emoji asks for its skin tones, not for the browser's text selection.
-          className="flex size-8 items-center justify-center rounded-control text-title select-none hover:bg-surface-raised"
+          className="flex size-8 items-center justify-center rounded-control text-title select-none hover:bg-surface-raised pointer-coarse:size-touch"
           onClick={() => onPick(option.emoji)}
           onKeyDown={onKeyDown}
           data-testid="emoji-option"

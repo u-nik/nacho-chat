@@ -13,10 +13,11 @@ sending, editing and deleting, read states and counters, and the events for them
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
-the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon. There is
-`sonner` with `meta.errorToast`, `alert(...)` from `src/lib/alertdialog.ts` and the components Dialog, AlertDialog,
-DropdownMenu, Popover, Command, Resizable, Switch, Checkbox, Textarea and NativeSelect. This document describes the
-target. Whatever it names but nobody needs up to M4 is missing from the code: `src/components/motion/` and Sheet.
+the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
+the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
+`src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
+Switch, Checkbox, Textarea and NativeSelect. This document describes the target. Whatever it names but nobody needs up to
+M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 
 ## Components
@@ -156,6 +157,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   from the server and are executed through the API, never reimplemented in the client. While an input method (IME) is
   composing a character, all keys belong to it: every `keydown` handler of a text field that interprets Enter, Escape or
   arrow keys first asks `isComposing` from `src/lib/composer.ts`.
+- Whether Enter sends (composer) or saves (editing a message) comes only from `useEnterSends`: with a mouse or a
+  trackpad always; on a touch screen (`pointer: coarse`) Enter starts a new line and the button sends, until a key press
+  with a modifier shows a hardware keyboard (`enterSends`, `revealsKeyboard` in `src/lib/composer.ts`). The window's
+  width decides nothing about it.
 - `cmdk` only through `src/components/ui/command.tsx`: `vimBindings` is off there, because otherwise Ctrl with J, K, N
   and P intercepts the app's keyboard shortcuts. A list gets its name through the `label` prop on `CommandList`; cmdk
   sets `aria-label` and `id` itself and overrides whatever is passed to it. Whoever refers to the list from outside
@@ -182,7 +187,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   must not insert anything unrelated to what was typed. "Browse channels" is the exception: its search goes into the
   address first and waits for that (`CHANNEL_SEARCH_DELAY_MS`).
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
-  `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs.
+  `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs. Its inline `touch-action:
+  pan-y` would turn off pinch-zoom; the wrappers override it (`touch-auto!`), and only the separator keeps the finger.
 - Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise
   `typecheck` fails. Components contain no hard-coded display texts. `Intl` formats plurals, numbers, dates and lists.
   No i18n library as long as translations are maintained in the repository.
@@ -297,6 +303,29 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
   `src/lib/alertdialog.ts`.
+- Every modal layer is on the layer stack in `src/lib/layers.ts`: Dialog, AlertDialog and Sheet register themselves
+  through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
+  own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
+  the topmost layer instead of leaving the view. A layer leaves the stack only through its own `useLayer` cleanup, once
+  it has really closed. The open thread is a search param (`?thread=`): opening it from the
+  conversation adds an entry, closing it goes back to it. `useUnsavedGuard` does not ask on a step within the same
+  address.
+- Read state is reported only for a history that is actually visible: `useHistoryVisible` in
+  `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
+  foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports
+  read state asks it, not `document.visibilityState`.
+- The narrow layout (below `md`, `useWideLayout`) changes the arrangement, not the tree: the conversation stays mounted
+  under an open thread (`inert`, `data-covered`), and crossing the breakpoint keeps position, draft and edit. Below
+  `md`, the Space rail and the sidebar are one drawer (`NavigationDrawer`, overlay `navigation`), opened by
+  `DrawerButton` in a view's header or `NavigationBar` above a page without one (also `ErrorView` and `PendingView`).
+  The button carries what waits in the Spaces (`useWaiting`); the rail and the button count by the same rule
+  (`spaceCounts`, `waitingAcross` in `src/lib/conversations.ts`). A dialog opened from the rail lives in the shell
+  (`AppOverlays`, overlay `create-space`): turning the phone moves the rail between the window and the drawer, not the
+  dialog.
+- Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
+  a message's menu opens with a long press too (`useLongPress`), and in the narrow layout react and reply are in that
+  menu. The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so
+  that the composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: drafts (`draft:<conversationId>`), the last opened Space (`last-space`) and the
   last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
@@ -338,6 +367,8 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
 
 - New interaction steps get a step in the browser test. The test checks flows between people (sending, typing indicator,
   read state, mentions) with two signed-in browser contexts.
+- Flows on a phone are in `tests/e2e/phone.spec.ts`, which runs only in the phone projects (Pixel with Chromium, iPhone
+  with WebKit, portrait); the desktop project skips it.
 - Every spec imports `test` and `expect` from `../../tests/e2e/support/fixtures.ts`. The guard there fails a test if the
   page reports a CSP violation, a console error or an unhandled exception; the test allows expected errors explicitly
   (`guard.allowStatus`, `guard.allowSignedOut`, `guard.allowConsole`). A CSP violation cannot be allowed.

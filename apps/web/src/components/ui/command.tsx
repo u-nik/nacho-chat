@@ -23,7 +23,7 @@ export function CommandInput({ className, ...props }: ComponentProps<typeof Comm
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "h-10 w-full min-w-0 bg-transparent text-body outline-none placeholder:text-muted disabled:opacity-50",
+          "h-10 w-full min-w-0 bg-transparent text-body outline-none placeholder:text-muted disabled:opacity-50 pointer-coarse:text-entry",
           className,
         )}
         {...props}
@@ -70,7 +70,7 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof Comma
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "relative flex min-h-9 cursor-default items-center gap-2 rounded-control px-3 text-label select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0",
+        "relative flex min-h-9 cursor-default pointer-coarse:min-h-touch items-center gap-2 rounded-control px-3 text-label select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0",
         className,
       )}
       {...props}

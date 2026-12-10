@@ -2,11 +2,21 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.26, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-09
+Status: v0.27, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-09
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.27** (web client on smartphones)
+
+- The web client works on smartphones, in the current Safari on iOS and Chrome on Android, from a width of 320 px (3.16).
+- In a narrow window, the Space rail and the sidebar are one drawer from the left, and an open thread lies over the conversation, which stays in place: reading position, draft and an edit in progress survive opening the thread and crossing the breakpoint (3.16, 5.12).
+- The back button and the back gesture close the topmost layer first: thread, drawer, dialog (3.16, 5.12).
+- Read is only what was visible in a history that nothing covers: a thread over the conversation, a dialog or the drawer (3.13).
+- On a touch screen, a message's actions open through its menu button and a long press, targets are at least 44 px, and Enter starts a new line until a hardware keyboard shows itself (3.16, 5.12).
+- The composer stays above the on-screen keyboard; suggestion lists and the emoji picker open from the bottom; dialogs fill the screen below 640 px (3.16).
+- Browser tests run the flows of sending, threads, reactions, editing, switching Spaces and search on a phone, with WebKit and Chromium (5.12).
 
 **v0.26** (installable web app). Proposed: decided during implementation.
 
@@ -646,7 +656,7 @@ In detail (proposed, implemented this way in M2): the read state is the sequence
 In the web client (proposed, implemented this way in M2):
 
 - A conversation opens at the first unread message, at the linked message when opened through a permalink, otherwise at the end. The "New" divider stands where the read state was at opening and does not move along while reading.
-- Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing. The client reports the read state with a short delay and never backwards.
+- Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing, and neither does a history that something covers: a thread lying over the conversation in a narrow window, a dialog, a sheet or the navigation drawer (since v0.27). The client reports the read state with a short delay and never backwards.
 - "Mark as unread" sets the read state before the chosen message. It stays there until the person scrolls on in the conversation, sends, or opens it again.
 - Consecutive messages of the same person within five minutes appear as a group under one name.
 
@@ -704,11 +714,11 @@ In the web client (proposed, implemented this way in M4):
 - German and English from the start, texts kept in separate catalogs.
 - Light and dark color scheme.
 - Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.
-- Supported are the current versions of Chrome, Firefox, Safari and Edge. Usable at tablet width; not optimized for smartphones.
+- Supported are the current versions of Chrome, Firefox, Safari and Edge; on smartphones Safari on iOS and Chrome on Android (since v0.27). From a width of 320 px, nothing scrolls sideways.
 
 In the web client (proposed, implemented this way in M3):
 
-- The sidebar is 256 px wide and can be dragged between 208 and 416 px. The thread column starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The browser remembers the widths per account, as a share of the area: in a window of a different width, the columns keep the same proportion, within their limits. Below a window width of 768 px, the sidebar lies over the content, and an open thread replaces the conversation instead of standing next to it.
+- The sidebar is 256 px wide and can be dragged between 208 and 416 px. The thread column starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The browser remembers the widths per account, as a share of the area: in a window of a different width, the columns keep the same proportion, within their limits.
 - The open thread is in the URL (`?thread=<message>`): it survives reloading and can be shared as a link. The permalink of a reply leads into its thread and highlights the reply there. If a thread opens or closes on the permalink of a message, the message stays in the URL, and the history stays where it was.
 - A thread opens at the linked reply, however far back it is: the column loads the page of replies around it, not the end of the thread (proposed, v0.17). Without a link it loads the newest page and opens at the "New" divider if that page holds the first unread reply, otherwise at its end (9). From where it opened, the column loads in both directions on demand: older replies through "Load older replies", newer ones when the end of what is loaded comes into view; they are added below, and the reading position stays. "Jump to latest" leads to the end of the thread whenever that is not in view, and whoever sends a reply reads on there. Only at the end of the thread does the view follow new replies, and only there does the thread count as read.
 - Default keyboard shortcuts: quick switcher `Mod+K`; previous and next conversation in the sidebar `Alt+↑` and `Alt+↓`, with Shift only to those with something unread; "Threads" view `Mod+Shift+Y`; "Search" view `Mod+Shift+F` (since M4); keyboard shortcuts dialog `Mod+/`; in the emoji picker, the skin tones of the emoji that has focus `Alt+Enter` (proposed, v0.21). `Mod` is Ctrl, on the Mac the Command key. Those of the page also work from within the composer. In the keyboard shortcuts dialog, each one can be reassigned or removed; the dialog does not accept a combination that is already taken, nor a key without Ctrl or Command (function keys excepted): it would trigger while writing. Alt is enough only with a key that writes nothing (arrows, Enter, Tab): with a letter, Alt on the Mac writes a character or starts an accent, and so does AltGr on Windows. Even the default comes back on reset only as long as no other shortcut takes it. A custom binding is a single combination, not a sequence, and is kept in the browser per account instead of in the database: it depends on the device's keyboard.
@@ -722,6 +732,19 @@ The installable app (proposed, v0.26):
 - Where the browser offers installation (`beforeinstallprompt`, the browsers based on Chromium), the account menu has "Install app"; the browser shows its own dialog, and an offer holds once. Safari on iPhone and iPad installs only from its share menu, which the profile explains (3.14). Other browsers install through their own menus, if at all.
 - The installed app shows on its icon how many direct messages and mentions are unread across all Spaces: the unread notifications of the kinds `direct` and `mention`, which the list gives on request (`kind`), at most 100; each message counts once, so a direct message that mentions the person counts once. What would not notify does not count either: a direct message whose conversation notifies only about mentions, anything in a muted conversation (3.14). The counters of the Space rail know nothing of direct messages in other Spaces; the list of notifications does. The app asks for the list after its counters change or a notification arrives, at most once every two seconds, because the list shares its rate limit with the texts of notifications (5.7). The service worker counts after every push, with a request of its own once it has shown everything: the list the push read is seconds old by then. A tab in the browser asks for nothing: it only clears the icon, which the service worker may have set, once its counters show nothing unread in any Space, not even a channel message or a reply. As long as anything else is unread, the icon keeps the worker's number until the app opens or the next push arrives. While the app is closed, the number changes only with a push: what is read on another device keeps counting until the app opens or the next push arrives. Signing out clears it, and so does another account at the device.
 - A click on a notification opens the message in an open window of the app (3.14). A link into the application's origin opens in the installed app wherever the browser hands such links to it (Android; Chrome on the desktop once the person allows it). Offline use is not part of this: the service worker stays what it is (5.12).
+
+Narrow windows and touch screens (since v0.27):
+
+- Below a window width of 768 px, the Space rail and the sidebar are one drawer from the left. A button at the start of every view's header opens it; while something unread waits in one of the Spaces, a dot on it says so, and its label names what. The drawer closes on choosing a conversation or a view, on Escape and on the back gesture. The columns cannot be dragged.
+- An open thread lies over the conversation across the full width; the conversation stays in place beneath it. Its reading position, its draft and an edit in progress survive, and so does whatever crossing 768 px changes: only the arrangement changes. The same applies to the details of a channel, which are a dialog.
+- The browser's back button and the back gesture close the topmost layer first (thread, drawer, dialog, sheet), and only then leave the view. The thread does this through its search parameter (`?thread=`); the other layers through an entry of their own in the history with the same address. Unsaved input on a page is not discarded without asking by leaving it, but closing a layer above it is not leaving.
+- Below 640 px, a dialog fills the screen. A confirmation prompt stays a small card.
+- A message's actions (react, reply, edit, more) open through its menu button and through a long press on the message; on a touch screen the menu button is always visible, and in a narrow window react and reply are in the menu. On a touch screen, the menu can also copy the text, since the long press takes the place of selecting it. Nothing depends on hover.
+- On a touch screen, whatever can be tapped is at least 44 × 44 px.
+- On a touch screen, Enter starts a new line, and the button sends; the same applies when editing a message. Once a key press with a modifier key (Shift, Ctrl, Alt, Command) shows a hardware keyboard, Enter sends as usual. The width of the window does not decide this.
+- The layout follows the part of the window that is visible: the composer stays above the on-screen keyboard, and a history or thread that was at its end stays there when the keyboard opens. The safe areas of the device stay free. Zoom stays allowed.
+- In a narrow window, suggestion lists at the composer lie above it across its full width, and the emoji picker opens from the bottom.
+- Not included: offline use, swipe gestures, native apps (1.2).
 
 ### 3.17 Settings of an installation
 
@@ -1518,6 +1541,15 @@ The price: the first render does not come ready-made from the server. Instead, t
 - *Why so.* Baking the previous release's `assets/` into the image would only help the tab of the old build: the document of a new build names files that old pods could not know when they were built. The answer for another build helps only if the pods of the previous release already have it; that is why it came before the first release.
 - *Test.* `task test:rollout` (`dev/scripts/rollout.sh`) rolls out, in the local cluster, a build B whose entry module has one line more, and with it about half of the files under new names, over the running build A, with two pods of `api`. Meanwhile a script asks the Ingress, round after round, for the document and every file of A and, once a document of B has come, of B; afterwards, with only pods of B left, every file of A once more, as a tab of A that is still open. A single answer other than the file, byte for byte, fails the test, and so do a script or stylesheet under a type with which a browser would refuse it and a document that is of neither build. Afterwards A runs again, also when the test fails. CI does not run it yet.
 
+**Narrow windows and touch** (since v0.27).
+
+- The layout depends on the width (`md`, 768 px) only for the arrangement: the route tree is the same at every width, the conversation stays mounted under a thread, which is a panel of the same group laid over it. Whether a device is touched is `pointer: coarse`, not the width.
+- Modal layers (dialog, confirmation prompt, sheet, drawer) are on one stack. While one is open, the client keeps an entry of its own in the browser's history, with the same address and a mark in its state; going back over it closes the topmost layer, and a layer closed otherwise takes its entry away again. A layer leaves the stack only once it has closed: a dialog that asks first and stays open gets a new entry. A blocker for unsaved input does not ask about a step within the same address. Opening a thread from the conversation adds an entry; closing it goes back to the conversation's entry if the thread was opened there, otherwise it replaces the address. A phone that opens Nacho from a notification has a single entry; a blocker could not keep the back gesture there, an entry of its own can: it closes a dialog or the drawer instead of leaving the app.
+- Read state follows one rule in one place (`useHistoryVisible`): the window is visible and in the foreground, no layer is open, and no thread covers the history.
+- The layout fills the visual viewport: `100dvh`, and where the on-screen keyboard covers the window without making it smaller (Safari on iOS), the height of the visual viewport (`visualViewport`). Chrome on Android makes the window smaller itself (`interactive-widget=resizes-content`). While the person zooms, the layout stays as it is.
+- A long press on a message opens its menu after 500 ms, as long as the finger moves less than 10 px; on links and controls, the device keeps its own menu.
+- Browser tests run `tests/e2e/phone.spec.ts` in projects of their own: a Pixel with Chromium and an iPhone with WebKit, both in portrait.
+
 **Startup and real time** (proposed, M2).
 
 - The client loads account, Spaces, counters and the conversations of the shown Space with one call (`GET /api/v1/bootstrap`) and puts them into the cache under the keys from which the views read them.
@@ -1902,7 +1934,7 @@ Deliberately not in M3, although described elsewhere:
 | The field for editing a message has no selection lists: new mentions are created only in the composer (5.12) | When needed; done in v0.23 |
 | Whoever selects members for a channel or a direct message still loads the Space's list; the composer and the quick switcher use the server-side search, and they query on every keystroke | M5, with the load tests; done: the selection also searches on the server. Since v0.24 every search waits 150 ms after the last keystroke and aborts the call still on its way (5.12) |
 | Custom keyboard shortcuts as a sequence of several keys; custom shortcuts across devices (3.16) | When needed |
-| Below 768 px, the thread replaces the conversation: whoever opens it loses the reading position there and an edit in progress, and crossing 768 px rebuilds the view. Merely hiding the conversation would report unseen content as read (3.16) | When needed; v1 is not optimized for smartphones |
+| Below 768 px, the thread replaces the conversation: whoever opens it loses the reading position there and an edit in progress, and crossing 768 px rebuilds the view. Merely hiding the conversation would report unseen content as read (3.16) | v0.27; done: the thread lies over the conversation, which stays in place and reads nothing while covered (3.13, 3.16) |
 | Remembered column widths apply as a share of the area, not in pixels: in a much wider window, the sidebar is wider than set (3.16) | When needed |
 | If fetching the list of commands fails, a command carries IDs instead of names, even if it knows none (`/topic`, 3.10); while the list is loading, it waits for it | v0.24 teaches the server `plainText` next to `text`; the web client sends both, and stops waiting for the list, one release later (expand/contract, 3.10) |
 | The rendering parser has no time limit: for individual, deliberately crafted texts (thousands of list markers, asterisks or brackets in one line), it needs 0.3 to 1 second per device at 10,000 characters before the message appears, rendered or as text (3.7). Only whether it can be rendered is remembered. A time limit needs the parser in a worker | M5, with the hardening; done: a worker with a time limit (3.7, 5.12) |

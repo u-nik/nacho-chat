@@ -1,25 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
-import {
-  mentionTotal,
-  spaceMentions,
-  spaceThreads,
-  spaceUnread,
-  unreadBadge,
-  unreadTotal,
-  waitingIn,
-} from "@/lib/conversations";
+import { listCounts, spaceCounts, unreadBadge, waitingIn } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
 import { useMessages } from "@/messages";
-import type { ConversationList, Space } from "@/types";
+import type { Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
-
-const selectCounts = (list: ConversationList) => ({
-  unread: unreadTotal(list.items),
-  mentions: mentionTotal(list.items),
-});
 
 // A Space in the Space rail; the active one carries a mark at the edge, a deleted one an icon, unread messages a
 // counter that names the mentions when there are any. Unread messages and followed threads with new replies are
@@ -35,13 +22,10 @@ export function SpaceRailItem({ space }: { space: Space }) {
     ...conversationQueries.list(space.id),
     enabled: false,
     subscribed: shown,
-    select: selectCounts,
+    select: listCounts,
   });
-  const listed = shown ? list.data : undefined;
   const counts = useQuery(unreadQueries.counts()).data;
-  const unread = deleted ? 0 : (listed?.unread ?? spaceUnread(counts, space.id));
-  const mentions = deleted ? 0 : (listed?.mentions ?? spaceMentions(counts, space.id));
-  const threads = deleted ? 0 : spaceThreads(counts, space.id);
+  const { unread, mentions, threads } = spaceCounts(space, counts, shown ? list.data : undefined);
   const total = unread + threads;
   const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
   const waiting = waitingIn(unread, threads, mentions).map((entry) => messages.shell.waiting[entry.kind](entry.count));
@@ -52,7 +36,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
       params={{ slug: space.slug }}
       aria-label={label}
       title={label}
-      className="group relative flex rounded-control"
+      className="group relative flex items-center justify-center rounded-control pointer-coarse:min-h-touch pointer-coarse:min-w-touch"
       data-testid="space-rail-item"
       data-slug={space.slug}
       data-icon={space.icon}

@@ -1,8 +1,10 @@
 import { MessageSquareReply, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
+import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
@@ -18,6 +20,7 @@ import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
 import { ThreadSummary } from "./thread-summary";
+import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
 
 interface MessageRowProps {
@@ -42,6 +45,10 @@ interface MessageRowProps {
   editError: unknown;
   handlers: MessageActionHandlers;
 }
+
+// On a phone (a finger in a narrow window) only the menu button stays next to the text: reacting and replying are in the
+// menu.
+const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 
 const ACTIONS = cn(
   "flex shrink-0 gap-1 self-start",
@@ -85,6 +92,12 @@ export const MessageRow = memo(function MessageRow({
     const row = rowRef.current;
     return removable && row !== null ? keepFocusIn(row) : undefined;
   }, [removable]);
+  const wide = useWideLayout();
+  const coarse = useCoarsePointer();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reacting, setReacting] = useState(false);
+  // On a touch screen, holding the message opens its menu.
+  const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
 
   // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
@@ -98,7 +111,7 @@ export const MessageRow = memo(function MessageRow({
   if (deleted) {
     return (
       <div
-        className="flex gap-3 px-6 py-1 text-muted"
+        className="flex gap-3 px-4 md:px-6 py-1 text-muted"
         data-testid="message"
         data-message-id={message.id}
         data-seq={message.seq}
@@ -128,7 +141,8 @@ export const MessageRow = memo(function MessageRow({
   return (
     <div
       ref={rowRef}
-      className="group relative flex gap-3 px-6 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised"
+      className="group relative flex gap-3 px-4 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      {...longPress}
       data-testid="message"
       data-message-id={message.id}
       data-seq={message.seq}
@@ -207,6 +221,9 @@ export const MessageRow = memo(function MessageRow({
             <EmojiPicker
               label={messages.reactions.add}
               variant="secondary"
+              className={IN_MENU_ON_PHONE}
+              open={reacting}
+              onOpenChange={setReacting}
               onPick={(emoji) => handlers.react(message, emoji)}
               testId="message-react"
             >
@@ -219,6 +236,7 @@ export const MessageRow = memo(function MessageRow({
               size="icon"
               aria-label={messages.thread.reply}
               title={messages.thread.reply}
+              className={IN_MENU_ON_PHONE}
               onClick={() => openThread(message)}
               data-testid="message-thread"
             >
@@ -233,6 +251,10 @@ export const MessageRow = memo(function MessageRow({
             canReply={!archived}
             handlers={handlers}
             triggerRef={menuRef}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            onReact={!wide && !archived ? () => setReacting(true) : null}
+            canCopyText={coarse}
           />
         </div>
       )}

@@ -7,7 +7,7 @@ export function Switch({ className, ...props }: ComponentProps<typeof SwitchPrim
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        "group inline-flex h-6 w-10 shrink-0 items-center rounded-full border-2 border-transparent bg-muted transition-colors disabled:opacity-50 data-[state=checked]:bg-accent",
+        "group touch-target inline-flex h-6 w-10 shrink-0 items-center rounded-full border-2 border-transparent bg-muted transition-colors disabled:opacity-50 data-[state=checked]:bg-accent",
         className,
       )}
       {...props}

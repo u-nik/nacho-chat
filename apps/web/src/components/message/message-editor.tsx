@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { CharacterCounter } from "@/components/composer/character-counter";
 import { SuggestionPopover } from "@/components/composer/suggestion-popover";
 import { useAutosize } from "@/components/composer/use-autosize";
+import { useEnterSends } from "@/components/composer/use-enter-sends";
 import { useSuggestionField } from "@/components/composer/use-suggestion-field";
 import { EditableAttachments } from "@/components/files/editable-attachments";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -43,8 +44,9 @@ interface MessageEditorProps {
   onCancel: () => void;
 }
 
-// Editing in place: Enter saves, Escape cancels. `@`, `#` and `:` open the composer's suggestion lists; an edit is never
-// a command, so `/` opens nothing. While saving, the field stays as it is.
+// Editing in place: Enter saves (on a touch screen without a keyboard, the button does), Escape cancels. `@`, `#` and
+// `:` open the composer's suggestion lists; an edit is never a command, so `/` opens nothing. While saving, the field
+// stays as it is.
 export function MessageEditor({
   space,
   conversation,
@@ -63,6 +65,7 @@ export function MessageEditor({
   onSave,
   onCancel,
 }: MessageEditorProps) {
+  const enterSaves = useEnterSends();
   const messages = useMessages();
   const texts = messages.message;
   const id = useId();
@@ -130,7 +133,7 @@ export function MessageEditor({
             aria-describedby={hintId}
             aria-invalid={remaining !== null && remaining < 0 ? true : undefined}
             {...field.fieldProps}
-            className="max-h-60 min-h-10 resize-none"
+            className="max-h-60 min-h-10 resize-none pointer-coarse:min-h-touch"
             onChange={(event) => {
               field.changed(event.target.selectionStart);
               onChange(event.target.value, event.target.selectionStart);
@@ -148,7 +151,7 @@ export function MessageEditor({
                 if (!saving) {
                   onCancel();
                 }
-              } else if (isSubmitKey(event.nativeEvent)) {
+              } else if (isSubmitKey(event.nativeEvent, enterSaves)) {
                 event.preventDefault();
                 save();
               }
@@ -168,7 +171,7 @@ export function MessageEditor({
           {messages.common.cancel}
         </Button>
         <p id={hintId} className="text-caption text-muted">
-          {texts.editHint}
+          {enterSaves ? texts.editHint : texts.editHintTouch}
         </p>
       </div>
     </form>

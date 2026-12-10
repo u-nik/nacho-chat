@@ -31,7 +31,7 @@ export function AccountMenu() {
       <DropdownMenuTrigger
         aria-label={messages.shell.account}
         title={messages.shell.account}
-        className="rounded-full"
+        className="touch-target rounded-full"
         data-testid="account-menu"
         data-email={account.email}
       >

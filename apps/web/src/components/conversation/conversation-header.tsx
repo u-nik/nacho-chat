@@ -1,5 +1,6 @@
 import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
+import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
@@ -32,10 +33,11 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
-      className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-6 py-3"
+      className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4 py-3 md:px-6"
       data-testid="conversation-header"
       data-kind={conversation.kind}
     >
+      <DrawerButton />
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 className="flex min-w-0 items-center gap-2 text-title">
           <ConversationIcon kind={conversation.kind} className="size-4 shrink-0 text-muted" />

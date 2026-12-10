@@ -1,12 +1,17 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useStore } from "zustand";
+import { CreateSpaceDialog } from "@/components/space/create-space-dialog";
 import { QuickSwitcher } from "@/components/switcher/quick-switcher";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { closeOverlay, type Overlay, overlayStore, showOverlay } from "@/lib/overlays";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 
-// What can be opened from anywhere: the quick switcher and the shortcuts dialog, with their keyboard shortcuts. Placed
-// once in the app shell.
+// Focus target when the dialog for a new Space closes after its button is gone (drawer closed, right to create lost).
+const nearRail = () =>
+  document.querySelector<HTMLElement>("[data-space-rail]") ??
+  document.querySelector<HTMLElement>("[data-drawer-button]");
+
+// The shell's dialogs from lib/overlays.ts (the drawer has its own place) and their shortcuts. Placed once.
 export function AppOverlays() {
   const open = useStore(overlayStore, (state) => state.open);
   useHotkey(HOTKEYS["switcher.open"], () => showOverlay("switcher"));
@@ -22,6 +27,11 @@ export function AppOverlays() {
     <>
       <QuickSwitcher open={open === "switcher"} onOpenChange={toggle("switcher")} />
       <ShortcutsDialog open={open === "shortcuts"} onOpenChange={toggle("shortcuts")} />
+      <CreateSpaceDialog
+        open={open === "create-space"}
+        onOpenChange={toggle("create-space")}
+        fallbackFocus={nearRail}
+      />
     </>
   );
 }

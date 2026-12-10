@@ -5,6 +5,7 @@ import {
   createSpace,
   errorToast,
   expectInSpace,
+  expectLayersClosed,
   expectShell,
   holdReads,
   holdResponses,
@@ -25,9 +26,9 @@ import {
   mainChannel,
   memberOption,
   messageAt,
+  numbered,
   openConversation,
   openDirect,
-  numbered,
   openMessageMenu,
   ownMemberId,
   postMessages,
@@ -155,10 +156,7 @@ async function drag(page: Page, handle: Locator, by: number): Promise<void> {
   await page.mouse.up();
 }
 
-test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({
-  page,
-  newSession,
-}) => {
+test("a reaction appears for both at once, can be taken back, and shows who reacted", async ({ page, newSession }) => {
   const { ben, bensPage } = await spaceWithTwo(page, newSession);
   const annas = await sendMessage(page, "Wer ist dabei?");
   const bens = messageAt(bensPage, 1);
@@ -422,8 +420,7 @@ test("a reply that arrives while the followed threads load for the first time is
 
   // Anna looks elsewhere in the Space and reads the thread on another device. The page hears of it, asks for the
   // counters again, as it does on `threads.changed`, and drops the threads of the conversation, which nobody shows.
-  const asksForCounters = () =>
-    page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
+  const asksForCounters = () => page.waitForRequest((request) => new URL(request.url()).pathname === UNREAD_PATH);
   await openView(page, "members");
   const dropped = asksForCounters();
   await readThread(page, main, root, 1);
@@ -687,10 +684,7 @@ test("after an interruption a conversation does not open with the marks from bef
   await expect(summary).toHaveAttribute("data-unread", "0");
 });
 
-test("for whoever is removed from a channel, its thread stops counting at once", async ({
-  page,
-  newSession,
-}) => {
+test("for whoever is removed from a channel, its thread stops counting at once", async ({ page, newSession }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -757,7 +751,7 @@ test("a reopened thread shows the new-messages divider before what was added sin
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
 });
 
-test("in a narrow window the thread is shown instead of the conversation", async ({ page }) => {
+test("in a narrow window the thread lies over the conversation, which stays in place", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -767,35 +761,37 @@ test("in a narrow window the thread is shown instead of the conversation", async
   await replyInThread(page, "Antwort");
   await expect(page.getByTestId("conversation")).toBeVisible();
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
+  await history(page).evaluate((element) => element.setAttribute("data-probe", "stayed"));
 
-  // Below the width for columns only the thread remains; it names itself in the window title.
+  // Below the width for columns the thread lies over the conversation; it names itself in the window title. The
+  // conversation stays in place beneath it, out of reach.
   await page.setViewportSize({ width: 600, height: 900 });
+  await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expect(thread(page).getByTestId("thread-context")).toHaveText(main.name);
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("inert", "");
   await expect(page).toHaveTitle(`Thread in ${main.name} · ${space.name} · Nacho`);
 
   // Closing leads back to the conversation, the summary back into the thread.
   await thread(page).getByTestId("thread-close").click();
-  await expectConversation(page, main.name);
   await expect(thread(page)).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
+  await expect(page.getByTestId("conversation-name")).toHaveText(main.name);
   await expect(page).toHaveTitle(`#${main.name} · ${space.name} · Nacho`);
-  await messageAt(page, 1).getByTestId("thread-summary").click();
+  await inHistory(page, 1).getByTestId("thread-summary").click();
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
-  await expect(page.getByTestId("conversation")).toHaveCount(0);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
 
-  // When the window is wide again, both are side by side.
+  // When the window is wide again, both are side by side, and the conversation is still the same.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectConversation(page, main.name);
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "false");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
+  await expect(history(page)).toHaveAttribute("data-probe", "stayed");
 });
 
-test("the permalink of a reply opens its thread and highlights it", async ({
-  page,
-  newSession,
-  context,
-  baseURL,
-}) => {
+test("the permalink of a reply opens its thread and highlights it", async ({ page, newSession, context, baseURL }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   await sendMessage(page, "Frage");
   await openThread(page, messageAt(page, 1));
@@ -905,26 +901,18 @@ test("the permalink of an old reply opens a long thread at that reply, and the t
   await expect(replyAt(bensPage, 152).getByTestId("message-body")).toHaveText("Noch eine");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
 
-  // Ben closes the thread and opens it again from its message: without a link it opens at its end.
+  // Ben closes the thread and opens it again from its message: without a link it opens at its end. The thread came
+  // with the address, so closing it gives way in its entry (3.16); opened from the message, it gets an entry of its own.
   await thread(bensPage).getByTestId("thread-close").click();
   await expect(thread(bensPage)).toHaveCount(0);
+  await expect(bensPage).not.toHaveURL(/[?&]reply=/);
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
   await expect(replyAt(bensPage, 152)).toBeInViewport();
 
-  // Back to the link, in the same page: what is loaded is the end of the thread, and the thread still opens at the
-  // linked reply.
+  // Back closes it again, and forward opens it once more: what was loaded around the linked reply went with its view,
+  // and the thread opens at its end, on the newest page instead of paging there from the linked reply.
   await bensPage.goBack();
-  await expect(thread(bensPage)).toHaveCount(0);
-  await bensPage.goBack();
-  await expect(replyAt(bensPage, 60)).toHaveAttribute("data-highlighted", "true");
-  await expect(replyAt(bensPage, 60)).toBeInViewport();
-  await expect(scroller).toHaveAttribute("data-first-seq", "36");
-  await expect(scroller).toHaveAttribute("data-at-end", "false");
-
-  // And forward again to the thread without a link: what was loaded around the linked reply went with its view, and
-  // the thread opens at its end, on the newest page instead of paging there from the linked reply.
-  await bensPage.goForward();
   await expect(thread(bensPage)).toHaveCount(0);
   await bensPage.goForward();
   await expect(scroller).toHaveAttribute("data-at-end", "true");
@@ -1886,10 +1874,7 @@ test("whoever types is shown to the other below the history until they send or c
   await expect(notice).toHaveAttribute("data-typing", "false");
 });
 
-test("presence shows on members and direct messages and follows what the person sets", async ({
-  page,
-  newSession,
-}) => {
+test("presence shows on members and direct messages and follows what the person sets", async ({ page, newSession }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
 
@@ -1949,11 +1934,7 @@ test("column widths can be dragged and are remembered on the device", async ({ p
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
 });
 
-test("the quick switcher leads to conversations, people, channels, and Spaces", async ({
-  page,
-  newSession,
-  guard,
-}) => {
+test("the quick switcher leads to conversations, people, channels, and Spaces", async ({ page, newSession, guard }) => {
   const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
   const own = await createChannel(page, space, `eigener-${unique()}`);
   const foreign = await createChannel(bensPage, space, `fremder-${unique()}`);
@@ -2122,6 +2103,7 @@ test("keyboard shortcuts can be rebound: the binding applies at once, stays on t
   await expect(switcher).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(switcher).toBeHidden();
+  await expectLayersClosed(page);
 
   // It stays after a reload, and the button in the sidebar shows it.
   await page.reload();
@@ -2236,9 +2218,7 @@ test("a code block with a language is highlighted, one without stays plain", asy
   await expect(plain).toHaveAttribute("data-highlighted", "false");
 });
 
-test("emoji reach the composer through a keyword after a colon and through the picker", async ({
-  page,
-}) => {
+test("emoji reach the composer through a keyword after a colon and through the picker", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
@@ -2458,9 +2438,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(shortcut(page, "emoji.skinTones")).toBeVisible();
 });
 
-test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({
-  page,
-}) => {
+test("during a composition (IME), Enter picks no emoji and Escape discards no edit", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

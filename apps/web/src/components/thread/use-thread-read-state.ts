@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useAttention } from "@/components/message/use-attention";
+import { useHistoryVisible } from "@/components/message/use-history-visible";
 import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { adoptThread } from "@/lib/queries/sync";
@@ -22,12 +22,12 @@ interface ThreadReading {
   sending: boolean;
 }
 
-// Reports how far the person has read a thread they follow: as soon as its end is visible and the window is visible and
-// focused. Whoever does not follow has no read state.
+// Reports how far the person has read a thread they follow: as soon as its end is in view and the person has the thread
+// in front of them (useHistoryVisible). Whoever does not follow has no read state.
 export function useThreadReadState(reading: ThreadReading): void {
   const { spaceId, conversationId, rootId, following, lastReadSeq, lastSeq, atBottom, sending } = reading;
   const queryClient = useQueryClient();
-  const attentive = useAttention();
+  const visible = useHistoryVisible();
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
 
   const { mutate: report, isPending: reporting } = $api.useMutation("put", READ_STATE_PATH, {
@@ -37,7 +37,7 @@ export function useThreadReadState(reading: ThreadReading): void {
   });
 
   const due =
-    following && attentive && atBottom && !sending && !reporting && lastSeq > lastReadSeq && lastSeq !== failedSeq;
+    following && visible && atBottom && !sending && !reporting && lastSeq > lastReadSeq && lastSeq !== failedSeq;
 
   useEffect(() => {
     if (!due) {
@@ -53,8 +53,8 @@ export function useThreadReadState(reading: ThreadReading): void {
   }, [due, report, spaceId, conversationId, rootId, lastSeq]);
 
   useEffect(() => {
-    if (!attentive || !atBottom) {
+    if (!visible || !atBottom) {
       setFailedSeq(null);
     }
-  }, [attentive, atBottom]);
+  }, [visible, atBottom]);
 }

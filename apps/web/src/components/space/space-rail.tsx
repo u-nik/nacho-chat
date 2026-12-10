@@ -1,28 +1,25 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
 import { AccountInvitationsButton } from "@/components/account/account-invitations-button";
 import { AccountMenu } from "@/components/account/account-menu";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
 import { ConnectionStatus } from "@/components/layout/connection-status";
 import { Button } from "@/components/ui/button";
+import { showOverlay } from "@/lib/overlays";
 import { canCreateSpaces } from "@/lib/permissions";
 import { useMessages } from "@/messages";
-import { CreateSpaceDialog } from "./create-space-dialog";
 import { SpaceRailList } from "./space-rail-list";
 
 // The Space rail on the far left: all of the account's Spaces, creating (where the account may), open invitations and the
-// account.
+// account. Its dialog for a new Space is a shell overlay: turning the phone moves the rail, not the dialog.
 export function SpaceRail() {
   const messages = useMessages();
   const account = useSignedInAccount();
-  const [creating, setCreating] = useState(false);
-  const rail = useRef<HTMLElement>(null);
   return (
     <nav
-      ref={rail}
       aria-label={messages.shell.spaces}
       className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
+      data-space-rail=""
       data-testid="space-rail"
     >
       <Area
@@ -49,7 +46,7 @@ export function SpaceRail() {
           aria-label={messages.shell.createSpace}
           title={messages.shell.createSpace}
           className="text-muted"
-          onClick={() => setCreating(true)}
+          onClick={() => showOverlay("create-space")}
           data-testid="create-space"
         >
           <Plus aria-hidden="true" />
@@ -62,7 +59,6 @@ export function SpaceRail() {
           <AccountMenu />
         </Area>
       </div>
-      <CreateSpaceDialog open={creating} onOpenChange={setCreating} fallbackFocus={() => rail.current} />
     </nav>
   );
 }

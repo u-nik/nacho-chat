@@ -34,7 +34,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
         <Link
           to="/s/$slug/c/$conversationId/m/$messageId"
           params={{ slug: space.slug, conversationId: message.conversationId, messageId: message.id }}
-          className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-muted hover:text-foreground"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-muted hover:text-foreground pointer-coarse:min-h-touch"
           data-testid="search-hit-link"
         >
           {conversation !== undefined && conversationName !== null && (

@@ -27,7 +27,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
     <div
-      className="flex gap-3 px-6 py-1"
+      className="flex gap-3 px-4 md:px-6 py-1"
       data-testid="outgoing-message"
       data-client-id={entry.clientId}
       data-status={entry.status}

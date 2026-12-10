@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { NavigationBar } from "./navigation-bar";
 import { usePageTitle } from "./use-page-title";
 
 interface CenteredPageProps {
@@ -15,12 +16,15 @@ interface CenteredPageProps {
 export function CenteredPage({ title, windowTitle, testId, media, children }: CenteredPageProps) {
   usePageTitle(windowTitle ?? title);
   return (
-    <main className="flex min-w-0 flex-1 overflow-y-auto p-6" data-testid={testId}>
-      {/* m-auto instead of items-center: if the card is taller than the window, its start stays reachable. */}
-      <div className="m-auto flex w-full max-w-md flex-col gap-4 rounded-surface border border-border bg-surface p-8 shadow-raised">
-        {media}
-        <h1 className="text-display">{title}</h1>
-        {children}
+    <main className="flex min-w-0 flex-1 flex-col overflow-y-auto" data-testid={testId}>
+      <NavigationBar />
+      <div className="flex flex-1 p-4 sm:p-6">
+        {/* m-auto instead of items-center: if the card is taller than the window, its start stays reachable. */}
+        <div className="m-auto flex w-full max-w-md flex-col gap-4 rounded-surface border border-border bg-surface p-6 shadow-raised sm:p-8">
+          {media}
+          <h1 className="text-display">{title}</h1>
+          {children}
+        </div>
       </div>
     </main>
   );

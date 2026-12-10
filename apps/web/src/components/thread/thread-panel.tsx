@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { useConversation } from "@/components/conversation/use-conversation";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -16,6 +17,8 @@ interface ThreadPanelProps {
   // The reply at which a permalink opens the thread.
   anchorId: string | null;
   onClose: () => void;
+  // Receives focus when the thread lies over the conversation.
+  ref?: Ref<HTMLElement>;
 }
 
 function Loaded({ space, conversationId, rootId, anchorId, onClose }: ThreadPanelProps) {
@@ -68,11 +71,13 @@ function Opened({ space, conversation, rootId, anchorId, onClose }: OpenedProps)
 }
 
 // The column to the right of the history: a message's thread. It fails on its own; the history next to it stays.
-export function ThreadPanel(props: ThreadPanelProps) {
+export function ThreadPanel({ ref, ...props }: ThreadPanelProps) {
   const texts = useMessages().thread;
   const { rootId, anchorId, onClose } = props;
   return (
     <aside
+      ref={ref}
+      tabIndex={-1}
       aria-label={texts.title}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
       data-testid="thread"

@@ -20,12 +20,8 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const params = { slug: space.slug };
   const role = space.membership.role;
   return (
-    <aside
-      className="flex shrink-0 flex-col border-b border-border bg-background md:min-h-0 md:flex-1 md:border-b-0"
-      data-testid="space-sidebar"
-      data-role={role}
-    >
-      <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 md:border-b md:border-border">
+    <aside className="flex min-h-0 flex-1 flex-col bg-background" data-testid="space-sidebar" data-role={role}>
+      <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4">
         <SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="sm" />
         <div className="flex min-w-0 flex-col">
           <p className="truncate text-label" data-testid="space-name">
@@ -35,7 +31,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
         </div>
         <OwnStatus space={space} />
       </header>
-      <nav aria-label={space.name} className="flex min-h-0 flex-col gap-4 overflow-auto px-3 pb-3 md:flex-1 md:pt-3">
+      <nav aria-label={space.name} className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-3 pt-3 pb-3">
         <div className="flex flex-col gap-1">
           <SwitcherButton />
           <SearchLink space={space} />
@@ -63,8 +59,8 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <ConversationNav space={space} />
         </Area>
         <div className="flex flex-col gap-2">
-          <p className="hidden px-3 text-caption text-muted md:block">{messages.space.nav.manage}</p>
-          <ul className="flex gap-1 md:flex-col">
+          <p className="px-3 text-caption text-muted">{messages.space.nav.manage}</p>
+          <ul className="flex flex-col gap-1">
             <li>
               <Link to="/s/$slug/members" params={params} className={SIDEBAR_LINK} data-testid="nav-members">
                 <Users aria-hidden="true" />

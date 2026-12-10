@@ -6,9 +6,13 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { HotkeyScope } from "./hotkey-scope";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
+import { useLayer } from "./use-layer";
 
+// A dialog is a layer: the browser's back button closes it. Also the base of `Sheet`.
 export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
-  const origin = useFocusOrigin(props.open);
+  const { open, onOpenChange } = props;
+  const origin = useFocusOrigin(open);
+  useLayer(open === true, () => onOpenChange?.(false));
   return (
     <FocusOriginContext value={origin}>
       <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -23,6 +27,10 @@ export function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigg
 export function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
+
+// Below 640 px a dialog takes the whole visible area inside the device's frame; the overlay fills the frame around it
+// in the dialog's color.
+const FULL_SCREEN = "max-sm:fill-viewport max-sm:rounded-none max-sm:border-0 max-sm:shadow-none";
 
 interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Content> {
   // Label of the close button; the primitive itself contains no texts. null: without a button, where a selection,
@@ -45,11 +53,12 @@ export function DialogContent({
   const origin = useDialogOrigin();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50 bg-overlay" />
+      <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50 bg-overlay max-sm:bg-surface" />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
           "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised",
+          FULL_SCREEN,
           className,
         )}
         onCloseAutoFocus={(event) => {

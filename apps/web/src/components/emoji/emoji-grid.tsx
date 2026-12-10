@@ -2,8 +2,9 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
+import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
 import { Input } from "@/components/ui/input";
-import { EMOJI_COLUMNS, EMOJI_SEARCH_RESULTS } from "@/constants/chat";
+import { EMOJI_COLUMNS, EMOJI_COLUMNS_COARSE, EMOJI_SEARCH_RESULTS } from "@/constants/chat";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { isComposing } from "@/lib/composer";
 import { arrowTarget, emojiByGroup, emojiOptions, searchEmoji } from "@/lib/emoji";
@@ -15,11 +16,18 @@ import { SkinToneMenu } from "./skin-tone-menu";
 import { useEmojiSkinTone } from "./use-emoji-skin-tone";
 import { useSkinVariants } from "./use-skin-variants";
 
+interface EmojiGridProps {
+  onPick: (emoji: string) => void;
+  // The search field takes focus on opening; on a touch screen that would open the on-screen keyboard over the grid.
+  focusSearch: boolean;
+}
+
 // The emoji to choose from: at the top the search across names and keywords and the preferred skin tone, below it all
 // of them by group, each in that tone. The arrow keys move through the grid; only one emoji is in the Tab order. A long
 // press, a right click or the keyboard shortcut offers the other skin tones of an emoji.
-export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
+export function EmojiGrid({ onPick, focusSearch }: EmojiGridProps) {
   const texts = useMessages().emoji;
+  const columns = useCoarsePointer() ? EMOJI_COLUMNS_COARSE : EMOJI_COLUMNS;
   const locale = useLocale();
   const { data: entries } = useSuspenseQuery(emojiQueries.all(locale));
   const { tone, choose, pending } = useEmojiSkinTone();
@@ -51,7 +59,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
 
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
     const all = options();
-    const target = arrowTarget(event, all.indexOf(event.currentTarget), all.length, EMOJI_COLUMNS);
+    const target = arrowTarget(event, all.indexOf(event.currentTarget), all.length, columns);
     if (target !== null) {
       event.preventDefault();
       all[target]?.focus();
@@ -64,7 +72,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
         <Input
           type="search"
           value={search}
-          autoFocus
+          autoFocus={focusSearch}
           autoComplete="off"
           aria-label={texts.search}
           placeholder={texts.search}
@@ -109,7 +117,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
           ) : (
             <EmojiButtons
               options={found}
-              columns={EMOJI_COLUMNS}
+              columns={columns}
               tabStop={first?.id ?? null}
               onPick={onPick}
               onKeyDown={move}
@@ -128,7 +136,7 @@ export function EmojiGrid({ onPick }: { onPick: (emoji: string) => void }) {
               </h3>
               <EmojiButtons
                 options={section.options}
-                columns={EMOJI_COLUMNS}
+                columns={columns}
                 tabStop={first?.id ?? null}
                 onPick={onPick}
                 onKeyDown={move}

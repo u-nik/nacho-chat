@@ -22,6 +22,7 @@ import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { useEnterSends } from "./use-enter-sends";
 import { useRunCommand } from "./use-run-command";
 import { useSendMessage } from "./use-send-message";
 import { type OpenSuggestions, useSuggestionField } from "./use-suggestion-field";
@@ -46,6 +47,8 @@ interface Composer {
   broadcast: boolean;
   // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
+  // Enter sends; otherwise it starts a new line, and only the button sends.
+  enterSends: boolean;
   suggestions: OpenSuggestions | null;
   command: {
     running: boolean;
@@ -69,6 +72,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
+  const sendsOnEnter = useEnterSends();
   useAutosize(inputRef);
 
   const keep = (next: Draft) => {
@@ -203,7 +207,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       if (isComposing(event.nativeEvent) || field.listKey(event)) {
         return;
       }
-      if (isSubmitKey(event.nativeEvent)) {
+      if (isSubmitKey(event.nativeEvent, sendsOnEnter)) {
         event.preventDefault();
         submit();
       }
@@ -217,6 +221,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     canSend,
     broadcast,
     remaining: remainingNearLimit(body),
+    enterSends: sendsOnEnter,
     suggestions: field.suggestions,
     command: {
       running,
