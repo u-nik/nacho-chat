@@ -573,3 +573,31 @@ test("a state that arrived while the change was on its way is reloaded, not over
   assert.deepEqual(queryClient.getQueryData(KEY), { tone: "light" });
   hide();
 });
+
+test("a read that started after the change went out keeps running and is followed by a reload", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { tone: "none" });
+  const reads = [];
+  const hide = show(queryClient, () => {
+    const response = pending();
+    reads.push(response);
+    return response.promise;
+  });
+  const stamp = cacheStamp(queryClient, KEY);
+  // A reload after a reconnect: one read has landed, a second is still under way when the response arrives.
+  queryClient.setQueryData(KEY, { tone: "light" });
+  const reading = queryClient.invalidateQueries({ queryKey: KEY, exact: true });
+  await turn();
+  assert.equal(reads.length, 1);
+  adoptResponse(queryClient, KEY, { tone: "dark" }, stamp);
+  await turn();
+  assert.equal(reads.length, 1, "the read under way is not replaced");
+  reads[0]?.answer({ tone: "none" });
+  await reading;
+  await turn();
+  assert.equal(reads.length, 2, "the query reloads after it");
+  reads[1]?.answer({ tone: "dark" });
+  await turn();
+  assert.deepEqual(queryClient.getQueryData(KEY), { tone: "dark" });
+  hide();
+});

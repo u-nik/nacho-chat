@@ -90,9 +90,9 @@ export function reloadShownOrDrop(
 }
 
 // Writes what a change returned (`response`) into the cache, which stood at `stampBefore` (`cacheStamp`) when the change
-// went out. A read that was under way then answers with the older state and overwrites the response when it lands: the
-// query reloads after it. If the cache has learned something since the change went out, a reload after a reconnect for
-// example, that may be newer than the response: the query reloads as well.
+// went out. A read that is under way may answer with the older state and overwrite the response when it lands: the
+// query reloads after it, and the read keeps running. If nothing is under way but the cache has learned something since
+// the change went out, a reload after a reconnect for example, that may be newer than the response: the query reloads.
 export function adoptResponse(
   queryClient: QueryClient,
   queryKey: QueryKey,
@@ -100,11 +100,12 @@ export function adoptResponse(
   stampBefore: string,
 ): void {
   const learned = cacheStamp(queryClient, queryKey) !== stampBefore;
+  const reading = queryClient.getQueryState(queryKey)?.fetchStatus === "fetching";
   queryClient.setQueryData(queryKey, response);
-  if (learned) {
-    void queryClient.invalidateQueries({ queryKey, exact: true });
-  } else {
+  if (reading) {
     reloadAfterFetch(queryClient, queryKey);
+  } else if (learned) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
   }
 }
 
