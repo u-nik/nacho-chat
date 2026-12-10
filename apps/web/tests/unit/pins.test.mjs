@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pinCountOf, pinOf, withoutPin, withPinnedMessage } from "../../src/lib/pins.ts";
+import { pinCountOf, pinOf, unpinnedSince, withoutPin, withPinnedMessage } from "../../src/lib/pins.ts";
 
 const ADA = { id: "m-ada", name: "Ada", avatarUrl: null, status: "active" };
 const PIN = { by: ADA, at: "2030-03-05T12:20:00Z" };
@@ -89,4 +89,14 @@ test("a message from an older server names no pin and counts as not pinned: it l
     after.pages[0].items.map((entry) => entry.id),
     ["n2"],
   );
+});
+
+test("after unpinning, the pin comes off only if nothing newer about the message arrived meanwhile", () => {
+  const sent = message("n1", { revision: 4 });
+  assert.equal(unpinnedSince(sent, 4).pinned, null);
+  // Somebody pinned it again, or another change arrived: the newer state stays.
+  const again = message("n1", { revision: 6 });
+  assert.equal(unpinnedSince(again, 4), again);
+  // Unknown before the request: nothing to compare with, nothing is taken off.
+  assert.equal(unpinnedSince(sent, undefined), sent);
 });

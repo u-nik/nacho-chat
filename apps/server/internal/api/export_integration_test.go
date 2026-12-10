@@ -115,6 +115,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, oops.Id), nil); got.status >= 300 {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
+	// The pin a pod of the previous release leaves behind on a message it deletes.
+	a.sql(t, `insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)`,
+		acme.Id, general.Id, oops.Id, acme.Membership.MemberId)
 	for _, reaction := range []struct {
 		who     *person
 		message uuid.UUID
@@ -395,8 +398,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	// The pins of what the file holds, the newest first; the private channel's stay out with it.
 	pins := kinds[general.Id].Pins
-	if len(pins) != 2 || pins[0].MessageId != withFile.Id || pins[0].MemberId != acme.Membership.MemberId ||
-		pins[1].MessageId != open.Id || pins[1].MemberId != cyMember.Id || pins[1].PinnedAt.After(pins[0].PinnedAt) {
+	if len(pins) != 2 || pins[0].MessageId != withFile.Id || pins[0].PinnedBy != acme.Membership.MemberId ||
+		pins[1].MessageId != open.Id || pins[1].PinnedBy != cyMember.Id || pins[1].PinnedAt.After(pins[0].PinnedAt) {
 		t.Errorf("pins of the main channel %+v", pins)
 	}
 	if got := kinds[direct.Id].Pins; got == nil || len(got) != 0 {

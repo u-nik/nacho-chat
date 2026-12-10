@@ -3297,15 +3297,15 @@ components:
             $ref: "#/components/schemas/ExportedPin"
     ExportedPin:
       type: object
-      required: [messageId, memberId, pinnedAt]
+      required: [messageId, pinnedBy, pinnedAt]
       properties:
         messageId:
           type: string
           format: uuid
-        memberId:
+        pinnedBy:
           type: string
           format: uuid
-          description: Whoever pinned the message.
+          description: Member ID of whoever pinned the message.
         pinnedAt:
           type: string
           format: date-time

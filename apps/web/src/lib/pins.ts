@@ -17,6 +17,11 @@ export function withoutPin(message: Message): Message {
   return pinOf(message) === null ? message : { ...message, pinned: null };
 }
 
+// After unpinning, the pin comes off only if nothing newer arrived since the request: anybody may pin it again.
+export function unpinnedSince(message: Message, revision: number | undefined): Message {
+  return message.revision === revision ? withoutPin(message) : message;
+}
+
 // Null for whoever is not a member, and where an older server names no number.
 export function pinCountOf(conversation: { membership: { pinCount?: number } | null }): number | null {
   return conversation.membership?.pinCount ?? null;

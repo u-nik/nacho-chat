@@ -523,7 +523,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				}
 				pins[i] = make([]openapi.ExportedPin, 0, len(rows))
 				for _, row := range rows {
-					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, MemberId: row.PinnedBy, PinnedAt: row.PinnedAt})
+					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, PinnedBy: row.PinnedBy, PinnedAt: row.PinnedAt})
 				}
 			}
 			return nil

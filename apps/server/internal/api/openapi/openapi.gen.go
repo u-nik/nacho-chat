@@ -1274,10 +1274,11 @@ type ExportedPictureMediaType string
 
 // ExportedPin defines model for ExportedPin.
 type ExportedPin struct {
-	// MemberId Whoever pinned the message.
-	MemberId  openapi_types.UUID `json:"memberId"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	PinnedAt  time.Time          `json:"pinnedAt"`
+
+	// PinnedBy Member ID of whoever pinned the message.
+	PinnedBy openapi_types.UUID `json:"pinnedBy"`
 }
 
 // ExportedPushSubscription A browser that gets Web Push. The address at the push service is a key with which anyone can send

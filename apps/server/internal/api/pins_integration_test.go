@@ -177,17 +177,22 @@ func TestOnlyMembersOfAConversationPinThere(t *testing.T) {
 	if got := a.conversation(t, bob, acme, side.Id); got.Membership != nil {
 		t.Errorf("a channel one has not joined shows the membership %+v", got.Membership)
 	}
-	browsed := into[openapi.ConversationList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/channels"), nil), http.StatusOK)
-	for _, channel := range browsed.Items {
-		if channel.Id == side.Id && pinCount(channel) != 1 {
-			t.Errorf("among all channels, its member sees %d pins in side, want 1", pinCount(channel))
+	browse := func(who *person) openapi.Conversation {
+		t.Helper()
+		browsed := into[openapi.ConversationList](t, a.call(t, who, http.MethodGet, spacePath(acme, "/channels"), nil), http.StatusOK)
+		for _, channel := range browsed.Items {
+			if channel.Id == side.Id {
+				return channel
+			}
 		}
+		t.Fatalf("%s does not find side among all channels", who.name)
+		return openapi.Conversation{}
 	}
-	browsed = into[openapi.ConversationList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/channels"), nil), http.StatusOK)
-	for _, channel := range browsed.Items {
-		if channel.Id == side.Id && channel.Membership != nil {
-			t.Errorf("among all channels, who has not joined side sees the membership %+v", channel.Membership)
-		}
+	if got := pinCount(browse(ada)); got != 1 {
+		t.Errorf("among all channels, its member sees %d pins in side, want 1", got)
+	}
+	if got := browse(bob); got.Membership != nil {
+		t.Errorf("among all channels, who has not joined side sees the membership %+v", got.Membership)
 	}
 	// A message is found only under its own conversation.
 	general := a.mainChannel(t, ada, acme)

@@ -9,7 +9,7 @@ import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
 import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
 import { isLastContent, withoutFile } from "@/lib/messages";
-import { pinOf, withoutPin } from "@/lib/pins";
+import { pinOf, unpinnedSince } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
@@ -256,11 +256,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       const { path } = variables.params;
       const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
       // The response carries nothing; an event that arrived before it is newer and stays.
-      if (message !== null && message.revision === revision) {
-        const without = withoutPin(message);
-        if (without !== message) {
-          applyMessage(queryClient, path.spaceId, without, false);
-        }
+      const without = message === null ? null : unpinnedSince(message, revision);
+      if (without !== null && without !== message) {
+        applyMessage(queryClient, path.spaceId, without, false);
       }
       pinsChanged(queryClient, path.spaceId, path.conversationId);
     },

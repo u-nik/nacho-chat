@@ -2061,9 +2061,9 @@ export interface components {
             messageId: string;
             /**
              * Format: uuid
-             * @description Whoever pinned the message.
+             * @description Member ID of whoever pinned the message.
              */
-            memberId: string;
+            pinnedBy: string;
             /** Format: date-time */
             pinnedAt: string;
         };
