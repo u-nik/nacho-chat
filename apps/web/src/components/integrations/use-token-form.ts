@@ -4,7 +4,7 @@ import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { DEFAULT_SCOPES, DEFAULT_TOKEN_LIFETIME } from "@/constants/bots";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
-import { type TokenDraft, tokenBody, tokenNameProblem } from "@/lib/bots";
+import { type TokenDraft, tokenBody, tokenDraftChanged, tokenNameProblem } from "@/lib/bots";
 import { botQueries } from "@/lib/queries/bots";
 import { trimSpace } from "@/lib/text";
 import type { Bot, CreatedBotToken, Space } from "@/types";
@@ -45,7 +45,7 @@ export function useTokenForm(space: Space, bot: Bot, confirmed: boolean): TokenF
   });
 
   const created = mutation.data ?? null;
-  const dirty = created === null ? draft.name !== "" : !confirmed;
+  const dirty = created === null ? tokenDraftChanged(draft, EMPTY) : !confirmed;
   const busy = mutation.isPending;
   useFormDialogGuard({ dirty, busy });
 

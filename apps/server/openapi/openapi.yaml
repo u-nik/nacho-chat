@@ -1561,7 +1561,9 @@ paths:
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
-          description: The tokens, the newest first; at most `tokensPerBot` of them are valid at a time
+          description: |
+            The tokens, the valid ones first and then the expired ones, each the newest first; at most
+            `tokensPerBot` of them are valid at a time
           content:
             application/json:
               schema:
@@ -4896,8 +4898,8 @@ components:
           type: integer
           minimum: 0
           description: |
-            How many private channels have no member but this one who is active in the Space: deactivating the
-            member leaves them without an active member, and owners can then delete them
+            How many private channels have no member but this one who is active in the Space, bots not counted:
+            deactivating the member leaves them without an active member, and owners can then delete them
             (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
     MemberList:
       type: object
@@ -5371,7 +5373,9 @@ components:
           description: Members of the channel, deactivated ones included.
         activeMemberCount:
           type: integer
-          description: Members of the channel who are active in the Space. With 0, the channel is orphaned.
+          description: |
+            Members of the channel who are active in the Space, people only: a bot alone keeps no channel in
+            use. With 0, the channel is orphaned.
         lastMessageAt:
           type: string
           format: date-time

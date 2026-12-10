@@ -1422,7 +1422,7 @@ export const en: Messages = {
     remove: {
       button: "Remove",
       title: (name) => `Remove ${name}?`,
-      text: "Its tokens stop working at once, and it leaves every channel. What it wrote stays.",
+      text: "Its tokens stop working at once, and it leaves every channel and group; a private channel only it still belongs to is deleted. What it wrote stays.",
       confirm: "Remove",
       removed: (name) => `${name} removed`,
       failed: "The bot was not removed",
@@ -1464,8 +1464,8 @@ export const en: Messages = {
       scope: {
         "spaces:read": "Read the space: name, icon, settings",
         "members:read": "Read the member list, the status of members and the groups",
-        "conversations:read": "See its conversations and the channels of the space",
-        "conversations:write": "Create, change, join and leave channels, open direct messages",
+        "conversations:read": "See the conversations it belongs to and who is in them",
+        "conversations:write": "Create and change channels, add members and groups, leave, open direct messages",
         "messages:read": "Read and search messages, threads and pins, receive events over the real-time connection",
         "messages:write": "Write, edit and delete messages, show typing",
         "reactions:write": "React",

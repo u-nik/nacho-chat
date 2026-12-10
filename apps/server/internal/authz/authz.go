@@ -156,6 +156,13 @@ func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 	return m.manages() || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
 }
 
+// BrowsesChannels answers whether m sees the public channels they do not belong to, and may join one on their
+// own. A bot does not: it sees only the conversations it belongs to, and somebody adds it
+// (docs/specification.md 3.22).
+func (m Member) BrowsesChannels() bool {
+	return !m.Bot
+}
+
 // CanAddToChannel answers whether m may add somebody else to a channel: its members, and for a public
 // channel also whoever manages the space. Joining a public channel oneself needs no right.
 func (m Member) CanAddToChannel(inChannel, public bool) bool {

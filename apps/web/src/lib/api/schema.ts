@@ -2816,8 +2816,8 @@ export interface components {
              */
             privateChannelsAsOnlyMember?: number;
             /**
-             * @description How many private channels have no member but this one who is active in the Space: deactivating the
-             *     member leaves them without an active member, and owners can then delete them
+             * @description How many private channels have no member but this one who is active in the Space, bots not counted:
+             *     deactivating the member leaves them without an active member, and owners can then delete them
              *     (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
              */
             privateChannelsAsOnlyActiveMember?: number;
@@ -2866,7 +2866,9 @@ export interface components {
         };
         /**
          * @description What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
-         *     include the one that reads.
+         *     include the one that reads. A change answers with what it changed, as it does for a person: reacting
+         *     and pinning answer with the message. They name the message by its ID, which a token learns by reading
+         *     (`messages:read`) or from what its bot wrote.
          * @enum {string}
          */
         Scope: "spaces:read" | "members:read" | "conversations:read" | "conversations:write" | "messages:read" | "messages:write" | "reactions:write" | "pins:write" | "files:read" | "files:write";
@@ -3092,7 +3094,10 @@ export interface components {
             createdAt: string;
             /** @description Members of the channel, deactivated ones included. */
             memberCount: number;
-            /** @description Members of the channel who are active in the Space. With 0, the channel is orphaned. */
+            /**
+             * @description Members of the channel who are active in the Space, people only: a bot alone keeps no channel in
+             *     use. With 0, the channel is orphaned.
+             */
             activeMemberCount: number;
             /**
              * Format: date-time
@@ -5485,7 +5490,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tokens, the newest first; at most `tokensPerBot` of them are valid at a time */
+            /**
+             * @description The tokens, the valid ones first and then the expired ones, each the newest first; at most
+             *     `tokensPerBot` of them are valid at a time
+             */
             200: {
                 headers: {
                     [name: string]: unknown;

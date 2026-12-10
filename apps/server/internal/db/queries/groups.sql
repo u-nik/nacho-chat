@@ -89,8 +89,9 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListGroupMembers :many
--- The members of a group by the name they appear under, with their role in the Space.
-select m.id, m.status, m.role, gm.added_at, a.avatar_id,
+-- The members of a group by the name they appear under, with their role in the Space, their kind and the
+-- picture they show there: a bot has only the one of its membership.
+select m.id, m.status, m.role, m.kind, gm.added_at, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from user_group_members gm

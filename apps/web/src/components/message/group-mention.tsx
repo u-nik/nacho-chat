@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
+import { BotBadge } from "@/components/members/bot-badge";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { memberLabel } from "@/lib/members";
@@ -110,6 +111,7 @@ export function GroupMention({ spaceId, group, className }: GroupMentionProps) {
                 >
                   <Avatar name={member.name} src={member.avatarUrl} size="xs" />
                   <span className="truncate">{name}</span>
+                  <BotBadge kind={member.kind} />
                   {member.status !== "active" && (
                     <Badge variant="warning">{messages.members.status[member.status]}</Badge>
                   )}

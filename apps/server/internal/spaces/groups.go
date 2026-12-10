@@ -297,8 +297,8 @@ type groupMemberCursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-func groupMemberView(spaceID uuid.UUID, id uuid.UUID, name, status, role string, avatar *uuid.UUID, addedAt time.Time) openapi.GroupMember {
-	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+func groupMemberView(spaceID uuid.UUID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, addedAt time.Time) openapi.GroupMember {
+	ref := openapi.MemberRef{Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status)}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
@@ -332,7 +332,7 @@ func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, gr
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, groupMemberView(spaceID, row.ID, row.Name, row.Status, row.Role, row.AvatarID, row.AddedAt))
+			list.Items = append(list.Items, groupMemberView(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.AddedAt))
 		}
 		if more {
 			last := rows[len(rows)-1]
@@ -363,7 +363,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 		addedAt, err := scope.Queries.GetGroupMember(ctx, dbgen.GetGroupMemberParams{SpaceID: spaceID, GroupID: groupID, MemberID: memberID})
 		switch {
 		case err == nil:
-			view = groupMemberView(spaceID, target.ID, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
+			view = groupMemberView(spaceID, target.ID, target.Kind, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("look up member of group: %w", err)
@@ -385,7 +385,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 			return err
 		}
 		groupsChanged(scope.Outbox, spaceID)
-		view = groupMemberView(spaceID, target.ID, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
+		view = groupMemberView(spaceID, target.ID, target.Kind, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
 		added = true
 		return nil
 	})

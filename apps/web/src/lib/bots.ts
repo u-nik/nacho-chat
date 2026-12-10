@@ -51,6 +51,17 @@ export interface TokenDraft {
   lifetime: TokenLifetime;
 }
 
+// Whether the token form holds more than it started with: a name, other scopes or another lifetime. The dialog asks
+// before it closes over that.
+export function tokenDraftChanged(draft: TokenDraft, start: TokenDraft): boolean {
+  return (
+    draft.name !== start.name ||
+    draft.lifetime !== start.lifetime ||
+    draft.scopes.length !== start.scopes.length ||
+    draft.scopes.some((scope) => !start.scopes.includes(scope))
+  );
+}
+
 // What "Create token" sends: the scopes in the order of the description, and an expiry `lifetime` days from now.
 export function tokenBody(draft: TokenDraft, now: Date): Schema<"BotTokenCreate"> {
   const expiresAt =

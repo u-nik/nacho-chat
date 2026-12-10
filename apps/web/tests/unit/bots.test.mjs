@@ -11,6 +11,7 @@ import {
   botUpdate,
   toggleScope,
   tokenBody,
+  tokenDraftChanged,
   tokenExpired,
   tokenNameProblem,
 } from "../../src/lib/bots.ts";
@@ -56,6 +57,15 @@ test("a token goes out with its scopes in the order of the contract and an expir
   });
   assert.equal(tokenBody({ name: "ci", scopes: ["messages:read"], lifetime: null }, now).expiresAt, null);
   assert.ok(TOKEN_LIFETIMES.includes(null));
+});
+
+test("the token form counts as changed with a name, other scopes or another lifetime", () => {
+  const start = { name: "", scopes: ["messages:write"], lifetime: 90 };
+  assert.equal(tokenDraftChanged({ ...start }, start), false);
+  assert.equal(tokenDraftChanged({ ...start, name: "ci" }, start), true);
+  assert.equal(tokenDraftChanged({ ...start, scopes: ["messages:write", "messages:read"] }, start), true);
+  assert.equal(tokenDraftChanged({ ...start, scopes: ["messages:read"] }, start), true);
+  assert.equal(tokenDraftChanged({ ...start, lifetime: null }, start), true);
 });
 
 test("a scope is toggled without touching the others", () => {

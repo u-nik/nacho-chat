@@ -171,7 +171,7 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 			Search:     search,
 			ChannelIds: only,
 			// A bot sees only the channels it belongs to (visible).
-			JoinedOnly: scope.Member.Bot,
+			JoinedOnly: !scope.Member.BrowsesChannels(),
 			AfterName:  position.Name,
 			AfterID:    position.ID,
 			MaxRows:    int32(size + 1),

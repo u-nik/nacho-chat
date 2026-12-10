@@ -27,6 +27,7 @@ export const botQueries = {
 };
 
 export const botKeys = {
-  // Everything loaded about a Space's bots: their list. The tokens hang below each bot's path.
+  // The list of a Space's bots. The tokens of each bot have keys of their own (`botQueries.tokens`), which this does
+  // not cover: no event tells other browsers about a token, and a revoked one that is still listed answers not_found.
   ofSpace: (spaceId: string) => ["get", BOTS_PATH, { params: { path: { spaceId } } }] as const,
 };

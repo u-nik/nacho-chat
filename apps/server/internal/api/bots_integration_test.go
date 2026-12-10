@@ -369,8 +369,13 @@ func TestATokenIsShownOnceAndStoredAsAHash(t *testing.T) {
 	}
 	a.sql(t, "update api_tokens set expires_at = now() - interval '1 minute' where id = $1", token.Id)
 	a.token(t, ada, acme, bot.Id, "messages:read")
-	if n := len(into[openapi.BotTokenList](t, a.call(t, ada, http.MethodGet, botPath(acme, bot.Id, "/tokens"), nil), http.StatusOK).Items); n != 11 {
+	ordered := into[openapi.BotTokenList](t, a.call(t, ada, http.MethodGet, botPath(acme, bot.Id, "/tokens"), nil), http.StatusOK).Items
+	if n := len(ordered); n != 11 {
 		t.Errorf("%d tokens listed, want the ten valid ones and the expired one", n)
+	} else if ordered[10].Id != token.Id {
+		// The oldest valid token comes before the expired one, although that one is older: no pile of expired
+		// tokens pushes a valid one out of the list.
+		t.Errorf("the expired token is listed at %d", slices.IndexFunc(ordered, func(item openapi.BotToken) bool { return item.Id == token.Id }))
 	}
 
 	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id, "/tokens/", token.Id.String()), nil); got.status != http.StatusNoContent {
@@ -616,6 +621,16 @@ func TestRemovingABotTakesItOutOfItsChannelsAndKeepsWhatItWrote(t *testing.T) {
 	crew := a.group(t, ada, acme, "crew", nil)
 	a.addToGroup(t, ada, acme, crew.Id, bot.Id, miaMember)
 	into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))), http.StatusOK)
+	// In the group it is marked as a bot and shows its picture, as everywhere a member appears.
+	listed := into[openapi.GroupMemberList](t, a.call(t, mia, http.MethodGet, groupPath(acme, crew.Id, "/members"), nil), http.StatusOK)
+	for _, item := range listed.Items {
+		if item.Member.Id == bot.Id && (item.Member.Kind != openapi.MemberKindBot || item.Member.AvatarUrl == nil) {
+			t.Errorf("the bot in its group = %+v", item.Member)
+		}
+		if item.Member.Id == miaMember && item.Member.Kind != openapi.MemberKindPerson {
+			t.Errorf("mia in the group = %+v", item.Member)
+		}
+	}
 
 	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove the bot: status %d, body %q", got.status, got.body)
@@ -939,5 +954,29 @@ func TestABotPinsWithItsOwnScope(t *testing.T) {
 	}
 	if got := a.pins(t, ada, acme, general.Id, ""); len(got.Items) != 0 {
 		t.Errorf("%d pins after the bot unpinned", len(got.Items))
+	}
+}
+
+// A bot alone keeps no private channel in use: when its people are deactivated, the channel is orphaned for
+// the owners' cleanup, and the warning before deactivating counts it.
+func TestABotKeepsNoPrivateChannelInUse(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	ops := a.channel(t, mia, acme, "ops", object{"private": true})
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.addTo(t, mia, acme, ops.Id, bot.Id)
+
+	if got := a.member(t, ada, acme, miaMember); got.PrivateChannelsAsOnlyActiveMember == nil || *got.PrivateChannelsAsOnlyActiveMember != 1 {
+		t.Errorf("before deactivating mia, the warning counts %v channels without another active member", got.PrivateChannelsAsOnlyActiveMember)
+	}
+	a.setStatus(t, ada, acme, miaMember, "deactivated")
+	channels := a.privateChannels(t, ada, acme)
+	if len(channels) != 1 || channels[0].MemberCount != 2 || channels[0].ActiveMemberCount != 0 {
+		t.Fatalf("the owner sees %+v", channels)
+	}
+	if got := a.call(t, ada, http.MethodDelete, privateChannelPath(acme, ops.Id), nil); got.status != http.StatusNoContent {
+		t.Errorf("the owner deletes the channel only the bot is active in: status %d, body %q", got.status, got.body)
 	}
 }

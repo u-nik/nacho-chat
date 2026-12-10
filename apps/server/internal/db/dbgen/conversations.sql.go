@@ -128,7 +128,8 @@ select (count(*) filter (where c.member_count = 1))::integer as only_member,
            where other.space_id = c.space_id
              and other.conversation_id = c.id
              and other.member_id <> $1
-             and m.status = 'active')))::integer as only_active_member
+             and m.status = 'active'
+             and m.kind = 'person')))::integer as only_active_member
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $2
@@ -148,8 +149,8 @@ type CountPrivateChannelsLeftBehindRow struct {
 }
 
 // Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
-// and in how many nobody else is active in the Space, which their deactivation leaves without an active
-// member (3.5). Numbers only, for whoever is about to remove or deactivate them, and for the member before
+// and in how many no other person is active in the Space, which their deactivation leaves without an
+// active member (3.5; a bot does not count, 3.22). Numbers only, for whoever is about to remove or deactivate them, and for the member before
 // leaving.
 func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountPrivateChannelsLeftBehindParams) (CountPrivateChannelsLeftBehindRow, error) {
 	row := q.db.QueryRow(ctx, countPrivateChannelsLeftBehind, arg.MemberID, arg.SpaceID)
@@ -780,7 +781,8 @@ select c.id, c.name::text as name, c.created_at, c.member_count,
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
         where cm.space_id = c.space_id
           and cm.conversation_id = c.id
-          and m.status = 'active')::integer as active_member_count,
+          and m.status = 'active'
+          and m.kind = 'person')::integer as active_member_count,
        newest.created_at as last_message_at
 from conversations c
 left join messages newest
@@ -818,7 +820,8 @@ type ListPrivateChannelsOutsideRow struct {
 
 // The private channels of a Space that the member does not belong to, by name, for its owners (3.5): what
 // they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
-// member_count counts everybody in it, active_member_count those of them who are active in the Space,
+// member_count counts everybody in it, active_member_count the people among them who are active in the
+// Space: a bot alone keeps no channel in use (3.22);
 // last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
 // and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
 // internal/tenant pins who calls them.
@@ -1110,7 +1113,8 @@ select c.id,
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
         where cm.space_id = c.space_id
           and cm.conversation_id = c.id
-          and m.status = 'active')::integer as active_member_count
+          and m.status = 'active'
+          and m.kind = 'person')::integer as active_member_count
 from conversations c
 where c.space_id = $1
   and c.id = $2
@@ -1136,7 +1140,7 @@ type LockPrivateChannelOutsideRow struct {
 }
 
 // A private channel the member does not belong to, locked for its deletion by an owner (3.5), with how many
-// of its members are active in the Space. Nothing else of it is read.
+// people among its members are active in the Space. Nothing else of it is read.
 func (q *Queries) LockPrivateChannelOutside(ctx context.Context, arg LockPrivateChannelOutsideParams) (LockPrivateChannelOutsideRow, error) {
 	row := q.db.QueryRow(ctx, lockPrivateChannelOutside, arg.SpaceID, arg.ID, arg.MemberID)
 	var i LockPrivateChannelOutsideRow

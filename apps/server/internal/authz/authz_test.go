@@ -244,3 +244,17 @@ func TestManagingAGroup(t *testing.T) {
 		}
 	}
 }
+
+// A bot sees only the conversations it belongs to; a person browses the public channels whatever their role.
+func TestABotDoesNotBrowseChannels(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember} {
+		if !member(role).BrowsesChannels() {
+			t.Errorf("%q does not browse channels", role)
+		}
+	}
+	bot := member(authz.RoleMember)
+	bot.Bot = true
+	if bot.BrowsesChannels() {
+		t.Error("a bot browses channels")
+	}
+}

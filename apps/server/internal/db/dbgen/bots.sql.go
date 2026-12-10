@@ -261,7 +261,7 @@ from api_tokens
 where space_id = $1
   and member_id = $2
   and revoked_at is null
-order by created_at desc, id desc
+order by (expires_at is not null and expires_at <= now()), created_at desc, id desc
 limit $3
 `
 
@@ -280,7 +280,8 @@ type ListBotTokensRow struct {
 	LastUsedAt *time.Time
 }
 
-// The tokens of a bot that are not revoked, expired ones included, the newest first.
+// The tokens of a bot that are not revoked, expired ones included: the valid ones first, so that no pile of
+// expired ones pushes a valid one out of the page, and each the newest first.
 func (q *Queries) ListBotTokens(ctx context.Context, arg ListBotTokensParams) ([]ListBotTokensRow, error) {
 	rows, err := q.db.Query(ctx, listBotTokens, arg.SpaceID, arg.MemberID, arg.MaxRows)
 	if err != nil {

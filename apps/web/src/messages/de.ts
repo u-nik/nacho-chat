@@ -1487,7 +1487,7 @@ export const de = {
     remove: {
       button: "Entfernen",
       title: (name: string) => `${name} entfernen?`,
-      text: "Seine Tokens gelten sofort nicht mehr, und er verlässt alle Channels. Was er geschrieben hat, bleibt.",
+      text: "Seine Tokens gelten sofort nicht mehr, und er verlässt alle Channels und Gruppen; ein privater Channel, in dem nur noch er ist, wird gelöscht. Was er geschrieben hat, bleibt.",
       confirm: "Entfernen",
       removed: (name: string) => `${name} entfernt`,
       failed: "Der Bot wurde nicht entfernt",
@@ -1529,8 +1529,9 @@ export const de = {
       scope: {
         "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
-        "conversations:read": "Seine Unterhaltungen und die Channels des Space sehen",
-        "conversations:write": "Channels anlegen, ändern, beitreten und verlassen, Direktnachrichten öffnen",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:write":
+          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
         "messages:read":
           "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
         "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",

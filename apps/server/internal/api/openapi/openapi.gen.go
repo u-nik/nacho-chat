@@ -2110,8 +2110,8 @@ type Member struct {
 	// Empty for a deleted account.
 	Name string `json:"name"`
 
-	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space: deactivating the
-	// member leaves them without an active member, and owners can then delete them
+	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
+	// deactivating the member leaves them without an active member, and owners can then delete them
 	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
 	PrivateChannelsAsOnlyActiveMember *int `json:"privateChannelsAsOnlyActiveMember,omitempty"`
 
@@ -2516,7 +2516,8 @@ type PresenceWatchSignalType string
 // PrivateChannel A private channel as an owner who does not belong to it sees it: no topic, no description, no member
 // names, no content.
 type PrivateChannel struct {
-	// ActiveMemberCount Members of the channel who are active in the Space. With 0, the channel is orphaned.
+	// ActiveMemberCount Members of the channel who are active in the Space, people only: a bot alone keeps no channel in
+	// use. With 0, the channel is orphaned.
 	ActiveMemberCount int                `json:"activeMemberCount"`
 	CreatedAt         time.Time          `json:"createdAt"`
 	Id                openapi_types.UUID `json:"id"`
@@ -2717,7 +2718,9 @@ type ScheduledMessageUpdate struct {
 }
 
 // Scope What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
-// include the one that reads.
+// include the one that reads. A change answers with what it changed, as it does for a person: reacting
+// and pinning answer with the message. They name the message by its ID, which a token learns by reading
+// (`messages:read`) or from what its bot wrote.
 type Scope string
 
 // SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:

@@ -58,13 +58,14 @@ where space_id = @space_id
   and (expires_at is null or expires_at > now());
 
 -- name: ListBotTokens :many
--- The tokens of a bot that are not revoked, expired ones included, the newest first.
+-- The tokens of a bot that are not revoked, expired ones included: the valid ones first, so that no pile of
+-- expired ones pushes a valid one out of the page, and each the newest first.
 select id, name, scopes, created_at, expires_at, last_used_at
 from api_tokens
 where space_id = @space_id
   and member_id = @member_id
   and revoked_at is null
-order by created_at desc, id desc
+order by (expires_at is not null and expires_at <= now()), created_at desc, id desc
 limit @max_rows;
 
 -- name: GetBotToken :one
