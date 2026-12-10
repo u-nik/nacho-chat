@@ -435,7 +435,8 @@ test("only where nothing is unread in any Space may a tab clear the app's icon",
   assert.equal(nothingUnread({ spaces: [] }), true);
   assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 0, 0, 0)] }), true);
   assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 0), space("b", 2, 0, 0)] }), false);
-  // A mention in a muted conversation is not in the unread count, but it still counts on the icon.
+  // A mention in a muted conversation is not in the unread count, only in the mentions: the tab cannot tell it from one
+  // the icon counts, so it leaves the icon alone.
   assert.equal(nothingUnread({ spaces: [space("a", 0, 1, 0)] }), false);
   // A mention in a reply sits in a followed thread.
   assert.equal(nothingUnread({ spaces: [space("a", 0, 0, 1)] }), false);

@@ -3,9 +3,11 @@ import { expectShell, openProfile, railItem, signOut, signUp } from "./support/a
 import {
   expectConversation,
   mainChannel,
+  openConversation,
   openDirect,
   ownMemberId,
   postMessages,
+  postReply,
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -52,17 +54,12 @@ async function offerInstall(page: Page): Promise<void> {
   }, PROMPTS);
 }
 
-/**
- * From its next load on, the page runs as the installed app, in a window of its own (display mode `standalone`), and
- * records what it shows on the app's icon: 0 for cleared. Chromium shows no badge for a page it has not installed.
- */
-async function installedApp(page: Page): Promise<void> {
+/** From its next load on, the page records what it shows on the app's icon: 0 for cleared. */
+async function recordBadges(page: Page): Promise<void> {
   await page.addInitScript(
     ({ badges }) => {
       const shown: number[] = [];
       Object.defineProperty(window, badges, { value: shown });
-      const matchMedia = window.matchMedia.bind(window);
-      window.matchMedia = (query: string) => matchMedia(query === "(display-mode: browser)" ? "not all" : query);
       Navigator.prototype.setAppBadge = async (count?: number) => {
         shown.push(count ?? 0);
       };
@@ -73,6 +70,49 @@ async function installedApp(page: Page): Promise<void> {
     { badges: BADGES },
   );
 }
+
+/**
+ * From its next load on, the page runs as the installed app, in a window of its own (display mode `standalone`), and
+ * records what it shows on the app's icon. Chromium shows no badge for a page it has not installed.
+ */
+async function installedApp(page: Page): Promise<void> {
+  await recordBadges(page);
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => matchMedia(query === "(display-mode: browser)" ? "not all" : query);
+  });
+}
+
+function shownBadges(page: Page): Promise<number[]> {
+  return page.evaluate((badges) => [...(Reflect.get(window, badges) as number[])], BADGES);
+}
+
+/** Requests of the page for the list of notifications, the one the app's icon counts from. */
+function notificationLists(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/notifications") {
+      asked.push(request.url());
+    }
+  });
+  return asked;
+}
+
+/** Waits until the server lists the notification about this message for the person of the page. */
+async function notified(page: Page, messageId: string): Promise<void> {
+  await expect
+    .poll(async () => {
+      const list = (await (await page.request.get("/api/v1/notifications?limit=100")).json()) as {
+        items: { messageId: string }[];
+      };
+      return list.items.some((item) => item.messageId === messageId);
+    })
+    .toBe(true);
+}
+
+// How long the app collects changes before it asks for the badge's number again (APP_BADGE_PACE_MS in
+// apps/web/src/constants/chat.ts), and a margin.
+const BADGE_PACE_MS = 2000 + 1000;
 
 /** The number the app shows on its icon at the moment; undefined while it has shown none. */
 function lastBadge(page: Page): Promise<number | undefined> {
@@ -153,18 +193,16 @@ test("the installed app counts the unread direct messages and mentions of all Sp
 }) => {
   guard.allowSignedOut();
   await installedApp(page);
-  // Ben uses a tab in the browser: it asks the server for nothing that only the app's icon would show.
-  const asked: string[] = [];
+  // Ben uses a tab in the browser: it asks the server for nothing that only the app's icon would show, and only clears
+  // the icon once nothing is unread.
+  let asked: string[] = [];
   const tab = async () => {
     const opened = await newSession();
-    opened.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/v1/notifications") {
-        asked.push(request.url());
-      }
-    });
+    await recordBadges(opened);
+    asked = notificationLists(opened);
     return opened;
   };
-  const { space, bensPage, main } = await spaceWithTwo(page, tab);
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, tab);
   // Anna looks at nothing that would read the messages.
   await openProfile(page);
   await expect.poll(() => lastBadge(page)).toBe(0);
@@ -187,11 +225,51 @@ test("the installed app counts the unread direct messages and mentions of all Sp
   await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(1);
 
   // Ben's tab hears of Anna's message to him like any other notification, and still asks nothing.
-  const annasDirect = await openDirect(page, space, [bensId]);
-  await postMessages(page, annasDirect, ["Gelesen"]);
-  await expect(railItem(bensPage, space.slug)).toHaveAttribute("data-unread", "1");
+  const cleared = (await shownBadges(bensPage)).length;
+  const [answer] = await postMessages(page, await openDirect(page, space, [bensId]), ["Gelesen"]);
+  await notified(bensPage, answer?.id ?? "");
+  const since = Date.now();
+  await expect.poll(() => Date.now() - since, { timeout: BADGE_PACE_MS * 2 }).toBeGreaterThan(BADGE_PACE_MS);
   expect(asked).toEqual([]);
+  // Once Ben has read it, nothing is unread for him anywhere: the tab clears the icon, and sets no number.
+  await openConversation(bensPage, anna.name);
+  await expect.poll(async () => (await shownBadges(bensPage)).length).toBeGreaterThan(cleared);
+  expect(new Set(await shownBadges(bensPage))).toEqual(new Set([0]));
 
   await signOut(page);
   await expect.poll(() => lastBadge(page)).toBe(0);
+});
+
+test("a mention in a reply counts on the icon, though the counters of the Space stay the same", async ({
+  page,
+  newSession,
+}) => {
+  await installedApp(page);
+  const asked = notificationLists(page);
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const annasId = await ownMemberId(page, space);
+  const benInChannel = await mainChannel(bensPage, space);
+  const [root] = await postMessages(page, await mainChannel(page, space), ["Wer kommt mit?"]);
+  if (root === undefined) {
+    throw new Error("the root message was not sent");
+  }
+  await openProfile(page);
+  await expect.poll(() => lastBadge(page)).toBe(0);
+  // Whatever the app was still collecting has been asked for.
+  const quiet = Date.now();
+  await expect.poll(() => Date.now() - quiet, { timeout: BADGE_PACE_MS * 2 }).toBeGreaterThan(BADGE_PACE_MS);
+
+  // The first reply makes Anna follow her thread with something unread; it counts there, not on the icon.
+  await postReply(bensPage, benInChannel, root, "Ich");
+  await expect(railItem(page, space.slug)).toHaveAttribute("data-threads", "1");
+  // The app has asked after this change of the counters, and nothing of it is waiting any more.
+  const before = asked.length;
+  await expect.poll(() => asked.length, { timeout: 15_000 }).toBeGreaterThan(before);
+  await expect.poll(() => lastBadge(page)).toBe(0);
+
+  // The second reply names her. The thread had something unread before: the counters stay as they are, and only the
+  // notification brings the number.
+  await postReply(bensPage, benInChannel, root, `Und du, <@${annasId}>?`);
+  await expect.poll(() => lastBadge(page), { timeout: 15_000 }).toBe(1);
+  await expect(railItem(page, space.slug)).toHaveAttribute("data-threads", "1");
 });

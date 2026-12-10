@@ -256,6 +256,12 @@ export async function readThread(
   await call(page, "PUT", path, { lastReadSeq });
 }
 
+/** Replies to a message through the API as the person of the page. */
+export async function postReply(page: Page, conversation: Conversation, root: Message, body: string): Promise<Message> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
+  return call<Message>(page, "POST", path, { clientId: randomUUID(), body });
+}
+
 /**
  * What the search of the space returns to the person of the page for a query: the texts of the hits, the newest first.
  */

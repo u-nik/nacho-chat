@@ -217,20 +217,19 @@ async function setBadge(count) {
   }
 }
 
-// After a push, the icon shows what is unread now. The list the push has read serves if it holds everything
-// unread; otherwise the worker asks for the two kinds. If it cannot learn it, the icon keeps its number.
-async function updateBadge(read) {
+// After a push, the icon shows what is unread now. The worker asks once it has shown everything: the list the push
+// read is seconds old by then, and the app may have been opened and read in the meantime. If it cannot learn it, the
+// icon keeps its number.
+async function updateBadge() {
   if (typeof self.navigator.setAppBadge !== "function") {
     return;
   }
-  let list = isList(read) && read.nextCursor === null ? read : null;
-  if (list === null) {
-    const kinds = BADGE_KINDS.map((kind) => `&kind=${kind}`).join("");
-    try {
-      list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}${kinds}`);
-    } catch {
-      return;
-    }
+  const kinds = BADGE_KINDS.map((kind) => `&kind=${kind}`).join("");
+  let list;
+  try {
+    list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}${kinds}`);
+  } catch {
+    return;
   }
   await setBadge(badgeCount(isList(list) ? list.items : []));
 }
@@ -361,7 +360,6 @@ function isRef(value) {
   );
 }
 
-// Shows what is new and returns the list it read, null if it could read none.
 async function announce() {
   const state = await readState();
   let list;
@@ -369,13 +367,13 @@ async function announce() {
     list = await getJSON(`/api/v1/notifications?limit=${PAGE}`);
   } catch {
     await showUnknown(null);
-    return null;
+    return;
   }
   // The API lists the newest notification first.
   const refs = isList(list) ? list.items.filter(isRef) : [];
   if (refs.length === 0) {
     // Everything has been read in the meantime.
-    return list;
+    return;
   }
   const more = typeof list.nextCursor === "string";
   const oldest = refs[refs.length - 1];
@@ -431,17 +429,15 @@ async function announce() {
     }
     return next;
   });
-  return list;
 }
 
 self.addEventListener("push", (event) => {
   event.waitUntil(
     inTurn(async () => {
-      let read = null;
       try {
-        read = await announce();
+        await announce();
       } finally {
-        await updateBadge(read);
+        await updateBadge();
       }
     }),
   );
