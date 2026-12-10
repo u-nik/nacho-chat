@@ -10,7 +10,7 @@ import (
 type Class string
 
 const (
-	// Messages: sending, answering in a thread, editing and deleting.
+	// Messages: sending, answering in a thread, editing and deleting, taking a file off a message or the composer.
 	Messages Class = "messages"
 	// Commands: slash commands, which can do what several routes do.
 	Commands Class = "commands"

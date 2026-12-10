@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { CharacterCounter } from "@/components/composer/character-counter";
 import { useAutosize } from "@/components/composer/use-autosize";
+import { EditableAttachments } from "@/components/files/editable-attachments";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { useMessages } from "@/messages";
+import type { FileAttachment } from "@/types";
 
 interface MessageEditorProps {
   // What is in the field. The draft belongs to the history: if the row scrolls out of the visible range and comes back,
@@ -16,6 +18,9 @@ interface MessageEditorProps {
   body: string;
   // A message with a file may be without text.
   canBeEmpty: boolean;
+  // The files of the message; the field lists them, with the way to remove each one if the person may.
+  attachments: readonly FileAttachment[];
+  onRemoveFile: ((file: FileAttachment) => void) | null;
   saving: boolean;
   error: unknown;
   // Whether the field should take focus: once, when editing begins, not when the row merely scrolls back into view.
@@ -30,6 +35,8 @@ export function MessageEditor({
   text,
   body,
   canBeEmpty,
+  attachments,
+  onRemoveFile,
   saving,
   error,
   takeFocus,
@@ -106,6 +113,7 @@ export function MessageEditor({
         data-testid="message-editor-input"
       />
       {remaining !== null && <CharacterCounter remaining={remaining} testId="message-editor-counter" />}
+      <EditableAttachments attachments={attachments} locked={saving} onRemove={onRemoveFile} />
       {error != null && <ErrorNote error={error} testId="message-editor-error" />}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={!canSave} data-testid="message-editor-save">

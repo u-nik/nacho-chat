@@ -409,6 +409,31 @@ func (q *Queries) LockFileQuota(ctx context.Context, space string) error {
 	return err
 }
 
+const markAttachedFileDeleted = `-- name: MarkAttachedFileDeleted :execrows
+update files
+set deleted_at = now()
+where space_id = $1
+  and id = $2
+  and message_id = $3
+  and deleted_at is null
+`
+
+type MarkAttachedFileDeletedParams struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	MessageID *uuid.UUID
+}
+
+// Removes one file from the message it is attached to; the message keeps the others. The caller holds the lock
+// of the message.
+func (q *Queries) MarkAttachedFileDeleted(ctx context.Context, arg MarkAttachedFileDeletedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markAttachedFileDeleted, arg.SpaceID, arg.ID, arg.MessageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markFileDeleted = `-- name: MarkFileDeleted :execrows
 update files
 set deleted_at = now()

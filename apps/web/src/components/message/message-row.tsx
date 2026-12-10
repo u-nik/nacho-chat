@@ -4,12 +4,13 @@ import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
 import { Button } from "@/components/ui/button";
+import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
-import { canDeleteMessage, canEditMessage } from "@/lib/permissions";
+import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
 import { MessageMenu } from "./message-menu";
@@ -68,7 +69,15 @@ export const MessageRow = memo(function MessageRow({
   const deleted = message.deletedAt !== null;
   const actor = { memberId: ownMemberId, role: space.membership.role };
   const menuRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const { openThread } = handlers;
+  const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
+
+  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page.
+  useEffect(() => {
+    const row = rowRef.current;
+    return removable && row !== null ? keepFocusIn(row) : undefined;
+  }, [removable]);
 
   // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
@@ -108,8 +117,10 @@ export const MessageRow = memo(function MessageRow({
     message.body === "" ? null : (
       <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
     );
+  const removeFile = removable ? (file: FileAttachment) => handlers.removeFile(message, file) : null;
   return (
     <div
+      ref={rowRef}
       className="group relative flex gap-3 px-6 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised"
       data-testid="message"
       data-message-id={message.id}
@@ -143,6 +154,8 @@ export const MessageRow = memo(function MessageRow({
             text={editText}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0}
+            attachments={message.attachments}
+            onRemoveFile={removeFile}
             saving={saving}
             error={editError}
             takeFocus={() => handlers.takeEditFocus(message)}
@@ -168,7 +181,8 @@ export const MessageRow = memo(function MessageRow({
             )}
           </>
         )}
-        <MessageAttachments attachments={message.attachments} />
+        {/* While editing, the field lists the files. */}
+        {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
         <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
         {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
       </div>

@@ -30,6 +30,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
+  message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },

@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -450,9 +451,9 @@ func TestAFileIsOnlyThereForThoseWhoReadItsConversation(t *testing.T) {
 			t.Errorf("GET %q by an admin outside the channel: status %d, body %q", path, got.status, got.body)
 		}
 	}
-	// A sent file is no longer taken back on its own, not even by who uploaded it.
-	if got := a.call(t, ada, http.MethodDelete, filePath(acme, file.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
-		t.Errorf("taking back a sent file: status %d, body %q", got.status, got.body)
+	// Nor does the admin take it off its message: for them it is not there.
+	if got := a.call(t, sam, http.MethodDelete, filePath(acme, file.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("removing a file by an admin outside the channel: status %d, body %q", got.status, got.body)
 	}
 	// Who leaves the conversation loses its files, the uploader included.
 	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, secret.Id, "/members/"+miaMember.Id.String()), nil); got.status != http.StatusNoContent {
@@ -659,6 +660,242 @@ func TestAMessageCarriesItsFilesAndTakesThemWithIt(t *testing.T) {
 	}
 	if n := a.count(t, "select count(*) from files where message_id = $1 and deleted_at is null", sent.Id); n != 0 {
 		t.Errorf("%d files of the deleted message are not marked as deleted", n)
+	}
+}
+
+// lastOf returns the latest message of a conversation as who sees it in the history.
+func (a *app) lastOf(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID) openapi.Message {
+	t.Helper()
+	history := a.history(t, who, space, conversation, "")
+	if len(history) == 0 {
+		t.Fatal("the history is empty")
+	}
+	return history[len(history)-1]
+}
+
+func namesOf(files []openapi.File) []string {
+	names := []string{}
+	for _, file := range files {
+		names = append(names, file.Name)
+	}
+	return names
+}
+
+// A wrong file goes without its message (docs/specification.md 3.11): the message keeps its text, its other
+// files, its replies and reactions, the others see it change at once, and the search forgets the name.
+func TestASentFileIsRemovedFromItsMessageWhichKeepsEverythingElse(t *testing.T) {
+	a := newApp(t)
+	ada, mia, tom := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "tom")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	a.join(t, ada, acme, tom, "member")
+	channel := a.mainChannel(t, ada, acme)
+	wrong := a.upload(t, mia, acme, channel.Id, "Payroll_2026-Q3.xlsx", []byte("everybody's salary"))
+	right := a.upload(t, mia, acme, channel.Id, "agenda.txt", []byte("what we talk about"))
+	sent := a.sayWith(t, mia, acme, channel.Id, "for tomorrow", wrong.Id, right.Id)
+	if got := a.call(t, tom, http.MethodPut, reactionPath(acme, channel.Id, sent.Id, "👍"), nil); got.status != http.StatusOK {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	a.reply(t, tom, acme, channel.Id, sent.Id, "thanks")
+	if got := a.found(t, tom, acme, "payroll"); !slices.Equal(got, []string{"for tomorrow"}) {
+		t.Fatalf("before the removal the search for the name finds %v", got)
+	}
+	usage := "select coalesce(sum(size), 0) from files where space_id = $1 and deleted_at is null"
+	used := a.count(t, usage, acme.Id)
+	before := a.lastOf(t, tom, acme, channel.Id)
+	live := a.startRealtime(t)
+	tomsTab := live.open(t, tom)
+
+	// Whoever may not delete the message does not take its files either.
+	if got := a.call(t, tom, http.MethodDelete, filePath(acme, wrong.Id), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("removing the file of another by a member: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, mia, http.MethodDelete, filePath(acme, wrong.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+
+	// The others see the message lose the file, without loading anything, and everything else stays.
+	heard := *tomsTab.hears(t, "message.updated")[0].Message
+	after := a.lastOf(t, tom, acme, channel.Id)
+	for source, message := range map[string]openapi.Message{"the event": heard, "the history": after} {
+		if message.Id != sent.Id || message.Body != "for tomorrow" || !slices.Equal(namesOf(message.Attachments), []string{"agenda.txt"}) {
+			t.Errorf("%s shows %q with %v, want the text and the other file", source, message.Body, namesOf(message.Attachments))
+		}
+		if len(message.Reactions) != 1 || message.Reactions[0].Count != 1 || message.Thread == nil || message.Thread.ReplyCount != 1 {
+			t.Errorf("%s shows reactions %v and thread %+v, want both kept", source, message.Reactions, message.Thread)
+		}
+		if message.Revision <= before.Revision {
+			t.Errorf("%s shows revision %d, %d before: a client would keep the old state", source, message.Revision, before.Revision)
+		}
+		// Removing a file is no edit of the text.
+		if message.EditedAt != nil {
+			t.Errorf("%s marks the message as edited", source)
+		}
+	}
+	live.quiet(t, tomsTab)
+
+	// The file is gone for everybody, its name from the search, its size from the quota.
+	for _, path := range []string{"", "/content"} {
+		if got := a.call(t, mia, http.MethodGet, filePath(acme, wrong.Id, path), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("GET %q of the removed file: status %d, body %q", path, got.status, got.body)
+		}
+	}
+	if got := a.found(t, tom, acme, "payroll"); len(got) != 0 {
+		t.Errorf("after the removal the search for the name finds %v", got)
+	}
+	if got := a.found(t, tom, acme, "agenda"); !slices.Equal(got, []string{"for tomorrow"}) {
+		t.Errorf("the search for the other file finds %v", got)
+	}
+	if now := a.count(t, usage, acme.Id); now != used-len("everybody's salary") {
+		t.Errorf("the files of the space take %d bytes, %d before the removal", now, used)
+	}
+	// Removed is removed, and taking one's own file off leaves nothing in the audit log.
+	if got := a.call(t, mia, http.MethodDelete, filePath(acme, wrong.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("removing the file a second time: status %d, body %q", got.status, got.body)
+	}
+	if n := a.audits(t, acme, "message.file_removed"); n != 0 {
+		t.Errorf("%d audit entries for a file the author removed", n)
+	}
+}
+
+// Whoever may delete a message of another may take a file off it (docs/specification.md 3.3): owners and
+// admins in a conversation they read. The audit log keeps the name of the file, not the text. Where they do
+// not read, and outside the space, the file does not exist.
+func TestOwnersAndAdminsRemoveTheFilesOfOthersOnlyWhereTheyRead(t *testing.T) {
+	a := newApp(t)
+	ada, mia, sam, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	globex := a.space(t, eve, "globex")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	samMember := a.join(t, ada, acme, sam, "admin")
+	// The admin's private channel: the owner of the space is not in it.
+	secret := a.channel(t, sam, acme, "secret", object{"private": true})
+	if got := a.call(t, sam, http.MethodPut, conversationPath(acme, secret.Id, "/members/"+miaMember.Id.String()), nil); got.status >= 300 {
+		t.Fatalf("add mia: status %d, body %q", got.status, got.body)
+	}
+	file := a.upload(t, mia, acme, secret.Id, "draft.txt", []byte("not yet"))
+	sent := a.sayWith(t, mia, acme, secret.Id, "between us", file.Id)
+
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, file.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("removing by an owner outside the private channel: status %d, body %q", got.status, got.body)
+	}
+	// A member of another space gets the answer of a file that does not exist, under either space.
+	for _, space := range []openapi.Space{acme, globex} {
+		if got := a.call(t, eve, http.MethodDelete, filePath(space, file.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("removing from %s by a member of another space: status %d, body %q", space.Slug, got.status, got.body)
+		}
+	}
+	if attached := a.lastOf(t, mia, acme, secret.Id); len(attached.Attachments) != 1 {
+		t.Fatalf("the refused removals took the file: %v", namesOf(attached.Attachments))
+	}
+
+	// Two files, so that the message keeps one: a message without text and files is not possible.
+	other := a.upload(t, mia, acme, secret.Id, "final.txt", []byte("done"))
+	if got := a.call(t, mia, http.MethodPatch, messagePath(acme, secret.Id, sent.Id), object{"body": ""}); got.status != http.StatusOK {
+		t.Fatalf("empty the text: status %d, body %q", got.status, got.body)
+	}
+	second := a.sayWith(t, mia, acme, secret.Id, "", other.Id)
+	if got := a.call(t, sam, http.MethodDelete, filePath(acme, other.Id), nil); !got.failed(t, http.StatusConflict, "message_would_be_empty") {
+		t.Errorf("an admin removing the only content of a message: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, sam, http.MethodPatch, messagePath(acme, secret.Id, sent.Id), object{"body": "taken over"}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Fatalf("an admin editing the text of another: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, mia, http.MethodPatch, messagePath(acme, secret.Id, sent.Id), object{"body": "between us"}); got.status != http.StatusOK {
+		t.Fatalf("restore the text: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, sam, http.MethodDelete, filePath(acme, file.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("removing by an admin in the channel: status %d, body %q", got.status, got.body)
+	}
+	if left := a.lastOf(t, mia, acme, secret.Id); left.Id != second.Id {
+		t.Fatalf("the latest message is %s, want the second", left.Id)
+	}
+
+	// The audit log names who removed what from whose message, the file by its name as well, never the text.
+	recorded := a.count(t, `select count(*) from audit_events
+		where space_id = $1 and action = 'message.file_removed' and actor_id = $2
+		  and target_type = 'message' and target_id = $3
+		  and data->>'conversation' = $4 and data->>'author' = $5 and data->>'file' = $6 and data->>'name' = $7
+		  and position($8 in data::text) = 0`,
+		acme.Id, samMember.Id, sent.Id, secret.Id.String(), miaMember.Id.String(), file.Id.String(), "draft.txt", "between us")
+	if recorded != 1 || a.audits(t, acme, "message.file_removed") != 1 {
+		t.Errorf("%d matching audit entries, %d in all, want the one of the admin", recorded, a.audits(t, acme, "message.file_removed"))
+	}
+
+	// The owner does the same where they read.
+	general := a.mainChannel(t, ada, acme)
+	posted := a.upload(t, mia, acme, general.Id, "poster.txt", []byte("come"))
+	a.sayWith(t, mia, acme, general.Id, "party", posted.Id)
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, posted.Id), nil); got.status != http.StatusNoContent {
+		t.Errorf("removing by the owner in the main channel: status %d, body %q", got.status, got.body)
+	}
+	if n := a.audits(t, acme, "message.file_removed"); n != 2 {
+		t.Errorf("%d audit entries, want one for the admin and one for the owner", n)
+	}
+}
+
+// A message keeps text or at least one file; an archived channel and a deleted message stay as they are; a
+// blocked file goes like any other (docs/specification.md 3.11).
+func TestWhatAFileCannotBeRemovedFrom(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+
+	first := a.upload(t, ada, acme, channel.Id, "one.txt", []byte("1"))
+	last := a.upload(t, ada, acme, channel.Id, "two.txt", []byte("2"))
+	bare := a.sayWith(t, ada, acme, channel.Id, "", first.Id, last.Id)
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, first.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("removing one of two files: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, last.Id), nil); !got.failed(t, http.StatusConflict, "message_would_be_empty") {
+		t.Errorf("removing the last file of a message without text: status %d, body %q", got.status, got.body)
+	}
+	if kept := a.lastOf(t, ada, acme, channel.Id); kept.Id != bare.Id || !slices.Equal(namesOf(kept.Attachments), []string{"two.txt"}) {
+		t.Errorf("after the refusal the message carries %v", namesOf(kept.Attachments))
+	}
+	a.file(t, ada, acme, last.Id)
+	// With a text, the last file can go.
+	if got := a.call(t, ada, http.MethodPatch, messagePath(acme, channel.Id, bare.Id), object{"body": "now with words"}); got.status != http.StatusOK {
+		t.Fatalf("add a text: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, last.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("removing the last file of a message with text: status %d, body %q", got.status, got.body)
+	}
+	if kept := a.lastOf(t, ada, acme, channel.Id); kept.Body != "now with words" || len(kept.Attachments) != 0 {
+		t.Errorf("the message is %q with %v", kept.Body, namesOf(kept.Attachments))
+	}
+
+	// A blocked file is removed the same way: that is how its entry goes.
+	blocked := a.upload(t, ada, acme, channel.Id, "eicar.com", []byte("blocked"))
+	a.sayWith(t, ada, acme, channel.Id, "oops", blocked.Id)
+	a.sql(t, "update files set status = 'blocked' where id = $1", blocked.Id)
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, blocked.Id), nil); got.status != http.StatusNoContent {
+		t.Errorf("removing a blocked file: status %d, body %q", got.status, got.body)
+	}
+
+	// A deleted message took its files along; there is nothing left to remove.
+	gone := a.upload(t, ada, acme, channel.Id, "gone.txt", []byte("gone"))
+	deleted := a.sayWith(t, ada, acme, channel.Id, "soon gone", gone.Id)
+	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, channel.Id, deleted.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the message: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, gone.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("removing a file of a deleted message: status %d, body %q", got.status, got.body)
+	}
+
+	// In an archived channel everything stays as it is.
+	old := a.channel(t, ada, acme, "old", nil)
+	kept := a.upload(t, ada, acme, old.Id, "kept.txt", []byte("kept"))
+	a.sayWith(t, ada, acme, old.Id, "for the record", kept.Id)
+	if got := a.patchChannel(t, ada, acme, a.conversation(t, ada, acme, old.Id), object{"archived": true}); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, filePath(acme, kept.Id), nil); !got.failed(t, http.StatusConflict, "conversation_archived") {
+		t.Errorf("removing a file in an archived channel: status %d, body %q", got.status, got.body)
+	}
+	if still := a.lastOf(t, ada, acme, old.Id); len(still.Attachments) != 1 {
+		t.Errorf("the archived message carries %v", namesOf(still.Attachments))
 	}
 }
 

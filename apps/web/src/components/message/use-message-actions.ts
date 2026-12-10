@@ -3,19 +3,33 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { closedEdit, editedBody, type MessageEdit, startedEdit, typedEdit } from "@/lib/message-edit";
+import { isLastContent, withoutFile } from "@/lib/messages";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage, cachedMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
 import { hasReacted, withoutOwnReaction } from "@/lib/reactions";
-import { useMessages } from "@/messages";
-import type { Message } from "@/types";
+import { type Messages, useMessages } from "@/messages";
+import type { FileAttachment, Message } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
+const FILE_PATH = "/api/v1/spaces/{spaceId}/files/{fileId}";
+
+// A file that is all its message holds stays on it (`message_would_be_empty`): the person is offered to delete the
+// message instead.
+function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<boolean> {
+  return alert({
+    title: texts.confirmRemoveLast.title,
+    description: texts.confirmRemoveLast.text(file.name),
+    confirm: texts.confirmRemoveLast.confirm,
+    tone: "danger",
+  });
+}
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
@@ -29,6 +43,8 @@ export interface MessageActionHandlers {
   saveEdit: (message: Message, body: string) => void;
   cancelEdit: () => void;
   remove: (message: Message) => void;
+  // Takes one file off a sent message; the message keeps everything else.
+  removeFile: (message: Message, file: FileAttachment) => void;
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
@@ -82,6 +98,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   // it appears.
   const openId = useRef<string | null>(null);
   const unfocusedId = useRef<string | null>(null);
+  // The removals on their way, by file: the response carries nothing, and an error names no message.
+  const removals = useRef(new Map<string, { message: Message; file: FileAttachment }>());
   useEffect(() => {
     openId.current = edit?.messageId ?? null;
   }, [edit]);
@@ -141,6 +159,40 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       onDeleted();
     },
     onError: (_error, variables) => reload(variables.params.path),
+  });
+
+  const { mutate: takeOff } = $api.useMutation("delete", FILE_PATH, {
+    onSuccess: (_nothing, variables) => {
+      const { spaceId: space, fileId } = variables.params.path;
+      const removal = removals.current.get(fileId);
+      const message =
+        removal === undefined
+          ? null
+          : cachedMessage(queryClient, space, removal.message.conversationId, removal.message.id, threadRootId);
+      // If the event has already brought the message without the file, nothing changes here anymore.
+      const without = message === null ? null : withoutFile(message, fileId);
+      if (without !== null && without !== message) {
+        applyMessage(queryClient, space, without, false);
+      }
+    },
+    onError: (error, variables) => {
+      const { spaceId: space, fileId } = variables.params.path;
+      const removal = removals.current.get(fileId);
+      reload({ spaceId: space, conversationId });
+      if (removal !== undefined && hasErrorCode(error, "message_would_be_empty")) {
+        // The message has lost its text in the meantime.
+        void deleteInstead(messages.files, removal.file).then((confirmed) => {
+          if (confirmed) {
+            erase({ params: { path: { spaceId: space, conversationId, messageId: removal.message.id } } });
+          }
+        });
+        return;
+      }
+      reportMutationError(messages.files.removeFailed, error);
+    },
+    onSettled: (_data, _error, variables) => {
+      removals.current.delete(variables.params.path.fileId);
+    },
   });
 
   const { mutate: addReaction } = $api.useMutation("put", REACTION_PATH, {
@@ -224,6 +276,32 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           erase(target(message));
         }
       },
+      removeFile: async (message, file) => {
+        const files = messages.files;
+        // The file stays visible until the answer arrives; a second removal would only fail with not_found.
+        if (removals.current.has(file.id)) {
+          return;
+        }
+        if (isLastContent(message, file.id)) {
+          if (await deleteInstead(files, file)) {
+            erase(target(message));
+          }
+          return;
+        }
+        const confirmed = await alert({
+          title: files.confirmRemove.title,
+          description:
+            message.author.id === ownMemberId
+              ? files.confirmRemove.own(file.name)
+              : files.confirmRemove.other(file.name, memberLabel(message.author, messages.members.deletedAccount)),
+          confirm: files.confirmRemove.confirm,
+          tone: "danger",
+        });
+        if (confirmed && !removals.current.has(file.id)) {
+          removals.current.set(file.id, { message, file });
+          takeOff({ params: { path: { spaceId, fileId: file.id } } });
+        }
+      },
       react: (message, emoji) => {
         const reaction = { params: { path: { spaceId, conversationId, messageId: message.id, emoji } } };
         if (hasReacted(message, emoji)) {
@@ -245,6 +323,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     openThread,
     update,
     erase,
+    takeOff,
     addReaction,
     removeReaction,
     resetEdit,

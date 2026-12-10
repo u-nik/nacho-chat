@@ -1197,9 +1197,17 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Take back an uploaded file
-         * @description Only whoever uploaded it, and only as long as it is not attached to a message (otherwise `not_found`):
-         *     a sent file disappears with its message.
+         * Take back an uploaded file or remove it from its message
+         * @description Before sending, only whoever uploaded it takes it back. A sent file is removed from its message by
+         *     whoever may delete the message: its author, and owners and admins in a conversation they belong to;
+         *     whoever does not read the conversation gets `not_found`, another member `forbidden`. The message keeps
+         *     its text, its other files, its replies and reactions; its `revision` increases, the search no longer
+         *     finds it by the name of the file, and the conversation hears `message.updated`. If somebody other than
+         *     the author removes the file, the audit log records it with the name of the file, without the text. A
+         *     blocked file is removed the same way. Not in an archived channel (`conversation_archived`), not on a
+         *     deleted message (`not_found`). A message keeps text or at least one file: the last file of a message
+         *     without text stays (`message_would_be_empty`); deleting the message is what is left. The file is
+         *     retrievable by nobody from then on; it no longer counts toward the quota.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -2320,8 +2328,8 @@ export interface components {
             reactions: components["schemas"]["Reaction"][];
             /**
              * @description The files on the message in the order in which they were attached, at most 10; empty for a deleted
-             *     message. If the state of a file changes (scan, thumbnail), `revision` increases, and the
-             *     conversation hears `message.updated`.
+             *     message. If the state of a file changes (scan, thumbnail) or a file is removed (`deleteFile`),
+             *     `revision` increases, and the conversation hears `message.updated`.
              */
             attachments: components["schemas"]["File"][];
             /**
@@ -2588,8 +2596,8 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less or, as the root message of a thread,
-         *     with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
+         *     carries `deletedAt` and no text), with one reaction more or less, one file less or, as the root message
+         *     of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
          *     to all members of the conversation; `reactions[].reacted` is therefore missing.
          */
         MessageEvent: {
@@ -4755,7 +4763,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file is taken back. */
+            /** @description The file is taken back or removed from its message. */
             204: {
                 headers: {
                     [name: string]: unknown;

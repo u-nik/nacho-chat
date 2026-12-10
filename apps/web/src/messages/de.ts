@@ -128,6 +128,7 @@ export const de = {
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
     main_channel: "Dem Haupt-Channel gehören alle an. Er lässt sich nicht verlassen.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
@@ -540,6 +541,24 @@ export const de = {
     unscanned: "Nicht geprüft",
     download: (name: string) => `${name} herunterladen`,
     open: (name: string) => `${name} in voller Größe öffnen`,
+    actionsFor: (name: string) => `Aktionen für ${name}`,
+    removeFile: "Datei entfernen",
+    removeFailed: "Die Datei wurde nicht entfernt",
+    confirmRemove: {
+      title: "Datei entfernen?",
+      own: (name: string) =>
+        `„${name}“ verschwindet sofort für alle aus der Nachricht. Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.`,
+      other: (name: string, author: string) =>
+        `Du entfernst „${name}“ aus einer Nachricht von ${author}. Die Datei verschwindet sofort für alle; Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.`,
+      confirm: "Entfernen",
+    },
+    confirmRemoveLast: {
+      title: "Stattdessen die Nachricht löschen?",
+      text: (name: string) =>
+        `„${name}“ ist alles, was die Nachricht enthält, und eine Nachricht behält Text oder mindestens eine Datei. Um nur die Datei zu entfernen, speichere zuerst einen Text; sonst lösche die Nachricht. Das lässt sich nicht zurücknehmen.`,
+      confirm: "Nachricht löschen",
+    },
+    editList: "Dateien der Nachricht",
   },
   emoji: {
     title: "Emoji auswählen",

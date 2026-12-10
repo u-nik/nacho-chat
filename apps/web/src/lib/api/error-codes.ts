@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   "limit_reached",
   "main_channel",
   "member_deactivated",
+  "message_would_be_empty",
   "name_required",
   "not_found",
   "origin_rejected",

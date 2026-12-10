@@ -106,6 +106,7 @@ export const en: Messages = {
     limit_reached: "A limit has been reached. Please try again later.",
     main_channel: "Everyone belongs to the main channel. It cannot be left.",
     member_deactivated: "Your membership in this space is deactivated.",
+    message_would_be_empty: "A message keeps text or at least one file. Delete the message instead.",
     name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",
     origin_rejected: "The request was rejected for security reasons. Please reload the page.",
@@ -512,6 +513,24 @@ export const en: Messages = {
     unscanned: "Not checked",
     download: (name) => `Download ${name}`,
     open: (name) => `Open ${name} in full size`,
+    actionsFor: (name) => `Actions for ${name}`,
+    removeFile: "Remove file",
+    removeFailed: "The file was not removed",
+    confirmRemove: {
+      title: "Remove file?",
+      own: (name) =>
+        `“${name}” is gone from the message for everyone right away. The text, the other files, replies and reactions stay. This cannot be undone.`,
+      other: (name, author) =>
+        `You are removing “${name}” from a message by ${author}. The file is gone for everyone right away; the text, the other files, replies and reactions stay. This cannot be undone.`,
+      confirm: "Remove",
+    },
+    confirmRemoveLast: {
+      title: "Delete the message instead?",
+      text: (name) =>
+        `“${name}” is all this message holds, and a message keeps text or at least one file. To remove only the file, save some text first; otherwise delete the message. This cannot be undone.`,
+      confirm: "Delete message",
+    },
+    editList: "Files of the message",
   },
   emoji: {
     title: "Pick an emoji",

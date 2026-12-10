@@ -1548,8 +1548,8 @@ type MembershipsChangedEventType string
 // Message defines model for Message.
 type Message struct {
 	// Attachments The files on the message in the order in which they were attached, at most 10; empty for a deleted
-	// message. If the state of a file changes (scan, thumbnail), `revision` increases, and the
-	// conversation hears `message.updated`.
+	// message. If the state of a file changes (scan, thumbnail) or a file is removed (`deleteFile`),
+	// `revision` increases, and the conversation hears `message.updated`.
 	Attachments []File `json:"attachments"`
 
 	// Author A member as shown next to a message or in a list.
@@ -1611,8 +1611,8 @@ type MessageCreate struct {
 }
 
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-// carries `deletedAt` and no text), with one reaction more or less or, as the root message of a thread,
-// with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
+// carries `deletedAt` and no text), with one reaction more or less, one file less or, as the root message
+// of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history. Goes
 // to all members of the conversation; `reactions[].reacted` is therefore missing.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -2660,7 +2660,7 @@ type ServerInterface interface {
 	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
-	// DeleteFile Take back an uploaded file
+	// DeleteFile Take back an uploaded file or remove it from its message
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, fileId FileId)
 	// GetFile A file
@@ -9920,7 +9920,7 @@ type StrictServerInterface interface {
 	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(ctx context.Context, request GetSpaceExportRequestObject) (GetSpaceExportResponseObject, error)
-	// DeleteFile Take back an uploaded file
+	// DeleteFile Take back an uploaded file or remove it from its message
 	// (DELETE /api/v1/spaces/{spaceId}/files/{fileId})
 	DeleteFile(ctx context.Context, request DeleteFileRequestObject) (DeleteFileResponseObject, error)
 	// GetFile A file

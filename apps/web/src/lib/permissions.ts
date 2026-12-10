@@ -117,6 +117,11 @@ export function canDeleteMessage(actor: MessageActor, authorId: string): boolean
   return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
 }
 
+// A file goes from a sent message the way the message itself goes: whoever may delete it removes the file.
+export function canRemoveFile(actor: MessageActor, authorId: string): boolean {
+  return canDeleteMessage(actor, authorId);
+}
+
 // Channels (apps/server/internal/authz): owners and admins may always create them, members only if the Space allows it.
 export function canCreateChannel(role: Role, settings: { membersMayCreateChannels: boolean }): boolean {
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayCreateChannels);
