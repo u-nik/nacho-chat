@@ -1108,6 +1108,7 @@ export const en: Messages = {
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
         "message.deleted": "Message deleted",
+        "message.file_removed": "File removed from a message",
         "file.blocked": "File blocked",
       },
       actor: {
@@ -1199,6 +1200,8 @@ export const en: Messages = {
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
       "message.deleted": ({ actor, author, conversation }) =>
         `${actor} deleted a message by ${author} in ${conversation}`,
+      "message.file_removed": ({ actor, author, conversation, fileName }) =>
+        `${actor} removed the file ${fileName} from a message by ${author} in ${conversation}`,
       "file.blocked": ({ target, signature }) =>
         signature === ""
           ? `The virus scan blocked the file ${target}`

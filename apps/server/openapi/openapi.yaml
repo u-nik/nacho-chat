@@ -3641,6 +3641,7 @@ components:
         - channel.member_added
         - channel.member_removed
         - message.deleted
+        - message.file_removed
         - file.blocked
     AuditObjectType:
       type: string
@@ -3713,6 +3714,7 @@ components:
               added at once.
             - `channel.member_removed`: `member`.
             - `message.deleted`: `conversation` and `author`.
+            - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
             - `file.blocked`: `signature`, what the virus scan found.
         related:
           type: array

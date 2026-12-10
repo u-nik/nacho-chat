@@ -120,6 +120,8 @@ export interface AuditParts {
   all: boolean;
   count: number;
   signature: string;
+  // The name of a file that was removed from a message.
+  fileName: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -206,6 +208,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     all: data.all === true,
     count: typeof count === "number" ? count : 0,
     signature: text(data, "signature"),
+    fileName: text(data, "name"),
   };
 }
 
@@ -232,8 +235,12 @@ export function auditLink(event: AuditEvent): AuditLink | null {
     case "conversation":
       return { kind: "channel", conversationId: target.id };
     case "message":
-      return target.conversationId === undefined
-        ? null
+      if (target.conversationId === undefined) {
+        return null;
+      }
+      // A message a file was removed from is still there; a deleted one can no longer be opened.
+      return event.action === "message.file_removed"
+        ? { kind: "message", conversationId: target.conversationId, messageId: target.id }
         : { kind: "conversation", conversationId: target.conversationId };
     case "file":
       return target.conversationId === undefined || target.messageId === undefined

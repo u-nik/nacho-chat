@@ -115,6 +115,12 @@ test("what the data names comes from the related objects", () => {
     auditSentence({ ...deleted, related: [BEN, direct] }, texts),
     "Ada deleted a message by Ben in a direct message",
   );
+  const removed = event("message.file_removed", {
+    target: { type: "message", id: "0190eeee-0000-7000-8000-000000000001", name: "", conversationId: channel.id },
+    data: { author: BEN.id, conversation: channel.id, file: "0190ffff-0000-7000-8000-000000000001", name: "plan.pdf" },
+    related: [BEN, channel],
+  });
+  assert.equal(auditSentence(removed, texts), "Ada removed the file plan.pdf from a message by Ben in #general");
   const added = event("channel.member_added", { target: channel, data: { member: BEN.id }, related: [BEN] });
   assert.equal(auditSentence(added, texts), "Ada added Ben to #general");
   const all = event("channel.member_added", { target: channel, data: { all: true, count: 3 } });
@@ -169,6 +175,11 @@ test("a link only where the target exists and may be seen", () => {
     { kind: "conversation", conversationId: "c1" },
   );
   assert.equal(auditLink(event("message.deleted", { target: { type: "message", id: "m1", name: null } })), null);
+  // A message a file was removed from is still there.
+  assert.deepEqual(
+    auditLink(event("message.file_removed", { target: { type: "message", id: "m1", name: "", conversationId: "c1" } })),
+    { kind: "message", conversationId: "c1", messageId: "m1" },
+  );
   assert.deepEqual(
     auditLink(
       event("file.blocked", {
@@ -209,7 +220,11 @@ test("the action select shows all, a group, one action or a selection of the URL
   assert.equal(actionChoice([...AUDIT_GROUPS.invitations].reverse()), "group:invitations");
   assert.equal(actionChoice(["member.removed"]), "member.removed");
   assert.equal(actionChoice(["member.removed", "space.created"]), "custom");
-  assert.deepEqual(actionsOfChoice("group:content", undefined), ["message.deleted", "file.blocked"]);
+  assert.deepEqual(actionsOfChoice("group:content", undefined), [
+    "message.deleted",
+    "message.file_removed",
+    "file.blocked",
+  ]);
   assert.deepEqual(actionsOfChoice("member.left", ["space.created"]), ["member.left"]);
   assert.deepEqual(actionsOfChoice("custom", ["a", "b"]), ["a", "b"]);
   assert.equal(actionsOfChoice("", ["space.created"]), undefined);

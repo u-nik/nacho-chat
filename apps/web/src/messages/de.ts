@@ -1150,6 +1150,7 @@ export const de = {
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
         "message.deleted": "Nachricht gelöscht",
+        "message.file_removed": "Datei aus einer Nachricht entfernt",
         "file.blocked": "Datei gesperrt",
       } satisfies Record<AuditAction, string>,
       actor: {
@@ -1253,6 +1254,8 @@ export const de = {
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
       "message.deleted": ({ actor, author, conversation }) =>
         `${actor} hat eine Nachricht von ${author} in ${conversation} gelöscht`,
+      "message.file_removed": ({ actor, author, conversation, fileName }) =>
+        `${actor} hat die Datei ${fileName} aus einer Nachricht von ${author} in ${conversation} entfernt`,
       "file.blocked": ({ target, signature }) =>
         signature === ""
           ? `Die Virenprüfung hat die Datei ${target} gesperrt`

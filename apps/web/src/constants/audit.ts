@@ -16,7 +16,7 @@ export const AUDIT_GROUPS = {
   ],
   invitations: ["invitation.created", "invitation.renewed", "invitation.revoked"],
   channels: ["channel.created", "channel.updated", "channel.deleted", "channel.member_added", "channel.member_removed"],
-  content: ["message.deleted", "file.blocked"],
+  content: ["message.deleted", "message.file_removed", "file.blocked"],
 } as const satisfies Record<string, readonly AuditAction[]>;
 
 export type AuditGroup = keyof typeof AUDIT_GROUPS;
