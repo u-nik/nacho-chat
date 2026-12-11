@@ -73,9 +73,15 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   to 8.5:1); `contrast.test.mjs` recomputes them too. In a diff, `+` and `-` at the start of a line say what was added
   and what was removed; the color only repeats it. Highlighting sets only color, neither bold nor italic, and carries no
   information that the text does not have.
-- Keycloak serves the login pages. Their theme (`../keycloak/themes/nacho/`) repeats the colors of `background`,
-  `surface`, `foreground`, `border`, `accent` and `focus` as fixed values; if one of them changes here, the theme
-  follows. The input fields there keep PatternFly's border; `control` applies only in the web client.
+- Keycloak serves the login pages and cannot load `globals.css`. Their theme
+  (`../keycloak/themes/nacho/login/resources/css/nacho.css`) repeats `background`, `surface`, `surface-raised`,
+  `foreground`, `muted`, `border`, `control`, `accent`, `accent-hover`, `accent-foreground`, `danger`, `focus`,
+  `tint-amber`, `avatar-1` and `avatar-2` as fixed values, once for light and once for dark, each with a comment naming
+  its source, plus `font-sans`, `font-mono`, `radius-control`, `radius-surface` and `shadow-raised`. If one of them
+  changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. `tint-amber` and the two avatar
+  colors are not in `globals.css` yet: until they are, the theme carries the values of the design, and the test compares
+  each as soon as it is. The pages are dark when the system is: they have no setting of their own. The logo above the
+  card is `public/favicon.svg`, copied into the theme.
 
 ## Typography
 

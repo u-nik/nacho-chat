@@ -2,11 +2,18 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.35, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-11
+Status: v0.36, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-11
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.36** (the sign-in pages in the new look). The look comes from the request and its designs; the details marked as proposed were decided during implementation, without checking back.
+
+- Keycloak's pages look like the web client, in light and dark: its tokens repeated as fixed values, the logo above the card, fields, buttons, the checkbox and the captcha as in the app, the way back or to the registration in a band at the foot of the card, an icon on the pages for confirming the address, signing out and errors. Below 640 px, targets are larger and fields have 16 px text. The pages are dark when the system is; Keycloak knows nothing of the application's settings (5.3).
+- Still only `register.ftl` is copied; it now also carries the note under the email address that a link to set the password follows (5.3).
+- Texts: "Klick hier", "Das hat nicht geklappt" as the title of the error page, "Einmalcode" as the label of the one-time code, "Oder anmelden mit" above Google and Microsoft, whose buttons carry only the name. When a password is set through the link in an email (the first one after registering, a new one after "Passwort vergessen?"), the text above the fields names the rule; it is in the realm's texts next to the password policy, so that it changes with it and holds with any theme. When the change starts from Keycloak's account pages, Keycloak shows no text there (proposed, 5.3).
+- The page for the one-time code keeps Keycloak's title "Anmelden": it is the text of every sign-in button, and a title of its own would need a copy of `login-otp.ftl` (proposed).
 
 **v0.35** (bold marks what is unread in the sidebar). The rules come from the request; the details marked as proposed were decided during implementation, without checking back.
 
@@ -1200,7 +1207,7 @@ Later native clients sign in as public OIDC clients and send bearer tokens; the 
 
 **Configuration as code.** Realm, clients, identity providers and flows live in the repository and are applied with keycloak-config-cli; the sign-in pages get their own theme.
 
-The theme sets colors, font and texts and otherwise leaves Keycloak's templates untouched, so that updates bring them along. One template is copied: `register.ftl`, because the captcha needs a place in the form. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
+The theme sets colors, font, texts and the layout of the card, in light and dark, and otherwise leaves Keycloak's templates untouched, so that updates bring them along: a stylesheet over the markup of keycloak.v2. It repeats the web client's tokens as fixed values (`apps/web/DESIGN.md`) and shows the application's logo above the card. The pages are dark when the system is dark, through keycloak.v2's switch `darkMode`; a setting of the account does not reach them (since v0.36). One template is copied: `register.ftl`, because the captcha needs a place in the form, and so does the note under the email address that a link to set the password follows. It is compared with the original on every Keycloak update. This cannot be forgotten: the image build checks the checksum of the JAR the template comes from and aborts with a new Keycloak version until someone has compared and updated the checksum (`apps/keycloak/vendor/README.md`). The stylesheet relies on keycloak.v2's markup as well, so whoever updates the checksum also looks at the pages, in light, dark and on a phone (since v0.36). The texts of the pages and of the emails Keycloak sends exist in German and English; the German uses the informal "du", like the application.
 
 **Bundled or existing Keycloak.** The chart brings its own Keycloak by default. Instead, an installation can use a Keycloak that already exists, from version 26.8.2 on: registration relies on the behavior of 26.8 described above, and `worker` on the scope that the admin API requires since 26.8.2. The minimum version rises only in a release whose release notes say so; it is stated in one place, the annotation `keycloakMinimumVersion` in `.infra/Chart.yaml`, and `task check` fails if the docs or the values name another. Identity providers other than Keycloak are not supported for now; registration, deleting accounts and the email address through the admin API, the theme and the later tenant SSO through organizations depend on Keycloak. Browsers and pods must reach an existing Keycloak under the same name, as the bundled one (7.2). With `keycloak.enabled=false`, the chart uses the Keycloak at `keycloak.external.url` (since v0.13). Tested in CI at both ends of the range (since v0.14, `task test:install:keycloak`, 7.5): a Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix, with the realm through keycloak-config-cli, registration with captcha, sign-in, sign-out at Keycloak through the back channel, the admin API for `worker` (deleting an account, the email address) and the NetworkPolicies with `keycloak.external.namespaceSelector`. The restore rehearsal without a realm was checked by hand with 26.8.2.
 
@@ -1218,7 +1225,7 @@ How it works with an existing Keycloak (built this way; confirmed in v0.14: the 
 
 | Setting | Value |
 |---|---|
-| Password | At least 10 characters, not the email address |
+| Password | At least 10 characters, not the email address. The text above the fields says so when the password is set through the link in an email, from the realm's own texts next to the policy (since v0.36) |
 | Failed attempts | After 10 in a row, a one-minute lockout, then increasing up to at most 15 minutes |
 | Links in emails (confirm address, reset password) | Valid for 30 minutes. A sign-in that has been started stays open in `api` for one hour, so that a registration including email and password fits into it |
 | Events | Keycloak records for 30 days who signed in when and from which IP address, and what was changed through the admin console. Both fall under access requests and deletion (4.3). They do not go into the pods' logs (proposed, M5): the realm has no listener. They are counted as a metric per realm, type and error, not per person (4.4) |
