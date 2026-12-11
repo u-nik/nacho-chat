@@ -3,12 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SRC = fileURLToPath(new URL("../src", import.meta.url));
+// The client's sources; a test passes a folder of its own.
+const SRC = process.argv[2] ?? fileURLToPath(new URL("../src", import.meta.url));
 
 // Files in which a rule deliberately does not apply. Every line needs its reason.
 const ALLOW = [
-  // The theme defines the tokens and is the only place with raw color values.
+  // The theme defines the tokens and is the only place with raw color values, gradients and mixed colors.
   { file: "globals.css", rule: "raw-color" },
+  { file: "globals.css", rule: "gradient" },
   // The presets are colors a person picks for their Space; deriveTheme turns them into tokens (DESIGN.md).
   { file: "constants/themes.ts", rule: "raw-color" },
 ];
@@ -33,6 +35,27 @@ const RULES = [
     id: "free-typography",
     pattern: /\b(?:leading|tracking)-[a-z0-9]+\b/,
     message: "Line height and letter spacing belong to the typography role",
+  },
+  {
+    id: "gradient",
+    pattern: /\b(?:linear|radial|conic)-gradient\(|\bcolor-mix\(|\b(?:bg|mask)-(?:linear|radial|conic|gradient)\b/,
+    message: "Gradients and mixed colors only through the tokens in globals.css (gradient-shell, gradient-primary …)",
+  },
+  {
+    id: "color-opacity",
+    pattern:
+      /\b(?:bg|text|border|ring|outline|fill|stroke|shadow|decoration|divide|caret|placeholder|from|via|to)-[a-z][a-z0-9-]*\/(?!10\b)[\d[(]/,
+    message: "A color shows through another only at the levels of DESIGN.md: /10 for a status, the rest are tokens",
+  },
+  {
+    id: "element-opacity",
+    pattern: /\bopacity-(?!(?:0|50|100)\b)[\d[(]/,
+    message: "An element is hidden (0), dimmed (50) or shown (100); no other opacity (DESIGN.md, Colors)",
+  },
+  {
+    id: "motion",
+    pattern: /\b(?:duration|delay)-(?:\d|\[)|\b(?:ease|animate)-\[|\btransition-all\b/,
+    message: "Motion only with the tokens (dur-1 … dur-3, ease-out, ease-spring) and never on every property",
   },
   {
     id: "palette-color",

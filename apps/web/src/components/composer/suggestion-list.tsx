@@ -25,7 +25,7 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
     case "member":
       return (
         <>
-          <Avatar name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
+          <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
           <span className="truncate">{suggestion.name}</span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
         </>

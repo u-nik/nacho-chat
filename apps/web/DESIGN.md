@@ -32,31 +32,44 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `success`                | Confirmation, active connection                                    |
 | `warning`                | Notice of a state that needs attention                             |
 | `focus`                  | Focus ring                                                         |
+| `tint-amber`             | The glow of the shell; a background only, never text or status     |
+| `avatar-1` … `avatar-6`  | Tones of initials avatars and Space icons; backgrounds only        |
+| `surface-glass`          | `surface` at 60 % over the shell: hover on the shell, switcher     |
 
+- Two gradients are tokens, and no component writes a gradient or a mixed color of its own (`check-design.mjs`):
+  - `gradient-shell`: `radial-gradient(80% 55% at 0% 0%, var(--tint-amber), transparent)` over `nav`, which in Nacho's
+    own theme is `background`. It lies behind the rail, the sidebar and the drawer, never behind the conversation or
+    the thread.
+  - `gradient-primary`: `linear-gradient(135deg, var(--accent), var(--accent-hover))`, only for Send, the mention
+    counters, the "New" divider and "n new". Its text is `accent-foreground`, which reads at both ends.
 - Light and dark sit side by side per token (`light-dark()`). Without `data-theme` on the `html` element, the system
   setting applies; `data-theme="light"` or `"dark"` fixes the scheme. No `dark:` variants and no custom fixed light/dark
   colors in components.
 - Color alone carries no information: a status always also has an icon or a text.
 - Text on `background`, `surface`, `surface-raised` and `sunken` reaches a contrast of at least 4.5:1 with `foreground`
   and `muted`, as do `accent-foreground` on `accent` and `danger-foreground` on `danger`. A new token is checked in both
-  schemes before it is used. The whole table of pairs and their minimums is `CONTRAST_RULES` in `src/lib/theme.ts`:
+  schemes before it is used. The whole table of pairs and their minimums is `CONTRAST_RULES`, `GLASS_RULES` and
+  `TONE_RULES` in `src/lib/theme.ts`:
 
-  | Color                                             | On                                                     | Minimum |
-  | ------------------------------------------------- | ------------------------------------------------------ | ------- |
-  | `foreground`, `muted`                             | `background`, `surface`, `surface-raised`, `sunken`    | 4.5:1   |
-  | `danger`, `success`, `warning`                    | `background`, `surface`, `surface-raised`              | 4.5:1   |
-  | `danger`, `success`, `warning` (only icons there) | `sunken`                                               | 3:1     |
-  | `control`                                         | `background`, `surface`, `surface-raised`              | 3:1     |
-  | `focus`                                           | `background`, `surface`, `surface-raised`, `sunken`    | 3:1     |
-  | `focus` (a link in code), the syntax colors       | `surface-raised`                                       | 4.5:1   |
-  | `accent-foreground`                               | `accent`, `accent-hover`                               | 4.5:1   |
-  | `danger-foreground`                               | `danger`, `danger-hover`                               | 4.5:1   |
-  | `nav-foreground`, `nav-muted`                     | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`       | 4.5:1   |
-  | `nav-danger`, `nav-success`, `nav-warning`        | `nav`, `nav-surface`, `nav-raised` (`nav-sunken`: 3:1) | 4.5:1   |
-  | `nav-control`                                     | `nav`, `nav-surface`, `nav-raised`                     | 3:1     |
-  | `nav-focus`                                       | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`       | 3:1     |
-  | `nav-selected-foreground`, `nav-selected-muted`   | `nav-selected`                                         | 4.5:1   |
-  | `nav-selected-danger`, `-success`, `-warning`     | `nav-selected`                                         | 4.5:1   |
+  | Color                                             | On                                                                                     | Minimum |
+  | ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------- |
+  | `foreground`, `muted`                             | `background`, `surface`, `surface-raised`, `sunken`                                    | 4.5:1   |
+  | `danger`, `success`, `warning`                    | `background`, `surface`, `surface-raised`                                              | 4.5:1   |
+  | `danger`, `success`, `warning` (only icons there) | `sunken`                                                                               | 3:1     |
+  | `control`                                         | `background`, `surface`, `surface-raised`                                              | 3:1     |
+  | `focus`                                           | `background`, `surface`, `surface-raised`, `sunken`                                    | 3:1     |
+  | `focus` (a link in code), the syntax colors       | `surface-raised`                                                                       | 4.5:1   |
+  | `accent-foreground`                               | `accent`, `accent-hover`                                                               | 4.5:1   |
+  | `danger-foreground`                               | `danger`, `danger-hover`                                                               | 4.5:1   |
+  | `nav-foreground`, `nav-muted`                     | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`, `tint-amber`                         | 4.5:1   |
+  | `nav-danger`, `nav-success`, `nav-warning`        | `nav`, `nav-surface`, `nav-raised` (`nav-sunken`, `tint-amber`: 3:1, only icons there) | 4.5:1   |
+  | `nav-control`                                     | `nav`, `nav-surface`, `nav-raised`, `tint-amber`                                       | 3:1     |
+  | `nav-focus`                                       | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`, `tint-amber`                         | 3:1     |
+  | `nav-foreground`, `nav-muted`                     | `surface-glass` over `tint-amber` and over `nav`                                       | 4.5:1   |
+  | `foreground`                                      | both ends of each `avatar-*` (the tone, and its mix with `surface`)                    | 4.5:1   |
+  | `nav-foreground`                                  | both ends of each `nav-avatar-*` (mixed with `nav-surface`)                            | 4.5:1   |
+  | `nav-selected-foreground`, `nav-selected-muted`   | `nav-selected`                                                                         | 4.5:1   |
+  | `nav-selected-danger`, `-success`, `-warning`     | `nav-selected`                                                                         | 4.5:1   |
 
 - The boundary of an input field must be recognizable (WCAG 1.4.11, at least 3:1 against the adjacent surface). That is
   what `control` is for; at about 1.3:1, `border` is deliberately quieter and only separates surfaces. A `Switch` that
@@ -75,8 +88,17 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   functions of `src/lib/color.ts` that the colors of one's own use too; whoever changes a token enters the new values
   here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
-  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color. Other
-  opacity levels do not exist.
+  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color.
+- One color shows through another only at named levels: `/10` for the tint of a status, and three tokens in
+  `globals.css`: `opacity-flash` (24 %, the accent of a permalink's flash), `opacity-tone` (55 %, the mix inside an
+  avatar's tone) and `opacity-glass` (60 %, `surface-glass`). An element is hidden (`opacity-0`), dimmed (`opacity-50`:
+  disabled, muted or archived) or shown (`opacity-100`). No component writes a level of its own.
+- Initials avatars and Space icons sit on a tone: a gradient from `avatar-1` … `avatar-6` to the tone mixed with
+  `surface`, with the text in `foreground` (`avatar-tone`, `data-tone`). The tone comes from `avatarTone(id)` in
+  `src/lib/avatar-tone.ts`, a hash of the ID modulo 6: a member has the same tone in every view of their Space, a Space
+  the same icon color everywhere, and the account's own avatar in the rail takes the account's ID. A picture or an emoji
+  is shown as it is, on the neutral surface; so are the initials of a Space without an ID yet (a Space being created,
+  the Space of an invitation).
 - Whether a member is present is shown by `PresenceIcon` with shape and color at once: a filled circle in `success` for
   online, a moon in `warning` for away, an empty circle in `muted` for offline, plus the status as text for screen
   readers and as a tooltip.
@@ -94,11 +116,13 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   information that the text does not have.
 - The navigation (the Space rail, the sidebar and, in a narrow window, the drawer) has tokens of its own: `nav` (the
   sidebar), `nav-sunken` (the rail), `nav-surface`, `nav-raised` (hover), and `nav-foreground`, `nav-muted`,
-  `nav-border`, `nav-control`, `nav-focus`, `nav-danger`, `nav-success`, `nav-warning` on them. The rail, the sidebar
-  and the drawer carry the class `nav-scope`, which gives these values to the ordinary tokens (`--background`,
-  `--sunken`, `--surface`, `--surface-raised`, `--foreground`, `--muted`, `--border`, `--control`, `--focus` and the
-  status colors) and sets the text color: the components inside use the ordinary tokens as everywhere else. Popovers
-  and dialogs opened from the navigation are rendered outside it and keep the colors of the content.
+  `nav-border`, `nav-control`, `nav-focus`, `nav-danger`, `nav-success`, `nav-warning` on them, and the tones
+  `nav-avatar-1` … `nav-avatar-6`. `tint-amber`, the glow of the shell, belongs to the navigation too. The rail, the
+  sidebar and the drawer carry the class `nav-scope`, which gives these values to the ordinary tokens (`--background`,
+  `--sunken`, `--surface`, `--surface-raised`, `--foreground`, `--muted`, `--border`, `--control`, `--focus`, the
+  status colors and the avatar tones) and sets the text color: the components inside use the ordinary tokens as
+  everywhere else. Popovers and dialogs opened from the navigation are rendered outside it and keep the colors of the
+  content.
 - The current entry in the sidebar carries `nav-current` (in `aria-[current=page]:`): its background is
   `nav-selected`, and whatever it draws (text, the counters, the presence of a direct message, a status) takes
   `nav-selected-foreground`, `nav-selected-muted` and `nav-selected-danger`, `-success`, `-warning`, which are read on
@@ -112,10 +136,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   `foreground`, `muted`, `border`, `control`, `accent`, `accent-hover`, `accent-foreground`, `danger`, `focus`,
   `tint-amber`, `avatar-1` and `avatar-2` as fixed values, once for light and once for dark, each with a comment naming
   its source, plus `font-sans`, `font-mono`, `radius-control`, `radius-surface` and `shadow-raised`. If one of them
-  changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. `tint-amber` and the two avatar
-  colors are not in `globals.css` yet: until they are, the theme carries the values of the design, and the test compares
-  each as soon as it is. The pages are dark when the system is: they have no setting of their own. The logo above the
-  card is `public/favicon.svg`, copied into the theme.
+  changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. The pages are dark when the system
+  is: they have no setting of their own. The logo above the card is `public/favicon.svg`, copied into the theme.
 
 ## Colors of one's own
 
@@ -137,8 +159,13 @@ sets.
   a dark one, or the other way if the text on it would no longer read. `danger-foreground` and `danger-hover` follow
   the same rules on the derived `danger`.
 - The navigation tokens follow from Navigation in the same way, with Navigation as `nav` and the steps of Nacho's own
-  navigation (light: `nav-sunken` −0.035, `nav-surface` +0.015, `nav-raised` −0.02, `nav-border` −0.095; dark: −0.03,
-  +0.04, +0.085, +0.155). Whether the navigation is light or dark follows from Navigation, not from Background.
+  navigation (light: `nav-sunken` −0.035, `nav-surface` +0.015, `nav-raised` −0.02, `nav-border` −0.095, `tint-amber`
+  −0.045; dark: −0.03, +0.04, +0.085, +0.155, +0.085). The glow of the shell is therefore Navigation itself, a little
+  darker or lighter, in its hue. Whether the navigation is light or dark follows from Navigation, not from Background.
+- The avatar tones start from Nacho's own tones in the scheme of Background (`avatar-*`) and of Navigation
+  (`nav-avatar-*`) and keep their hue; here the tone moves, not the text: lighter under dark text, darker under light
+  text, until `foreground` (or `nav-foreground`) reads on the tone and on its mix with `surface` (or `nav-surface`). At
+  white or black it always does.
 - Selected becomes `nav-selected`. If it is closer to Navigation than 1.3:1, it moves away from it until it can be told
   apart; the presets meet this as they are. The colors on it (`nav-selected-*`) start from Nacho's set of its own
   scheme and are derived on the new value. Nacho's own theme marks the current entry, as before, with `surface-raised`
@@ -272,6 +299,9 @@ Tailwind's other radii and shadows are disabled.
   restyled per component.
 - Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
   `src/components/motion/` and respect `useReducedMotion`.
+- The tokens of motion are defined: the durations `dur-1` (120 ms), `dur-2` (180 ms) and `dur-3` (240 ms), and the
+  curves `ease-out` (`cubic-bezier(0.2, 0.8, 0.2, 1)`) and `ease-spring` (`cubic-bezier(0.34, 1.4, 0.64, 1)`). Nothing
+  moves with them yet; no other duration, delay or curve is written (`check-design.mjs`).
 - Dialogs, sheets and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
@@ -280,6 +310,9 @@ Tailwind's other radii and shadows are disabled.
 
 ## What `check-design.mjs` checks
 
-Raw color values, Tailwind's font sizes and palette colors, arbitrary values for typography, radius and shadow, and
-standalone `leading-*` and `tracking-*`. The script does not check spacing; the table above applies to it. An exception
-is an entry in `ALLOW` in the script, with its reason.
+Raw color values, gradients and mixed colors outside `globals.css`, a color shown through another at a level other
+than `/10`, an element's opacity other than 0, 50 and 100, durations, delays and curves of motion other than the
+tokens and `transition-all`, Tailwind's font sizes and palette colors, arbitrary values for typography, radius and
+shadow, and standalone `leading-*` and `tracking-*`. `tests/unit/check-design.test.mjs` runs it on samples. The script
+does not check spacing; the table above applies to it. An exception is an entry in `ALLOW` in the script, with its
+reason.

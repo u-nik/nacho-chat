@@ -79,7 +79,7 @@ export function CreateSpaceForm() {
         >
           {(control) => (
             <div className="flex flex-wrap items-center gap-2">
-              <SpaceIcon name={form.name} icon={form.previewIcon} />
+              <SpaceIcon id={null} name={form.name} icon={form.previewIcon} />
               <Input
                 {...control}
                 value={form.icon}

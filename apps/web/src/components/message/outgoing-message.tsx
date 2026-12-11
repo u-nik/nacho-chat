@@ -33,7 +33,11 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
       data-status={entry.status}
       data-grouped={grouped}
     >
-      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author.name} src={author.avatarUrl} />}
+      {grouped ? (
+        <span className="w-10 shrink-0" />
+      ) : (
+        <Avatar id={space.membership.memberId} name={author.name} src={author.avatarUrl} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {!grouped && <p className="truncate text-label">{author.name}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
