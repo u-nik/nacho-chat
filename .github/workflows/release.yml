@@ -1,8 +1,11 @@
 # Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the images server and
 # keycloak for amd64 and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, all signed with cosign
 # keyless through the OIDC identity of this workflow, plus the theme and the captcha extension as JARs for an existing
-# Keycloak, signed as well. Chart and application share the version of the tag. The release on GitHub stays a draft:
-# its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person writes.
+# Keycloak, signed as well. Chart and application share the version of the tag. The tag and a draft release with the
+# changelog come from release-please when its pull request is merged (release-please.yml); this workflow attaches its
+# files to that draft. A pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub
+# stays a draft: its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person
+# writes.
 #
 # Verifying a signature, for example of the server image:
 #   cosign verify ghcr.io/u-nik/nacho-chat/server:<version> \
@@ -39,6 +42,7 @@ jobs:
       - id: version
         env:
           TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Semantic versioning, optionally with a pre-release such as 1.2.0-rc.1; no build metadata, which OCI
           # tags cannot carry.
@@ -46,7 +50,32 @@ jobs:
             echo "::error::The tag $TAG is not a version vMAJOR.MINOR.PATCH"
             exit 1
           fi
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          version=${TAG#v}
+          # A version comes only from release-please: its release commit is the one that raises the manifest to it,
+          # whose parent still names the previous version. Only a pre-release is tagged by hand (README, "Release");
+          # release-please would otherwise propose the version once more, and a later commit would publish under it.
+          manifest() {
+            gh api --header "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/.github/release-please-manifest.json?ref=$1" --jq '.["."]'
+          }
+          if [[ "$version" != *-* ]]; then
+            # On main: not, for example, the head of release-please's branch before its pull request is merged.
+            branch=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq '.status') || branch=
+            parent=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha // empty')
+            # Without a manifest, gh prints its error to stdout as well: such a commit names nothing. Without a
+            # parent, an empty ref would read main's manifest instead.
+            released=$(manifest "$GITHUB_SHA") || released=
+            before=
+            if [ -n "$parent" ]; then
+              before=$(manifest "$parent") || before=
+            fi
+            if [[ "$branch" != ahead && "$branch" != identical ]] || [ "$released" != "$version" ] ||
+              [ -z "$before" ] || [ "$before" = "$version" ]; then
+              echo "::error::The tag $TAG is not on the commit of main that raises release-please's manifest to $version (it names '${released:-nothing}', its parent '${before:-nothing}', main is '${branch:-unknown}' of it): a version is released by merging release-please's pull request, and only a pre-release is tagged by hand"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   images:
     name: Image ${{ matrix.image }}
@@ -150,12 +179,23 @@ jobs:
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done
           sha256sum -- *.jar *.tgz > SHA256SUMS
+      # release-please created the draft along with the tag; it gets the files and the title. A pre-release tag pushed
+      # by hand has no release yet and gets a draft with notes generated from the commits.
       - name: Draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          prerelease=()
-          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
-          gh release create "$TAG" --verify-tag --draft --generate-notes --title "Nacho $VERSION" "${prerelease[@]}" \
-            dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS
+          files=(dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS)
+          if found=$(gh release view "$TAG" --json tagName 2>&1); then
+            gh release upload "$TAG" --clobber "${files[@]}"
+            gh release edit "$TAG" --title "Nacho $VERSION"
+          elif [[ "$found" == *"release not found"* ]]; then
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" --verify-tag --draft --generate-notes --title "Nacho $VERSION" "${prerelease[@]}" \
+              "${files[@]}"
+          else
+            echo "$found" >&2
+            exit 1
+          fi

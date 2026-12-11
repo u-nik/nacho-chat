@@ -1,0 +1,47 @@
+# Prepares releases (docs/specification.md 7.5, 7.6). Every push to main keeps the release pull request
+# ("chore(main): release X.Y.Z") up to date: the next version from the Conventional Commits since the last release, the
+# changelog in docs/changelog.md and the version in .infra/Chart.yaml (.github/release-please-config.json). Merging it
+# is the decision to release: release-please then creates the tag vX.Y.Z and a draft release with the changelog, and
+# the tag starts release.yml, which publishes images, chart and JARs and attaches them to that draft.
+#
+# release-please works with a token of the GitHub App in RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY (README,
+# "Release"): what GITHUB_TOKEN creates starts no workflow, neither CI on the release pull request nor release.yml on
+# the tag. The token holds only what release-please needs: contents for branch, tag and release, pull requests and
+# issues for the pull request and its labels.
+#
+# The actions are pinned to commits, with their version as a comment: this workflow writes to the repository with the
+# App's token, and a tag of an action could point elsewhere by now.
+name: Release pull request
+
+on:
+  push:
+    branches: [main]
+
+# One run at a time; a newer push replaces a run that is still waiting.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: Release pull request
+    # A fork has neither the App nor its secrets.
+    if: github.repository == 'u-nik/nacho-chat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
