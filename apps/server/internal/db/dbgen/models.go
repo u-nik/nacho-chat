@@ -26,6 +26,7 @@ type Account struct {
 	DeletedAt     *time.Time
 	EmojiSkinTone string
 	NotifySound   bool
+	ColorScheme   string
 }
 
 type AccountAvatar struct {
@@ -186,6 +187,7 @@ type Membership struct {
 	Away        bool
 	AvatarID    *uuid.UUID
 	Kind        string
+	Colors      *string
 }
 
 type Mention struct {

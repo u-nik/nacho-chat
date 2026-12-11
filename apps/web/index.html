@@ -6,6 +6,40 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfaf6" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15120f" />
+    <script>
+      // The colors this device applied last for the account, before the first paint: whoever reopens the app sees no
+      // default colors flash (docs/specification.md 5.12). The same as applyTheme in src/lib/appearance.ts, which
+      // writes what is read here; tests/unit/appearance.test.mjs runs both.
+      (() => {
+        try {
+          const account = localStorage.getItem("nacho-account");
+          const theme = account && JSON.parse(localStorage.getItem(`nacho-${account}-theme`) || "null");
+          if (!theme || typeof theme !== "object") {
+            return;
+          }
+          const root = document.documentElement;
+          if (theme.theme === "light" || theme.theme === "dark") {
+            root.setAttribute("data-theme", theme.theme);
+          }
+          if (theme.navTheme === "light" || theme.navTheme === "dark") {
+            root.setAttribute("data-nav-theme", theme.navTheme);
+          }
+          const tokens = theme.tokens && typeof theme.tokens === "object" ? theme.tokens : {};
+          for (const [name, value] of Object.entries(tokens)) {
+            if (/^[a-z-]+$/.test(name) && /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(value)) {
+              root.style.setProperty(`--${name}`, value);
+            }
+          }
+          if (/^#[0-9a-f]{6}$/.test(theme.themeColor)) {
+            for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+              meta.setAttribute("content", theme.themeColor);
+            }
+          }
+        } catch {
+          // Without storage or with a broken value, Nacho's own colors apply until the app has started.
+        }
+      })();
+    </script>
     <title>Nacho</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

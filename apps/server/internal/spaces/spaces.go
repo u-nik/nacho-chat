@@ -58,7 +58,10 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			member := authz.Member{ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole), Away: row.MemberAway}
+			member := authz.Member{
+				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole),
+				Away: row.MemberAway, Colors: row.MemberColors,
+			}
 			list.Items = append(list.Items, spaceView(row.Space, member))
 		}
 		if more {

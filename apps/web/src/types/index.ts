@@ -2,6 +2,7 @@ export type {
   Account,
   AccountDeletionCheck,
   AccountInvitation,
+  ColorScheme,
   EmojiSkinTone,
   LocaleSetting,
   ProfileDraft,
@@ -47,4 +48,13 @@ export type {
 } from "./message";
 export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
 export type { Schema } from "./schema";
-export type { InvitedSpace, Role, SearchLanguage, Space, SpaceList, SpaceSettings, SpaceSettingsDraft } from "./space";
+export type {
+  InvitedSpace,
+  Role,
+  SearchLanguage,
+  Space,
+  SpaceList,
+  SpaceSettings,
+  SpaceSettingsDraft,
+  ThemeColors,
+} from "./space";

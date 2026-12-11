@@ -145,6 +145,14 @@ sets.
   and the stronger text color.
 - Every derived token is a `#rrggbb` value, exactly what the screen shows: the contrasts are computed on it, not on a
   color outside sRGB that the browser would clip.
+- In a Space with colors of one's own, the shell sets the derived tokens on `<html>` through the CSSOM
+  (`src/lib/appearance.ts`), `data-theme` to the scheme of Background and `data-nav-theme` to that of Navigation, which
+  gives the navigation its own `color-scheme`. Outside a Space and in a Space without colors of one's own, Nacho's own
+  tokens apply in the account's scheme (`data-theme` for Light or Dark, none for System). `theme-color` follows
+  Navigation; in Nacho's own theme that is `background`.
+- The presets (`src/constants/themes.ts`) and a person's own choice are the only colors outside `globals.css`: a tile
+  and the dialog show them as they are (`ColorSwatch`, the color fields), because that is what is being chosen. The
+  dialog's preview uses the ordinary tokens and classes, with the derived values set on its own element.
 
 ## Typography
 

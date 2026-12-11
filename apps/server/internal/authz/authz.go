@@ -31,6 +31,9 @@ type Member struct {
 	// Bot says that the member is a bot acting through a token (docs/specification.md 3.22). Its role is
 	// Member, and it has the rights of one; what only a person may do never reaches it.
 	Bot bool
+	// Colors are the member's colors of their own in the space as stored, nil without (3.16). Like Away, no
+	// right depends on them.
+	Colors *string
 }
 
 // Settings are the parts of a space that widen or narrow what plain members may do.

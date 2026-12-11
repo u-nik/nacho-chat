@@ -75,6 +75,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			Locale:        openapi.Locale(row.Locale),
 			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
 			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
+			ColorScheme:   openapi.ColorScheme(row.ColorScheme),
 			CreatedAt:     row.CreatedAt,
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
@@ -158,7 +159,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		}
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
-			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
+			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors),
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
 		if err != nil {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import {
+  accountStorageKey,
   clearAccountStorage,
   panelStorage,
   readAccountValue,
@@ -40,12 +41,20 @@ test("a value belongs to the account it was stored for", () => {
 
 test("signing out deletes everything of the account and nothing of others", () => {
   writeAccountValue("a1", "last-space", "s1");
+  writeAccountValue("a1", "theme", "{}");
   writeAccountValue("a2", "last-space", "s2");
   window.localStorage.setItem("fremd", "bleibt");
   clearAccountStorage("a1");
   assert.equal(readAccountValue("a1", "last-space"), null);
+  assert.equal(readAccountValue("a1", "theme"), null);
   assert.equal(readAccountValue("a2", "last-space"), "s2");
   assert.equal(window.localStorage.getItem("fremd"), "bleibt");
+});
+
+test("the key of a value in Web Storage is the one index.html reads the colors under", () => {
+  writeAccountValue("a1", "theme", "{}");
+  assert.equal(accountStorageKey("a1", "theme"), "nacho-a1-theme");
+  assert.equal(window.localStorage.getItem("nacho-a1-theme"), "{}");
 });
 
 test("if the browser denies storage, the value is missing, and nothing fails", () => {

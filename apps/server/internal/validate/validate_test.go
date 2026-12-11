@@ -446,3 +446,19 @@ func TestStorable(t *testing.T) {
 		}
 	}
 }
+
+func TestColor(t *testing.T) {
+	for _, value := range []string{"#1a0f2d", "#1A0F2D", "#000000", "#ffffff"} {
+		fields := &validate.Fields{}
+		if got := fields.Color("field", value); got != strings.ToLower(value) || code(t, fields) != "" {
+			t.Errorf("Color(%q) = %q, code %q", value, got, code(t, fields))
+		}
+	}
+	for _, value := range []string{"", "#fff", "1a0f2d", "#1a0f2", "#1a0f2dd", "#1a0f2g", " #1a0f2d", "#1a0f2d ", "#１a0f2d"} {
+		fields := &validate.Fields{}
+		fields.Color("field", value)
+		if got := code(t, fields); got != apierror.FieldInvalid {
+			t.Errorf("Color(%q): code %q, want %q", value, got, apierror.FieldInvalid)
+		}
+	}
+}

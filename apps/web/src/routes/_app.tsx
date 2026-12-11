@@ -9,6 +9,7 @@ import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { NavigationContext } from "@/components/layout/navigation";
 import { NavigationDrawer } from "@/components/layout/navigation-drawer";
+import { useAppearance } from "@/components/layout/use-appearance";
 import { useLayerHistory } from "@/components/layout/use-layer-history";
 import { useVersionReload } from "@/components/layout/use-version-reload";
 import { useVisualViewport } from "@/components/layout/use-visual-viewport";
@@ -85,6 +86,7 @@ function AppLayout() {
   useLayerHistory();
   useVisualViewport();
   const account = useSignedInAccount();
+  useAppearance(account);
   const content = useRef<HTMLDivElement>(null);
   const wide = useWideLayout();
   // The drawer exists only in a narrow window; whoever widens it has rail and sidebar next to the content.
