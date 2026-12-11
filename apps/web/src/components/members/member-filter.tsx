@@ -87,11 +87,14 @@ export function MemberFilter({ space, value, onChange, texts, testId }: MemberFi
         {!listed && (
           <option value={value}>
             {chosen.data === undefined ? texts.unknown : memberLabel(chosen.data, messages.members.deletedAccount)}
+            {chosen.data?.kind === "bot" && ` (${messages.members.bot})`}
           </option>
         )}
         {members.map((member) => (
           <option key={member.id} value={member.id}>
             {memberLabel(member, messages.members.deletedAccount)}
+            {/* An option holds only text: the mark of a bot follows its name. */}
+            {member.kind === "bot" && ` (${messages.members.bot})`}
           </option>
         ))}
       </NativeSelect>

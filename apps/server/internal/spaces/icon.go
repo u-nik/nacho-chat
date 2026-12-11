@@ -24,7 +24,7 @@ const iconImage = "iconImage"
 // picture itself. Whoever may change the space may; like every change to it, this one waits its turn.
 func (s *Service) noteIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, picture *uuid.UUID, change func(*tenant.Scope) error) (openapi.Space, error) {
 	var view openapi.Space
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func pictureOf(id uuid.UUID, mediaType string, data []byte, err error) (pictures
 // deleted and can still be restored, as they get the space itself.
 func (s *Service) Icon(ctx context.Context, actor Actor, spaceID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetSpaceIcon(ctx, spaceID)
 		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
 		return err

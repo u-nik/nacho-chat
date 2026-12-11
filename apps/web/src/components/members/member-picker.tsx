@@ -12,6 +12,7 @@ import { stillMatching } from "@/lib/suggestions";
 import { useSettled } from "@/lib/use-settled";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
+import { BotBadge } from "./bot-badge";
 import { RoleBadge } from "./role-badge";
 
 interface MemberPickerProps {
@@ -137,6 +138,7 @@ export function MemberPicker({
                   <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2">
                     <Avatar name={member.name} src={member.avatarUrl} size="sm" />
                     <span className="min-w-0 flex-1 truncate text-label">{member.name}</span>
+                    <BotBadge kind={member.kind} />
                     <RoleBadge role={member.role} />
                   </label>
                 </li>

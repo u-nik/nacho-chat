@@ -7,6 +7,7 @@ export const ERROR_CODES = [
   "file_not_released",
   "forbidden",
   "group_handle_taken",
+  "insufficient_scope",
   "internal",
   "invalid_request",
   "invitation_gone",

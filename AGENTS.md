@@ -106,7 +106,8 @@ findings:
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
   `internal/tenant` opens such transactions: `InSpace` for everything a member does in a Space (checks the
-  membership), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
+  membership; a person through their account, a bot through its member ID, `tenant.Principal`, and a bot's
+  transaction knows no account), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
@@ -211,6 +212,11 @@ findings:
 - State lives under the route of its owner; the ID goes in the path, not in the body. `DELETE` removes the resource
   that `GET` returns under the same route; partial states such as membership or muting are separate subresources.
 - What the domain logic cannot do gets no route.
+- Every operation that needs a session declares what a bot's token may do with it: `x-scope` with the scope it
+  needs, or `x-token: forbidden` for what only a signed-in person may do. `operationScopes` in
+  `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
+  both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
+  `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
   Keycloak appear only in the log under the `requestId`, never in a response.

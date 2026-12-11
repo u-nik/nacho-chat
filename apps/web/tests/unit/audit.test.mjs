@@ -100,7 +100,7 @@ test("the system, a deleted account and what is gone appear as such", () => {
   // The cleanup of private channels says why the channel went.
   assert.equal(
     auditSentence(event("channel.deleted", { target: hidden, data: { reason: "orphaned" } }), texts),
-    `Ada deleted the private channel ${hidden.id}, which had no active member left`,
+    `Ada deleted the private channel ${hidden.id}, which had no active person left`,
   );
   const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
   assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
@@ -143,6 +143,25 @@ test("a user group goes by its handle; what is gone by its ID", () => {
   const gone = { ...design, name: null };
   assert.equal(auditSentence(event("group.deleted", { target: gone }), texts), `Ada deleted the group ${design.id}`);
   assert.equal(auditLink(event("group.created", { target: design })), null);
+});
+
+test("a token goes by its name and names its bot; a bot's picture is a changed field", () => {
+  const texts = words(en);
+  const deploy = { type: "member", id: "0190aaaa-0000-7000-8000-000000000009", name: "Deploy" };
+  const ci = { type: "token", id: "0190cccc-0000-7000-8000-000000000004", name: "ci" };
+  const created = event("token.created", {
+    target: ci,
+    data: { bot: deploy.id, scopes: ["messages:write"] },
+    related: [deploy],
+  });
+  assert.equal(auditSentence(created, texts), "Ada created the token “ci” for Deploy");
+  assert.equal(auditSentence(created, words(de)), "Ada hat das Token „ci“ für Deploy erstellt");
+  // A removed bot and an unknown token still appear, by their IDs.
+  const revoked = event("token.revoked", { target: { ...ci, name: null }, data: { bot: deploy.id }, related: [] });
+  assert.equal(auditSentence(revoked, texts), `Ada revoked the token “${ci.id}” of ${deploy.id}`);
+  const updated = event("bot.updated", { target: deploy, data: { changed: ["name", "picture"] } });
+  assert.equal(auditSentence(updated, texts), "Ada changed the bot Deploy: name and picture");
+  assert.equal(auditLink(created), null);
 });
 
 test("changed fields appear as a list in the reader's language", () => {

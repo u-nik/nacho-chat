@@ -41,9 +41,10 @@ func (a *app) startRealtime(t *testing.T) *live {
 	conn := testenv.NATS(t)
 	bus := events.NewListener(conn)
 	t.Cleanup(bus.Close)
-	audience := chat.NewAudience(tenant.New(a.database.Pool, nil))
+	tenants := tenant.New(a.database.Pool, nil)
+	audience := chat.NewAudience(tenants)
 	store := events.NewPresenceStore(conn, 1)
-	server := realtime.NewServer(auth.NewStore(a.database.Pool), audience, bus, store, a.public, prometheus.NewRegistry())
+	server := realtime.NewServer(auth.NewStore(a.database.Pool), auth.NewBotTokens(tenants), audience, bus, store, a.public, prometheus.NewRegistry())
 	bus.OnGap(server.Resync)
 	// The tests wait for single events.
 	server.SetSpread(0, 0)

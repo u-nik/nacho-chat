@@ -119,7 +119,7 @@ limit @max_rows;
 -- name: ListMembersForExport :many
 -- One page of all members, including deactivated and former ones. An account that is being deleted no longer
 -- gives a name or an address. The picture is the member's own in the Space; that of the account belongs to the account.
-select m.id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.kind, m.role, m.status, m.display_name, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
        o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m

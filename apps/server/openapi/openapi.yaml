@@ -13,11 +13,32 @@ info:
     and `/auth/callback` of the role `api`. They redirect the browser and set the session cookie. Writing
     calls additionally need the header `X-Nacho-Csrf: 1` and an allowed `Origin`.
 
+    A script or a service uses the same API as a bot of one Space, with a token of that bot in the header
+    `Authorization: Bearer nacho_bot_…` (security scheme `bot`; the operations closed to tokens name only the
+    scheme `session`). Only a Bearer value with the prefix `nacho_bot_` is a token; anything else in the header
+    is ignored, and the request counts as one without a token. A request carries the cookie or a token, never
+    both (`invalid_request`). A token request needs neither the CSRF header nor an allowed `Origin`, and its
+    answer never sets a cookie. A token that is unknown, malformed, expired or revoked, or whose bot was
+    removed, is `unauthenticated`, and so is a request with two tokens. Each operation names the scope a
+    token needs in `x-scope`; a token without it gets `insufficient_scope`. What only a signed-in person may
+    do is marked `x-token: forbidden` and answers a token with `forbidden`. Inside its Space, a bot is a
+    member with the role Member: it sees only the conversations it belongs to, public channels included, and
+    the same permission checks apply as to a person. Where a person gets `forbidden` for a public channel they
+    have not joined, a bot's token gets `not_found`, on the routes of the conversation as on those that name
+    it in a parameter.
+
+    Operations marked `x-stability: internal` are there for the web client alone and stay out of the
+    description that is published with every release; every other operation is a contract with third parties.
+
     The schemas with the suffix `Event` describe the messages that `realtime` sends over the WebSocket
     connection at `/ws`; those with the suffix `Signal` describe what the client sends there: only transient
-    things, everything else it writes through this API. The connection authenticates with the session cookie.
-    `realtime` closes it with code 4401 as soon as the session ends, and with 1001 when the pod shuts down;
-    only in the second case does the client reconnect.
+    things, everything else it writes through this API. The connection authenticates with the session cookie,
+    or with a bot's token in the header `Authorization` of the handshake; then it carries what the bot's member
+    may hear, which includes every message of its conversations: the token needs `messages:read`
+    (`insufficient_scope`), and at most `connectionsPerToken` connections of one token are open at a pod at the
+    same time (`limit_reached`).
+    `realtime` closes it with code 4401 as soon as the session ends or the token is revoked, expires or loses
+    its bot, and with 1001 when the pod shuts down; only in the second case does the client reconnect.
 
     Tenant-scoped paths start with `/api/v1/spaces/{spaceId}`. Whoever is not an active member there gets
     `not_found`, as if the Space did not exist; `forbidden` means that the member lacks the permission.
@@ -33,8 +54,8 @@ info:
     reading it.
 
     The API rate-limits frequent actions (sending, commands, searching, reactions and pins, member list,
-    audit log, pictures, notifications) per account. Whoever sends too many in a short time gets
-    `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
+    audit log, pictures, notifications) per account, and per token with half the burst a person has. Whoever
+    sends too many in a short time gets `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
     accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
     after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
     file beyond `uploadsPerMemberAndHour` gets the same answer.
@@ -79,6 +100,12 @@ x-limits:
   pictureSourceSide: 1024
   pictureSide: 256
   searchQueryLength: 200
+  botsPerSpace: 50
+  botNameLength: 80
+  botDescriptionLength: 250
+  tokensPerBot: 10
+  tokenNameLength: 80
+  connectionsPerToken: 5
   groupsPerSpace: 200
   membersPerGroup: 1000
   groupHandleLength: 80
@@ -89,6 +116,7 @@ x-limits:
   groupMentionFreeMembers: 50
 security:
   - session: []
+  - bot: []
 tags:
   - name: system
   - name: account
@@ -96,6 +124,7 @@ tags:
   - name: spaces
   - name: members
   - name: invitations
+  - name: bots
   - name: conversations
   - name: messages
   - name: files
@@ -125,9 +154,12 @@ paths:
   /api/v1/account:
     get:
       operationId: getAccount
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: The signed-in account
-      x-error-codes: [unauthenticated, internal]
+      x-error-codes: [unauthenticated, forbidden, internal]
       responses:
         "200":
           description: The account of the session
@@ -142,11 +174,14 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateAccount
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Change the profile
       description: Changes the given fields of the profile. The person changes the email address at Keycloak.
       x-error-codes:
-        [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, internal]
+        [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
@@ -170,12 +205,15 @@ paths:
   /api/v1/account/deletion:
     get:
       operationId: getAccountDeletion
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Whether the account can be deleted
       description: |
         Names the Spaces in which the person is the last active owner. As long as there are any, the account
         cannot be deleted: the person first appoints another owner there or deletes the Space.
-      x-error-codes: [unauthenticated, internal]
+      x-error-codes: [unauthenticated, forbidden, internal]
       responses:
         "200":
           description: What stands in the way of the deletion
@@ -187,6 +225,9 @@ paths:
           $ref: "#/components/responses/Error"
     put:
       operationId: putAccountDeletion
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Delete the account
       description: |
@@ -194,7 +235,7 @@ paths:
         the account can no longer sign in. Shortly after, `worker` removes the login at Keycloak and takes the
         person out of every Space: what they wrote remains, with "Deleted user" as the author. This cannot be
         undone. `last_owner` as long as a Space would be left without an active owner (`getAccountDeletion`).
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, last_owner, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, last_owner, forbidden, internal]
       requestBody:
         required: true
         content:
@@ -215,6 +256,9 @@ paths:
   /api/v1/account/export:
     get:
       operationId: getAccountExport
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Export of what is stored about the account
       description: |
@@ -229,7 +273,7 @@ paths:
 
         The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
         yet. If the server aborts while writing, the connection ends before the file is complete.
-      x-error-codes: [unauthenticated, rate_limited, internal]
+      x-error-codes: [unauthenticated, rate_limited, forbidden, internal]
       responses:
         "200":
           description: The export
@@ -245,12 +289,15 @@ paths:
   /api/v1/account/avatar:
     get:
       operationId: getAccountAvatar
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: The account's own picture
       description: |
         The avatar of the account as the server stored it: a JPEG or PNG, square and at most 256 pixels wide.
         `not_found` as long as the account has none.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
       responses:
@@ -273,6 +320,9 @@ paths:
           $ref: "#/components/responses/Error"
     put:
       operationId: putAccountAvatar
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Set the account's picture
       description: |
@@ -286,7 +336,7 @@ paths:
         The avatar applies in all Spaces of the account, except where the member has a picture of their own
         (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
         Others see the new picture as soon as they reload members or messages.
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, forbidden, internal]
       requestBody:
         required: true
         content:
@@ -305,10 +355,13 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteAccountAvatar
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Remove the account's picture
       description: Afterwards clients show the initials again. Without a picture the call changes nothing.
-      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, forbidden, internal]
       responses:
         "200":
           description: The profile without a picture
@@ -321,9 +374,12 @@ paths:
   /api/v1/account/invitations:
     get:
       operationId: listAccountInvitations
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Open invitations to the account's email address
-      x-error-codes: [unauthenticated, invalid_request, internal]
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -339,6 +395,9 @@ paths:
   /api/v1/account/invitations/{invitationId}/acceptance:
     put:
       operationId: acceptAccountInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Accept an invitation to the account's address
       description: |
@@ -352,6 +411,7 @@ paths:
         - member_deactivated
         - limit_reached
         - name_required
+        - forbidden
         - internal
       parameters:
         - $ref: "#/components/parameters/InvitationId"
@@ -367,6 +427,9 @@ paths:
       - $ref: "#/components/parameters/InvitationId"
     get:
       operationId: getAccountInvitationIcon
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: The icon of the inviting Space as a picture, for an invitation to the account's address
       description: |
@@ -374,7 +437,7 @@ paths:
         `listAccountInvitations` offers. `not_found` for everyone else, for an invitation that is expired,
         revoked or used, for a deleted Space and as long as the Space has no picture; then the emoji in
         `icon` applies or, without it, the initials of the name.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
       responses:
@@ -398,13 +461,16 @@ paths:
   /api/v1/account/unread:
     get:
       operationId: getUnread
+      x-token: forbidden
+      security:
+        - session: []
       tags: [account]
       summary: Unread per Space
       description: |
         For each Space in which the account is an active member: how many messages in its conversations there
         it has not read, in how many of them it is mentioned, and in how many threads it follows there are new
         replies. The counters in the Space switcher come from this.
-      x-error-codes: [unauthenticated, internal]
+      x-error-codes: [unauthenticated, forbidden, internal]
       responses:
         "200":
           description: The counters
@@ -417,9 +483,12 @@ paths:
   /api/v1/push-configuration:
     get:
       operationId: getPushConfiguration
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: What a browser registers for Web Push with
-      x-error-codes: [unauthenticated, internal]
+      x-error-codes: [unauthenticated, forbidden, internal]
       responses:
         "200":
           description: The public key of the server
@@ -432,6 +501,9 @@ paths:
   /api/v1/notifications:
     get:
       operationId: listNotifications
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: What the account was notified about, and which of it is unread
       description: |
@@ -441,7 +513,7 @@ paths:
         service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
         than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
         kinds `direct` and `mention`.
-      x-error-codes: [unauthenticated, invalid_request, rate_limited, internal]
+      x-error-codes: [unauthenticated, invalid_request, rate_limited, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -469,12 +541,15 @@ paths:
   /api/v1/session:
     delete:
       operationId: deleteSession
+      x-token: forbidden
+      security:
+        - session: []
       tags: [session]
       summary: Sign out
       description: |
         Ends the session of this browser and the associated session at Keycloak. All tabs and WebSocket
         connections of the session end.
-      x-error-codes: [unauthenticated, origin_rejected, internal]
+      x-error-codes: [unauthenticated, origin_rejected, forbidden, internal]
       responses:
         "204":
           description: The session has ended, the cookie is deleted.
@@ -489,6 +564,9 @@ paths:
   /api/v1/session/push-subscription:
     put:
       operationId: putPushSubscription
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: Register this browser for Web Push
       description: |
@@ -500,7 +578,7 @@ paths:
         team allows are accepted, and only over HTTPS; anything else is `invalid_request` on the field
         `endpoint`, even when the environment offers no Web Push (`PushConfiguration`). The server never sends
         a payload: a push only wakes the service worker, which asks through this API what is new.
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, rate_limited, forbidden, internal]
       requestBody:
         required: true
         content:
@@ -518,10 +596,13 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deletePushSubscription
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: Unregister this browser from Web Push
       description: Even without a registration the response is `204`.
-      x-error-codes: [unauthenticated, origin_rejected, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, forbidden, internal]
       responses:
         "204":
           description: The browser no longer gets push.
@@ -530,6 +611,9 @@ paths:
   /api/v1/spaces:
     get:
       operationId: listSpaces
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: The account's Spaces
       description: |
@@ -538,7 +622,7 @@ paths:
         memberships per account keeps the list small but does not bound it: deleted Spaces do not count, and
         others can reactivate the account in further Spaces. Whoever needs all Spaces follows `nextCursor` to
         the end.
-      x-error-codes: [unauthenticated, invalid_request, internal]
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -553,6 +637,9 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createSpace
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Create a Space
       description: |
@@ -587,9 +674,10 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: getSpace
+      x-scope: "spaces:read"
       tags: [spaces]
       summary: A Space with its settings
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
           description: The Space
@@ -604,6 +692,9 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateSpace
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Change name, icon and settings
       description: Owners and admins. The slug is fixed after creation.
@@ -641,6 +732,9 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: getSpaceDeletion
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: The ongoing deletion of a Space
       description: Owners only. `not_found` as long as the Space is not deleted.
@@ -656,6 +750,9 @@ paths:
           $ref: "#/components/responses/Error"
     put:
       operationId: putSpaceDeletion
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Delete the Space
       description: |
@@ -689,6 +786,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteSpaceDeletion
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Undo the deletion
       description: |
@@ -706,6 +806,9 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: getSpaceExport
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Export of the Space
       description: |
@@ -737,6 +840,9 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listAuditEvents
+      x-token: forbidden
+      security:
+        - session: []
       tags: [audit]
       summary: The audit log of the Space
       description: |
@@ -804,6 +910,7 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listMembers
+      x-scope: "members:read"
       tags: [members]
       summary: Members of a Space
       description: |
@@ -811,7 +918,7 @@ paths:
         that contain the text, regardless of case: this is how whoever selects or mentions someone searches
         without loading the whole list. `status` and `outside` narrow further, to those that can be selected
         for a direct message or a channel.
-      x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -850,10 +957,11 @@ paths:
       - $ref: "#/components/parameters/MemberId"
     get:
       operationId: getMember
+      x-scope: "members:read"
       tags: [members]
       summary: A member
       description: Also returns removed members, so that their messages keep an author.
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
           description: The member
@@ -865,6 +973,9 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateMember
+      x-token: forbidden
+      security:
+        - session: []
       tags: [members]
       summary: Change role, status, display name or away status
       description: |
@@ -900,6 +1011,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteMember
+      x-token: forbidden
+      security:
+        - session: []
       tags: [members]
       summary: Remove a member or leave the Space
       description: |
@@ -916,12 +1030,13 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listGroups
+      x-scope: "members:read"
       tags: [groups]
       summary: Groups of a Space
       description: |
         Every member of the Space sees every group, sorted by handle. A Space has at most `groupsPerSpace`
         groups: whoever needs all of them for the `@` list reads a few pages.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -936,6 +1051,9 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createGroup
+      x-token: forbidden
+      security:
+        - session: []
       tags: [groups]
       summary: Create a group
       description: |
@@ -979,9 +1097,10 @@ paths:
       - $ref: "#/components/parameters/GroupId"
     get:
       operationId: getGroup
+      x-scope: "members:read"
       tags: [groups]
       summary: A group
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
           description: The group
@@ -996,6 +1115,9 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateGroup
+      x-token: forbidden
+      security:
+        - session: []
       tags: [groups]
       summary: Change a group
       description: |
@@ -1034,6 +1156,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteGroup
+      x-token: forbidden
+      security:
+        - session: []
       tags: [groups]
       summary: Delete a group
       description: |
@@ -1051,12 +1176,13 @@ paths:
       - $ref: "#/components/parameters/GroupId"
     get:
       operationId: listGroupMembers
+      x-scope: "members:read"
       tags: [groups]
       summary: Members of a group
       description: |
         Sorted by name; every member of the Space sees them. Deactivated members stay in the group and appear
         with their status; they count for nothing.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1076,6 +1202,9 @@ paths:
       - $ref: "#/components/parameters/MemberId"
     put:
       operationId: putGroupMember
+      x-token: forbidden
+      security:
+        - session: []
       tags: [groups]
       summary: Add a member to a group
       description: |
@@ -1105,6 +1234,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteGroupMember
+      x-token: forbidden
+      security:
+        - session: []
       tags: [groups]
       summary: Remove a member from a group
       description: |
@@ -1121,6 +1253,9 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listInvitations
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Open invitations of a Space
       description: Only for those who may invite. Accepted, revoked and expired ones do not appear.
@@ -1139,6 +1274,9 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Invite
       description: |
@@ -1171,6 +1309,9 @@ paths:
       - $ref: "#/components/parameters/InvitationId"
     get:
       operationId: getSpaceInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: An open invitation
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
@@ -1185,6 +1326,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Revoke an invitation
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
@@ -1199,6 +1343,9 @@ paths:
       - $ref: "#/components/parameters/InvitationId"
     post:
       operationId: createInvitationDelivery
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Send an invitation again
       description: |
@@ -1215,17 +1362,296 @@ paths:
                 $ref: "#/components/schemas/Invitation"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/bots:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listBots
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: The bots of a Space
+      description: |
+        Only for those who may manage bots: owners and admins, and members where the Space allows it
+        (`membersMayManageBots`). Removed bots do not appear. Every member sees the bots in the member list
+        anyway, with `kind: bot`.
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the bots, by name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBot
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Create a bot
+      description: |
+        A bot is a member of the Space without an account, with the role Member. It joins no channel on its
+        own, not even the main channel: whoever may add members to a channel adds it there. A Space has at
+        most `botsPerSpace` bots (`limit_reached`). The members learn of the new member through
+        `members.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotCreate"
+      responses:
+        "201":
+          description: The bot
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bot"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/bots/{botId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/BotId"
+    get:
+      operationId: getBot
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: A bot
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The bot
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bot"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBot
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Change name and description of a bot
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotUpdate"
+      responses:
+        "200":
+          description: The changed bot
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bot"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBot
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Remove a bot
+      description: |
+        Its tokens end at once, including the WebSocket connections opened with them, and it leaves every
+        channel. Like a removed member, it stays the author of what it wrote. The members learn of it through
+        `members.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The bot is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/bots/{botId}/picture:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/BotId"
+    put:
+      operationId: putBotPicture
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Set the picture of a bot
+      description: |
+        Like `putAccountAvatar`, for a bot. Members fetch it like the avatar of anybody else
+        (`getMemberAvatar`). The `etag` of the bot does not change.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The bot with the new picture
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bot"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBotPicture
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Remove the picture of a bot
+      description: Afterwards the initials of its name show. Without a picture the call changes nothing.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: The bot without a picture
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bot"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/bots/{botId}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/BotId"
+    get:
+      operationId: listBotTokens
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: The tokens of a bot
+      description: |
+        For those who may manage bots. Revoked tokens do not appear; expired ones do until they are revoked.
+        The secret of a token is never shown again.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: |
+            The tokens, the valid ones first and then the expired ones, each the newest first; at most
+            `tokensPerBot` of them are valid at a time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotTokenList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBotToken
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Create a token for a bot
+      description: |
+        The response is the only time the secret is shown; the server keeps only its hash. A bot has at most
+        `tokensPerBot` tokens that are neither revoked nor expired (`limit_reached`). `expiresAt`, if given,
+        lies in the future.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotTokenCreate"
+      responses:
+        "201":
+          description: The token with its secret
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedBotToken"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/BotId"
+      - $ref: "#/components/parameters/TokenId"
+    get:
+      operationId: getBotToken
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: A token of a bot, without its secret
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotToken"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBotToken
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [bots]
+      summary: Revoke a token
+      description: The token ends at once, including the WebSocket connections opened with it.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The token is no longer valid.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/invitations/{token}:
     parameters:
       - $ref: "#/components/parameters/InvitationToken"
     get:
       operationId: getInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: The invitation behind a link
       description: |
         Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
         used up. `invitation_not_for_you`: bound to another email address.
-      x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, internal]
+      x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, forbidden, internal]
       responses:
         "200":
           description: The invitation
@@ -1240,6 +1666,9 @@ paths:
       - $ref: "#/components/parameters/InvitationToken"
     get:
       operationId: getInvitationIcon
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: The icon of the inviting Space as a picture, behind an invitation link
       description: |
@@ -1250,7 +1679,7 @@ paths:
         to another address, and for a member behind such a link as well; to members `getInvitation` names
         `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
         or, without it, the initials of the name.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
       responses:
@@ -1276,6 +1705,9 @@ paths:
       - $ref: "#/components/parameters/InvitationToken"
     put:
       operationId: acceptInvitation
+      x-token: forbidden
+      security:
+        - session: []
       tags: [invitations]
       summary: Accept an invitation through its link
       description: |
@@ -1291,6 +1723,7 @@ paths:
         - member_deactivated
         - limit_reached
         - name_required
+        - forbidden
         - internal
       responses:
         "200":
@@ -1302,6 +1735,10 @@ paths:
   /api/v1/bootstrap:
     get:
       operationId: getBootstrap
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
       tags: [system]
       summary: Everything the web client needs at startup
       description: |
@@ -1309,7 +1746,7 @@ paths:
         page of the conversations of that Space: one call instead of four. Each part has the same shape as the
         response of its own route; for a part whose `nextCursor` is set, the client continues reading there.
         If the account is not an active member in the given Space, `conversations` is missing.
-      x-error-codes: [unauthenticated, invalid_request, internal]
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
       parameters:
         - name: spaceId
           in: query
@@ -1331,12 +1768,13 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listConversations
+      x-scope: "conversations:read"
       tags: [conversations]
       summary: The member's conversations in a Space
       description: |
         Channels the member belongs to and their direct messages, each with read state. The order is that of
         the IDs; the client sorts for display itself.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1354,6 +1792,7 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listChannels
+      x-scope: "conversations:read"
       tags: [conversations]
       summary: Public channels to browse
       description: |
@@ -1361,8 +1800,9 @@ paths:
         to (`membership` is then `null`). `query` narrows to names that contain the text, `id` to the channels
         named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
         text names in one call: a private channel is missing from the answer, like one that does not exist or
-        no longer does, and like a channel of another Space.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+        no longer does, and like a channel of another Space. A bot's token gets only the channels the bot
+        belongs to.
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1396,6 +1836,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createChannel
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Create a channel
       description: |
@@ -1411,6 +1852,7 @@ paths:
         - invalid_request
         - channel_name_taken
         - limit_reached
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -1437,6 +1879,9 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listPrivateChannels
+      x-token: forbidden
+      security:
+        - session: []
       tags: [conversations]
       summary: Private channels the owner does not belong to
       description: |
@@ -1465,6 +1910,9 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     delete:
       operationId: deletePrivateChannel
+      x-token: forbidden
+      security:
+        - session: []
       tags: [conversations]
       summary: Delete an orphaned private channel
       description: |
@@ -1485,6 +1933,7 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     post:
       operationId: openDirectConversation
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Open a direct message
       description: |
@@ -1493,7 +1942,7 @@ paths:
         active members of the Space; an ID named twice counts once. The caller's own ID, or one that does not
         refer to an active member of the Space, is `invalid_request` on the field `memberIds`. An existing
         conversation is returned even if someone in it is no longer active by now.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, insufficient_scope, internal]
       requestBody:
         required: true
         content:
@@ -1529,12 +1978,14 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     get:
       operationId: getConversation
+      x-scope: "conversations:read"
       tags: [conversations]
       summary: A conversation
       description: |
         Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
-        including a private channel that exists.
-      x-error-codes: [unauthenticated, not_found, internal]
+        including a private channel that exists. A bot sees only the conversations it belongs to, so for its
+        token a public channel it is not in is `not_found` too, on every route of the conversation.
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
           description: The conversation
@@ -1549,6 +2000,7 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateConversation
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Change a channel
       description: |
@@ -1560,8 +2012,8 @@ paths:
 
         A default channel can be neither archived nor made private (`default_channel`); the main channel only
         loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
-        channel and adds all members of the Space; `addExistingMembers` does that when setting it as a default
-        channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
+        channel and adds all members of the Space except bots; `addExistingMembers` does that when setting it
+        as a default channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
         messages cannot be changed (`forbidden`).
       x-error-codes:
         - unauthenticated
@@ -1575,6 +2027,7 @@ paths:
         - default_channel
         - main_channel
         - conversation_archived
+        - insufficient_scope
         - internal
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -1598,12 +2051,14 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteConversation
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Delete a channel
       description: |
         Owners and admins only. The channel is gone for everyone immediately; a job removes its messages. A
         default channel cannot be deleted (`default_channel`), a direct message never (`forbidden`).
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, default_channel, internal]
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, default_channel, insufficient_scope, internal]
       responses:
         "204":
           description: The channel is deleted.
@@ -1615,10 +2070,11 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     get:
       operationId: listConversationMembers
+      x-scope: "conversations:read"
       tags: [conversations]
       summary: Members of a conversation
       description: Sorted by name. Visible like the conversation itself.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1633,6 +2089,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: addConversationMembers
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Add the members of a group to a channel
       description: |
@@ -1648,6 +2105,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -1671,10 +2129,12 @@ paths:
       - $ref: "#/components/parameters/MemberId"
     put:
       operationId: putConversationMember
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Join a channel or add someone
       description: |
-        With their own member ID a member joins a public channel. Whoever belongs to the channel adds others,
+        With their own member ID a member joins a public channel; a bot does not join by itself, somebody adds
+        it. Whoever belongs to the channel adds others,
         and in public channels owners and admins do as well. Only active members of the Space are added
         (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
         message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
@@ -1685,6 +2145,7 @@ paths:
         - not_found
         - forbidden
         - conversation_archived
+        - insufficient_scope
         - internal
       responses:
         "200":
@@ -1703,15 +2164,18 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteConversationMember
+      x-scope: "conversations:write"
       tags: [conversations]
       summary: Leave a channel or remove someone
       description: |
         With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
-        the main channel (`main_channel`), nor a direct message (`forbidden`). A member who does not belong to
+        the main channel (`main_channel`) except a bot, which is there only where somebody added it; nobody
+        leaves a direct message (`forbidden`). A member who does not belong to
         the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
         could enter it again. With the membership go the member's thread subscriptions and notifications of
         the channel.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, main_channel, internal]
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, main_channel, insufficient_scope, internal]
       responses:
         "204":
           description: The member no longer belongs to the channel.
@@ -1723,6 +2187,9 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     put:
       operationId: putReadState
+      x-token: forbidden
+      security:
+        - session: []
       tags: [conversations]
       summary: Set the read state
       description: |
@@ -1751,6 +2218,9 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     put:
       operationId: putNotificationLevel
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: Set what the conversation notifies about
       description: |
@@ -1782,6 +2252,7 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     get:
       operationId: listMessages
+      x-scope: "messages:read"
       tags: [messages]
       summary: History of a conversation
       description: |
@@ -1790,7 +2261,7 @@ paths:
         conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
         whether there is more before or after. Deleted messages appear as placeholders without text. Only
         whoever belongs to the conversation reads the history (`forbidden` for a public channel).
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - name: before
           in: query
@@ -1818,6 +2289,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createMessage
+      x-scope: "messages:write"
       tags: [messages]
       summary: Send a message
       description: |
@@ -1839,6 +2311,7 @@ paths:
         - invalid_request
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -1871,10 +2344,11 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     get:
       operationId: getMessage
+      x-scope: "messages:read"
       tags: [messages]
       summary: A message
       description: A deleted message is `not_found`.
-      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, insufficient_scope, internal]
       responses:
         "200":
           description: The message
@@ -1886,6 +2360,7 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateMessage
+      x-scope: "messages:write"
       tags: [messages]
       summary: Edit one's own message
       description: |
@@ -1903,6 +2378,7 @@ paths:
         - invalid_request
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -1921,6 +2397,7 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteMessage
+      x-scope: "messages:write"
       tags: [messages]
       summary: Delete a message
       description: |
@@ -1928,7 +2405,15 @@ paths:
         conversation they belong to. The text is gone immediately; a placeholder remains in the history so
         that the sequence stays without gaps. Whoever may delete gets 204 again for a message that is already
         deleted. In an archived channel everything stays as it is (`conversation_archived`).
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, rate_limited, internal]
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - rate_limited
+        - insufficient_scope
+        - internal
       responses:
         "204":
           description: The message is deleted.
@@ -1941,13 +2426,14 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     get:
       operationId: listReplies
+      x-scope: "messages:read"
       tags: [threads]
       summary: Replies of a thread
       description: |
         The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
         newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
         `before` and `after`. A reply has no thread of its own (`not_found`).
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - name: before
           in: query
@@ -1975,6 +2461,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createReply
+      x-scope: "messages:write"
       tags: [threads]
       summary: Reply in a thread
       description: |
@@ -1991,6 +2478,7 @@ paths:
         - invalid_request
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -2023,13 +2511,14 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     get:
       operationId: getThread
+      x-scope: "messages:read"
       tags: [threads]
       summary: The thread of a message as the member sees it
       description: |
         The root message and whether the member follows the thread, with their read state there. Every message
         of the history has a thread, even without replies; a reply has none (`not_found`). The root message is
         included even when deleted, as a placeholder.
-      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, insufficient_scope, internal]
       responses:
         "200":
           description: The thread
@@ -2046,6 +2535,9 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     put:
       operationId: putThreadSubscription
+      x-token: forbidden
+      security:
+        - session: []
       tags: [threads]
       summary: Follow a thread
       description: |
@@ -2063,6 +2555,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteThreadSubscription
+      x-token: forbidden
+      security:
+        - session: []
       tags: [threads]
       summary: Stop following a thread
       description: Whoever writes in the thread or is mentioned in it afterwards follows it again.
@@ -2079,6 +2574,9 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     put:
       operationId: putThreadReadState
+      x-token: forbidden
+      security:
+        - session: []
       tags: [threads]
       summary: Set the read state in a thread
       description: |
@@ -2108,10 +2606,11 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     get:
       operationId: listReactions
+      x-scope: "messages:read"
       tags: [messages]
       summary: Who reacted to a message
       description: One entry per member and emoji, in the order of the reactions.
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -2132,6 +2631,7 @@ paths:
       - $ref: "#/components/parameters/Emoji"
     put:
       operationId: putReaction
+      x-scope: "reactions:write"
       tags: [messages]
       summary: React with an emoji
       description: |
@@ -2150,6 +2650,7 @@ paths:
         - conversation_archived
         - limit_reached
         - rate_limited
+        - insufficient_scope
         - internal
       responses:
         "200":
@@ -2162,6 +2663,7 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteReaction
+      x-scope: "reactions:write"
       tags: [messages]
       summary: Take back one's own reaction
       description: Whichever spelling of the emoji the path names (`putReaction`).
@@ -2173,6 +2675,7 @@ paths:
         - invalid_request
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       responses:
         "204":
@@ -2185,12 +2688,13 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     get:
       operationId: listPins
+      x-scope: "messages:read"
       tags: [messages]
       summary: The pinned messages of a conversation
       description: |
         Messages and replies, the newest pin first, each as the history shows it; `pinned` says who pinned it
         and when. Only for members of the conversation; deleted messages have no pin.
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -2210,6 +2714,7 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     put:
       operationId: putPin
+      x-scope: "pins:write"
       tags: [messages]
       summary: Pin a message
       description: |
@@ -2226,6 +2731,7 @@ paths:
         - conversation_archived
         - limit_reached
         - rate_limited
+        - insufficient_scope
         - internal
       responses:
         "200":
@@ -2238,6 +2744,7 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deletePin
+      x-scope: "pins:write"
       tags: [messages]
       summary: Unpin a message
       description: |
@@ -2250,6 +2757,7 @@ paths:
         - forbidden
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       responses:
         "204":
@@ -2264,6 +2772,7 @@ paths:
       - $ref: "#/components/parameters/PreviewPosition"
     delete:
       operationId: deleteLinkPreview
+      x-scope: "messages:write"
       tags: [messages]
       summary: Remove the preview of a link
       description: |
@@ -2279,6 +2788,7 @@ paths:
         - invalid_request
         - conversation_archived
         - rate_limited
+        - insufficient_scope
         - internal
       responses:
         "200":
@@ -2297,6 +2807,7 @@ paths:
       - $ref: "#/components/parameters/PreviewPosition"
     get:
       operationId: getLinkPreviewImage
+      x-scope: "messages:read"
       tags: [messages]
       summary: Picture of a link preview
       description: |
@@ -2304,7 +2815,7 @@ paths:
         thumbnail: only for whoever reads the conversation, and `not_found` while the preview has no picture.
         The picture was made by the server, a JPEG or PNG. `v` in the address names the picture; the route
         does not need it, but a browser keeps a new picture apart from an old one.
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - name: v
           in: query
@@ -2333,6 +2844,7 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     post:
       operationId: createFile
+      x-scope: "files:write"
       tags: [files]
       summary: Register a file for a conversation
       description: |
@@ -2354,6 +2866,7 @@ paths:
         - conversation_archived
         - limit_reached
         - rate_limited
+        - insufficient_scope
         - internal
       requestBody:
         required: true
@@ -2379,12 +2892,13 @@ paths:
       - $ref: "#/components/parameters/FileId"
     get:
       operationId: getFile
+      x-scope: "files:read"
       tags: [files]
       summary: A file
       description: |
         Visible to everyone who reads the conversation in which the file was sent; before that only to the
         person uploading it. `not_found` for everyone else and for a deleted file.
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
       responses:
         "200":
           description: The file
@@ -2396,6 +2910,7 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteFile
+      x-scope: "files:write"
       tags: [files]
       summary: Take back an uploaded file or remove it from its message
       description: |
@@ -2409,7 +2924,7 @@ paths:
         deleted message (`not_found`). A message keeps text or at least one file: the last file of a message
         without text stays (`message_would_be_empty`); deleting the message is what is left. The file is
         retrievable by nobody from then on; it no longer counts toward the quota.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, message_would_be_empty, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, conversation_archived, message_would_be_empty, rate_limited, insufficient_scope, internal]
       responses:
         "204":
           description: The file is taken back or removed from its message.
@@ -2421,6 +2936,7 @@ paths:
       - $ref: "#/components/parameters/FileId"
     put:
       operationId: putFileCompletion
+      x-scope: "files:write"
       tags: [files]
       summary: Confirm an upload
       description: |
@@ -2429,7 +2945,7 @@ paths:
         scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
         and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
         Repeating the confirmation changes nothing and answers with the current state.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, upload_incomplete, insufficient_scope, internal]
       responses:
         "200":
           description: The file in its current state
@@ -2445,6 +2961,7 @@ paths:
       - $ref: "#/components/parameters/FileId"
     get:
       operationId: getFileContent
+      x-scope: "files:read"
       tags: [files]
       summary: Content of a file or its thumbnail
       description: |
@@ -2454,7 +2971,7 @@ paths:
         the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
         else comes as a download with the type `application/octet-stream`. What counts is the type the server
         read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
-      x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, insufficient_scope, internal]
       parameters:
         - name: variant
           in: query
@@ -2481,13 +2998,14 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: getSpaceIcon
+      x-scope: "spaces:read"
       tags: [spaces]
       summary: The icon of the Space as a picture
       description: |
         For members of the Space. `not_found` as long as the Space has no picture; then the emoji in `icon`
         applies or, without it, the initials of the name. Whoever is only invited asks `getInvitationIcon`
         or `getAccountInvitationIcon`.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
       responses:
@@ -2510,6 +3028,9 @@ paths:
           $ref: "#/components/responses/Error"
     put:
       operationId: putSpaceIcon
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Set a picture as the icon of the Space
       description: |
@@ -2535,6 +3056,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteSpaceIcon
+      x-token: forbidden
+      security:
+        - session: []
       tags: [spaces]
       summary: Remove the picture of the Space
       description: Afterwards the emoji in `icon` applies again. Without a picture the call changes nothing.
@@ -2554,13 +3078,14 @@ paths:
       - $ref: "#/components/parameters/MemberId"
     get:
       operationId: getMemberAvatar
+      x-scope: "members:read"
       tags: [members]
       summary: The picture of a member
       description: |
-        For the members of the Space: the picture the member has in this Space (`putMemberAvatar`), otherwise
-        the avatar of their account; also that of a former member, as long as their account exists. Leaving
-        the Space takes the picture of their own with it. `not_found` without a picture.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+        For the members of the Space: the picture the member has in this Space (`putMemberAvatar`, for a bot
+        `putBotPicture`), otherwise the avatar of their account; also that of a former member, as long as their
+        account exists. Leaving the Space takes the picture of their own with it. `not_found` without a picture.
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/PictureVersion"
       responses:
@@ -2583,6 +3108,9 @@ paths:
           $ref: "#/components/responses/Error"
     put:
       operationId: putMemberAvatar
+      x-token: forbidden
+      security:
+        - session: []
       tags: [members]
       summary: Set a picture of one's own in the Space
       description: |
@@ -2610,6 +3138,9 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteMemberAvatar
+      x-token: forbidden
+      security:
+        - session: []
       tags: [members]
       summary: Remove the picture of one's own in the Space
       description: |
@@ -2630,13 +3161,16 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listCommands
+      x-token: forbidden
+      security:
+        - session: []
       tags: [commands]
       summary: The slash commands of the Space
       description: |
         What is offered for selection in the composer after a `/`, with invocation and description in the
         language of the account. The list comes from the server so that a Space can later get commands of its
         own without the client changing. It is short and does not page.
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
           description: The commands, in display order
@@ -2652,6 +3186,9 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     post:
       operationId: runCommand
+      x-token: forbidden
+      security:
+        - session: []
       tags: [commands]
       summary: Run a slash command
       description: |
@@ -2703,6 +3240,7 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: searchMessages
+      x-scope: "messages:read"
       tags: [search]
       summary: Search the messages of the Space
       description: |
@@ -2718,7 +3256,8 @@ paths:
 
         The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
         member as author, to a time span and to messages with a file.
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, internal]
+      x-error-codes:
+        [unauthenticated, not_found, forbidden, invalid_request, rate_limited, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -2774,6 +3313,9 @@ paths:
       - $ref: "#/components/parameters/ConversationId"
     post:
       operationId: createScheduledMessage
+      x-token: forbidden
+      security:
+        - session: []
       tags: [messages]
       summary: Send a message later
       description: |
@@ -2834,12 +3376,15 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listScheduledMessages
+      x-token: forbidden
+      security:
+        - session: []
       tags: [messages]
       summary: One's own scheduled messages
       description: |
         The scheduled messages of the member in the Space, pending and failed ones, the next one due first (by
         `sendAt`, then by `id`). Nobody sees those of others, whatever role they hold.
-      x-error-codes: [unauthenticated, not_found, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -2858,11 +3403,14 @@ paths:
       - $ref: "#/components/parameters/ScheduledMessageId"
     get:
       operationId: getScheduledMessage
+      x-token: forbidden
+      security:
+        - session: []
       tags: [messages]
       summary: One of one's own scheduled messages
       description: |
         Only for whoever scheduled it; for everyone else, and once it is sent or deleted, it is `not_found`.
-      x-error-codes: [unauthenticated, not_found, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
           description: The scheduled message
@@ -2877,6 +3425,9 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateScheduledMessage
+      x-token: forbidden
+      security:
+        - session: []
       tags: [messages]
       summary: Change the text or the time of a scheduled message
       description: |
@@ -2917,12 +3468,15 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteScheduledMessage
+      x-token: forbidden
+      security:
+        - session: []
       tags: [messages]
       summary: Delete a scheduled message
       description: |
         Only whoever scheduled it. Its files go with it. Once it is sent or deleted, it is `not_found`. The
         member hears `scheduled.changed`.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, rate_limited, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, rate_limited, forbidden, internal]
       responses:
         "204":
           description: The scheduled message is deleted.
@@ -2933,6 +3487,7 @@ paths:
       - $ref: "#/components/parameters/SpaceId"
     get:
       operationId: listThreads
+      x-scope: "messages:read"
       tags: [threads]
       summary: Threads the member follows
       description: |
@@ -2940,7 +3495,7 @@ paths:
         `conversationId` narrows the list to the threads of one conversation: the history of a conversation
         marks with it the messages whose thread has unread replies. For a conversation the member does not
         belong to, it answers as reading it would (`forbidden` for a public channel, otherwise `not_found`).
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -2965,6 +3520,9 @@ paths:
       - $ref: "#/components/parameters/MessageId"
     get:
       operationId: getNotification
+      x-token: forbidden
+      security:
+        - session: []
       tags: [notifications]
       summary: What the notification about a message shows
       description: |
@@ -2972,7 +3530,7 @@ paths:
         message and what marking it as read needs. The service worker asks here before it shows a
         notification. Only for the member who was notified about the message; for every other member, for a
         deleted message and for a conversation the member no longer belongs to, it is `not_found`.
-      x-error-codes: [unauthenticated, not_found, rate_limited, internal]
+      x-error-codes: [unauthenticated, not_found, rate_limited, forbidden, internal]
       responses:
         "200":
           description: The notification
@@ -2988,6 +3546,13 @@ components:
       type: apiKey
       in: cookie
       name: __Host-nacho-session
+    bot:
+      type: http
+      scheme: bearer
+      bearerFormat: nacho_bot_<43 characters>
+      description: |
+        A token of a bot (`createBotToken`): `nacho_bot_` and 43 characters of URL-safe Base64. The prefix lets
+        secret scanners recognize a token that was published by mistake. The server stores only its hash.
   parameters:
     SpaceId:
       name: spaceId
@@ -3005,6 +3570,21 @@ components:
         format: uuid
     InvitationId:
       name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BotId:
+      name: botId
+      in: path
+      required: true
+      description: The member ID of the bot.
+      schema:
+        type: string
+        format: uuid
+    TokenId:
+      name: tokenId
       in: path
       required: true
       schema:
@@ -3401,6 +3981,7 @@ components:
         - membersMayInvite
         - membersMayCreateChannels
         - membersMayMentionChannel
+        - membersMayManageBots
         - membersMayManageGroups
         - invitationLinksEnabled
         - searchLanguage
@@ -3414,6 +3995,9 @@ components:
         membersMayMentionChannel:
           type: boolean
           description: Members without the admin role may also use `@channel` and `@here`.
+        membersMayManageBots:
+          type: boolean
+          description: Members without the admin role may also create and remove bots and manage their tokens.
         membersMayManageGroups:
           type: boolean
           description: |
@@ -3438,6 +4022,8 @@ components:
         membersMayCreateChannels:
           type: boolean
         membersMayMentionChannel:
+          type: boolean
+        membersMayManageBots:
           type: boolean
         membersMayManageGroups:
           type: boolean
@@ -3913,11 +4499,13 @@ components:
           nullable: true
     ExportedMember:
       type: object
-      required: [id, name, displayName, avatar, email, role, status, joinedAt]
+      required: [id, kind, name, displayName, avatar, email, role, status, joinedAt]
       properties:
         id:
           type: string
           format: uuid
+        kind:
+          $ref: "#/components/schemas/MemberKind"
         name:
           type: string
           description: As with `Member`; empty for a deleted account.
@@ -4059,9 +4647,14 @@ components:
         - message.deleted
         - message.file_removed
         - file.blocked
+        - bot.created
+        - bot.updated
+        - bot.removed
+        - token.created
+        - token.revoked
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group]
+      enum: [space, member, invitation, conversation, message, file, group, token]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -4077,7 +4670,7 @@ components:
           nullable: true
           description: |
             The name as it is now; for an invitation by email that is still open, its address; for a user
-            group, its handle. Empty (`""`)
+            group, its handle; for a token of a bot, its name, also once it is revoked. Empty (`""`)
             for what has no name of its own: a member whose account was deleted, a direct conversation, a
             message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
             for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -4136,6 +4729,11 @@ components:
             - `message.deleted`: `conversation` and `author`.
             - `message.file_removed`: `conversation`, `author`, `file` and `name`, the file's name.
             - `file.blocked`: `signature`, what the virus scan found.
+            - `bot.created`, `bot.updated`, `bot.removed`: the target is the bot as a member. `bot.updated`:
+              `changed`, the fields (`name`, `description`, `picture`); `bot.removed`: `revokedTokens`, how many
+              valid tokens went with it.
+            - `token.created`, `token.revoked`: the target is the token, by its name; `bot`, its bot;
+              `token.created` also `scopes`. No entry holds the secret of a token.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -4243,13 +4841,21 @@ components:
     MemberStatus:
       type: string
       enum: [active, deactivated, removed]
+    MemberKind:
+      type: string
+      enum: [person, bot]
+      description: |
+        `person` is somebody with an account, `bot` a member without one that a script or a service acts as
+        through a token (`createBot`). Clients mark a bot as such wherever it appears.
     Member:
       type: object
-      required: [id, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
+      required: [id, kind, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
       properties:
         id:
           type: string
           format: uuid
+        kind:
+          $ref: "#/components/schemas/MemberKind"
         role:
           $ref: "#/components/schemas/Role"
         status:
@@ -4294,8 +4900,8 @@ components:
           type: integer
           minimum: 0
           description: |
-            How many private channels have no member but this one who is active in the Space: deactivating the
-            member leaves them without an active member, and owners can then delete them
+            How many private channels have no member but this one who is active in the Space, bots not counted:
+            deactivating the member leaves them without an active member, and owners can then delete them
             (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
     MemberList:
       type: object
@@ -4323,6 +4929,149 @@ components:
         away:
           type: boolean
           description: Manually away or back again; only for the member themselves.
+    Bot:
+      type: object
+      required: [id, etag, name, description, avatarUrl, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The member ID of the bot; its messages name it as their author.
+        etag:
+          $ref: "#/components/schemas/ETag"
+        name:
+          type: string
+        description:
+          type: string
+          description: What the bot is for; empty if nobody said.
+        avatarUrl:
+          type: string
+          nullable: true
+          description: As with `Member`; empty without a picture.
+        createdAt:
+          type: string
+          format: date-time
+    BotList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bot"
+        nextCursor:
+          type: string
+          nullable: true
+    BotCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: A name as for a person (5.7 of the specification); one line.
+        description:
+          type: string
+          maxLength: 250
+          description: One line.
+    BotUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 250
+    Scope:
+      type: string
+      enum:
+        - spaces:read
+        - members:read
+        - conversations:read
+        - conversations:write
+        - messages:read
+        - messages:write
+        - reactions:write
+        - pins:write
+        - files:read
+        - files:write
+      description: |
+        What a token may do: each operation names the one it needs in `x-scope`. A scope that writes does not
+        include the one that reads. A change answers with what it changed, as it does for a person: reacting
+        and pinning answer with the message. They name the message by its ID, which a token learns by reading
+        (`messages:read`) or from what its bot wrote.
+    BotToken:
+      type: object
+      required: [id, name, scopes, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: What the token is for, so that whoever revokes it knows which one.
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Scope"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Empty for a token without expiry.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            The hour in which an operation of the API last accepted the token, rounded down to the hour; empty
+            for a token never used. A WebSocket connection does not count.
+    BotTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/BotToken"
+    BotTokenCreate:
+      type: object
+      required: [name, scopes]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        scopes:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Scope"
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Empty for a token without expiry; otherwise a moment in the future.
+    CreatedBotToken:
+      type: object
+      required: [token, secret]
+      properties:
+        token:
+          $ref: "#/components/schemas/BotToken"
+        secret:
+          type: string
+          description: |
+            The value for `Authorization: Bearer …`. Shown only in this response; whoever loses it creates a
+            new token.
     InvitationKind:
       type: string
       enum: [email, link]
@@ -4489,11 +5238,13 @@ components:
     MemberRef:
       type: object
       description: A member as shown next to a message or in a list.
-      required: [id, name, avatarUrl, status]
+      required: [id, kind, name, avatarUrl, status]
       properties:
         id:
           type: string
           format: uuid
+        kind:
+          $ref: "#/components/schemas/MemberKind"
         name:
           type: string
           description: The name under which the member appears in the Space; empty if their account is deleted.
@@ -4575,7 +5326,7 @@ components:
           description: Default channel that new members of the Space join automatically.
         isMain:
           type: boolean
-          description: The main channel of the Space, which everyone belongs to.
+          description: The main channel of the Space, which every person belongs to; a bot only where added.
         archivedAt:
           type: string
           format: date-time
@@ -4624,7 +5375,9 @@ components:
           description: Members of the channel, deactivated ones included.
         activeMemberCount:
           type: integer
-          description: Members of the channel who are active in the Space. With 0, the channel is orphaned.
+          description: |
+            Members of the channel who are active in the Space, people only: a bot alone keeps no channel in
+            use. With 0, the channel is orphaned.
         lastMessageAt:
           type: string
           format: date-time
@@ -6010,7 +6763,8 @@ components:
       type: object
       description: |
         The person is typing in a conversation they belong to. The client sends it at most every three seconds
-        while typing continues, and with `stopped` when the composer is emptied.
+        while typing continues, and with `stopped` when the composer is emptied. On the connection of a bot, it
+        counts only with the scope `messages:write`; otherwise it is dropped.
       required: [type, spaceId, conversationId]
       properties:
         type:
@@ -6035,7 +6789,8 @@ components:
         the server knows something about. The client repeats it once per minute: this way it notices whose
         status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
         of a connection five at once and, over time, one per second; anything beyond that is dropped without a
-        response.
+        response. On the connection of a bot, it counts only with the scope `members:read`; otherwise it is
+        dropped without a response.
       required: [type, spaceId, memberIds]
       properties:
         type:

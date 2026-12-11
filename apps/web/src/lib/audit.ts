@@ -122,6 +122,8 @@ export interface AuditParts {
   signature: string;
   // The name of a file that was removed from a message.
   fileName: string;
+  // The bot whose token an entry is about.
+  bot: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -189,6 +191,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   const member = related("member", "member");
   const author = related("author", "member");
   const conversation = related("conversation", "conversation");
+  const bot = related("bot", "member");
   let kind = text(data, "kind");
   // Revoking does not say which kind of invitation it was; the invitation does as long as it exists.
   if (kind === "" && target?.type === "invitation" && target.name !== null) {
@@ -212,6 +215,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     count: typeof count === "number" ? count : 0,
     signature: text(data, "signature"),
     fileName: text(data, "name"),
+    bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
   };
 }
 

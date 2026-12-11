@@ -28,6 +28,9 @@ type Member struct {
 	// Away says that the member has set themselves away by hand (docs/specification.md 3.13). No right
 	// depends on it; it is here because it is part of how members see their own membership.
 	Away bool
+	// Bot says that the member is a bot acting through a token (docs/specification.md 3.22). Its role is
+	// Member, and it has the rights of one; what only a person may do never reaches it.
+	Bot bool
 }
 
 // Settings are the parts of a space that widen or narrow what plain members may do.
@@ -35,6 +38,7 @@ type Settings struct {
 	MembersMayInvite         bool
 	MembersMayCreateChannels bool
 	MembersMayMentionChannel bool
+	MembersMayManageBots     bool
 	MembersMayManageGroups   bool
 }
 
@@ -59,6 +63,8 @@ const (
 	ManageChannels
 	// MentionChannel addresses everybody in a channel at once, with @channel or @here, or through a large group.
 	MentionChannel
+	// ManageBots creates, changes and removes bots and their tokens.
+	ManageBots
 	// CleanUpPrivateChannels lists the private channels the member does not belong to, without anything said
 	// in them, and deletes those without an active member. It reaches past the promise of a private channel,
 	// so it is for as few people as possible: owners only (docs/specification.md 3.5).
@@ -86,6 +92,9 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return m.manages()
 	case MentionChannel:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayMentionChannel)
+	case ManageBots:
+		// A bot never manages bots, whatever the space allows its members: no token creates another.
+		return !m.Bot && (m.manages() || (m.Role == RoleMember && settings.MembersMayManageBots))
 	case CreateGroup:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups)
 	default:
@@ -145,6 +154,13 @@ func (m Member) SeesEmail(target uuid.UUID) bool {
 // and the member who created the channel. createdBy is nil for a channel nobody created.
 func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 	return m.manages() || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
+}
+
+// BrowsesChannels answers whether m sees the public channels they do not belong to, and may join one on their
+// own. A bot does not: it sees only the conversations it belongs to, and somebody adds it
+// (docs/specification.md 3.22).
+func (m Member) BrowsesChannels() bool {
+	return !m.Bot
 }
 
 // CanAddToChannel answers whether m may add somebody else to a channel: its members, and for a public

@@ -52,6 +52,13 @@ const (
 	MessageFileRemoved = "message.file_removed"
 	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
 	FileBlocked = "file.blocked"
+	// Bots and their tokens (docs/specification.md 3.22). The target of a token's entry is the token; data
+	// names its bot and, when it was created, its scopes. No entry holds a token's secret.
+	BotCreated   = "bot.created"
+	BotUpdated   = "bot.updated"
+	BotRemoved   = "bot.removed"
+	TokenCreated = "token.created"
+	TokenRevoked = "token.revoked"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -64,6 +71,7 @@ var Actions = []string{
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
+	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.
@@ -78,6 +86,7 @@ var References = []Reference{
 	{Key: "author", Kind: TargetMember},
 	{Key: "conversation", Kind: TargetConversation},
 	{Key: "invitation", Kind: TargetInvitation},
+	{Key: "bot", Kind: TargetMember},
 }
 
 // Kinds of objects an entry can point at.
@@ -88,6 +97,7 @@ const (
 	TargetConversation = "conversation"
 	TargetMessage      = "message"
 	TargetFile         = "file"
+	TargetToken        = "token"
 	TargetGroup        = "group"
 )
 

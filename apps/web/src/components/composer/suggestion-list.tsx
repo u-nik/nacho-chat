@@ -2,6 +2,7 @@ import { AtSign, UsersRound } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { BotBadge } from "@/components/members/bot-badge";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import type { Trigger } from "@/lib/mentions";
 import { type Suggestion, suggestionKey } from "@/lib/suggestions";
@@ -26,6 +27,7 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
         <>
           <Avatar name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
           <span className="truncate">{suggestion.name}</span>
+          <BotBadge kind={suggestion.bot ? "bot" : "person"} />
         </>
       );
     case "group":

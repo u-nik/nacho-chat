@@ -24,7 +24,7 @@ type conversationMemberCursor struct {
 }
 
 // ListConversationMembers returns a page of the members of a conversation, by name.
-func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.ConversationMemberList, error) {
+func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.ConversationMemberList, error) {
 	list := openapi.ConversationMemberList{Items: []openapi.ConversationMember{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 	if strings.ContainsRune(position.Name, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, _, err := find(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -55,7 +55,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID),
+				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID),
 				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
@@ -74,10 +74,10 @@ func (s *Service) ListConversationMembers(ctx context.Context, accountID, spaceI
 // AddConversationMember puts a member into a channel: oneself to join a public one, somebody else to add
 // them. It reports whether the member was added; for somebody who belongs to the channel already it
 // returns the membership there is.
-func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID, conversationID, memberID uuid.UUID) (openapi.ConversationMember, bool, error) {
+func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principal, spaceID, conversationID, memberID uuid.UUID) (openapi.ConversationMember, bool, error) {
 	var result openapi.ConversationMember
 	var added bool
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		result.Member = memberRef(spaceID, target.ID, target.Name, target.Status, target.AvatarID)
+		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.AvatarID)
 		result.Role = openapi.Role(target.Role)
 
 		existing := own
@@ -148,8 +148,8 @@ func (s *Service) AddConversationMember(ctx context.Context, accountID, spaceID,
 // RemoveConversationMember takes a member out of a channel: oneself to leave it, somebody else to remove
 // them. A private channel that nobody belongs to any more could never be entered again; it is deleted.
 // With the membership goes what only the member saw of the channel (forgetChannel).
-func (s *Service) RemoveConversationMember(ctx context.Context, accountID, spaceID, conversationID, memberID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Principal, spaceID, conversationID, memberID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -174,7 +174,15 @@ func (s *Service) RemoveConversationMember(ctx context.Context, accountID, space
 			return apierror.NotFound()
 		}
 		if conversation.IsMain {
-			return apierror.MainChannel()
+			// Everybody belongs to the main channel, except a bot: it is there only where somebody added it,
+			// and it can leave again (docs/specification.md 3.22).
+			bot, err := isBot(ctx, scope, memberID)
+			if err != nil {
+				return err
+			}
+			if !bot {
+				return apierror.MainChannel()
+			}
 		}
 		_, err = scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
 			SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
@@ -249,9 +257,9 @@ func forgetLeftBehind(ctx context.Context, queries *dbgen.Queries, spaceID, conv
 // AddGroupToChannel puts the active members of a group who do not belong to a channel yet into it, once:
 // the channel keeps no link to the group (docs/specification.md 3.21). Whoever may add others to the channel
 // may do this. It returns how many members joined.
-func (s *Service) AddGroupToChannel(ctx context.Context, accountID, spaceID, conversationID, groupID uuid.UUID) (int, error) {
+func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID, groupID uuid.UUID) (int, error) {
 	var added int
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// Behind the lock of the space, the group and the status of its members stay as they are.
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -297,4 +305,19 @@ func (s *Service) AddGroupToChannel(ctx context.Context, accountID, spaceID, con
 		return nil
 	})
 	return added, err
+}
+
+// isBot reports whether the member of the space is a bot.
+func isBot(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (bool, error) {
+	if memberID == scope.Member.ID {
+		return scope.Member.Bot, nil
+	}
+	member, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: scope.Space.ID, ID: memberID})
+	if isNoRows(err) {
+		return false, apierror.NotFound()
+	}
+	if err != nil {
+		return false, fmt.Errorf("load member: %w", err)
+	}
+	return member.Kind == memberKindBot, nil
 }

@@ -595,6 +595,11 @@ the backup then no longer takes effect, because it applies only at creation.
    `a deletion done again leaves a space without an active owner`, the named Space no longer has an active owner; give
    a member the role `owner` there (`memberships.role`).
 
+   Bots' tokens revoked after the point in time count again, and bots removed after it are back with theirs: nothing
+   outside the database records a revocation. Ask the owners of the Spaces concerned to revoke under "Integrations"
+   what they revoked since; the audit log of the Space, if its export was taken later, names each `token.revoked`
+   and `bot.removed` (specification 3.22).
+
    If the point in time is more than 30 days back, the file storage has already removed objects that the database
    references again; their messages show them as unavailable. They are in the backup under `nacho-files/deleted/<day>`:
    copy back the days from the point in time onward as under "The file storage is lost", only those with `deleted/`.

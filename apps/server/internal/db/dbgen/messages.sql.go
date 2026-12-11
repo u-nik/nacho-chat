@@ -614,7 +614,7 @@ func (q *Queries) KeyReactions(ctx context.Context, arg KeyReactionsParams) (int
 }
 
 const listMemberRefs = `-- name: ListMemberRefs :many
-select m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -630,6 +630,7 @@ type ListMemberRefsParams struct {
 type ListMemberRefsRow struct {
 	ID       uuid.UUID
 	Status   string
+	Kind     string
 	AvatarID *uuid.UUID
 	Name     string
 }
@@ -647,6 +648,7 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Status,
+			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
 		); err != nil {
@@ -893,7 +895,7 @@ with shown as (
           and message_id = $6
     ) x
 )
-select s.emoji::text as emoji, s.emoji_key, s.created_at, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select s.emoji::text as emoji, s.emoji_key, s.created_at, m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from shown s
 join memberships m on m.space_id = $1 and m.id = s.member_id
@@ -919,6 +921,7 @@ type ListReactionsRow struct {
 	CreatedAt time.Time
 	ID        uuid.UUID
 	Status    string
+	Kind      string
 	AvatarID  *uuid.UUID
 	Name      string
 }
@@ -948,6 +951,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 			&i.CreatedAt,
 			&i.ID,
 			&i.Status,
+			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
 		); err != nil {

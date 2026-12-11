@@ -66,7 +66,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
-		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Name, row.Status, row.AvatarID)
+		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID)
 	}
 	groups := map[uuid.UUID]openapi.GroupRef{}
 	if len(groupIDs) > 0 {
@@ -260,7 +260,7 @@ func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest
 // messages, those before a sequence number or those after one. Deleted messages stand in it without text;
 // answers in threads are not part of it.
-func (s *Service) ListMessages(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
+func (s *Service) ListMessages(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -269,7 +269,7 @@ func (s *Service) ListMessages(ctx context.Context, accountID, spaceID, conversa
 	if err := pageBounds(before, after); err != nil {
 		return list, err
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -310,8 +310,8 @@ func minBodyLength(attachments int) int {
 
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
-func (s *Service) CreateMessage(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, accountID, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body)})
+func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
+	return s.Send(ctx, who, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body)})
 }
 
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
@@ -437,14 +437,14 @@ func preparePost(post Post) (prepared, error) {
 
 // Send stores a message and tells the conversation. It reports whether the message is new: the same one
 // arriving again, by the id its client gave it, returns the message there is.
-func (s *Service) Send(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
+func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, post Post) (openapi.Message, bool, error) {
 	ready, err := preparePost(post)
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
 	var result openapi.Message
 	var created bool
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		result, created, err = s.send(ctx, scope, conversationID, ready)
 		return err
 	})
@@ -587,9 +587,9 @@ func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message ope
 }
 
 // GetMessage returns one message. A deleted one is gone: only the history still shows where it stood.
-func (s *Service) GetMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Message, error) {
+func (s *Service) GetMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (openapi.Message, error) {
 	var result openapi.Message
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -619,7 +619,7 @@ func lockMessage(ctx context.Context, scope *tenant.Scope, conversationID, messa
 }
 
 // UpdateMessage changes the text of a message of one's own.
-func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageUpdate) (openapi.Message, error) {
+func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageUpdate) (openapi.Message, error) {
 	// Whether the text may be empty depends on the message: one with files needs none.
 	fields := &validate.Fields{}
 	text := fields.Text("body", body.Body, 0, MaxMessageLength)
@@ -628,7 +628,7 @@ func (s *Service) UpdateMessage(ctx context.Context, accountID, spaceID, convers
 	}
 	named := mentionsIn(text)
 	var result openapi.Message
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -723,8 +723,8 @@ func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbg
 
 // DeleteMessage deletes a message: one's own, or anybody's for those who manage the space. The text is
 // gone at once; the row stays without it, so that the sequence of the conversation keeps no gap.
-func (s *Service) DeleteMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err

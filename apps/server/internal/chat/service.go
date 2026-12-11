@@ -103,10 +103,13 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberRef shows a member next to a message or in a list. avatar is the picture they show in the space,
-// their own there or that of their account, nil without one.
-func memberRef(spaceID, id uuid.UUID, name, status string, avatar *uuid.UUID) openapi.MemberRef {
-	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+// memberKindBot is how the database marks a bot among the members of a space (docs/specification.md 3.22).
+const memberKindBot = "bot"
+
+// memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot. avatar
+// is the picture they show in the space, their own there or that of their account, nil without one.
+func memberRef(spaceID, id uuid.UUID, kind, name, status string, avatar *uuid.UUID) openapi.MemberRef {
+	ref := openapi.MemberRef{Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status)}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
@@ -194,7 +197,10 @@ func SeesConversation(kind string, member bool) bool {
 }
 
 // visible finishes loading a conversation for the acting member: it returns their membership, or
-// not_found for what they must not know about (SeesConversation).
+// not_found for what they must not know about (SeesConversation). Whoever does not browse channels (a bot,
+// authz.Member.BrowsesChannels) sees only the conversations they belong to, a public channel as well:
+// somebody lets them in, they do not look around or join by themselves
+// (docs/specification.md 3.22).
 func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, err error) (*dbgen.GetConversationMemberRow, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apierror.NotFound()
@@ -206,7 +212,7 @@ func visible(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conver
 	if err != nil {
 		return nil, err
 	}
-	if !SeesConversation(conversation.Kind, own != nil) {
+	if !SeesConversation(conversation.Kind, own != nil) || (own == nil && !scope.Member.BrowsesChannels()) {
 		return nil, apierror.NotFound()
 	}
 	return own, nil
@@ -250,7 +256,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID))
 	}
 	return found, nil
 }

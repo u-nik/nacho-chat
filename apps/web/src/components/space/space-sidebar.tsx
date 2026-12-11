@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
+import { Bot, MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
@@ -9,7 +9,7 @@ import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
 import { Button } from "@/components/ui/button";
-import { canEditSpaceSettings, canInvite } from "@/lib/permissions";
+import { canEditSpaceSettings, canInvite, canManageBots } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -85,6 +85,19 @@ export function SpaceSidebar({ space }: { space: Space }) {
                 <Link to="/s/$slug/invitations" params={params} className={SIDEBAR_LINK} data-testid="nav-invitations">
                   <MailPlus aria-hidden="true" />
                   {messages.space.nav.invitations}
+                </Link>
+              </li>
+            )}
+            {canManageBots(role, space.settings) && (
+              <li>
+                <Link
+                  to="/s/$slug/integrations"
+                  params={params}
+                  className={SIDEBAR_LINK}
+                  data-testid="nav-integrations"
+                >
+                  <Bot aria-hidden="true" />
+                  {messages.space.nav.integrations}
                 </Link>
               </li>
             )}

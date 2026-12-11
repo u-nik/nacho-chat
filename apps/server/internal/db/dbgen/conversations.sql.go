@@ -18,6 +18,7 @@ select m.space_id, $1, m.id, $2
 from memberships m
 where m.space_id = $3
   and m.status in ('active', 'deactivated')
+  and m.kind = 'person'
 on conflict do nothing
 `
 
@@ -27,7 +28,8 @@ type AddActiveMembersToConversationParams struct {
 	SpaceID        uuid.UUID
 }
 
-// All members of the Space who do not belong to the channel yet; they start with the current state as read.
+// All people of the Space who do not belong to the channel yet; they start with the current state as read. A
+// bot joins only where somebody adds it, the main channel included (specification 3.22).
 func (q *Queries) AddActiveMembersToConversation(ctx context.Context, arg AddActiveMembersToConversationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addActiveMembersToConversation, arg.ConversationID, arg.LastReadSeq, arg.SpaceID)
 	if err != nil {
@@ -126,7 +128,8 @@ select (count(*) filter (where c.member_count = 1))::integer as only_member,
            where other.space_id = c.space_id
              and other.conversation_id = c.id
              and other.member_id <> $1
-             and m.status = 'active')))::integer as only_active_member
+             and m.status = 'active'
+             and m.kind = 'person')))::integer as only_active_member
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $2
@@ -146,8 +149,8 @@ type CountPrivateChannelsLeftBehindRow struct {
 }
 
 // Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
-// and in how many nobody else is active in the Space, which their deactivation leaves without an active
-// member (3.5). Numbers only, for whoever is about to remove or deactivate them, and for the member before
+// and in how many no other person is active in the Space, which their deactivation leaves without an
+// active member (3.5; a bot does not count, 3.22). Numbers only, for whoever is about to remove or deactivate them, and for the member before
 // leaving.
 func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountPrivateChannelsLeftBehindParams) (CountPrivateChannelsLeftBehindRow, error) {
 	row := q.db.QueryRow(ctx, countPrivateChannelsLeftBehind, arg.MemberID, arg.SpaceID)
@@ -431,7 +434,7 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -448,6 +451,7 @@ type GetMemberRefRow struct {
 	ID       uuid.UUID
 	Status   string
 	Role     string
+	Kind     string
 	AvatarID *uuid.UUID
 	Name     string
 }
@@ -459,14 +463,53 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.ID,
 		&i.Status,
 		&i.Role,
+		&i.Kind,
 		&i.AvatarID,
 		&i.Name,
 	)
 	return i, err
 }
 
+const listConversationIDsOfMember = `-- name: ListConversationIDsOfMember :many
+select cm.conversation_id
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+where cm.space_id = $1
+  and cm.member_id = $2
+  and c.deleted_at is null
+order by cm.conversation_id
+limit $3
+`
+
+type ListConversationIDsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	MaxRows  int32
+}
+
+// The conversations a member belongs to, as IDs: what the connections of a bot listen to.
+func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConversationIDsOfMemberParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listConversationIDsOfMember, arg.SpaceID, arg.MemberID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var conversation_id uuid.UUID
+		if err := rows.Scan(&conversation_id); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, m.role, cm.joined_at, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
@@ -492,6 +535,7 @@ type ListConversationMembersRow struct {
 	Status   string
 	Role     string
 	JoinedAt time.Time
+	Kind     string
 	AvatarID *uuid.UUID
 	Name     string
 	SortName string
@@ -518,6 +562,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.Status,
 			&i.Role,
 			&i.JoinedAt,
+			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
 			&i.SortName,
@@ -677,7 +722,7 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 }
 
 const listParticipants = `-- name: ListParticipants :many
-select cm.conversation_id, m.id, m.status, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select cm.conversation_id, m.id, m.status, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -696,6 +741,7 @@ type ListParticipantsRow struct {
 	ConversationID uuid.UUID
 	ID             uuid.UUID
 	Status         string
+	Kind           string
 	AvatarID       *uuid.UUID
 	Name           string
 }
@@ -714,6 +760,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.ConversationID,
 			&i.ID,
 			&i.Status,
+			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
 		); err != nil {
@@ -734,7 +781,8 @@ select c.id, c.name::text as name, c.created_at, c.member_count,
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
         where cm.space_id = c.space_id
           and cm.conversation_id = c.id
-          and m.status = 'active')::integer as active_member_count,
+          and m.status = 'active'
+          and m.kind = 'person')::integer as active_member_count,
        newest.created_at as last_message_at
 from conversations c
 left join messages newest
@@ -772,7 +820,8 @@ type ListPrivateChannelsOutsideRow struct {
 
 // The private channels of a Space that the member does not belong to, by name, for its owners (3.5): what
 // they need to judge whether a channel is still in use, and nothing of what was said there or by whom.
-// member_count counts everybody in it, active_member_count those of them who are active in the Space,
+// member_count counts everybody in it, active_member_count the people among them who are active in the
+// Space: a bot alone keeps no channel in use (3.22);
 // last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
 // and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
 // internal/tenant pins who calls them.
@@ -819,9 +868,10 @@ where c.space_id = $2
   and c.deleted_at is null
   and ($3::text = '' or position($3::text in c.name) > 0)
   and (coalesce(cardinality($4::uuid[]), 0) = 0 or c.id = any($4::uuid[]))
-  and (c.name collate name_order, c.id) > ($5::text, $6::uuid)
+  and (not $5::boolean or cm.member_id is not null)
+  and (c.name collate name_order, c.id) > ($6::text, $7::uuid)
 order by c.name collate name_order, c.id
-limit $7
+limit $8
 `
 
 type ListPublicChannelsParams struct {
@@ -829,6 +879,7 @@ type ListPublicChannelsParams struct {
 	SpaceID    uuid.UUID
 	Search     string
 	ChannelIds []uuid.UUID
+	JoinedOnly bool
 	AfterName  string
 	AfterID    uuid.UUID
 	MaxRows    int32
@@ -842,13 +893,15 @@ type ListPublicChannelsRow struct {
 }
 
 // All public channels of a Space by name, including archived ones; with the read state where the member
-// belongs. A non-empty `channel_ids` narrows them to those IDs.
+// belongs. A non-empty `channel_ids` narrows them to those IDs, `joined_only` to those the member belongs
+// to (a bot's view).
 func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannelsParams) ([]ListPublicChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listPublicChannels,
 		arg.MemberID,
 		arg.SpaceID,
 		arg.Search,
 		arg.ChannelIds,
+		arg.JoinedOnly,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,
@@ -1060,7 +1113,8 @@ select c.id,
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
         where cm.space_id = c.space_id
           and cm.conversation_id = c.id
-          and m.status = 'active')::integer as active_member_count
+          and m.status = 'active'
+          and m.kind = 'person')::integer as active_member_count
 from conversations c
 where c.space_id = $1
   and c.id = $2
@@ -1086,7 +1140,7 @@ type LockPrivateChannelOutsideRow struct {
 }
 
 // A private channel the member does not belong to, locked for its deletion by an owner (3.5), with how many
-// of its members are active in the Space. Nothing else of it is read.
+// people among its members are active in the Space. Nothing else of it is read.
 func (q *Queries) LockPrivateChannelOutside(ctx context.Context, arg LockPrivateChannelOutsideParams) (LockPrivateChannelOutsideRow, error) {
 	row := q.db.QueryRow(ctx, lockPrivateChannelOutside, arg.SpaceID, arg.ID, arg.MemberID)
 	var i LockPrivateChannelOutsideRow

@@ -175,7 +175,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 // be restored; that is where they take the deletion back.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		view = scopeView(scope)
 		return nil
 	})
@@ -205,6 +205,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayInvite", update.MembersMayInvite, space.MembersMayInvite},
 		{"settings.membersMayCreateChannels", update.MembersMayCreateChannels, space.MembersMayCreateChannels},
 		{"settings.membersMayMentionChannel", update.MembersMayMentionChannel, space.MembersMayMentionChannel},
+		{"settings.membersMayManageBots", update.MembersMayManageBots, space.MembersMayManageBots},
 		{"settings.membersMayManageGroups", update.MembersMayManageGroups, space.MembersMayManageGroups},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
@@ -232,6 +233,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayInvite = body.Settings.MembersMayInvite
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
+		update.MembersMayManageBots = body.Settings.MembersMayManageBots
 		update.MembersMayManageGroups = body.Settings.MembersMayManageGroups
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		update.LinkPreviews = body.Settings.LinkPreviews
@@ -252,7 +254,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 	update.Version = version
 
 	var view openapi.Space
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -311,7 +313,7 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.SpaceDeletionRequest) (openapi.SpaceDeletion, bool, error) {
 	var deletion openapi.SpaceDeletion
 	var created bool
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
 		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
 		// deletion of the first.
@@ -356,7 +358,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 // Deletion returns since when a space is deleted and until when it can be restored.
 func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.SpaceDeletion, error) {
 	var deletion openapi.SpaceDeletion
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -373,7 +375,7 @@ func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) 
 // Restore takes the deletion of a space back. A deleted space does not count towards the spaces of an
 // account, so bringing one back is one more space for whoever does it and is checked like creating one.
 func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		// The account first, then the space: the order every change keeps.
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err

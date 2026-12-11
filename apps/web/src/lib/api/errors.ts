@@ -24,6 +24,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
   group_handle_taken: { tone: "warning", retryable: false },
+  // Only a bot's token gets it; the web client signs in with a session.
+  insufficient_scope: { tone: "error", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },

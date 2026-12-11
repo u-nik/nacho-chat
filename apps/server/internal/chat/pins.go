@@ -30,10 +30,10 @@ func pinChange(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUI
 
 // pin runs change on a message the acting member may pin or unpin and tells the conversation if it changed
 // something. added says which way the change goes.
-func (s *Service) pin(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, added bool,
+func (s *Service) pin(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, added bool,
 	change func(scope *tenant.Scope) (changed bool, err error)) (openapi.Message, error) {
 	var result openapi.Message
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -74,8 +74,8 @@ func (s *Service) pin(ctx context.Context, accountID, spaceID, conversationID, m
 
 // PinMessage pins a message or a reply for everybody in its conversation. A message that is pinned already
 // comes back as it is, with whoever pinned it first.
-func (s *Service) PinMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Message, error) {
-	return s.pin(ctx, accountID, spaceID, conversationID, messageID, true, func(scope *tenant.Scope) (bool, error) {
+func (s *Service) PinMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (openapi.Message, error) {
+	return s.pin(ctx, who, spaceID, conversationID, messageID, true, func(scope *tenant.Scope) (bool, error) {
 		pinned, err := scope.Queries.IsMessagePinned(ctx, dbgen.IsMessagePinnedParams{SpaceID: spaceID, MessageID: messageID})
 		if err != nil {
 			return false, fmt.Errorf("look up pin: %w", err)
@@ -101,8 +101,8 @@ func (s *Service) PinMessage(ctx context.Context, accountID, spaceID, conversati
 }
 
 // UnpinMessage takes the pin off a message, whoever set it.
-func (s *Service) UnpinMessage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) error {
-	_, err := s.pin(ctx, accountID, spaceID, conversationID, messageID, false, func(scope *tenant.Scope) (bool, error) {
+func (s *Service) UnpinMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
+	_, err := s.pin(ctx, who, spaceID, conversationID, messageID, false, func(scope *tenant.Scope) (bool, error) {
 		rows, err := scope.Queries.UnpinMessage(ctx, dbgen.UnpinMessageParams{SpaceID: spaceID, MessageID: messageID})
 		if err != nil {
 			return false, fmt.Errorf("remove pin: %w", err)
@@ -149,7 +149,7 @@ type pinCursor struct {
 
 // ListPins returns a page of the pinned messages and replies of a conversation, the newest pin first, each
 // as the history shows it.
-func (s *Service) ListPins(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.PinList, error) {
+func (s *Service) ListPins(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.PinList, error) {
 	list := openapi.PinList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -164,7 +164,7 @@ func (s *Service) ListPins(ctx context.Context, accountID, spaceID, conversation
 	if year := position.At.Year(); year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}

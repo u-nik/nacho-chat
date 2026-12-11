@@ -84,6 +84,13 @@ test("a direct message names the others: one fewer than the participants it may 
   assert.equal(memberIds.maxItems, DIRECT_OTHERS_MAX);
 });
 
+test("bots and tokens have the limits of the contract", () => {
+  assert.equal(schemas.BotCreate.properties.name.maxLength, LIMITS.botNameLength);
+  assert.equal(schemas.BotUpdate.properties.name.maxLength, LIMITS.botNameLength);
+  assert.equal(schemas.BotCreate.properties.description.maxLength, LIMITS.botDescriptionLength);
+  assert.equal(schemas.BotTokenCreate.properties.name.maxLength, LIMITS.tokenNameLength);
+});
+
 test("the references of a message are looked up a page of channels at a time", () => {
   const { parameters } = spec.paths["/api/v1/spaces/{spaceId}/channels"].get;
   const ids = parameters.find((parameter) => parameter.name === "id");

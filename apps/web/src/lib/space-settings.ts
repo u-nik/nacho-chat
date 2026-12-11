@@ -14,6 +14,8 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     // A pod of the previous release does not name it; it is on by default.
     linkPreviews: space.settings.linkPreviews !== false,
     membersMayManageGroups: space.settings.membersMayManageGroups,
+    // A pod of the previous release does not name it; bots were nobody's to manage then.
+    membersMayManageBots: space.settings.membersMayManageBots === true,
     searchLanguage: space.settings.searchLanguage,
   };
 }

@@ -151,7 +151,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		conversations []openapi.ExportedConversationMembership
 		all           []uuid.UUID
 	)
-	err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetMembershipForExport(ctx, dbgen.GetMembershipForExportParams{SpaceID: space.ID, ID: scope.Member.ID})
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
@@ -206,7 +206,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	after := uuid.Nil
 	for len(all) > 0 {
 		var page []openapi.ExportedMessage
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = exportMessages(ctx, scope, all, &author, after)
 			return err
@@ -230,7 +230,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterMessage, afterKey := uuid.Nil, ""
 	for len(all) > 0 {
 		var page []dbgen.ListOwnReactionsForExportRow
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnReactionsForExport(ctx, dbgen.ListOwnReactionsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all,
@@ -262,7 +262,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterPin := uuid.Nil
 	for len(all) > 0 {
 		var page []dbgen.ListOwnPinsForExportRow
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnPinsForExport(ctx, dbgen.ListOwnPinsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterPin, MaxRows: exportPage,
@@ -291,7 +291,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterAt, afterID := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
 	for {
 		var page []openapi.ExportedScheduledMessage
-		err := s.tenants.InSpace(ctx, accountID, space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
 			page, err = exportScheduled(ctx, scope, author, afterAt, afterID)
 			return err
@@ -505,7 +505,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 
 // asExporter runs fn for a part of the export of a space, as long as the account may export it.
 func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, fn func(scope *tenant.Scope) error) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.ExportSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -566,7 +566,7 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		},
 		func(row dbgen.ListMembersForExportRow) any {
 			return openapi.ExportedMember{
-				Id: row.ID, Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
+				Id: row.ID, Kind: openapi.MemberKind(row.Kind), Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
 				Role: openapi.Role(row.Role), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
 				Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
 			}

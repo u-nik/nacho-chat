@@ -5,6 +5,7 @@ import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
 import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
+import { BotBadge } from "@/components/members/bot-badge";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
@@ -179,6 +180,7 @@ export const MessageRow = memo(function MessageRow({
             <span className="truncate text-label" data-testid="message-author">
               {author}
             </span>
+            <BotBadge kind={message.author.kind} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
         )}

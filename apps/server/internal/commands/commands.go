@@ -201,7 +201,7 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 		return openapi.CommandResult{}, err
 	}
 	// Who cannot see the conversation learns nothing about commands either.
-	conversation, err := s.chat.GetConversation(ctx, actor.AccountID, spaceID, conversationID)
+	conversation, err := s.chat.GetConversation(ctx, actor.Principal(), spaceID, conversationID)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
@@ -305,7 +305,7 @@ func oneNamed(args string) (uuid.UUID, error) {
 }
 
 func (c call) send(ctx context.Context, s *Service, conversationID uuid.UUID, kind openapi.MessageKind, body string, root *uuid.UUID) (openapi.CommandResult, error) {
-	message, _, err := s.chat.Send(ctx, c.actor.AccountID, c.spaceID, conversationID, chat.Post{
+	message, _, err := s.chat.Send(ctx, c.actor.Principal(), c.spaceID, conversationID, chat.Post{
 		ClientID: c.clientID, Body: body, Kind: kind, ThreadRootID: root,
 	})
 	if err != nil {
@@ -334,7 +334,7 @@ func runDM(ctx context.Context, s *Service, c call) (openapi.CommandResult, erro
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	direct, _, err := s.chat.OpenDirectConversation(ctx, c.actor.AccountID, c.spaceID, openapi.DirectConversationOpen{MemberIds: members})
+	direct, _, err := s.chat.OpenDirectConversation(ctx, c.actor.Principal(), c.spaceID, openapi.DirectConversationOpen{MemberIds: members})
 	if err != nil {
 		return openapi.CommandResult{}, asText(err)
 	}
@@ -360,20 +360,20 @@ func runJoin(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 		}
 		channelID = id
 	} else {
-		channel, err := s.chat.ChannelByName(ctx, c.actor.AccountID, c.spaceID, strings.TrimPrefix(c.args, "#"))
+		channel, err := s.chat.ChannelByName(ctx, c.actor.Principal(), c.spaceID, strings.TrimPrefix(c.args, "#"))
 		if err != nil {
 			return openapi.CommandResult{}, err
 		}
 		channelID = channel.Id
 	}
-	if _, _, err := s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, channelID, c.memberID); err != nil {
+	if _, _, err := s.chat.AddConversationMember(ctx, c.actor.Principal(), c.spaceID, channelID, c.memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	return openapi.CommandResult{ConversationId: &channelID}, nil
 }
 
 func runLeave(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
-	if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, c.memberID); err != nil {
+	if err := s.chat.RemoveConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, c.memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	left := true
@@ -385,7 +385,7 @@ func runInvite(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	_, _, err = s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID)
+	_, _, err = s.chat.AddConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, memberID)
 	return openapi.CommandResult{}, err
 }
 
@@ -394,7 +394,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID); err != nil {
+	if err := s.chat.RemoveConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	result := openapi.CommandResult{}
@@ -410,7 +410,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 // the one thing a command does differently from the route (AGENTS.md).
 func (c call) change(ctx context.Context, s *Service, update openapi.ConversationUpdate) (openapi.CommandResult, error) {
 	etag := c.conversation.Etag
-	_, err := s.chat.UpdateConversation(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, &etag, update)
+	_, err := s.chat.UpdateConversation(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, &etag, update)
 	return openapi.CommandResult{}, asText(err)
 }
 
@@ -445,7 +445,7 @@ func runActive(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 }
 
 func (c call) notify(ctx context.Context, s *Service, level openapi.NotificationLevel) (openapi.CommandResult, error) {
-	_, err := s.chat.SetNotificationLevel(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, openapi.NotificationLevelUpdate{Level: level})
+	_, err := s.chat.SetNotificationLevel(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, openapi.NotificationLevelUpdate{Level: level})
 	return openapi.CommandResult{}, err
 }
 
@@ -476,7 +476,7 @@ func mention(id uuid.UUID) string {
 
 func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	size := whoShown
-	members, err := s.chat.ListConversationMembers(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, nil, &size)
+	members, err := s.chat.ListConversationMembers(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, nil, &size)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}

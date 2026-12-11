@@ -87,6 +87,16 @@ export function directPeer(
   return peer?.status === "active" ? peer : undefined;
 }
 
+// Whether a direct message between two is one with a bot: it carries the mark "Bot", also once the bot is removed and
+// shows no presence any more (docs/specification.md 3.22).
+export function withBot(conversation: Pick<Conversation, "kind" | "participants">, ownMemberId: string): boolean {
+  if (conversation.kind !== "dm") {
+    return false;
+  }
+  const others = otherParticipants(conversation, ownMemberId);
+  return others.length === 1 && others[0]?.kind === "bot";
+}
+
 export interface ConversationSections {
   channels: Conversation[];
   directs: Conversation[];

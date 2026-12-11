@@ -81,7 +81,7 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 	if cursor != nil && *cursor != "" && (position.At == nil || !validate.Storable(position.At)) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.ReadAuditLog, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -318,6 +318,15 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 		}
 		for _, row := range rows {
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetGroup), Id: row.ID, Name: named(row.Handle)})
+		}
+	}
+	if len(wanted[audit.TargetToken]) > 0 {
+		rows, err := queries.ListAuditTokens(ctx, dbgen.ListAuditTokensParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetToken])})
+		if err != nil {
+			return nil, fmt.Errorf("list tokens of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetToken), Id: row.ID, Name: named(row.Name)})
 		}
 	}
 	if len(wanted[audit.TargetInvitation]) > 0 {

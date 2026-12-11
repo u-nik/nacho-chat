@@ -33,7 +33,7 @@ func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) 
 const createSpace = `-- name: CreateSpace :one
 insert into spaces (id, slug, name, icon, created_by, search_language)
 values ($1, $2, $3, $4, $5, $6)
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 `
 
 type CreateSpaceParams struct {
@@ -77,12 +77,13 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Space
 		&i.IconImageID,
 		&i.LinkPreviews,
 		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }
 
 const getSpace = `-- name: GetSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 from spaces
 where id = $1
 `
@@ -112,12 +113,13 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.IconImageID,
 		&i.LinkPreviews,
 		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
@@ -185,6 +187,7 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 			&i.Space.IconImageID,
 			&i.Space.LinkPreviews,
 			&i.Space.MembersMayManageGroups,
+			&i.Space.MembersMayManageBots,
 			&i.MemberID,
 			&i.MemberRole,
 			&i.MemberAway,
@@ -201,7 +204,7 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 }
 
 const lockSpace = `-- name: LockSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 from spaces
 where id = $1
 for no key update
@@ -234,6 +237,7 @@ func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.IconImageID,
 		&i.LinkPreviews,
 		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }
@@ -246,7 +250,7 @@ set deleted_at = $1,
     updated_at = now()
 where id = $3
   and deleted_at is null
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 `
 
 type MarkSpaceDeletedParams struct {
@@ -280,6 +284,7 @@ func (q *Queries) MarkSpaceDeleted(ctx context.Context, arg MarkSpaceDeletedPara
 		&i.IconImageID,
 		&i.LinkPreviews,
 		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }
@@ -362,15 +367,16 @@ set name                        = coalesce($1, name),
     members_may_invite          = coalesce($3, members_may_invite),
     members_may_create_channels = coalesce($4, members_may_create_channels),
     members_may_mention_channel = coalesce($5, members_may_mention_channel),
-    members_may_manage_groups   = coalesce($6, members_may_manage_groups),
-    invitation_links_enabled    = coalesce($7, invitation_links_enabled),
-    link_previews               = coalesce($8, link_previews),
-    search_language             = coalesce($9, search_language),
+    members_may_manage_bots     = coalesce($6, members_may_manage_bots),
+    members_may_manage_groups   = coalesce($7, members_may_manage_groups),
+    invitation_links_enabled    = coalesce($8, invitation_links_enabled),
+    link_previews               = coalesce($9, link_previews),
+    search_language             = coalesce($10, search_language),
     version                     = version + 1,
     updated_at                  = now()
-where id = $10
-  and version = $11
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups
+where id = $11
+  and version = $12
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots
 `
 
 type UpdateSpaceParams struct {
@@ -379,6 +385,7 @@ type UpdateSpaceParams struct {
 	MembersMayInvite         *bool
 	MembersMayCreateChannels *bool
 	MembersMayMentionChannel *bool
+	MembersMayManageBots     *bool
 	MembersMayManageGroups   *bool
 	InvitationLinksEnabled   *bool
 	LinkPreviews             *bool
@@ -395,6 +402,7 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		arg.MembersMayInvite,
 		arg.MembersMayCreateChannels,
 		arg.MembersMayMentionChannel,
+		arg.MembersMayManageBots,
 		arg.MembersMayManageGroups,
 		arg.InvitationLinksEnabled,
 		arg.LinkPreviews,
@@ -425,6 +433,7 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		&i.IconImageID,
 		&i.LinkPreviews,
 		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
 	)
 	return i, err
 }

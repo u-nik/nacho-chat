@@ -243,7 +243,7 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 }
 
 const listMembersForExport = `-- name: ListMembersForExport :many
-select m.id, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.kind, m.role, m.status, m.display_name, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
        o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m
@@ -263,6 +263,7 @@ type ListMembersForExportParams struct {
 
 type ListMembersForExportRow struct {
 	ID              uuid.UUID
+	Kind            string
 	Role            string
 	Status          string
 	DisplayName     string
@@ -286,6 +287,7 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 		var i ListMembersForExportRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Kind,
 			&i.Role,
 			&i.Status,
 			&i.DisplayName,

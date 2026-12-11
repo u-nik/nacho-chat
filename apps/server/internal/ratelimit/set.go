@@ -65,9 +65,21 @@ func (r Rules) Scaled(factor int) Rules {
 	return scaled
 }
 
-// Set holds one limiter per class. It counts what it refuses as a metric (prometheus.Collector).
+// ForTokens is what the rules allow a bot's token: half the burst of a person, at least one, refilled at
+// the same pace (docs/specification.md 5.7). A script needs no burst of a person who scrolls back.
+func (r Rules) ForTokens() Rules {
+	halved := make(Rules, len(r))
+	for class, rule := range r {
+		halved[class] = Rule{Burst: max(rule.Burst/2, 1), Every: rule.Every}
+	}
+	return halved
+}
+
+// Set holds one limiter per class, for accounts, and one per class for the tokens of bots. It counts what it
+// refuses as a metric (prometheus.Collector).
 type Set struct {
 	limiters map[Class]*Limiter
+	tokens   map[Class]*Limiter
 	refused  *prometheus.CounterVec
 }
 
@@ -75,7 +87,7 @@ type Set struct {
 func NewSet(rules Rules, now func() time.Time) *Set {
 	refused := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_rate_limited_total",
-		Help: "Requests this pod refused because their account acted too often, by class of action.",
+		Help: "Requests this pod refused because their account or bot's token acted too often, by class of action.",
 	}, []string{"class"})
 	limiters := make(map[Class]*Limiter, len(rules))
 	for class, rule := range rules {
@@ -83,16 +95,29 @@ func NewSet(rules Rules, now func() time.Time) *Set {
 		// Every class from the start: a rate over a counter that appears late misses its first increase.
 		refused.WithLabelValues(string(class))
 	}
-	return &Set{limiters: limiters, refused: refused}
+	tokens := make(map[Class]*Limiter, len(rules))
+	for class, rule := range rules.ForTokens() {
+		tokens[class] = New(rule, now)
+	}
+	return &Set{limiters: limiters, tokens: tokens, refused: refused}
 }
 
 func (s *Set) Describe(ch chan<- *prometheus.Desc) { s.refused.Describe(ch) }
 
 func (s *Set) Collect(ch chan<- prometheus.Metric) { s.refused.Collect(ch) }
 
-// Allow takes one action of class for key. A class without a rule is not limited.
+// Allow takes one action of class for key, an account. A class without a rule is not limited.
 func (s *Set) Allow(class Class, key string) (bool, time.Duration) {
-	limiter, ok := s.limiters[class]
+	return s.allow(s.limiters, class, key)
+}
+
+// AllowToken takes one action of class for key, a bot's token, in the buckets with half the burst.
+func (s *Set) AllowToken(class Class, key string) (bool, time.Duration) {
+	return s.allow(s.tokens, class, key)
+}
+
+func (s *Set) allow(limiters map[Class]*Limiter, class Class, key string) (bool, time.Duration) {
+	limiter, ok := limiters[class]
 	if !ok {
 		return true, 0
 	}

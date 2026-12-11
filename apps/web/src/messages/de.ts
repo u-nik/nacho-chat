@@ -145,6 +145,7 @@ export const de = {
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
+    insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
     invitation_gone: "Diese Einladung gilt nicht mehr.",
@@ -189,6 +190,7 @@ export const de = {
     title: "Kein Zugriff",
     settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
     invitations: "In diesem Space laden nur Owner und Admins ein.",
+    integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
   },
   loading: "Wird geladen …",
@@ -304,6 +306,7 @@ export const de = {
       members: "Mitglieder",
       groups: "Gruppen",
       invitations: "Einladungen",
+      integrations: "Integrationen",
       settings: "Einstellungen",
     },
   },
@@ -435,7 +438,7 @@ export const de = {
       description: "Wer diesem Channel angehört.",
       count: members,
       add: "Hinzufügen",
-      main: "Dem Haupt-Channel gehören alle Mitglieder des Space an.",
+      main: "Dem Haupt-Channel gehören alle Personen des Space an, ein Bot nur, wenn ihn jemand hinzufügt.",
       remove: (name: string) => `${name} aus dem Channel entfernen`,
       removed: (name: string) => `${name} gehört dem Channel nicht mehr an`,
       removeFailed: "Das Mitglied wurde nicht entfernt",
@@ -964,6 +967,7 @@ export const de = {
     title: "Mitglieder",
     description: "Wer zu diesem Space gehört und welche Rolle die Person hat.",
     you: "Du",
+    bot: "Bot",
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -994,8 +998,8 @@ export const de = {
       text: "Die Person verliert den Zugang zu diesem Space, bis jemand sie wieder aktiviert.",
       privateChannels: (count: number) =>
         plural.select(count) === "one"
-          ? `${count} privater Channel hat danach kein aktives Mitglied mehr.`
-          : `${count} private Channels haben danach kein aktives Mitglied mehr.`,
+          ? `${count} privater Channel hat danach keine aktive Person mehr.`
+          : `${count} private Channels haben danach keine aktive Person mehr.`,
       confirm: "Deaktivieren",
     },
     confirmDemote: {
@@ -1199,6 +1203,10 @@ export const de = {
         label: "Vorschauen für Links",
         hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
       },
+      membersMayManageBots: {
+        label: "Mitglieder dürfen Bots verwalten",
+        hint: "Sonst legen nur Owner und Admins Bots an, entfernen sie und geben ihnen Tokens.",
+      },
     },
     search: {
       title: "Suche",
@@ -1260,6 +1268,7 @@ export const de = {
         channels: "Channels",
         groups: "Gruppen",
         content: "Nachrichten und Dateien",
+        integrations: "Bots und Tokens",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1268,6 +1277,7 @@ export const de = {
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
+        integrations: "Alles zu Bots und Tokens",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1297,6 +1307,11 @@ export const de = {
         "message.deleted": "Nachricht gelöscht",
         "message.file_removed": "Datei aus einer Nachricht entfernt",
         "file.blocked": "Datei gesperrt",
+        "bot.created": "Bot angelegt",
+        "bot.updated": "Bot geändert",
+        "bot.removed": "Bot entfernt",
+        "token.created": "Token erstellt",
+        "token.revoked": "Token widerrufen",
       } satisfies Record<AuditAction, string>,
       actor: {
         label: "Ausgeführt von",
@@ -1331,6 +1346,8 @@ export const de = {
       "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
       "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.membersMayManageBots": "Mitglieder dürfen Bots verwalten",
+      picture: "Bild",
       "settings.linkPreviews": "Link-Vorschauen",
       handle: "Handle",
       topic: "Thema",
@@ -1395,7 +1412,7 @@ export const de = {
         reason === "empty"
           ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
           : reason === "orphaned"
-            ? `${actor} hat den privaten Channel ${target} gelöscht, dem kein aktives Mitglied mehr angehörte`
+            ? `${actor} hat den privaten Channel ${target} gelöscht, dem keine aktive Person mehr angehörte`
             : `${actor} hat den Channel ${target} gelöscht`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all
@@ -1418,9 +1435,121 @@ export const de = {
         signature === ""
           ? `Die Virenprüfung hat die Datei ${target} gesperrt`
           : `Die Virenprüfung hat die Datei ${target} gesperrt: ${signature}`,
+      "bot.created": ({ actor, target }) => `${actor} hat den Bot ${target} angelegt`,
+      "bot.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat den Bot ${target} geändert`
+          : `${actor} hat den Bot ${target} geändert: ${changed}`,
+      "bot.removed": ({ actor, target }) => `${actor} hat den Bot ${target} entfernt`,
+      "token.created": ({ actor, target, bot }) => `${actor} hat das Token „${target}“ für ${bot} erstellt`,
+      "token.revoked": ({ actor, target, bot }) => `${actor} hat das Token „${target}“ von ${bot} widerrufen`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
+  },
+  integrations: {
+    title: "Integrationen",
+    description: "Bots, mit denen Skripte und Dienste über die API in diesem Space handeln.",
+    spaceId: "Space-ID",
+    spaceIdHint: "Die Pfade der API beginnen mit /api/v1/spaces/ und dieser ID.",
+    botId: "Bot-ID",
+    bots: {
+      title: "Bots",
+      text: (max: number) =>
+        `Ein Bot ist ein Mitglied ohne Konto mit der Rolle Mitglied. Er sieht nur die Unterhaltungen, denen ihn jemand hinzufügt. Ein Space hat höchstens ${max} Bots.`,
+      create: "Bot anlegen",
+      empty: "Dieser Space hat noch keine Bots.",
+    },
+    form: {
+      name: "Name",
+      description: "Beschreibung",
+      descriptionHint: "Wofür der Bot da ist. Alle, die ihn verwalten, sehen sie.",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      create: "Anlegen",
+      creating: "Wird angelegt …",
+      save: "Speichern",
+      saving: "Wird gespeichert …",
+    },
+    create: {
+      title: "Bot anlegen",
+      description: "Danach fügst du ihn den Channels hinzu, in denen er handeln soll, und gibst ihm ein Token.",
+      created: (name: string) => `Bot ${name} angelegt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Bots. Entferne zuerst einen.`,
+    },
+    edit: {
+      title: (name: string) => `${name} bearbeiten`,
+      description: "Name, Beschreibung und Bild des Bots.",
+      button: "Bearbeiten",
+      saved: "Bot gespeichert",
+      picture: "Bild",
+      pictureHint: "Erscheint neben allem, was der Bot schreibt. Nacho schneidet es quadratisch zu.",
+    },
+    remove: {
+      button: "Entfernen",
+      title: (name: string) => `${name} entfernen?`,
+      text: "Seine Tokens gelten sofort nicht mehr, und er verlässt alle Channels und Gruppen; ein privater Channel, in dem nur noch er ist, wird gelöscht. Was er geschrieben hat, bleibt.",
+      confirm: "Entfernen",
+      removed: (name: string) => `${name} entfernt`,
+      failed: "Der Bot wurde nicht entfernt",
+    },
+    tokens: {
+      title: "Tokens",
+      empty: "Noch kein Token. Ohne Token kann kein Skript als dieser Bot handeln.",
+      create: "Token erzeugen",
+      scopes: "Berechtigungen",
+      created: (date: string) => `Erzeugt am ${date}`,
+      expires: (date: string) => `Läuft ab am ${date}`,
+      expired: (date: string) => `Abgelaufen am ${date}`,
+      noExpiry: "Läuft nicht ab",
+      lastUsed: (date: string) => `Zuletzt benutzt am ${date}`,
+      neverUsed: "Noch nie benutzt",
+      failed: "Die Tokens ließen sich nicht laden.",
+      revoke: "Widerrufen",
+      revoked: "Token widerrufen",
+      revokeFailed: "Das Token wurde nicht widerrufen",
+      confirmRevoke: {
+        title: (name: string) => `Token „${name}“ widerrufen?`,
+        text: "Wer es benutzt, wird sofort abgewiesen, auch über eine offene Echtzeit-Verbindung.",
+        confirm: "Widerrufen",
+      },
+    },
+    token: {
+      title: (bot: string) => `Token für ${bot}`,
+      description: "Ein Skript schickt das Token im Header „Authorization: Bearer …“ und handelt dann als dieser Bot.",
+      name: "Name",
+      nameHint: "Wofür das Token ist, damit klar ist, welches man widerruft.",
+      scopes: "Berechtigungen",
+      scopesHint: "Das Token darf nur, was hier angekreuzt ist, und nur in den Unterhaltungen des Bots.",
+      scopesRequired: "Wähle mindestens eine Berechtigung.",
+      lifetime: "Gültig",
+      lifetimes: { never: "Unbegrenzt", days: (count: number) => `${days(count)}` },
+      submit: "Token erzeugen",
+      submitting: "Wird erzeugt …",
+      limitReached: (max: number) => `Ein Bot hat höchstens ${max} gültige Tokens. Widerrufe zuerst eines.`,
+      scope: {
+        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
+        "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:write":
+          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
+        "messages:read":
+          "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
+        "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",
+        "reactions:write": "Reagieren",
+        "pins:write": "Nachrichten anheften und lösen",
+        "files:read": "Dateien herunterladen",
+        "files:write": "Dateien hochladen und löschen",
+      },
+      created: {
+        title: "Dein neues Token",
+        warning: "Kopiere das Token jetzt. Später lässt es sich nicht mehr anzeigen.",
+        label: "Token",
+        copy: "Kopieren",
+        copied: "Token kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Token und kopiere es von Hand.",
+        done: "Fertig",
+      },
+    },
   },
   invitation: {
     title: (space: string) => `Einladung zu ${space}`,
@@ -1471,6 +1600,10 @@ export const de = {
       icon: {
         title: "Icon des Space entfernen?",
         description: "Alle Mitglieder sehen dann sofort wieder das Emoji oder die Initialen des Space.",
+      },
+      bot: {
+        title: "Bild des Bots entfernen?",
+        description: "Neben allem, was der Bot geschrieben hat, stehen dann wieder seine Initialen.",
       },
       member: {
         title: "Bild in diesem Space entfernen?",

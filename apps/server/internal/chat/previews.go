@@ -208,12 +208,12 @@ func checkPosition(position int) error {
 
 // RemoveLinkPreview takes the preview of a link away from a message of one's own. It stays away, also when
 // an edit keeps the link.
-func (s *Service) RemoveLinkPreview(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, position int) (openapi.Message, error) {
+func (s *Service) RemoveLinkPreview(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, position int) (openapi.Message, error) {
 	if err := checkPosition(position); err != nil {
 		return openapi.Message{}, err
 	}
 	var result openapi.Message
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -269,12 +269,12 @@ func (s *Service) RemoveLinkPreview(ctx context.Context, accountID, spaceID, con
 // LinkPreviewImage returns a signed address under which a browser loads the picture of a preview, and for
 // how long the browser may keep the answer: as for the preview of a file (FileContent), after the check
 // of who asks.
-func (s *Service) LinkPreviewImage(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, position int) (string, time.Duration, error) {
+func (s *Service) LinkPreviewImage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, position int) (string, time.Duration, error) {
 	if err := checkPosition(position); err != nil {
 		return "", 0, err
 	}
 	var address string
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}

@@ -116,6 +116,7 @@ export const en: Messages = {
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
+    insufficient_scope: "The token lacks the permission for this.",
     internal: "Something went wrong on the server.",
     invalid_request: "Your input was not accepted.",
     invitation_gone: "This invitation is no longer valid.",
@@ -160,6 +161,7 @@ export const en: Messages = {
     title: "No access",
     settings: "Only owners and admins change the settings of a space.",
     invitations: "Only owners and admins invite people to this space.",
+    integrations: "Only owners and admins manage the bots of this space.",
     auditLog: "Only owners read the audit log of a space.",
   },
   loading: "Loading …",
@@ -273,6 +275,7 @@ export const en: Messages = {
       members: "Members",
       groups: "Groups",
       invitations: "Invitations",
+      integrations: "Integrations",
       settings: "Settings",
     },
   },
@@ -403,7 +406,7 @@ export const en: Messages = {
       description: "Who belongs to this channel.",
       count: members,
       add: "Add",
-      main: "All members of the space belong to the main channel.",
+      main: "Every person of the space belongs to the main channel; a bot only where somebody adds it.",
       remove: (name) => `Remove ${name} from the channel`,
       removed: (name) => `${name} no longer belongs to the channel`,
       removeFailed: "The member was not removed",
@@ -921,6 +924,7 @@ export const en: Messages = {
     title: "Members",
     description: "Who belongs to this space and which role each person has.",
     you: "You",
+    bot: "Bot",
     deletedAccount: "Deleted user",
     status: {
       active: "Active",
@@ -949,7 +953,7 @@ export const en: Messages = {
     confirmDeactivate: {
       title: (name) => `Deactivate ${name}?`,
       text: "The person loses access to this space until somebody reactivates them.",
-      privateChannels: (count) => `${privateChannels(count)} will have no active member.`,
+      privateChannels: (count) => `${privateChannels(count)} will have no active person left.`,
       confirm: "Deactivate",
     },
     confirmDemote: {
@@ -1151,6 +1155,10 @@ export const en: Messages = {
         label: "Previews of links",
         hint: "Nacho fetches the page behind the first three links of a message and shows its title, description and picture below it.",
       },
+      membersMayManageBots: {
+        label: "Members may manage bots",
+        hint: "Otherwise only owners and admins create and remove bots and give them tokens.",
+      },
     },
     search: {
       title: "Search",
@@ -1212,6 +1220,7 @@ export const en: Messages = {
         channels: "Channels",
         groups: "User groups",
         content: "Messages and files",
+        integrations: "Bots and tokens",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -1220,6 +1229,7 @@ export const en: Messages = {
         channels: "Everything about channels",
         groups: "Everything about user groups",
         content: "Everything about messages and files",
+        integrations: "Everything about bots and tokens",
       },
       actions: {
         "space.created": "Space created",
@@ -1249,6 +1259,11 @@ export const en: Messages = {
         "message.deleted": "Message deleted",
         "message.file_removed": "File removed from a message",
         "file.blocked": "File blocked",
+        "bot.created": "Bot created",
+        "bot.updated": "Bot changed",
+        "bot.removed": "Bot removed",
+        "token.created": "Token created",
+        "token.revoked": "Token revoked",
       },
       actor: {
         label: "Done by",
@@ -1281,6 +1296,8 @@ export const en: Messages = {
       "settings.membersMayCreateChannels": "members may create channels",
       "settings.membersMayMentionChannel": "@channel and @here for members",
       "settings.membersMayManageGroups": "members may manage groups",
+      "settings.membersMayManageBots": "members may manage bots",
+      picture: "picture",
       "settings.linkPreviews": "link previews",
       handle: "handle",
       topic: "topic",
@@ -1337,7 +1354,7 @@ export const en: Messages = {
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`
           : reason === "orphaned"
-            ? `${actor} deleted the private channel ${target}, which had no active member left`
+            ? `${actor} deleted the private channel ${target}, which had no active person left`
             : `${actor} deleted the channel ${target}`,
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
@@ -1356,8 +1373,116 @@ export const en: Messages = {
         signature === ""
           ? `The virus scan blocked the file ${target}`
           : `The virus scan blocked the file ${target}: ${signature}`,
+      "bot.created": ({ actor, target }) => `${actor} created the bot ${target}`,
+      "bot.updated": ({ actor, target, changed }) =>
+        changed === "" ? `${actor} changed the bot ${target}` : `${actor} changed the bot ${target}: ${changed}`,
+      "bot.removed": ({ actor, target }) => `${actor} removed the bot ${target}`,
+      "token.created": ({ actor, target, bot }) => `${actor} created the token “${target}” for ${bot}`,
+      "token.revoked": ({ actor, target, bot }) => `${actor} revoked the token “${target}” of ${bot}`,
     },
     unknown: (actor, code) => `${actor}: ${code}`,
+  },
+  integrations: {
+    title: "Integrations",
+    description: "Bots that scripts and services act as through the API in this space.",
+    spaceId: "Space ID",
+    spaceIdHint: "The paths of the API start with /api/v1/spaces/ and this ID.",
+    botId: "Bot ID",
+    bots: {
+      title: "Bots",
+      text: (max) =>
+        `A bot is a member without an account, with the role Member. It sees only the conversations somebody adds it to. A space has at most ${max} bots.`,
+      create: "Create bot",
+      empty: "This space has no bots yet.",
+    },
+    form: {
+      name: "Name",
+      description: "Description",
+      descriptionHint: "What the bot is for. Everybody who manages it sees it.",
+      tooLong: (max) => `At most ${max} characters.`,
+      create: "Create",
+      creating: "Creating …",
+      save: "Save",
+      saving: "Saving …",
+    },
+    create: {
+      title: "Create bot",
+      description: "Then add it to the channels it is to act in, and give it a token.",
+      created: (name) => `Bot ${name} created`,
+      limitReached: (max) => `A space has at most ${max} bots. Remove one first.`,
+    },
+    edit: {
+      title: (name) => `Edit ${name}`,
+      description: "Name, description and picture of the bot.",
+      button: "Edit",
+      saved: "Bot saved",
+      picture: "Picture",
+      pictureHint: "Appears next to everything the bot writes. Nacho crops it to a square.",
+    },
+    remove: {
+      button: "Remove",
+      title: (name) => `Remove ${name}?`,
+      text: "Its tokens stop working at once, and it leaves every channel and group; a private channel only it still belongs to is deleted. What it wrote stays.",
+      confirm: "Remove",
+      removed: (name) => `${name} removed`,
+      failed: "The bot was not removed",
+    },
+    tokens: {
+      title: "Tokens",
+      empty: "No token yet. Without one, no script can act as this bot.",
+      create: "Create token",
+      scopes: "Permissions",
+      created: (date) => `Created on ${date}`,
+      expires: (date) => `Expires on ${date}`,
+      expired: (date) => `Expired on ${date}`,
+      noExpiry: "Does not expire",
+      lastUsed: (date) => `Last used on ${date}`,
+      neverUsed: "Never used",
+      failed: "The tokens could not be loaded.",
+      revoke: "Revoke",
+      revoked: "Token revoked",
+      revokeFailed: "The token was not revoked",
+      confirmRevoke: {
+        title: (name) => `Revoke the token “${name}”?`,
+        text: "Whoever uses it is turned away at once, also on an open real-time connection.",
+        confirm: "Revoke",
+      },
+    },
+    token: {
+      title: (bot) => `Token for ${bot}`,
+      description: "A script sends the token in the header “Authorization: Bearer …” and then acts as this bot.",
+      name: "Name",
+      nameHint: "What the token is for, so that it is clear which one to revoke.",
+      scopes: "Permissions",
+      scopesHint: "The token may only do what is ticked here, and only in the conversations of the bot.",
+      scopesRequired: "Choose at least one permission.",
+      lifetime: "Valid for",
+      lifetimes: { never: "No expiry", days: (count) => days(count) },
+      submit: "Create token",
+      submitting: "Creating …",
+      limitReached: (max) => `A bot has at most ${max} valid tokens. Revoke one first.`,
+      scope: {
+        "spaces:read": "Read the space: name, icon, settings",
+        "members:read": "Read the member list, the status of members and the groups",
+        "conversations:read": "See the conversations it belongs to and who is in them",
+        "conversations:write": "Create and change channels, add members and groups, leave, open direct messages",
+        "messages:read": "Read and search messages, threads and pins, receive events over the real-time connection",
+        "messages:write": "Write, edit and delete messages, show typing",
+        "reactions:write": "React",
+        "pins:write": "Pin and unpin messages",
+        "files:read": "Download files",
+        "files:write": "Upload and delete files",
+      },
+      created: {
+        title: "Your new token",
+        warning: "Copy the token now. It cannot be shown again later.",
+        label: "Token",
+        copy: "Copy",
+        copied: "Token copied",
+        copyFailed: "Copying was not possible. Select the token and copy it by hand.",
+        done: "Done",
+      },
+    },
   },
   invitation: {
     title: (space) => `Invitation to ${space}`,
@@ -1407,6 +1532,10 @@ export const en: Messages = {
       icon: {
         title: "Remove the space icon?",
         description: "All members will see the emoji or the initials of the space again right away.",
+      },
+      bot: {
+        title: "Remove the picture of the bot?",
+        description: "Its initials will appear next to everything the bot wrote again.",
       },
       member: {
         title: "Remove your picture in this space?",

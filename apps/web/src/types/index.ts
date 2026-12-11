@@ -7,6 +7,7 @@ export type {
   ProfileDraft,
 } from "./account";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
+export type { Bot, BotToken, CreatedBotToken } from "./bot";
 export type {
   ChannelCreateDraft,
   ChannelDraft,
@@ -22,7 +23,7 @@ export type {
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
 export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
-export type { Member, MemberStatus, PresenceStatus } from "./member";
+export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
   CommandReply,

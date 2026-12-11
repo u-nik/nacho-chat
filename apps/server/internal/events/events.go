@@ -90,6 +90,29 @@ func SessionOfEnded(subject string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
+const (
+	tokenPrefix      = "tok."
+	tokenEndedSuffix = ".ended"
+
+	// TokenEndedAll matches TokenEnded of every token.
+	TokenEndedAll = tokenPrefix + "*" + tokenEndedSuffix
+)
+
+// TokenEnded is the subject on which api announces that a bot's token no longer counts: it was revoked, or its
+// bot removed. realtime closes the connections opened with it (docs/specification.md 5.8).
+func TokenEnded(tokenID uuid.UUID) string {
+	return tokenPrefix + tokenID.String() + tokenEndedSuffix
+}
+
+// TokenOfEnded returns the token a subject of the form TokenEnded speaks about.
+func TokenOfEnded(subject string) (uuid.UUID, bool) {
+	if !strings.HasPrefix(subject, tokenPrefix) || !strings.HasSuffix(subject, tokenEndedSuffix) {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(subject[len(tokenPrefix) : len(subject)-len(tokenEndedSuffix)])
+	return id, err == nil
+}
+
 // Event is something the browsers of some people should hear about: Subject says whose, Payload is one of
 // the event schemas of the API description. realtime hands the JSON on as it is.
 type Event struct {

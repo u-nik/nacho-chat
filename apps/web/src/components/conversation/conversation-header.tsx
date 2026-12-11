@@ -2,11 +2,12 @@ import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
+import { BotBadge } from "@/components/members/bot-badge";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
-import { directPeer, inactiveParticipants, isChannel } from "@/lib/conversations";
+import { directPeer, inactiveParticipants, isChannel, withBot } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
@@ -47,6 +48,7 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
           <span className="truncate" data-testid="conversation-name">
             {name}
           </span>
+          {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">

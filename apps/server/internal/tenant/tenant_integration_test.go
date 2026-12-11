@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,9 @@ type world struct {
 	acmeSecret        uuid.UUID
 	globexGeneral     uuid.UUID
 	globexDirect      uuid.UUID
+	// botInAcme is a bot of acme, in its general channel, with a token whose hash is botToken.
+	botInAcme uuid.UUID
+	botToken  []byte
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -176,6 +180,14 @@ func newWorld(t *testing.T) *world {
 	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
 	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
 	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
+
+	// A bot is a member without an account (docs/specification.md 3.22), with its picture and a token.
+	w.botInAcme, w.botToken = id(t), []byte("token-hash-of-the-acme-bot-00001")
+	exec("insert into memberships (space_id, id, role, status, display_name, kind) values ($1, $2, 'member', 'active', 'Deploy', 'bot')", w.acme, w.botInAcme)
+	exec("insert into bots (space_id, member_id) values ($1, $2)", w.acme, w.botInAcme)
+	exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", w.acme, w.botInAcme, id(t))
+	exec("insert into api_tokens (space_id, id, member_id, name, token_hash, scopes) values ($1, $2, $3, 'ci', $4, '{messages:write}')", w.acme, id(t), w.botInAcme, w.botToken)
+	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", w.acme, w.acmeGeneral, w.botInAcme)
 	return w
 }
 
@@ -320,10 +332,11 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 
 	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
 		for table, want := range map[string]int{
-			"spaces": 1, "memberships": 3, "invitations": 1, "audit_events": 1,
-			"conversations": 2, "conversation_members": 4, "messages": 3,
-			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 1, "pinned_messages": 2,
+			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
+			"conversations": 2, "conversation_members": 5, "messages": 3,
+			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
+			"bots": 1, "api_tokens": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -731,7 +744,7 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	ctx := context.Background()
 	enter := func(account, space uuid.UUID, access tenant.Access) (authz.Member, error) {
 		var member authz.Member
-		err := w.tenants.InSpace(ctx, account, space, access, func(scope *tenant.Scope) error {
+		err := w.tenants.InSpace(ctx, tenant.Person(account), space, access, func(scope *tenant.Scope) error {
 			member = scope.Member
 			if scope.Space.ID != space {
 				t.Errorf("scope carries the space %s, want %s", scope.Space.ID, space)
@@ -786,7 +799,7 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 		t.Errorf("deactivated member of a deleted space, for what is their own: error = %v, want not_found", err)
 	}
 	// What lets every member in only reads, whoever calls it: a write fails in the database.
-	err = w.tenants.InSpace(ctx, w.bob, w.acme, tenant.OwnPart, func(scope *tenant.Scope) error {
+	err = w.tenants.InSpace(ctx, tenant.Person(w.bob), w.acme, tenant.OwnPart, func(scope *tenant.Scope) error {
 		_, err := scope.Tx.Exec(ctx, "update memberships set away = true where id = $1", w.bobInAcme)
 		return err
 	})
@@ -813,7 +826,7 @@ func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
 	tenants := tenant.New(pool, nil)
 
 	bound := func() error {
-		return tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+		return tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(scope *tenant.Scope) error {
 			return tenant.PresentInvitationToken(ctx, scope.Tx, w.acmeToken)
 		})
 	}
@@ -821,7 +834,7 @@ func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"committed": bound,
 		"rolled back": func() error {
-			err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(*tenant.Scope) error { return failing })
+			err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(*tenant.Scope) error { return failing })
 			if !errors.Is(err, failing) {
 				return fmt.Errorf("error of the work was not passed on: %w", err)
 			}
@@ -909,7 +922,7 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			err := w.tenants.InSpace(ctx, w.ada, w.acme, tc.access, func(scope *tenant.Scope) error {
+			err := w.tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tc.access, func(scope *tenant.Scope) error {
 				statement, args := tc.meantime(w)
 				if _, err := w.owner.Exec(ctx, statement, args...); err != nil {
 					t.Fatal(err)
@@ -929,13 +942,13 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 func TestLockMakesChangesToASpaceTakeTurns(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	err := w.tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+	err := w.tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
 		waiting, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		defer cancel()
-		err := w.tenants.InSpace(waiting, w.bob, w.acme, tenant.Live, func(second *tenant.Scope) error {
+		err := w.tenants.InSpace(waiting, tenant.Person(w.bob), w.acme, tenant.Live, func(second *tenant.Scope) error {
 			return second.Lock(waiting)
 		})
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -1304,7 +1317,7 @@ func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
 	}
 
 	failed := errors.New("changed my mind")
-	err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(scope *tenant.Scope) error {
+	err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(scope *tenant.Scope) error {
 		if err := rename(scope); err != nil {
 			return err
 		}
@@ -1314,7 +1327,7 @@ func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
 		t.Fatalf("a transaction that was taken back: error = %v, %d events went out", err, len(out.published))
 	}
 
-	if err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, rename); err != nil {
+	if err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, rename); err != nil {
 		t.Fatal(err)
 	}
 	if len(out.published) != 1 || out.published[0].Subject != events.ToSpace(w.acme) {
@@ -1333,7 +1346,122 @@ func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
 	if err != nil || len(out.published) != 2 || out.published[1].Subject != events.ToAccount(w.ada) {
 		t.Fatalf("as an account: error = %v, published = %+v", err, out.published)
 	}
-	if err := tenants.InSpace(ctx, w.ada, w.acme, tenant.Live, func(*tenant.Scope) error { return nil }); err != nil || len(out.seen) != 2 {
+	if err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(*tenant.Scope) error { return nil }); err != nil || len(out.seen) != 2 {
 		t.Fatalf("a transaction without events: error = %v, the publisher was called %d times, want 2", err, len(out.seen))
+	}
+}
+
+// A bot acts in its space through InSpace like a member, without an account: the transaction knows its
+// space and nothing across spaces, and another space does not exist for it (docs/specification.md 3.22).
+func TestABotActsInItsSpaceAndNowhereElse(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	err := w.tenants.InSpace(ctx, tenant.Bot(w.botInAcme), w.acme, tenant.Live, func(scope *tenant.Scope) error {
+		if scope.Member.ID != w.botInAcme || !scope.Member.Bot || scope.Member.Role != authz.RoleMember || scope.Member.AccountID != uuid.Nil {
+			t.Errorf("the bot acts as %+v", scope.Member)
+		}
+		var account *uuid.UUID
+		if err := scope.Tx.QueryRow(ctx, "select nacho_account()").Scan(&account); err != nil {
+			return err
+		}
+		if account != nil {
+			t.Errorf("the transaction of a bot is bound to the account %s", account)
+		}
+		var own int
+		if err := scope.Tx.QueryRow(ctx, "select count(*) from own_conversations").Scan(&own); err != nil {
+			return err
+		}
+		if own != 0 {
+			t.Errorf("the bot sees %d rows across spaces", own)
+		}
+		return scope.Lock(ctx)
+	})
+	if err != nil {
+		t.Fatalf("the bot in its space: %v", err)
+	}
+	for name, attempt := range map[string]struct {
+		who   tenant.Principal
+		space uuid.UUID
+	}{
+		"another space":           {tenant.Bot(w.botInAcme), w.globex},
+		"a person named as a bot": {tenant.Bot(w.adaInAcme), w.acme},
+		"nobody":                  {tenant.Principal{}, w.acme},
+	} {
+		err := w.tenants.InSpace(ctx, attempt.who, attempt.space, tenant.Live, func(*tenant.Scope) error { return nil })
+		var apiErr *apierror.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeNotFound {
+			t.Errorf("%s: %v, want not_found", name, err)
+		}
+	}
+	if err := w.tenants.AsAccount(ctx, uuid.Nil, func(*tenant.Account) error { return nil }); err == nil {
+		t.Error("a transaction across spaces without an account was opened")
+	}
+	// Removed, the bot gets nowhere.
+	if _, err := w.owner.Exec(ctx, "update memberships set status = 'removed' where id = $1", w.botInAcme); err != nil {
+		t.Fatal(err)
+	}
+	err = w.tenants.InSpace(ctx, tenant.Bot(w.botInAcme), w.acme, tenant.Live, func(*tenant.Scope) error { return nil })
+	var apiErr *apierror.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeNotFound {
+		t.Errorf("a removed bot: %v, want not_found", err)
+	}
+}
+
+// The token a request presents is found without a space, and only while it counts: not revoked, not
+// expired, its bot a member and its space not deleted. Without its hash, nobody finds it.
+func TestATokenIsFoundByItsHashWhileItCounts(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	lookup := func() (dbgen.BotOfTokenRow, error) {
+		var row dbgen.BotOfTokenRow
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			row, err = queries.BotOfToken(ctx, w.botToken)
+			return err
+		})
+		return row, err
+	}
+	row, err := lookup()
+	if err != nil || row.SpaceID != w.acme || row.MemberID != w.botInAcme || !slices.Equal(row.Scopes, []string{"messages:write"}) {
+		t.Fatalf("lookup = %+v, %v", row, err)
+	}
+	var visible int
+	if err := w.database.Pool.QueryRow(ctx, "select count(*) from api_tokens").Scan(&visible); err != nil || visible != 0 {
+		t.Errorf("a transaction bound to nothing sees %d tokens (%v)", visible, err)
+	}
+	for name, change := range map[string]string{
+		"expired":       "update api_tokens set expires_at = now() - interval '1 second'",
+		"revoked":       "update api_tokens set revoked_at = now()",
+		"bot removed":   "update memberships set status = 'removed' where kind = 'bot'",
+		"space deleted": "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where slug = 'acme'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := w.owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, change); err != nil {
+				t.Fatal(err)
+			}
+			var found int
+			if err := tx.QueryRow(ctx, "select count(*) from nacho_bot_of_token($1)", w.botToken).Scan(&found); err != nil {
+				t.Fatal(err)
+			}
+			if found != 0 {
+				t.Errorf("a token that does not count is found")
+			}
+		})
+	}
+	if _, err := lookup(); err != nil {
+		t.Errorf("the token no longer counts after the changes were rolled back: %v", err)
+	}
+	other := []byte("token-hash-of-nothing-0000000001")
+	err = w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		_, err := queries.BotOfToken(ctx, other)
+		return err
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("an unknown hash: %v", err)
 	}
 }

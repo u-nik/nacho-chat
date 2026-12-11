@@ -397,3 +397,42 @@ func (q *Queries) ListAuditMessages(ctx context.Context, arg ListAuditMessagesPa
 	}
 	return items, nil
 }
+
+const listAuditTokens = `-- name: ListAuditTokens :many
+select id, name
+from api_tokens
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditTokensParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditTokensRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Tokens of bots that entries of the audit log name, also revoked ones: the row of a token stays. A token goes by
+// its name; its secret is in no table.
+func (q *Queries) ListAuditTokens(ctx context.Context, arg ListAuditTokensParams) ([]ListAuditTokensRow, error) {
+	rows, err := q.db.Query(ctx, listAuditTokens, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditTokensRow
+	for rows.Next() {
+		var i ListAuditTokensRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

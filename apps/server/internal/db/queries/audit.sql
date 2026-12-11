@@ -71,3 +71,11 @@ select id, handle
 from user_groups
 where space_id = @space_id
   and id = any (@ids::uuid[]);
+
+-- name: ListAuditTokens :many
+-- Tokens of bots that entries of the audit log name, also revoked ones: the row of a token stays. A token goes by
+-- its name; its secret is in no table.
+select id, name
+from api_tokens
+where space_id = @space_id
+  and id = any (@ids::uuid[]);

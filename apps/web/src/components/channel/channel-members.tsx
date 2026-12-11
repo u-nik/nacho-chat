@@ -5,6 +5,7 @@ import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { BotBadge } from "@/components/members/bot-badge";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useMessages } from "@/messages";
-import type { Conversation, Member, Space } from "@/types";
+import type { Conversation, Member, MemberRef, Space } from "@/types";
 import { AddChannelMembers } from "./add-channel-members";
 import { useChannelMemberActions } from "./use-channel-member-actions";
 
@@ -42,9 +43,10 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
 
   const rights = channelRights(space.membership, conversation);
   const ownId = space.membership.memberId;
-  // Everyone belongs to the main channel: nobody is added there and nobody is removed.
-  const mayAdd = rights.add && conversation.archivedAt === null && !conversation.isMain;
-  const mayRemove = rights.manage && !conversation.isMain;
+  // Every person belongs to the main channel: none of them is added there or removed. A bot is only where somebody
+  // added it (3.22), so the selection of the main channel offers only bots.
+  const mayAdd = rights.add && conversation.archivedAt === null;
+  const mayRemove = (member: MemberRef) => rights.manage && (!conversation.isMain || member.kind === "bot");
 
   if (selected !== null) {
     return (
@@ -119,6 +121,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
               <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
                 <span className="truncate">{name}</span>
                 {self && <Badge variant="accent">{messages.members.you}</Badge>}
+                <BotBadge kind={member.kind} />
               </p>
               {member.status !== "active" && (
                 <Badge variant="warning" data-testid="channel-member-status">
@@ -127,7 +130,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 </Badge>
               )}
               <RoleBadge role={role} />
-              {mayRemove && !self && (
+              {mayRemove(member) && !self && (
                 <Button
                   variant="dangerGhost"
                   size="icon"

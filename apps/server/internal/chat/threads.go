@@ -198,11 +198,11 @@ func subscription(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID) (*
 // as it is afterwards. fn gets their read state there, nil if they do not follow it, and reports whether
 // it changed what the thread is to them: their other devices hear of that. check is readable, or writable
 // for an fn that adds a row which refers to the conversation.
-func (s *Service) inThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID,
+func (s *Service) inThread(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID,
 	check func(context.Context, *tenant.Scope, uuid.UUID) (dbgen.Conversation, error),
 	fn func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (changed bool, err error)) (openapi.Thread, error) {
 	var result openapi.Thread
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := check(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -241,8 +241,8 @@ func (s *Service) inThread(ctx context.Context, accountID, spaceID, conversation
 }
 
 // GetThread returns the thread of a message as the acting member sees it.
-func (s *Service) GetThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(*tenant.Scope, dbgen.Message, *int64) (bool, error) {
+func (s *Service) GetThread(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
+	return s.inThread(ctx, who, spaceID, conversationID, messageID, readable, func(*tenant.Scope, dbgen.Message, *int64) (bool, error) {
 		return false, nil
 	})
 }
@@ -252,8 +252,8 @@ func (s *Service) GetThread(ctx context.Context, accountID, spaceID, conversatio
 // first. The conversation is locked before that, as everywhere (AGENTS.md): otherwise an answer written
 // at the same moment, which holds the conversation and waits for the message, and this call would wait for
 // each other until the database ends one of them.
-func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, writable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
+func (s *Service) FollowThread(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (openapi.Thread, error) {
+	return s.inThread(ctx, who, spaceID, conversationID, messageID, writable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
 			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, ConversationID: conversationID, LastReadSeq: root.LastReplySeq,
 		})
@@ -267,8 +267,8 @@ func (s *Service) FollowThread(ctx context.Context, accountID, spaceID, conversa
 // UnfollowThread ends following a thread. Writing in it or being mentioned there starts it again. What
 // notified the member there before they followed, through a group, is read as well: otherwise it would come
 // back as unread without the read state of following.
-func (s *Service) UnfollowThread(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID) error {
-	_, err := s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
+func (s *Service) UnfollowThread(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
+	_, err := s.inThread(ctx, who, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.UnfollowThread(ctx, dbgen.UnfollowThreadParams{SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID})
 		if err != nil {
 			return false, fmt.Errorf("unfollow thread: %w", err)
@@ -283,11 +283,11 @@ func (s *Service) UnfollowThread(ctx context.Context, accountID, spaceID, conver
 
 // SetThreadReadState says up to which answer the acting member has read a thread. Only who follows a
 // thread has a read state in it; for everybody else it marks read what notified them there through a group.
-func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.ReadStateUpdate) (openapi.Thread, error) {
+func (s *Service) SetThreadReadState(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.ReadStateUpdate) (openapi.Thread, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.Thread{}, invalidField("lastReadSeq", apierror.FieldInvalid)
 	}
-	return s.inThread(ctx, accountID, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (bool, error) {
+	return s.inThread(ctx, who, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, readSeq *int64) (bool, error) {
 		if body.LastReadSeq > root.LastReplySeq {
 			return false, invalidField("lastReadSeq", apierror.FieldInvalid)
 		}
@@ -308,7 +308,7 @@ func (s *Service) SetThreadReadState(ctx context.Context, accountID, spaceID, co
 }
 
 // ListReplies returns a page of the answers in a thread, in the order they were given.
-func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
+func (s *Service) ListReplies(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -317,7 +317,7 @@ func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversat
 	if err := pageBounds(before, after); err != nil {
 		return list, err
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -332,8 +332,8 @@ func (s *Service) ListReplies(ctx context.Context, accountID, spaceID, conversat
 }
 
 // CreateReply answers a message: Send into its thread.
-func (s *Service) CreateReply(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, accountID, spaceID, conversationID, Post{
+func (s *Service) CreateReply(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
+	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body),
 	})
 }
@@ -345,7 +345,7 @@ type threadCursor struct {
 
 // ListThreads returns a page of the threads the acting member follows, the latest answer first: all of the
 // space, or with conversationID those of one conversation.
-func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID, conversationID *uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
+func (s *Service) ListThreads(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, conversationID *uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
 	list := openapi.ThreadList{Items: []openapi.Thread{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -360,7 +360,7 @@ func (s *Service) ListThreads(ctx context.Context, accountID, spaceID uuid.UUID,
 	if year := position.At.Year(); year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
 		// they do not belong to it.
 		if conversationID != nil {

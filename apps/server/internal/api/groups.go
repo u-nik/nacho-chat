@@ -130,7 +130,7 @@ func (s *Server) AddConversationMembers(ctx context.Context, request openapi.Add
 	if request.Body.GroupId == uuid.Nil {
 		return nil, apierror.InvalidFields([]apierror.FieldError{{Field: "groupId", Code: apierror.FieldRequired}})
 	}
-	added, err := s.chat.AddGroupToChannel(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.Body.GroupId)
+	added, err := s.chat.AddGroupToChannel(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Body.GroupId)
 	if err != nil {
 		return nil, err
 	}

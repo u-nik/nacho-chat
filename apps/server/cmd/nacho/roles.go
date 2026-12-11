@@ -211,7 +211,7 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -260,12 +260,13 @@ func runRealtime(ctx context.Context) error {
 	defer nats.Close()
 
 	// realtime only reads: it never emits, so its way into tenant data has no publisher.
-	audience := chat.NewAudience(tenant.New(pool, nil))
+	tenants := tenant.New(pool, nil)
+	audience := chat.NewAudience(tenants)
 	listener := events.NewListener(nats)
 	defer listener.Close()
 	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
 	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
-	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, presence, urls.New(cfg.PublicURL), registry)
+	connections := realtime.NewServer(auth.NewStore(pool), auth.NewBotTokens(tenants), audience, listener, presence, urls.New(cfg.PublicURL), registry)
 	connections.SetConnectionLimit(cfg.MaxConnections)
 	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
 	listener.OnGap(connections.Resync)

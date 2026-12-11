@@ -739,7 +739,8 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("conversation-menu-content")).toHaveCount(0);
 
-  // Neither can the owner; in the main channel nobody can be removed or added.
+  // Neither can the owner; in the main channel no person can be removed. "Add" is there for bots, which belong only
+  // where somebody adds them.
   await openChannelMenu(page);
   await expect(page.getByTestId("conversation-menu-leave-note")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-leave")).toHaveCount(0);
@@ -748,7 +749,7 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await page.getByTestId("conversation-menu-members").click();
   await expect(page.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(page.getByTestId("channel-member-remove")).toHaveCount(0);
-  await expect(page.getByTestId("channel-members-add")).toHaveCount(0);
+  await expect(page.getByTestId("channel-members-add")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
   // It only hands its rank over to another channel; until then it stays public and not archived.

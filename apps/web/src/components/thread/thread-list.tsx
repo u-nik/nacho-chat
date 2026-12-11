@@ -4,6 +4,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { BotBadge } from "@/components/members/bot-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -96,7 +97,16 @@ export function ThreadList({ space }: { space: Space }) {
                   )}
                 </span>
                 <span className="wrap-anywhere">
-                  <span className="text-label">{memberLabel(root.author, messages.members.deletedAccount)}: </span>
+                  <span className="text-label">
+                    {memberLabel(root.author, messages.members.deletedAccount)}
+                    {root.author.kind === "bot" && (
+                      <>
+                        {" "}
+                        <BotBadge kind="bot" />
+                      </>
+                    )}
+                    :{" "}
+                  </span>
                   {text}
                 </span>
                 {summary !== null && (

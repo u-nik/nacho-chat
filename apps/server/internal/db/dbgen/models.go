@@ -36,6 +36,19 @@ type AccountAvatar struct {
 	CreatedAt time.Time
 }
 
+type ApiToken struct {
+	SpaceID    uuid.UUID
+	ID         uuid.UUID
+	MemberID   uuid.UUID
+	Name       string
+	TokenHash  []byte
+	Scopes     []string
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	RevokedAt  *time.Time
+	LastUsedAt *time.Time
+}
+
 type AuditEvent struct {
 	SpaceID    uuid.UUID
 	ID         uuid.UUID
@@ -45,6 +58,14 @@ type AuditEvent struct {
 	TargetID   *uuid.UUID
 	Data       []byte
 	CreatedAt  time.Time
+}
+
+type Bot struct {
+	SpaceID     uuid.UUID
+	MemberID    uuid.UUID
+	Description string
+	Version     int32
+	CreatedAt   time.Time
 }
 
 type Conversation struct {
@@ -164,6 +185,7 @@ type Membership struct {
 	UpdatedAt   time.Time
 	Away        bool
 	AvatarID    *uuid.UUID
+	Kind        string
 }
 
 type Mention struct {
@@ -319,6 +341,7 @@ type Space struct {
 	IconImageID              *uuid.UUID
 	LinkPreviews             bool
 	MembersMayManageGroups   bool
+	MembersMayManageBots     bool
 }
 
 type SpaceIcon struct {

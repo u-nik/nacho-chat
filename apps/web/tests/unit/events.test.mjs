@@ -8,7 +8,7 @@ function message(overrides = {}) {
     conversationId: "c1",
     seq: 7,
     clientId: "k1",
-    author: { id: "m1", name: "Ada", avatarUrl: null, status: "active" },
+    author: { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active" },
     kind: "text",
     body: "Hallo",
     mentions: [],
@@ -72,7 +72,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   const deleted = message({
     body: "",
     deletedAt: "2030-03-05T12:05:00Z",
-    author: { id: "m1", name: "", avatarUrl: null, status: "removed" },
+    author: { id: "m1", kind: "person", name: "", avatarUrl: null, status: "removed" },
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
   assert.deepEqual(event?.message, deleted);
@@ -95,6 +95,16 @@ test("what came with threads, reactions, mentions, groups, files, pins and link 
   } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
+});
+
+test("an author keeps the mark of a bot; a server that names no kind sends a person", () => {
+  const shown = (author) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ author }) })?.message
+      .author.kind;
+  assert.equal(shown({ id: "m1", kind: "bot", name: "Deploy", avatarUrl: null, status: "active" }), "bot");
+  for (const kind of [undefined, "person", "robot", 1]) {
+    assert.equal(shown({ id: "m1", kind, name: "Ada", avatarUrl: null, status: "active" }), "person");
+  }
 });
 
 test("a message names the groups it mentions with their handle; what cannot be read of them is dropped", () => {
@@ -123,6 +133,7 @@ test("a member carries the URL of its picture; if the server names none, it has 
       .author;
   assert.deepEqual(shown({ id: "m1", name: "Ada", avatarUrl: address, status: "active" }), {
     id: "m1",
+    kind: "person",
     name: "Ada",
     avatarUrl: address,
     status: "active",
@@ -134,7 +145,13 @@ test("a member carries the URL of its picture; if the server names none, it has 
 });
 
 test("a message carries its kind, whom it mentions, its reactions, its thread and its revision", () => {
-  const bo = { id: "m2", name: "Bo", avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2", status: "active" };
+  const bo = {
+    id: "m2",
+    kind: "person",
+    name: "Bo",
+    avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2",
+    status: "active",
+  };
   const full = message({
     kind: "action",
     mentions: [bo],
@@ -232,7 +249,7 @@ test("what is wrong with the new fields of a message is dropped, not the message
   assert.deepEqual(
     event?.message,
     message({
-      mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active" }],
+      mentions: [{ id: "m2", kind: "person", name: "Bo", avatarUrl: null, status: "active" }],
       // No event says whether one reacted oneself: it goes to everyone.
       reactions: [{ emoji: "👍", count: 2 }],
     }),
@@ -253,7 +270,7 @@ test("message.updated names the reaction that triggered it", () => {
 });
 
 test("a pinned message names who pinned it and when; a pin that cannot be read counts as none", () => {
-  const bo = { id: "m2", name: "Bo", avatarUrl: null, status: "active" };
+  const bo = { id: "m2", kind: "person", name: "Bo", avatarUrl: null, status: "active" };
   const pin = { by: bo, at: "2030-03-05T12:20:00Z" };
   const shown = (pinned) =>
     parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ pinned }) })?.message

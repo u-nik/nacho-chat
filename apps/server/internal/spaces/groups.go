@@ -118,7 +118,7 @@ func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID
 	if strings.ContainsRune(position.Handle, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListGroups(ctx, dbgen.ListGroupsParams{
 			SpaceID: spaceID, MemberID: scope.Member.ID, AfterHandle: position.Handle, AfterID: position.ID, MaxRows: int32(size + 1),
 		})
@@ -141,7 +141,7 @@ func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID
 // GetGroup returns one group.
 func (s *Service) GetGroup(ctx context.Context, actor Actor, spaceID, groupID uuid.UUID) (openapi.Group, error) {
 	var view openapi.Group
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
 		view, err = loadGroup(ctx, scope, groupID)
 		return err
@@ -181,7 +181,7 @@ func (s *Service) CreateGroup(ctx context.Context, actor Actor, spaceID uuid.UUI
 		return openapi.Group{}, err
 	}
 	var view openapi.Group
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// Behind the lock the count of groups cannot change underneath.
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -228,7 +228,7 @@ func (s *Service) UpdateGroup(ctx context.Context, actor Actor, spaceID, groupID
 		return openapi.Group{}, err
 	}
 	var view openapi.Group
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		group, err := lockGroup(ctx, scope, groupID)
 		if err != nil {
 			return err
@@ -277,7 +277,7 @@ func (s *Service) UpdateGroup(ctx context.Context, actor Actor, spaceID, groupID
 // DeleteGroup deletes a group with its members. Messages keep the token of the group as text, and whom they
 // mentioned through it stays as it was.
 func (s *Service) DeleteGroup(ctx context.Context, actor Actor, spaceID, groupID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := lockGroup(ctx, scope, groupID); err != nil {
 			return err
 		}
@@ -297,8 +297,8 @@ type groupMemberCursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-func groupMemberView(spaceID uuid.UUID, id uuid.UUID, name, status, role string, avatar *uuid.UUID, addedAt time.Time) openapi.GroupMember {
-	ref := openapi.MemberRef{Id: id, Name: name, Status: openapi.MemberStatus(status)}
+func groupMemberView(spaceID uuid.UUID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, addedAt time.Time) openapi.GroupMember {
+	ref := openapi.MemberRef{Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status)}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
@@ -320,7 +320,7 @@ func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, gr
 	if strings.ContainsRune(position.Name, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := loadGroup(ctx, scope, groupID); err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, gr
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, groupMemberView(spaceID, row.ID, row.Name, row.Status, row.Role, row.AvatarID, row.AddedAt))
+			list.Items = append(list.Items, groupMemberView(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.AddedAt))
 		}
 		if more {
 			last := rows[len(rows)-1]
@@ -348,7 +348,7 @@ func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, gr
 func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, groupID, memberID uuid.UUID) (openapi.GroupMember, bool, error) {
 	var view openapi.GroupMember
 	var added bool
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := lockGroup(ctx, scope, groupID); err != nil {
 			return err
 		}
@@ -363,7 +363,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 		addedAt, err := scope.Queries.GetGroupMember(ctx, dbgen.GetGroupMemberParams{SpaceID: spaceID, GroupID: groupID, MemberID: memberID})
 		switch {
 		case err == nil:
-			view = groupMemberView(spaceID, target.ID, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
+			view = groupMemberView(spaceID, target.ID, target.Kind, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("look up member of group: %w", err)
@@ -385,7 +385,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 			return err
 		}
 		groupsChanged(scope.Outbox, spaceID)
-		view = groupMemberView(spaceID, target.ID, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
+		view = groupMemberView(spaceID, target.ID, target.Kind, memberName(target.DisplayName, target.AccountName), target.Status, target.Role, target.AvatarID, addedAt)
 		added = true
 		return nil
 	})
@@ -394,7 +394,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 
 // RemoveGroupMember takes a member out of a group.
 func (s *Service) RemoveGroupMember(ctx context.Context, actor Actor, spaceID, groupID, memberID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := lockGroup(ctx, scope, groupID); err != nil {
 			return err
 		}

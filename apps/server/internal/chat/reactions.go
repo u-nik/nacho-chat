@@ -26,13 +26,13 @@ import (
 // react runs change on a message the acting member may react to and tells the conversation if it changed
 // something. change gets the key of the emoji and returns the spelling the message carries it under; added
 // says which way the change goes.
-func (s *Service) react(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string, added bool,
+func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string, added bool,
 	change func(scope *tenant.Scope, key string) (spelling string, changed bool, err error)) (openapi.Message, error) {
 	if !validate.IsEmoji(emoji) {
 		return openapi.Message{}, invalidField("emoji", apierror.FieldInvalid)
 	}
 	var result openapi.Message
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -95,8 +95,8 @@ func spellingOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, k
 
 // AddReaction puts an emoji of the acting member on a message. Whoever has reacted that way already, under
 // whichever spelling, gets the message as it is.
-func (s *Service) AddReaction(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string) (openapi.Message, error) {
-	return s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, true, func(scope *tenant.Scope, key string) (string, bool, error) {
+func (s *Service) AddReaction(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string) (openapi.Message, error) {
+	return s.react(ctx, who, spaceID, conversationID, messageID, emoji, true, func(scope *tenant.Scope, key string) (string, bool, error) {
 		spelling, known, err := spellingOf(ctx, scope, messageID, key)
 		if err != nil {
 			return "", false, err
@@ -122,8 +122,8 @@ func (s *Service) AddReaction(ctx context.Context, accountID, spaceID, conversat
 }
 
 // RemoveReaction takes an emoji of the acting member off a message, whichever spelling it names.
-func (s *Service) RemoveReaction(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, emoji string) error {
-	_, err := s.react(ctx, accountID, spaceID, conversationID, messageID, emoji, false, func(scope *tenant.Scope, key string) (string, bool, error) {
+func (s *Service) RemoveReaction(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string) error {
+	_, err := s.react(ctx, who, spaceID, conversationID, messageID, emoji, false, func(scope *tenant.Scope, key string) (string, bool, error) {
 		// Read before the row goes: the last reaction with an emoji takes its spelling with it.
 		spelling, known, err := spellingOf(ctx, scope, messageID, key)
 		if err != nil || !known {
@@ -149,7 +149,7 @@ type reactionCursor struct {
 }
 
 // ListReactions returns a page of who reacted to a message and how, in the order they did.
-func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, conversationID, messageID uuid.UUID, cursor *string, limit *int) (openapi.ReactionList, error) {
+func (s *Service) ListReactions(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, cursor *string, limit *int) (openapi.ReactionList, error) {
 	list := openapi.ReactionList{Items: []openapi.MemberReaction{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -164,7 +164,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 	if year := position.At.Year(); strings.ContainsRune(position.Key, 0) || year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (s *Service) ListReactions(ctx context.Context, accountID, spaceID, convers
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.MemberReaction{
-				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Name, row.Status, row.AvatarID), CreatedAt: row.CreatedAt,
+				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID), CreatedAt: row.CreatedAt,
 			})
 		}
 		if more {

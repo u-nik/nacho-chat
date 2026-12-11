@@ -37,6 +37,11 @@ type world struct {
 	// picture is an image the space takes as its icon. The space has one, and so has the member, as the
 	// avatar of their account and as their own picture in the space.
 	picture []byte
+	// bot is a bot of the space with a picture, in the main channel; botToken one of its tokens, with
+	// every scope, and botSecret what a script presents of it.
+	bot       openapi.Bot
+	botToken  uuid.UUID
+	botSecret string
 	// group has the member in it.
 	group openapi.Group
 }
@@ -60,10 +65,15 @@ func (a *app) world(t *testing.T) world {
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	group := a.group(t, ada, acme, "crew", nil)
 	a.addToGroup(t, ada, acme, group.Id, member.Id)
+	bot := a.bot(t, ada, acme, "Deploy")
+	bot = into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), picture), http.StatusOK)
+	a.addTo(t, ada, acme, channel.Id, bot.Id)
+	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
+	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
-		picture: picture, group: group,
+		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 	}
 }
 
@@ -108,6 +118,11 @@ func (w world) bodies() map[string]struct {
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
+
+		"createBot":      {body: object{"name": "Planted"}},
+		"updateBot":      {body: object{"name": "Taken over"}, header: ifMatch(w.bot.Etag)},
+		"putBotPicture":  {picture: w.picture},
+		"createBotToken": {body: object{"name": "planted", "scopes": []string{"messages:write"}}},
 	}
 }
 
@@ -127,6 +142,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{scheduledMessageId}", w.scheduled.String(),
 		"{groupId}", w.group.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
+		"{botId}", w.bot.Id.String(),
+		"{tokenId}", w.botToken.String(),
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -197,6 +214,9 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
 			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
+			union all select 'bot ' || t::text from bots t
+			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text
+				from api_tokens t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

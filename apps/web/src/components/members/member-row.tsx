@@ -5,6 +5,7 @@ import { memberLabel } from "@/lib/members";
 import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
+import { BotBadge } from "./bot-badge";
 import { MemberMenu } from "./member-menu";
 import { MemberPresence } from "./member-presence";
 import { RoleBadge } from "./role-badge";
@@ -39,6 +40,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
             {name}
           </span>
           {self && <Badge variant="accent">{texts.you}</Badge>}
+          <BotBadge kind={member.kind} />
           {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
         </p>
         {/* For members without an admin role, other members' address is null: then nothing appears here, not even

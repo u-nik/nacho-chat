@@ -30,9 +30,16 @@ const (
 	statusRemoved     = "removed"
 )
 
+// Kinds of members as the database stores them (docs/specification.md 3.22).
+const (
+	kindPerson = "person"
+	kindBot    = "bot"
+)
+
 // memberRow is what the queries for one member and for a page of them have in common.
 type memberRow struct {
 	ID           uuid.UUID
+	Kind         string
 	Role         string
 	Status       string
 	DisplayName  string
@@ -56,6 +63,7 @@ func memberName(displayName, accountName string) string {
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
+		Kind:        openapi.MemberKind(row.Kind),
 		Role:        openapi.Role(row.Role),
 		Status:      openapi.MemberStatus(row.Status),
 		Name:        memberName(row.DisplayName, row.AccountName),
@@ -83,7 +91,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
 	return memberView(viewer, spaceID, memberRow{
-		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		SpaceAvatar: row.SpaceAvatar,
 	}), nil
@@ -134,7 +142,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	if strings.ContainsRune(position.Name, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if filter.Outside != nil {
 			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
 				return err
@@ -155,7 +163,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
-				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+				ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 				SpaceAvatar: row.SpaceAvatar,
 			}))
@@ -177,7 +185,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 // (docs/specification.md 3.5).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 		if err != nil {
@@ -256,10 +264,15 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	}
 
 	var view openapi.Member
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		target, err := lockMember(ctx, scope, memberID)
 		if err != nil {
 			return err
+		}
+		// A bot keeps the role Member and is changed and removed as a bot (bots.go), by those who may manage
+		// bots; the routes of members do not reach it.
+		if target.Kind == kindBot {
+			return apierror.Forbidden()
 		}
 		current := authz.Role(target.Role)
 		next := dbgen.UpdateMembershipParams{
@@ -387,7 +400,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 // RemoveMember ends a membership: one's own to leave the space, somebody else's to remove them. The row
 // stays, so that what the member wrote keeps its author.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -400,6 +413,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
+		}
+		if target.Kind == kindBot {
+			return apierror.Forbidden()
 		}
 		self := target.ID == scope.Member.ID
 		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {

@@ -100,7 +100,7 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 			return nil, fmt.Errorf("load mentioned members: %w", err)
 		}
 		for _, ref := range refs {
-			members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Name, ref.Status, ref.AvatarID)
+			members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Kind, ref.Name, ref.Status, ref.AvatarID)
 		}
 	}
 	files, err := scope.Queries.ListFilesOfScheduledMessages(ctx, dbgen.ListFilesOfScheduledMessagesParams{
@@ -229,7 +229,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 
 	var result openapi.ScheduledMessage
 	var created bool
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -326,7 +326,7 @@ func (s *Service) ListScheduledMessages(ctx context.Context, accountID, spaceID 
 	if year := position.At.Year(); year < 1 || year > 9999 {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListScheduledMessagesOfMember(ctx, dbgen.ListScheduledMessagesOfMemberParams{
 			SpaceID: spaceID, AuthorID: scope.Member.ID, AfterAt: position.At, AfterID: position.ID, MaxRows: int32(size + 1),
 		})
@@ -351,7 +351,7 @@ func (s *Service) ListScheduledMessages(ctx context.Context, accountID, spaceID 
 // GetScheduledMessage returns one of the member's own scheduled messages; those of others are not there.
 func (s *Service) GetScheduledMessage(ctx context.Context, accountID, spaceID, id uuid.UUID) (openapi.ScheduledMessage, error) {
 	var result openapi.ScheduledMessage
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetScheduledMessage(ctx, dbgen.GetScheduledMessageParams{SpaceID: spaceID, ID: id, AuthorID: scope.Member.ID})
 		if isNoRows(err) {
 			return apierror.NotFound()
@@ -407,7 +407,7 @@ func (s *Service) UpdateScheduledMessage(ctx context.Context, accountID, spaceID
 	}
 
 	var result openapi.ScheduledMessage
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		row, err := lockOwnScheduled(ctx, scope, id)
 		if err != nil {
 			return err
@@ -474,7 +474,7 @@ func (s *Service) checkScheduledText(ctx context.Context, scope *tenant.Scope, r
 
 // DeleteScheduledMessage deletes one's own scheduled message with its files.
 func (s *Service) DeleteScheduledMessage(ctx context.Context, accountID, spaceID, id uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		row, err := lockOwnScheduled(ctx, scope, id)
 		if err != nil {
 			return err
@@ -579,7 +579,7 @@ func dueFor(row dbgen.ScheduledMessage, jobID int64) bool {
 // attempt may get past. A row that is gone or no longer due is nothing to do.
 func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, jobID int64) (openapi.ScheduledMessageFailure, error) {
 	entered := false
-	err := s.tenants.InSpace(ctx, args.AccountID, args.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, tenant.Person(args.AccountID), args.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
 		live, err := scope.Queries.IsAccountLive(ctx, args.AccountID)
 		if err != nil {
 			return fmt.Errorf("check account: %w", err)

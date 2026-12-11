@@ -12,6 +12,7 @@ export const RIGHT_SWITCHES = [
   "membersMayCreateChannels",
   "membersMayMentionChannel",
   "membersMayManageGroups",
+  "membersMayManageBots",
 ] as const satisfies readonly SwitchKey[];
 
 // The switches about what messages show; the form leaves them out where the installation does not offer them.

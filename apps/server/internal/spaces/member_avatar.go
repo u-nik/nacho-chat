@@ -19,7 +19,7 @@ import (
 // meanwhile keeps no picture there.
 func (s *Service) noteMemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, picture *uuid.UUID, change func(*dbgen.Queries) error) (openapi.Member, error) {
 	var view openapi.Member
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		target, err := lockMember(ctx, scope, memberID)
 		if err != nil {
 			return err
@@ -97,7 +97,7 @@ func forgetMemberAvatar(ctx context.Context, scope *tenant.Scope, target dbgen.L
 // pointing at them.
 func (s *Service) MemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetMemberAvatar(ctx, dbgen.GetMemberAvatarParams{SpaceID: spaceID, MemberID: memberID})
 		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
 		return err
