@@ -2,7 +2,7 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.35, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-10
+Status: v0.35, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-11
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
@@ -743,7 +743,7 @@ In the web client (proposed, implemented this way in M2):
 - Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing, and neither does a history that something covers: a thread lying over the conversation in a narrow window, a dialog, a sheet or the navigation drawer (since v0.27). The client reports the read state with a short delay and never backwards.
 - "Mark as unread" sets the read state before the chosen message. It stays there until the person scrolls on in the conversation, sends, or opens it again.
 - Consecutive messages of the same person within five minutes appear as a group under one name.
-- In the sidebar, a conversation with something unread shows its name in bold along with its counter; otherwise the name is in normal weight, as are the other entries of the sidebar. "Threads" is bold while a followed thread has something unread (since v0.34).
+- In the sidebar, a conversation with something unread shows its name in bold along with its counter; otherwise the name is in normal weight, as are the other entries of the sidebar. "Threads" is bold while a followed thread has something unread (since v0.35).
 
 ### 3.14 Notifications
 
