@@ -144,7 +144,8 @@ sets.
   scheme and are derived on the new value. Nacho's own theme marks the current entry, as before, with `surface-raised`
   and the stronger text color.
 - Every derived token is a `#rrggbb` value, exactly what the screen shows: the contrasts are computed on it, not on a
-  color outside sRGB that the browser would clip.
+  color outside sRGB that the browser would clip. `overlay`, which dims the page behind a dialog, is the one exception:
+  `#rrggbbaa`, with its transparency.
 - In a Space with colors of one's own, the shell sets the derived tokens on `<html>` through the CSSOM
   (`src/lib/appearance.ts`), `data-theme` to the scheme of Background and `data-nav-theme` to that of Navigation, which
   gives the navigation its own `color-scheme`. Outside a Space and in a Space without colors of one's own, Nacho's own
