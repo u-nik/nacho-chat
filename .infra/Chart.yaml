@@ -6,8 +6,8 @@ type: application
 # marker in its release pull request (.github/release-please-config.json); task chart:check compares them with
 # .github/release-please-manifest.json. The tag of the server image follows appVersion as long as image.server.tag is
 # empty.
-version: 0.33.0 # x-release-please-version
-appVersion: "0.33.0" # x-release-please-version
+version: 0.38.0 # x-release-please-version
+appVersion: "0.38.0" # x-release-please-version
 annotations:
   # The oldest Keycloak an installation may use instead of the bundled one (docs/specification.md 5.3). Only stated
   # here: task check compares the docs with it, and task test:install:keycloak installs it.
