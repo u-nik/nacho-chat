@@ -7,9 +7,12 @@ where space_id = @space_id
 returning last_seq;
 
 -- name: CreateMessage :one
--- Whoever stores a message adds it to the search index in the same transaction (IndexMessages).
-insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed)
-values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true)
+-- Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
+-- through a webhook may carry a label (label_name, label_emoji).
+insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
+                      label_name, label_emoji)
+values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
+        sqlc.narg('label_name'), sqlc.narg('label_emoji'))
 returning *;
 
 -- name: NoteReply :one

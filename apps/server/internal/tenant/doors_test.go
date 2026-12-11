@@ -62,7 +62,8 @@ var doors = map[string][]string{
 	},
 	// Questions across spaces that the schema answers through functions, and the look at an invitation
 	// before anybody has signed in. A bot's token names its space only once it is found
-	// (nacho_bot_of_token); everything the bot does then goes through InSpace as the bot.
+	// (nacho_bot_of_token), and so does the address of an incoming webhook (nacho_incoming_webhook);
+	// everything the bot does then goes through InSpace as the bot.
 	"Unbound": {
 		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
@@ -76,6 +77,7 @@ var doors = map[string][]string{
 		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
+		"internal/spaces/webhooks.go: VerifyHook",
 	},
 }
 

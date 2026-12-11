@@ -162,6 +162,21 @@ function parsePin(value: unknown): Schemas["MessagePin"] | null {
   return by === null ? null : { by, at: value.at };
 }
 
+// The label of a message posted through a webhook (3.23): a name, an emoji or both. Without either, it is none.
+function parseLabel(value: unknown): Schemas["MessageLabel"] | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const label: Schemas["MessageLabel"] = {};
+  if (typeof value.name === "string" && value.name !== "") {
+    label.name = value.name;
+  }
+  if (typeof value.emoji === "string" && value.emoji !== "") {
+    label.emoji = value.emoji;
+  }
+  return label.name === undefined && label.emoji === undefined ? null : label;
+}
+
 function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
   if (!isRecord(value) || !isId(value.memberId) || typeof value.added !== "boolean" || !isSeq(value.pinCount, 0)) {
     return undefined;
@@ -210,9 +225,9 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews) and with
-// groups (groupMentions) is missing in events from an older server and then gets the value of a message without any
-// of it.
+// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
+// groups (groupMentions) and with webhooks (label) is missing in events from an older server and then gets the value of
+// a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -253,6 +268,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     deletedAt: value.deletedAt,
     createdAt: value.createdAt,
     permalink: value.permalink,
+    label: parseLabel(value.label),
     pinned: parsePin(value.pinned),
   };
 }

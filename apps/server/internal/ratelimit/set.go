@@ -32,6 +32,8 @@ const (
 	Notifications Class = "notifications"
 	// Exports: the information about an account and the export of a space. Each reads everything there is.
 	Exports Class = "exports"
+	// Webhooks: the calls of one incoming webhook, counted per webhook instead of per account.
+	Webhooks Class = "webhooks"
 )
 
 // Rules says what each class allows.
@@ -49,6 +51,7 @@ func Defaults() Rules {
 		Pictures:      {Burst: 10, Every: 30 * time.Second},
 		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
 		Exports:       {Burst: 5, Every: 5 * time.Minute},
+		Webhooks:      {Burst: 10, Every: time.Second},
 	}
 }
 

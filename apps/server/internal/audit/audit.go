@@ -59,6 +59,11 @@ const (
 	BotRemoved   = "bot.removed"
 	TokenCreated = "token.created"
 	TokenRevoked = "token.revoked"
+	// Incoming webhooks (docs/specification.md 3.23): created, given a new address, revoked. The target is the
+	// channel; data names the webhook and its bot. No entry holds an address.
+	WebhookCreated  = "webhook.created"
+	WebhookReissued = "webhook.reissued"
+	WebhookRevoked  = "webhook.revoked"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -72,6 +77,7 @@ var Actions = []string{
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
 	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
+	WebhookCreated, WebhookReissued, WebhookRevoked,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.

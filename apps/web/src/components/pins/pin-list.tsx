@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -92,6 +93,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                     {memberLabel(message.author, messages.members.deletedAccount)}
                   </span>
                   <BotBadge kind={message.author.kind} />
+                  <MessageLabel label={message.label} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}

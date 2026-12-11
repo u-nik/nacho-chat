@@ -337,6 +337,19 @@ outbound:
   preview goes (with its message, its link or because its author removed it), its picture stays for 30 days like a
   deleted file (7.4).
 
+## Incoming webhooks
+
+A service posts into a channel through the address of an incoming webhook, `https://<app>/hooks/<ID>/<secret>`
+(specification 3.23). The address is the credential: the database keeps the hash of the secret, and `api` logs and
+traces the route, never the path.
+
+- The Ingress forwards `/hooks/` to `api` with the limit per IP address before sign-in (`signInRateLimit`, 7.1). With
+  another controller than Traefik, set that limit up there for `/hooks/` too; `api` checks the secret only behind it.
+- Access logs of the Ingress controller or of a proxy in front of it contain the address with its secret. The chart
+  switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
+- Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
+  work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:

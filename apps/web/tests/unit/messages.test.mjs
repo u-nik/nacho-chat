@@ -362,6 +362,24 @@ test("consecutive messages from the same person share one header as long as they
   assert.deepEqual(flags(rows), ["T--", "-G-", "---", "---", "-G-"]);
 });
 
+test("a message of a webhook with another label than the one before gets a header of its own", () => {
+  const ci = { name: "CI", emoji: "🚀" };
+  const rows = historyRows(
+    [
+      message(1),
+      message(2, { createdAt: at(1), label: ci }),
+      message(3, { createdAt: at(2), label: { ...ci } }),
+      message(4, { createdAt: at(3), label: { name: "CI" } }),
+      message(5, { createdAt: at(4), label: null }),
+      message(6, { createdAt: at(5) }),
+    ],
+    [],
+    OPTIONS,
+  );
+  // The same label again shares the header; a message of a pod of the previous release has none, like null.
+  assert.deepEqual(flags(rows), ["T--", "---", "-G-", "---", "---", "-G-"]);
+});
+
 test("a deleted message breaks the group", () => {
   const rows = historyRows(
     [message(1), message(2, { createdAt: at(1), body: "", deletedAt: at(2) }), message(3, { createdAt: at(2) })],

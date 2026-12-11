@@ -209,31 +209,41 @@ func (s *Service) CreateBot(ctx context.Context, actor Actor, spaceID uuid.UUID,
 		if err := mayManageBots(scope); err != nil {
 			return err
 		}
-		count, err := scope.Queries.CountBots(ctx, spaceID)
-		if err != nil {
-			return fmt.Errorf("count bots: %w", err)
-		}
-		if count >= MaxBotsPerSpace {
-			return apierror.LimitReached("a space has at most 50 bots")
-		}
-		if err := scope.Queries.CreateBotMembership(ctx, dbgen.CreateBotMembershipParams{SpaceID: spaceID, ID: botID, Name: name}); err != nil {
-			return fmt.Errorf("create membership of bot: %w", err)
-		}
-		if err := scope.Queries.CreateBot(ctx, dbgen.CreateBotParams{SpaceID: spaceID, MemberID: botID, Description: description}); err != nil {
-			return fmt.Errorf("create bot: %w", err)
-		}
-		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
-			Action: audit.BotCreated, Actor: scope.Member.ID, TargetType: audit.TargetMember, Target: botID,
-		})
-		if err != nil {
+		if err := addBot(ctx, scope, botID, name, description); err != nil {
 			return err
 		}
-		membersChanged(scope.Outbox, spaceID)
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		view = botView(spaceID, row)
 		return err
 	})
 	return view, err
+}
+
+// addBot creates a bot with a name and a description that have been checked: the membership without an account and
+// what only a bot has. The caller holds the lock of the space and has checked the right to manage bots.
+func addBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID, name, description string) error {
+	spaceID := scope.Space.ID
+	count, err := scope.Queries.CountBots(ctx, spaceID)
+	if err != nil {
+		return fmt.Errorf("count bots: %w", err)
+	}
+	if count >= MaxBotsPerSpace {
+		return apierror.LimitReached("a space has at most 50 bots")
+	}
+	if err := scope.Queries.CreateBotMembership(ctx, dbgen.CreateBotMembershipParams{SpaceID: spaceID, ID: botID, Name: name}); err != nil {
+		return fmt.Errorf("create membership of bot: %w", err)
+	}
+	if err := scope.Queries.CreateBot(ctx, dbgen.CreateBotParams{SpaceID: spaceID, MemberID: botID, Description: description}); err != nil {
+		return fmt.Errorf("create bot: %w", err)
+	}
+	err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+		Action: audit.BotCreated, Actor: scope.Member.ID, TargetType: audit.TargetMember, Target: botID,
+	})
+	if err != nil {
+		return err
+	}
+	membersChanged(scope.Outbox, spaceID)
+	return nil
 }
 
 // UpdateBot changes name and description of a bot, based on the state the caller has read.

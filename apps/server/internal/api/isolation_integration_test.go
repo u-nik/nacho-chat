@@ -42,6 +42,8 @@ type world struct {
 	bot       openapi.Bot
 	botToken  uuid.UUID
 	botSecret string
+	// webhook posts in the main channel as the bot.
+	webhook uuid.UUID
 	// group has the member in it.
 	group openapi.Group
 }
@@ -69,11 +71,13 @@ func (a *app) world(t *testing.T) world {
 	bot = into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), picture), http.StatusOK)
 	a.addTo(t, ada, acme, channel.Id, bot.Id)
 	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
+	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
+		webhook: webhook.Webhook.Id,
 	}
 }
 
@@ -123,6 +127,8 @@ func (w world) bodies() map[string]struct {
 		"updateBot":      {body: object{"name": "Taken over"}, header: ifMatch(w.bot.Etag)},
 		"putBotPicture":  {picture: w.picture},
 		"createBotToken": {body: object{"name": "planted", "scopes": []string{"messages:write"}}},
+
+		"createIncomingWebhook": {body: object{"botId": w.bot.Id}},
 	}
 }
 
@@ -144,6 +150,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{emoji}", "%F0%9F%91%8D",
 		"{botId}", w.bot.Id.String(),
 		"{tokenId}", w.botToken.String(),
+		"{webhookId}", w.webhook.String(),
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -217,6 +224,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'bot ' || t::text from bots t
 			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text
 				from api_tokens t
+			union all select 'webhook ' || t::text from incoming_webhooks t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

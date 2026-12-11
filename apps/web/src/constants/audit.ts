@@ -18,7 +18,16 @@ export const AUDIT_GROUPS = {
   channels: ["channel.created", "channel.updated", "channel.deleted", "channel.member_added", "channel.member_removed"],
   groups: ["group.created", "group.updated", "group.deleted", "group.member_added", "group.member_removed"],
   content: ["message.deleted", "message.file_removed", "file.blocked"],
-  integrations: ["bot.created", "bot.updated", "bot.removed", "token.created", "token.revoked"],
+  integrations: [
+    "bot.created",
+    "bot.updated",
+    "bot.removed",
+    "token.created",
+    "token.revoked",
+    "webhook.created",
+    "webhook.reissued",
+    "webhook.revoked",
+  ],
 } as const satisfies Record<string, readonly AuditAction[]>;
 
 export type AuditGroup = keyof typeof AUDIT_GROUPS;

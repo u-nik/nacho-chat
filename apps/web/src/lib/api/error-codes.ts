@@ -27,6 +27,7 @@ export const ERROR_CODES = [
   "unauthenticated",
   "unknown_command",
   "upload_incomplete",
+  "webhook_revoked",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -288,10 +288,18 @@ interface Previous {
   authorId: string;
   createdAt: string;
   deleted: boolean;
+  label: string;
 }
 
-function follows(previous: Previous | null, authorId: string, createdAt: string): boolean {
-  if (previous === null || previous.deleted || previous.authorId !== authorId) {
+// The label a message posted through a webhook carries next to its bot (3.23), as one value: a message with another
+// one gets a header of its own, so that the label shows. Without one, and from a pod of the previous release, empty.
+function labelOf(message: Pick<Message, "label">): string {
+  const label = message.label;
+  return label == null ? "" : `${label.emoji ?? ""}\u0000${label.name ?? ""}`;
+}
+
+function follows(previous: Previous | null, authorId: string, createdAt: string, label = ""): boolean {
+  if (previous === null || previous.deleted || previous.authorId !== authorId || previous.label !== label) {
     return false;
   }
   const gap = timeOf(createdAt) - timeOf(previous.createdAt);
@@ -323,9 +331,13 @@ export function historyRows(
       message,
       startsDay,
       startsUnread,
-      grouped: !startsDay && !startsUnread && !deleted && follows(previous, message.author.id, message.createdAt),
+      grouped:
+        !startsDay &&
+        !startsUnread &&
+        !deleted &&
+        follows(previous, message.author.id, message.createdAt, labelOf(message)),
     });
-    previous = { authorId: message.author.id, createdAt: message.createdAt, deleted };
+    previous = { authorId: message.author.id, createdAt: message.createdAt, deleted, label: labelOf(message) };
     day = messageDay;
   }
   for (const entry of outgoing) {
@@ -338,7 +350,7 @@ export function historyRows(
       startsDay,
       grouped: !startsDay && follows(previous, options.ownMemberId, entry.createdAt),
     });
-    previous = { authorId: options.ownMemberId, createdAt: entry.createdAt, deleted: false };
+    previous = { authorId: options.ownMemberId, createdAt: entry.createdAt, deleted: false, label: "" };
     day = entryDay;
   }
   return rows;

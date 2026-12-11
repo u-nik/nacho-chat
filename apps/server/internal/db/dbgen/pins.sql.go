@@ -153,7 +153,7 @@ func (q *Queries) ListOwnPinsForExport(ctx context.Context, arg ListOwnPinsForEx
 }
 
 const listPinnedMessages = `-- name: ListPinnedMessages :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, p.pinned_at
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, p.pinned_at
 from pinned_messages p
 join messages m on m.space_id = p.space_id and m.id = p.message_id
 where p.space_id = $1
@@ -213,6 +213,8 @@ func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessages
 			&i.Message.LastReplyAt,
 			&i.Message.ReplyAuthors,
 			&i.Message.SearchIndexed,
+			&i.Message.LabelName,
+			&i.Message.LabelEmoji,
 			&i.PinnedAt,
 		); err != nil {
 			return nil, err

@@ -1224,6 +1224,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The incoming webhooks of a channel
+         * @description For those who may manage bots and see the channel. The secret of an address is never shown again.
+         */
+        get: operations["listIncomingWebhooks"];
+        put?: never;
+        /**
+         * Create an incoming webhook
+         * @description For those who may manage bots and may add others to the channel; a direct message takes no webhook
+         *     (`forbidden`). The webhook posts as a bot: an existing one (`botId`) or one created with it (`bot`), exactly
+         *     one of the two. The bot joins the channel if it is not in it yet. With `mentionChannel`, a message through
+         *     the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
+         *     whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
+         *     that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
+         *     takes none (`conversation_archived`). The response is the only time the address is shown.
+         */
+        post: operations["createIncomingWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        /** An incoming webhook, without its address */
+        get: operations["getIncomingWebhook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Revoke an incoming webhook
+         * @description The address no longer posts, at once and for good: a revoked webhook cannot be reissued. It stays in the
+         *     list of the channel, marked as revoked. Revoking a revoked webhook changes nothing.
+         */
+        put: operations["putIncomingWebhookRevocation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reissue an incoming webhook
+         * @description A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
+         *     and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+         *     the new address is shown.
+         */
+        post: operations["createIncomingWebhookAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state": {
         parameters: {
             query?: never;
@@ -2689,7 +2794,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -2957,6 +3062,92 @@ export interface components {
              *     new token.
              */
             secret: string;
+        };
+        /**
+         * @description An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
+         *     address itself: its secret is shown once.
+         */
+        IncomingWebhook: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** @description The bot whose messages the webhook posts; `status` is `removed` once the bot is gone. */
+            bot: components["schemas"]["MemberRef"];
+            createdBy: components["schemas"]["MemberRef"];
+            /**
+             * @description Whether a message through the webhook may use `<@channel>` and `<@here>` and mention a group beyond
+             *     `groupMentionFreeMembers`.
+             */
+            mentionChannel: boolean;
+            /**
+             * @description Whether a call posts now: the webhook is not revoked, and its bot is still in the Space and in the
+             *     channel. Taking the bot out of the channel stops the webhook until somebody adds the bot again.
+             */
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the address was last replaced.
+             */
+            reissuedAt: string | null;
+            /** Format: date-time */
+            revokedAt: string | null;
+        };
+        IncomingWebhookList: {
+            items: components["schemas"]["IncomingWebhook"][];
+        };
+        /** @description Exactly one of `botId` and `bot`. */
+        IncomingWebhookCreate: {
+            /**
+             * Format: uuid
+             * @description An existing bot of the Space.
+             */
+            botId?: string;
+            /** @description A bot created with the webhook, an ordinary bot of the Space from then on. */
+            bot?: components["schemas"]["BotCreate"];
+            /** @default false */
+            mentionChannel: boolean;
+        };
+        CreatedIncomingWebhook: {
+            webhook: components["schemas"]["IncomingWebhook"];
+            /**
+             * @description The address with its secret, `https://…/hooks/{webhookId}/{secret}`. Shown only in this response;
+             *     whoever loses it reissues the webhook.
+             */
+            url: string;
+        };
+        /** @description The body of `POST /hooks/{webhookId}/{secret}`, outside `/api/v1`. Other fields are ignored. */
+        IncomingWebhookPost: {
+            /**
+             * @description The message, in the Markdown of messages (3.7 of the specification). Mentions are tokens as in
+             *     `Message.body`: `<@member-ID>`, `<@&group-ID>`, `<#conversation-ID>`, and `<@channel>` and `<@here>`
+             *     with `mentionChannel`.
+             */
+            text: string;
+            /** @description A name for this one message, shown next to the name of the bot, never instead of it. */
+            username?: string;
+            /** @description Exactly one emoji for this one message, shown next to the picture of the bot. */
+            iconEmoji?: string;
+        };
+        /** @description The answer of `POST /hooks/{webhookId}/{secret}`. */
+        IncomingWebhookPosted: {
+            /**
+             * Format: uuid
+             * @description The message.
+             */
+            id: string;
+            /** @description Address of the message in the web client. */
+            permalink: string;
+        };
+        /**
+         * @description How a message posted through an incoming webhook labels itself, next to its author and never instead
+         *     of it: a name, an emoji, or both.
+         */
+        MessageLabel: {
+            name?: string;
+            emoji?: string;
         };
         /** @enum {string} */
         InvitationKind: "email" | "link";
@@ -3381,6 +3572,11 @@ export interface components {
             createdAt: string;
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
+            /**
+             * @description For a message posted through an incoming webhook with `username` or `iconEmoji`; `null` otherwise
+             *     and for a deleted message. Missing in the answers and events of a pod of an earlier release.
+             */
+            label?: components["schemas"]["MessageLabel"] | null;
             /**
              * @description Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
              *     pod of an earlier release; a client then takes the message as not pinned as well.
@@ -4134,6 +4330,7 @@ export interface components {
         /** @description The member ID of the bot. */
         BotId: string;
         TokenId: string;
+        WebhookId: string;
         ConversationId: string;
         GroupId: string;
         MessageId: string;
@@ -6104,6 +6301,134 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listIncomingWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhooks, those not revoked first and then the revoked ones, each the newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingWebhookList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIncomingWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomingWebhookCreate"];
+            };
+        };
+        responses: {
+            /** @description The webhook with its address */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedIncomingWebhook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIncomingWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingWebhook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putIncomingWebhookRevocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked webhook */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingWebhook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIncomingWebhookAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                webhookId: components["parameters"]["WebhookId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook with its new address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedIncomingWebhook"];
+                };
             };
             default: components["responses"]["Error"];
         };

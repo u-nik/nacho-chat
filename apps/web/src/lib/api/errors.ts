@@ -46,6 +46,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   unauthenticated: { tone: "info", retryable: false },
   unknown_command: { tone: "warning", retryable: false },
   upload_incomplete: { tone: "warning", retryable: false },
+  webhook_revoked: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },
   unknown: { tone: "error", retryable: false },

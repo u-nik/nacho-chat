@@ -8,7 +8,7 @@ export type {
   ProfileDraft,
 } from "./account";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
-export type { Bot, BotToken, CreatedBotToken } from "./bot";
+export type { Bot, BotToken, CreatedBotToken, CreatedIncomingWebhook, IncomingWebhook } from "./bot";
 export type {
   ChannelCreateDraft,
   ChannelDraft,
@@ -32,6 +32,7 @@ export type {
   LinkPreview,
   MemberReaction,
   Message,
+  MessageLabel,
   MessageList,
   MessagePin,
   PinChange,
