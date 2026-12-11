@@ -15,9 +15,9 @@ interface ConversationLinkProps {
   name: string;
 }
 
-// A conversation in the sidebar. Unread messages show in the name and additionally in the counter, mentions in a
-// separate counter before it; archived channels, direct messages without an active counterpart and muted conversations
-// carry an icon. A muted one does not signal unread messages, but it does signal mentions.
+// A conversation in the sidebar. Unread messages show in the name, in bold and in the color, and additionally in the
+// counter, mentions in a separate counter before it; archived channels, direct messages without an active counterpart
+// and muted conversations carry an icon. A muted one does not signal unread messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -54,7 +54,12 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       )}
       {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
       {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
-      <span className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}>{name}</span>
+      <span
+        className={cn("truncate", unread > 0 && "font-bold", (archived || inactive.length > 0) && "opacity-50")}
+        data-testid="conversation-link-name"
+      >
+        {name}
+      </span>
       {withBot(conversation, space.membership.memberId) && (
         <>
           <Bot aria-hidden="true" data-testid="conversation-link-bot" />

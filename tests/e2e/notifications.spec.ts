@@ -73,6 +73,9 @@ test("a muted conversation does not report unread messages, but does report ment
   await expect(link).toHaveAttribute("data-mentions", "1");
   await expect(link).toHaveAttribute("data-unread", "0");
   await expect(link.getByTestId("unread-count")).toHaveCount(0);
+  // It does not stand out as unread, not in bold either: only its mention counter shows.
+  await expect(link.getByTestId("mention-count")).toHaveText("@1");
+  await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "400");
   await expect(rail).toHaveAttribute("data-mentions", "1");
   await expect(rail).toHaveAttribute("data-unread", "0");
 
@@ -95,6 +98,7 @@ test("a muted conversation does not report unread messages, but does report ment
   await openView(bensPage, "members");
   await postMessages(page, main, ["wieder laut"]);
   await expect(link).toHaveAttribute("data-unread", "1");
+  await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "700");
   await expect(rail).toHaveAttribute("data-unread", "1");
 });
 

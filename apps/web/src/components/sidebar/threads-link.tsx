@@ -18,7 +18,7 @@ export function ThreadsLink({ space }: { space: Space }) {
     <Link
       to="/s/$slug/threads"
       params={{ slug: space.slug }}
-      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && "text-foreground")}
+      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && "font-bold text-foreground")}
       data-testid="nav-threads"
       data-unread={unread}
     >
