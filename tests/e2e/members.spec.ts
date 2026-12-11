@@ -444,10 +444,10 @@ test("removing, leaving and deactivating name the private channels that go along
   await expect(bensPage.getByTestId("alert-dialog")).toContainText("2 private Channels gelöscht");
   await cancelAlert(bensPage);
 
-  // Deactivating asks only because of the channels it leaves without an active member.
+  // Deactivating asks only because of the channels it leaves without an active person; a bot no longer counts.
   await memberRow(page, ben).getByTestId("member-menu").click();
   await page.getByTestId("member-deactivate").click();
-  await expect(dialog).toContainText("2 private Channels haben danach kein aktives Mitglied mehr.");
+  await expect(dialog).toContainText("2 private Channels haben danach keine aktive Person mehr.");
   await confirmAlert(page);
   await expect(page.getByTestId("toast-status-changed")).toBeVisible();
   await expect(memberRow(page, ben)).toHaveAttribute("data-status", "deactivated");
