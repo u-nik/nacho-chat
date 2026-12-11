@@ -62,14 +62,17 @@ export function NavigationDrawer() {
         data-testid="navigation-drawer"
       >
         <SheetTitle className="sr-only">{texts.navigation}</SheetTitle>
-        <SpaceRail />
-        {usable !== null && (
-          <div key={usable.id} className="flex min-w-0 flex-1 flex-col">
-            <Area>
-              <SpaceSidebar space={usable} />
-            </Area>
-          </div>
-        )}
+        {/* Rail and sidebar lie on the shell, as in the wide layout, which reaches into the device's frame. */}
+        <div className="shell flex min-w-0 flex-1 pt-safe pb-safe pl-safe" data-testid="drawer-shell">
+          <SpaceRail />
+          {usable !== null && (
+            <div key={usable.id} className="flex min-w-0 flex-1 flex-col">
+              <Area>
+                <SpaceSidebar space={usable} />
+              </Area>
+            </div>
+          )}
+        </div>
       </SheetContent>
     </Sheet>
   );

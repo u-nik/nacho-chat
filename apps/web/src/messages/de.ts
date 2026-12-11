@@ -305,8 +305,8 @@ export const de = {
       limitReached: (perAccount: number) =>
         `Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens ${perAccount} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal.`,
     },
+    menu: (name: string) => `${name}, Space-Menü`,
     nav: {
-      manage: "Verwaltung",
       colors: "Deine Farben in diesem Space",
       members: "Mitglieder",
       groups: "Gruppen",
@@ -904,8 +904,7 @@ export const de = {
       offline: "Offline",
     } satisfies Record<PresenceStatus, string>,
     own: {
-      label: (status: string) => `Dein Status in diesem Space: ${status}`,
-      title: "Dein Status in diesem Space",
+      toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
       active: "Anwesend",
       activeHint: "Online, solange du hier etwas tust",
       away: "Abwesend",

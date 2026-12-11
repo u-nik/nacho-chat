@@ -6,7 +6,7 @@ import { SpaceRailItem } from "./space-rail-item";
 export function SpaceRailList() {
   const { data } = useSuspenseQuery(spaceQueries.list());
   return (
-    <ul className="flex min-h-0 flex-col items-center gap-2 overflow-y-auto px-3 py-1" data-testid="space-rail-list">
+    <ul className="flex min-h-0 flex-col items-center gap-4 overflow-y-auto px-3 py-2" data-testid="space-rail-list">
       {data.items.map((space) => (
         <li key={space.id} className="relative">
           <SpaceRailItem space={space} />

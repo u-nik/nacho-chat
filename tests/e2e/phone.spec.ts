@@ -438,7 +438,9 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await createSpaceOnPhone(page);
 
   const drawer = await openDrawer(page);
-  await drawer.getByTestId("nav-members").tap();
+  // The Space menu sits in the drawer too.
+  await drawer.getByTestId("space-menu").tap();
+  await page.getByTestId("nav-members").tap();
   await expect(drawer).toBeHidden();
   await expect(page.getByTestId("members")).toBeVisible();
   await page.locator('[data-testid="member-row"][data-self="true"]').getByTestId("member-menu").tap();
@@ -455,10 +457,10 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await page.goBack();
   await expect(dialog).toBeHidden();
 
-  // Plum's Navigation (apps/web/src/constants/themes.ts), on the sidebar in the drawer and on the browser's bar.
+  // Plum's Navigation (apps/web/src/constants/themes.ts), on the drawer's shell and on the browser's bar.
   const open = await openDrawer(page);
   await expect
-    .poll(() => open.getByTestId("space-sidebar").evaluate((node) => getComputedStyle(node).backgroundColor))
+    .poll(() => open.getByTestId("drawer-shell").evaluate((node) => getComputedStyle(node).backgroundColor))
     .toBe("rgb(59, 26, 62)");
   expect(
     await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? ""),

@@ -221,7 +221,7 @@ test("a share code with the wrong number of colors or an invalid color reads as 
   }
 });
 
-test("the four colors of Nacho's own light theme are those of globals.css", () => {
+test("the four colors of Nacho's own light theme are those of globals.css, with surface-raised as Selected", () => {
   const hex = (token) => formatHex(oklchToRgb(nacho(token).light.slice(0, 3)));
   assert.deepEqual(NACHO_COLORS, {
     navigation: hex("background"),

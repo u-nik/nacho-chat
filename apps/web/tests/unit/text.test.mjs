@@ -9,6 +9,12 @@ test("initials: first and last name, uppercase", () => {
   assert.equal(initials("  Team   Rocket  "), "TR");
 });
 
+test("initials: only the first, where there is room for one letter", () => {
+  assert.equal(initials("ada lovelace", 1), "A");
+  assert.equal(initials("🎉 Party Planung", 1), "P");
+  assert.equal(initials("", 1), "");
+});
+
 test("initials skip characters that are neither a letter nor a digit", () => {
   assert.equal(initials("🎉 Party Planung"), "PP");
   assert.equal(initials("(Alpha) #2"), "A2");
