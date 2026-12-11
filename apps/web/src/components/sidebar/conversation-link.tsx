@@ -16,8 +16,8 @@ interface ConversationLinkProps {
 }
 
 // A conversation in the sidebar. Unread messages show in the name, in bold and in the color, and additionally in the
-// counter, mentions in a separate counter before it; archived channels, direct messages without an active counterpart and muted conversations
-// carry an icon. A muted one does not signal unread messages, but it does signal mentions.
+// counter, mentions in a separate counter before it; archived channels, direct messages without an active counterpart
+// and muted conversations carry an icon. A muted one does not signal unread messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
