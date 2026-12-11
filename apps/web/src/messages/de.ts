@@ -1634,7 +1634,8 @@ export const de = {
     revokedOn: (date: string) => `Widerrufen am ${date}`,
     state: { active: "Aktiv", inactive: "Inaktiv", revoked: "Widerrufen" },
     inactive: {
-      botRemoved: "Sein Bot wurde aus dem Space entfernt: Der Webhook schreibt nichts mehr.",
+      botRemoved:
+        "Sein Bot wurde aus dem Space entfernt: Der Webhook schreibt nichts mehr. Widerrufe ihn, dann ist sein Platz frei.",
       botAway: "Der Bot ist nicht mehr in diesem Channel. Füge ihn wieder hinzu, dann schreibt der Webhook wieder.",
     },
     mentionChannel: "@channel und @here",

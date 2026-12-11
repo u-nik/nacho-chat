@@ -1563,7 +1563,7 @@ export const en: Messages = {
     revokedOn: (date) => `Revoked on ${date}`,
     state: { active: "Active", inactive: "Inactive", revoked: "Revoked" },
     inactive: {
-      botRemoved: "Its bot was removed from the space: the webhook posts nothing anymore.",
+      botRemoved: "Its bot was removed from the space: the webhook posts nothing anymore. Revoke it to free its place.",
       botAway: "The bot is no longer in this channel. Add it again, and the webhook posts again.",
     },
     mentionChannel: "@channel and @here",

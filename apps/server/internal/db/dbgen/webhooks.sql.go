@@ -131,7 +131,8 @@ type IncomingWebhookOfRow struct {
 }
 
 // The webhook an address names, with the hash of its secret, before anybody knows its Space
-// (nacho_incoming_webhook); nothing for one that does not post.
+// (nacho_incoming_webhook); nothing for one that is revoked or whose bot is out of the channel or gone. An archived
+// channel is found: sending refuses it with conversation_archived.
 func (q *Queries) IncomingWebhookOf(ctx context.Context, id uuid.UUID) (IncomingWebhookOfRow, error) {
 	row := q.db.QueryRow(ctx, incomingWebhookOf, id)
 	var i IncomingWebhookOfRow

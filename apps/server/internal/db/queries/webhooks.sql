@@ -72,6 +72,7 @@ where space_id = @space_id
 
 -- name: IncomingWebhookOf :one
 -- The webhook an address names, with the hash of its secret, before anybody knows its Space
--- (nacho_incoming_webhook); nothing for one that does not post.
+-- (nacho_incoming_webhook); nothing for one that is revoked or whose bot is out of the channel or gone. An archived
+-- channel is found: sending refuses it with conversation_archived.
 select space_id, id, conversation_id, member_id, secret_hash, mention_channel
 from nacho_incoming_webhook(@id::uuid);

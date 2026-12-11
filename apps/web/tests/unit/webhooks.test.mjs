@@ -41,10 +41,17 @@ test("an archived channel takes no new webhook, and a direct message has none", 
   });
 });
 
-test("a webhook is revoked for good, and inactive while its bot is out of the channel", () => {
-  assert.equal(webhookState({ active: true, revokedAt: null }), "active");
-  assert.equal(webhookState({ active: false, revokedAt: null }), "inactive");
-  assert.equal(webhookState({ active: false, revokedAt: "2030-01-01T00:00:00Z" }), "revoked");
+test("a webhook is revoked for good, and inactive while it posts nothing", () => {
+  const bot = { id: "b1", kind: "bot", name: "Alerts", avatarUrl: null, status: "active" };
+  const open = { archivedAt: null };
+  assert.equal(webhookState({ active: true, revokedAt: null, bot }, open), "active");
+  assert.equal(webhookState({ active: false, revokedAt: null, bot }, open), "inactive");
+  assert.equal(webhookState({ active: false, revokedAt: "2030-01-01T00:00:00Z", bot }, open), "revoked");
+  // The channel, which the page keeps current, decides over a list loaded before it was archived.
+  assert.equal(
+    webhookState({ active: true, revokedAt: null, bot }, { archivedAt: "2030-01-01T00:00:00Z" }),
+    "inactive",
+  );
 });
 
 test("an inactive webhook names why: its bot removed, its channel archived, or its bot out of the channel", () => {
@@ -55,7 +62,9 @@ test("an inactive webhook names why: its bot removed, its channel archived, or i
   assert.equal(webhookPause({ ...inactive, active: true }, open), null);
   assert.equal(webhookPause({ ...inactive, revokedAt: "2030-01-01T00:00:00Z" }, archived), null);
   assert.equal(webhookPause({ ...inactive, bot: { ...bot, status: "removed" } }, archived), "botRemoved");
+  assert.equal(webhookPause({ ...inactive, active: true, bot: { ...bot, status: "removed" } }, open), "botRemoved");
   assert.equal(webhookPause(inactive, archived), "archived");
+  assert.equal(webhookPause({ ...inactive, active: true }, archived), "archived");
   assert.equal(webhookPause(inactive, open), "botAway");
 });
 

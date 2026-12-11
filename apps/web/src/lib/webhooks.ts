@@ -33,29 +33,36 @@ export function webhookRights(
 
 export type WebhookState = "active" | "inactive" | "revoked";
 
-// Revoked is for good; inactive until somebody adds the bot to the channel again.
-export function webhookState(webhook: Pick<IncomingWebhook, "active" | "revokedAt">): WebhookState {
+// Revoked is for good; inactive while it posts nothing, for one of the reasons of webhookPause.
+export function webhookState(
+  webhook: Pick<IncomingWebhook, "active" | "revokedAt" | "bot">,
+  channel: { archivedAt: string | null },
+): WebhookState {
   if (webhook.revokedAt !== null) {
     return "revoked";
   }
-  return webhook.active ? "active" : "inactive";
+  return webhookPause(webhook, channel) === null ? "active" : "inactive";
 }
 
-// Why a webhook that is not revoked posts nothing (3.23): its bot was removed from the Space, the channel is archived,
-// or the bot is no longer in the channel, which only lasts until somebody adds it again. Null while it posts.
+// Why a webhook that is not revoked posts nothing (3.23): its bot was removed from the Space, for good; the channel is
+// archived, until it is restored; or the bot is no longer in the channel, until somebody adds it again. Null while it
+// posts. The archive comes from the channel, which the page keeps current, not from the list, which may be older.
 export type WebhookPause = "botRemoved" | "archived" | "botAway";
 
 export function webhookPause(
   webhook: Pick<IncomingWebhook, "active" | "revokedAt" | "bot">,
   channel: { archivedAt: string | null },
 ): WebhookPause | null {
-  if (webhook.revokedAt !== null || webhook.active) {
+  if (webhook.revokedAt !== null) {
     return null;
   }
   if (webhook.bot.status !== "active") {
     return "botRemoved";
   }
-  return channel.archivedAt !== null ? "archived" : "botAway";
+  if (channel.archivedAt !== null) {
+    return "archived";
+  }
+  return webhook.active ? null : "botAway";
 }
 
 export interface WebhookDraft {

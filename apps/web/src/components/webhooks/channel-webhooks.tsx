@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { type FormDialogGuard, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -39,7 +39,17 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
   const messages = useMessages();
   const locale = useLocale();
   const texts = messages.webhooks;
-  const query = useQuery(webhookQueries.list(space.id, conversation.id));
+  const list = webhookQueries.list(space.id, conversation.id);
+  const query = useQuery(list);
+  // Archiving or restoring the channel while the dialog is open changes whether its webhooks post.
+  const queryClient = useQueryClient();
+  const archivedAt = useRef(conversation.archivedAt);
+  useEffect(() => {
+    if (archivedAt.current !== conversation.archivedAt) {
+      archivedAt.current = conversation.archivedAt;
+      void queryClient.invalidateQueries({ queryKey: list.queryKey });
+    }
+  }, [conversation.archivedAt, queryClient, list.queryKey]);
   // "form": creating one. Otherwise the list, or the address just created or replaced.
   const [view, setView] = useState<"list" | "form">("list");
   const [created, setCreated] = useState<CreatedIncomingWebhook | null>(null);
@@ -118,7 +128,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
           data-testid="webhook-list"
         >
           {webhooks.map((webhook) => {
-            const state = webhookState(webhook);
+            const state = webhookState(webhook, conversation);
             const pause = webhookPause(webhook, conversation);
             const bot = memberLabel(webhook.bot, messages.members.deletedAccount);
             const details = [
@@ -161,15 +171,18 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
                 </div>
                 {state !== "revoked" && (
                   <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={actions.busy}
-                      onClick={() => actions.reissue(webhook)}
-                      data-testid="webhook-reissue"
-                    >
-                      {texts.reissue}
-                    </Button>
+                    {/* A webhook whose bot was removed never posts again: a new address would be of no use. */}
+                    {pause !== "botRemoved" && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={actions.busy}
+                        onClick={() => actions.reissue(webhook)}
+                        data-testid="webhook-reissue"
+                      >
+                        {texts.reissue}
+                      </Button>
+                    )}
                     <Button
                       variant="dangerGhost"
                       size="sm"
