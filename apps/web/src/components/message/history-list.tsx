@@ -8,6 +8,7 @@ import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { Button } from "@/components/ui/button";
 import { lastAuthor } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { DayDivider } from "./day-divider";
@@ -215,7 +216,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             ref={jumpButton}
             size="sm"
             variant={unread > 0 ? "primary" : "secondary"}
-            className="pointer-events-auto rounded-full shadow-raised"
+            // What is new is on gradient-primary, which gives way to the accent's hover.
+            className={cn(
+              "pointer-events-auto rounded-full shadow-raised",
+              unread > 0 && "gradient-primary hover:bg-none",
+            )}
             onClick={() => {
               history.readOn();
               scroll.jumpToEnd();
@@ -223,7 +228,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             data-testid={unread > 0 ? "new-messages" : "history-jump-latest"}
           >
             <ArrowDown aria-hidden="true" />
-            {unread > 0 ? texts.newMessages : texts.jumpToLatest}
+            {unread > 0 ? texts.newMessages(unread) : texts.jumpToLatest}
           </Button>
         )}
       </div>

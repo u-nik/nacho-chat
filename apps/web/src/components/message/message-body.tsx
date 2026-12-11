@@ -41,7 +41,7 @@ const COMPONENTS: Components = {
     </mark>
   ),
   code: ({ children }) => (
-    <code className="rounded-control bg-surface-raised px-1 font-mono text-code">{children}</code>
+    <code className="rounded-control border border-border bg-surface-raised px-1 font-mono text-code">{children}</code>
   ),
   pre: CodeBlock,
   blockquote: ({ children }) => (

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   answerName,
+  cancelAlert,
   conversationUrl,
   createInvitationLink,
   createSpace,
@@ -179,6 +180,12 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await mainInput(page).fill(":gesicht");
   const sheet = page.getByTestId("suggestion-sheet");
   await expect(sheet.getByTestId("suggestion")).toHaveCount(8);
+  // The rows are 48 px; the selected one carries a bar at its start, not only a color.
+  expect((await sheet.getByTestId("suggestion").first().boundingBox())?.height).toBe(48);
+  const bar = await sheet
+    .locator('[data-testid="suggestion"][data-selected="true"]')
+    .evaluate((row) => getComputedStyle(row, "::before").width);
+  expect(bar).toBe("4px");
   const column = await page.getByTestId("conversation").boundingBox();
   const sheetBox = await sheet.boundingBox();
   expect(sheetBox?.y).toBeGreaterThanOrEqual(column?.y ?? 0);
@@ -197,6 +204,17 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("message-menu")).toBeVisible();
   await expect(question.getByTestId("message-react")).toBeHidden();
   await expect(question.getByTestId("message-thread")).toBeHidden();
+  // The menu is a sheet from the bottom, a layer that the back button closes.
+  await question.getByTestId("message-menu").tap();
+  await expect(page.getByTestId("message-menu-content")).toHaveAttribute("data-slot", "sheet-content");
+  await expect(page.getByTestId("message-reply-in-thread")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  // A confirmation opened from the sheet returns focus to the menu's button, though the sheet is gone by then.
+  await question.getByTestId("message-menu").tap();
+  await page.getByTestId("message-delete").tap();
+  await cancelAlert(page);
+  await expect(question.getByTestId("message-menu")).toBeFocused();
 
   // The thread lies over the conversation, which stays in place beneath it with its draft.
   await mainInput(page).fill("Entwurf");
@@ -231,6 +249,8 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await page.getByTestId("message-react-item").tap();
   await pickEmoji(page, "daumen", "👍");
   await expect(reaction(question, "👍")).toHaveAttribute("data-count", "1");
+  // The picker opened from the sheet, which is gone: focus goes back to the menu's button.
+  await expect(question.getByTestId("message-menu")).toBeFocused();
 
   // In landscape the picker is a popover; on a touch screen it does not focus its search field either, whose keyboard
   // would cover the emoji.

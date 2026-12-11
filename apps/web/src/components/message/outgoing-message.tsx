@@ -27,7 +27,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
     <div
-      className="flex gap-3 px-4 md:px-6 py-1"
+      className="flex gap-3 px-4 py-1 data-[grouped=false]:pt-3 md:px-6"
       data-testid="outgoing-message"
       data-client-id={entry.clientId}
       data-status={entry.status}
@@ -38,8 +38,8 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
       ) : (
         <Avatar id={space.membership.memberId} name={author.name} src={author.avatarUrl} />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {!grouped && <p className="truncate text-label">{author.name}</p>}
+      <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-1">
+        {!grouped && <p className="truncate text-label font-semibold">{author.name}</p>}
         <div className={failure === null ? "opacity-50" : undefined}>
           {entry.body !== "" && (
             <MessageBody

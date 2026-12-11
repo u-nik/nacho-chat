@@ -10,7 +10,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatTime, formatWeekday } from "@/lib/format";
 import { type SuggestedTime, suggestedTimes } from "@/lib/scheduling";
+import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
+import { sendLook } from "./send-look";
 
 interface SendLaterMenuProps {
   disabled: boolean;
@@ -42,7 +44,7 @@ export function SendLaterMenu({ disabled, onPick, onCustom, onPicked }: SendLate
         aria-label={texts.label}
         title={texts.label}
         disabled={disabled}
-        className={buttonVariants({ size: "iconLgNarrow", join: "end" })}
+        className={cn(buttonVariants({ size: "iconLgNarrow", join: "end" }), sendLook(!disabled))}
         data-testid="composer-send-later"
       >
         <ChevronUp aria-hidden="true" />

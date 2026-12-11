@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { canMentionChannel } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { scheduledQueries } from "@/lib/queries/scheduled";
@@ -34,11 +35,7 @@ export function ScheduledList({ space }: { space: Space }) {
   const region = useRef<HTMLDivElement>(null);
 
   if (query.isPending) {
-    return (
-      <p role="status" className="text-muted" data-testid="scheduled-pending">
-        {messages.loading}
-      </p>
-    );
+    return <LoadingLines label={messages.loading} testId="scheduled-pending" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;

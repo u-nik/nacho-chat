@@ -26,11 +26,19 @@ export function TypingNotice({ place, ownMemberId }: TypingNoticeProps) {
   return (
     <p
       aria-live="polite"
-      className="min-h-5 truncate text-caption text-muted"
+      className="flex min-h-5 min-w-0 items-center text-caption text-muted"
       data-testid="typing-notice"
       data-typing={notice !== null}
     >
-      {text}
+      {/* The text says who is typing; the dots in front of it only decorate. */}
+      {notice !== null && (
+        <span aria-hidden="true" className="mr-2 flex shrink-0 gap-1" data-testid="typing-dots">
+          <span className="size-1 rounded-full bg-current" />
+          <span className="size-1 rounded-full bg-current" />
+          <span className="size-1 rounded-full bg-current" />
+        </span>
+      )}
+      <span className="truncate">{text}</span>
     </p>
   );
 }

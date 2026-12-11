@@ -1,11 +1,13 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
+import type { ConversationKind } from "@/types";
 
 interface ThreadHeaderProps {
-  // What the thread is in: the name of the conversation.
-  context: string | null;
+  // What the thread is in: the name of the conversation, with its kind as an icon.
+  context: { name: string; kind: ConversationKind } | null;
   onClose: () => void;
   // On the right, before closing: following.
   children?: ReactNode;
@@ -20,10 +22,11 @@ export function ThreadHeader({ context, onClose, children }: ThreadHeaderProps) 
       data-testid="thread-header"
     >
       <div className="flex min-w-0 flex-1 flex-col justify-center">
-        <h2 className="text-title">{texts.title}</h2>
+        <h2 className="text-heading">{texts.title}</h2>
         {context !== null && (
-          <p className="truncate text-caption text-muted" data-testid="thread-context">
-            {context}
+          <p className="flex min-w-0 items-center gap-1 text-caption text-muted" data-testid="thread-context">
+            <ConversationIcon kind={context.kind} className="size-4 shrink-0" />
+            <span className="truncate">{context.name}</span>
           </p>
         )}
       </div>

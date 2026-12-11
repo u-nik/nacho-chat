@@ -24,7 +24,7 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
   return (
     <div
       className={cn(
-        "flex w-full max-w-md items-center gap-3 rounded-surface border p-3",
+        "flex w-80 max-w-full items-center gap-3 rounded-surface border px-3 py-2",
         blocked ? "border-danger bg-danger/10" : "border-border bg-surface",
       )}
       data-testid="attachment-card"

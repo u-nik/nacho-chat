@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
 import { useMessages } from "@/messages";
@@ -37,11 +38,7 @@ export function MemberList({ space }: { space: Space }) {
   }, [atColors, ownMember, navigate]);
 
   if (query.isPending) {
-    return (
-      <p role="status" className="text-muted" data-testid="members-pending">
-        {messages.loading}
-      </p>
-    );
+    return <LoadingLines label={messages.loading} testId="members-pending" avatar="md" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
