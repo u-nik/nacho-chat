@@ -24,6 +24,7 @@ function message(overrides = {}) {
     deletedAt: null,
     createdAt: "2030-03-05T12:00:00Z",
     permalink: "https://app.example/s/space/c/c1/m/n1",
+    label: null,
     pinned: null,
     ...overrides,
   };
@@ -78,7 +79,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins and link previews may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews and labels may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -90,6 +91,7 @@ test("what came with threads, reactions, mentions, groups, files, pins and link 
     attachments,
     previews,
     revision,
+    label,
     pinned,
     ...old
   } = message();
@@ -266,6 +268,17 @@ test("message.updated names the reaction that triggered it", () => {
   });
   for (const broken of [{ emoji: "👍", memberId: "m2" }, { emoji: "", memberId: "m2", added: true }, "👍", null]) {
     assert.deepEqual(parse({ ...base, reaction: broken }), base);
+  }
+});
+
+test("a message posted through a webhook keeps its label; one without a name or an emoji has none", () => {
+  const shown = (label) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ label }) })?.message.label;
+  assert.deepEqual(shown({ name: "CI", emoji: "🚀", extra: 1 }), { name: "CI", emoji: "🚀" });
+  assert.deepEqual(shown({ name: "CI" }), { name: "CI" });
+  assert.deepEqual(shown({ emoji: "🚀", name: 5 }), { emoji: "🚀" });
+  for (const none of [null, "CI", {}, { name: "", emoji: "" }, { name: 1, emoji: true }]) {
+    assert.equal(shown(none), null);
   }
 });
 

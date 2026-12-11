@@ -59,6 +59,8 @@ type world struct {
 	// botInAcme is a bot of acme, in its general channel, with a token whose hash is botToken.
 	botInAcme uuid.UUID
 	botToken  []byte
+	// webhookInAcme posts into the general channel of acme as botInAcme.
+	webhookInAcme uuid.UUID
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -188,6 +190,10 @@ func newWorld(t *testing.T) *world {
 	exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", w.acme, w.botInAcme, id(t))
 	exec("insert into api_tokens (space_id, id, member_id, name, token_hash, scopes) values ($1, $2, $3, 'ci', $4, '{messages:write}')", w.acme, id(t), w.botInAcme, w.botToken)
 	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", w.acme, w.acmeGeneral, w.botInAcme)
+	// An incoming webhook of the general channel that posts as the bot (3.23).
+	w.webhookInAcme = id(t)
+	exec(`insert into incoming_webhooks (space_id, id, conversation_id, member_id, secret_hash, created_by)
+	      values ($1, $2, $3, $4, 'secret-hash-of-the-acme-hook-001'::bytea, $5)`, w.acme, w.webhookInAcme, w.acmeGeneral, w.botInAcme, w.adaInAcme)
 	return w
 }
 
@@ -336,7 +342,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
-			"bots": 1, "api_tokens": 1,
+			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -1463,5 +1469,66 @@ func TestATokenIsFoundByItsHashWhileItCounts(t *testing.T) {
 	})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("an unknown hash: %v", err)
+	}
+}
+
+// The webhook an address names is found without a space, and only while it posts: not revoked, its bot a member and
+// in the channel, its channel and its space not deleted. Bound to nothing, a transaction sees no webhook.
+func TestAWebhookIsFoundWhileItPosts(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	lookup := func() (dbgen.IncomingWebhookOfRow, error) {
+		var row dbgen.IncomingWebhookOfRow
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			row, err = queries.IncomingWebhookOf(ctx, w.webhookInAcme)
+			return err
+		})
+		return row, err
+	}
+	row, err := lookup()
+	if err != nil || row.SpaceID != w.acme || row.ConversationID != w.acmeGeneral || row.MemberID != w.botInAcme ||
+		string(row.SecretHash) != "secret-hash-of-the-acme-hook-001" {
+		t.Fatalf("lookup = %+v, %v", row, err)
+	}
+	var visible int
+	if err := w.database.Pool.QueryRow(ctx, "select count(*) from incoming_webhooks").Scan(&visible); err != nil || visible != 0 {
+		t.Errorf("a transaction bound to nothing sees %d webhooks (%v)", visible, err)
+	}
+	for name, change := range map[string]string{
+		"revoked":            "update incoming_webhooks set revoked_at = now()",
+		"bot removed":        "update memberships set status = 'removed' where kind = 'bot'",
+		"bot out of channel": "delete from conversation_members where member_id in (select member_id from bots)",
+		"channel deleted": `update conversations set is_main = false, is_default = false, deleted_at = now()
+		                    where id = (select conversation_id from incoming_webhooks)`,
+		"space deleted": "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where slug = 'acme'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := w.owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, change); err != nil {
+				t.Fatal(err)
+			}
+			var found int
+			if err := tx.QueryRow(ctx, "select count(*) from nacho_incoming_webhook($1)", w.webhookInAcme).Scan(&found); err != nil {
+				t.Fatal(err)
+			}
+			if found != 0 {
+				t.Errorf("a webhook that does not post is found")
+			}
+		})
+	}
+	if _, err := lookup(); err != nil {
+		t.Errorf("the webhook no longer posts after the changes were rolled back: %v", err)
+	}
+	err = w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		_, err := queries.IncomingWebhookOf(ctx, id(t))
+		return err
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("an unknown webhook: %v", err)
 	}
 }

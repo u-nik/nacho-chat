@@ -121,6 +121,19 @@ type File struct {
 	ScheduledMessageID *uuid.UUID
 }
 
+type IncomingWebhook struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+	SecretHash     []byte
+	MentionChannel bool
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+	ReissuedAt     *time.Time
+	RevokedAt      *time.Time
+}
+
 type Invitation struct {
 	SpaceID       uuid.UUID
 	ID            uuid.UUID
@@ -221,6 +234,8 @@ type Message struct {
 	LastReplyAt    *time.Time
 	ReplyAuthors   []uuid.UUID
 	SearchIndexed  bool
+	LabelName      *string
+	LabelEmoji     *string
 }
 
 type MessageSearch struct {

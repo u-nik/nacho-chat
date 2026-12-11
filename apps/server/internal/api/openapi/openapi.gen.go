@@ -97,6 +97,9 @@ const (
 	AuditActionSpaceUpdated         AuditAction = "space.updated"
 	AuditActionTokenCreated         AuditAction = "token.created"
 	AuditActionTokenRevoked         AuditAction = "token.revoked"
+	AuditActionWebhookCreated       AuditAction = "webhook.created"
+	AuditActionWebhookReissued      AuditAction = "webhook.reissued"
+	AuditActionWebhookRevoked       AuditAction = "webhook.revoked"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -165,6 +168,12 @@ func (e AuditAction) Valid() bool {
 	case AuditActionTokenCreated:
 		return true
 	case AuditActionTokenRevoked:
+		return true
+	case AuditActionWebhookCreated:
+		return true
+	case AuditActionWebhookReissued:
+		return true
+	case AuditActionWebhookRevoked:
 		return true
 	default:
 		return false
@@ -1547,6 +1556,17 @@ type CreatedBotToken struct {
 	Token  BotToken `json:"token"`
 }
 
+// CreatedIncomingWebhook defines model for CreatedIncomingWebhook.
+type CreatedIncomingWebhook struct {
+	// Url The address with its secret, `https://…/hooks/{webhookId}/{secret}`. Shown only in this response;
+	// whoever loses it reissues the webhook.
+	Url string `json:"url"`
+
+	// Webhook An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
+	// address itself: its secret is shown once.
+	Webhook IncomingWebhook `json:"webhook"`
+}
+
 // DirectConversationOpen defines model for DirectConversationOpen.
 type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
@@ -2004,6 +2024,70 @@ type ImageSize struct {
 	Width  int `json:"width"`
 }
 
+// IncomingWebhook An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
+// address itself: its secret is shown once.
+type IncomingWebhook struct {
+	// Active Whether a call posts now: the webhook is not revoked, its bot is still in the Space and in the
+	// channel, and the channel is not archived. Taking the bot out of the channel stops the webhook until
+	// somebody adds the bot again, archiving the channel until it is restored.
+	Active bool `json:"active"`
+
+	// Bot The bot whose messages the webhook posts; `status` is `removed` once the bot is gone.
+	Bot            MemberRef          `json:"bot"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy MemberRef          `json:"createdBy"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// MentionChannel Whether a message through the webhook may use `<@channel>` and `<@here>` and mention a group beyond
+	// `groupMentionFreeMembers`.
+	MentionChannel bool `json:"mentionChannel"`
+
+	// ReissuedAt When the address was last replaced.
+	ReissuedAt *time.Time `json:"reissuedAt"`
+	RevokedAt  *time.Time `json:"revokedAt"`
+}
+
+// IncomingWebhookCreate Exactly one of `botId` and `bot`.
+type IncomingWebhookCreate struct {
+	// Bot A bot created with the webhook, an ordinary bot of the Space from then on.
+	Bot *BotCreate `json:"bot,omitempty"`
+
+	// BotId An existing bot of the Space.
+	BotId          *openapi_types.UUID `json:"botId,omitempty"`
+	MentionChannel *bool               `json:"mentionChannel,omitempty"`
+}
+
+// IncomingWebhookList defines model for IncomingWebhookList.
+type IncomingWebhookList struct {
+	Items []IncomingWebhook `json:"items"`
+}
+
+// IncomingWebhookPost The body of `POST /hooks/{webhookId}/{secret}`, outside `/api/v1`. Other fields are ignored.
+type IncomingWebhookPost struct {
+	// IconEmoji Exactly one emoji for this one message, shown next to the picture of the bot.
+	IconEmoji *string `json:"iconEmoji,omitempty"`
+
+	// Text The message, in the Markdown of messages (3.7 of the specification). Mentions are tokens as in
+	// `Message.body`: `<@member-ID>`, `<@&group-ID>`, `<#conversation-ID>`, and `<@channel>` and `<@here>`
+	// with `mentionChannel`.
+	Text string `json:"text"`
+
+	// Username A name for this one message, shown next to the name of the bot, never instead of it.
+	Username *string `json:"username,omitempty"`
+}
+
+// IncomingWebhookPosted The answer of `POST /hooks/{webhookId}/{secret}`.
+type IncomingWebhookPosted struct {
+	// Id The message.
+	Id openapi_types.UUID `json:"id"`
+
+	// Permalink Address of the message in the web client.
+	Permalink string `json:"permalink"`
+}
+
 // Invitation defines model for Invitation.
 type Invitation struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -2284,6 +2368,10 @@ type Message struct {
 	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
 	Kind MessageKind `json:"kind"`
 
+	// Label For a message posted through an incoming webhook with `username` or `iconEmoji`; `null` otherwise
+	// and for a deleted message. Missing in the answers and events of a pod of an earlier release.
+	Label *MessageLabel `json:"label"`
+
 	// Mentions The members of the Space mentioned in the text, with their current name, at most 50. An identifier
 	// without a matching member stays text.
 	Mentions []MemberRef `json:"mentions"`
@@ -2359,6 +2447,13 @@ type MessageEventType string
 
 // MessageKind `action` is a message in the form of `/me`: the text stands as an action after the name.
 type MessageKind string
+
+// MessageLabel How a message posted through an incoming webhook labels itself, next to its author and never instead
+// of it: a name, an emoji, or both.
+type MessageLabel struct {
+	Emoji *string `json:"emoji,omitempty"`
+	Name  *string `json:"name,omitempty"`
+}
 
 // MessageList defines model for MessageList.
 type MessageList struct {
@@ -3156,6 +3251,9 @@ type SpaceId = openapi_types.UUID
 // TokenId defines model for TokenId.
 type TokenId = openapi_types.UUID
 
+// WebhookId defines model for WebhookId.
+type WebhookId = openapi_types.UUID
+
 // AcceptanceCreated defines model for AcceptanceCreated.
 type AcceptanceCreated = InvitationAcceptance
 
@@ -3559,6 +3657,9 @@ type PutReadStateJSONRequestBody = ReadStateUpdate
 // CreateScheduledMessageJSONRequestBody defines body for CreateScheduledMessage for application/json ContentType.
 type CreateScheduledMessageJSONRequestBody = ScheduledMessageCreate
 
+// CreateIncomingWebhookJSONRequestBody defines body for CreateIncomingWebhook for application/json ContentType.
+type CreateIncomingWebhookJSONRequestBody = IncomingWebhookCreate
+
 // PutSpaceDeletionJSONRequestBody defines body for PutSpaceDeletion for application/json ContentType.
 type PutSpaceDeletionJSONRequestBody = SpaceDeletionRequest
 
@@ -3798,6 +3899,21 @@ type ServerInterface interface {
 	// CreateScheduledMessage Send a message later
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
 	CreateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListIncomingWebhooks The incoming webhooks of a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks)
+	ListIncomingWebhooks(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateIncomingWebhook Create an incoming webhook
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks)
+	CreateIncomingWebhook(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// GetIncomingWebhook An incoming webhook, without its address
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId})
+	GetIncomingWebhook(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId)
+	// CreateIncomingWebhookAddress Reissue an incoming webhook
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses)
+	CreateIncomingWebhookAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId)
+	// PutIncomingWebhookRevocation Revoke an incoming webhook
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
+	PutIncomingWebhookRevocation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -6826,6 +6942,208 @@ func (siw *ServerInterfaceWrapper) CreateScheduledMessage(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// ListIncomingWebhooks operation middleware
+func (siw *ServerInterfaceWrapper) ListIncomingWebhooks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIncomingWebhooks(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIncomingWebhook operation middleware
+func (siw *ServerInterfaceWrapper) CreateIncomingWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIncomingWebhook(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetIncomingWebhook operation middleware
+func (siw *ServerInterfaceWrapper) GetIncomingWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "webhookId" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhookId", r.PathValue("webhookId"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetIncomingWebhook(w, r, spaceId, conversationId, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIncomingWebhookAddress operation middleware
+func (siw *ServerInterfaceWrapper) CreateIncomingWebhookAddress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "webhookId" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhookId", r.PathValue("webhookId"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIncomingWebhookAddress(w, r, spaceId, conversationId, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutIncomingWebhookRevocation operation middleware
+func (siw *ServerInterfaceWrapper) PutIncomingWebhookRevocation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "webhookId" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhookId", r.PathValue("webhookId"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutIncomingWebhookRevocation(w, r, spaceId, conversationId, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSpaceDeletion operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request) {
 
@@ -8790,6 +9108,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members", wrapper.AddConversationMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.DeleteConversationMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.PutConversationMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks", wrapper.ListIncomingWebhooks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks", wrapper.CreateIncomingWebhook)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}", wrapper.GetIncomingWebhook)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation", wrapper.PutIncomingWebhookRevocation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses", wrapper.CreateIncomingWebhookAddress)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state", wrapper.PutReadState)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level", wrapper.PutNotificationLevel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.ListMessages)
@@ -12149,6 +12472,224 @@ func (response CreateScheduledMessagedefaultJSONResponse) VisitCreateScheduledMe
 	return err
 }
 
+type ListIncomingWebhooksRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type ListIncomingWebhooksResponseObject interface {
+	VisitListIncomingWebhooksResponse(w http.ResponseWriter) error
+}
+
+type ListIncomingWebhooks200JSONResponse IncomingWebhookList
+
+func (response ListIncomingWebhooks200JSONResponse) VisitListIncomingWebhooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncomingWebhooksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListIncomingWebhooksdefaultJSONResponse) VisitListIncomingWebhooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIncomingWebhookRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *CreateIncomingWebhookJSONRequestBody
+}
+
+type CreateIncomingWebhookResponseObject interface {
+	VisitCreateIncomingWebhookResponse(w http.ResponseWriter) error
+}
+
+type CreateIncomingWebhook201ResponseHeaders struct {
+	Location string
+}
+
+type CreateIncomingWebhook201JSONResponse struct {
+	Body    CreatedIncomingWebhook
+	Headers CreateIncomingWebhook201ResponseHeaders
+}
+
+func (response CreateIncomingWebhook201JSONResponse) VisitCreateIncomingWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIncomingWebhookdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIncomingWebhookdefaultJSONResponse) VisitCreateIncomingWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncomingWebhookRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	WebhookId      WebhookId      `json:"webhookId"`
+}
+
+type GetIncomingWebhookResponseObject interface {
+	VisitGetIncomingWebhookResponse(w http.ResponseWriter) error
+}
+
+type GetIncomingWebhook200JSONResponse IncomingWebhook
+
+func (response GetIncomingWebhook200JSONResponse) VisitGetIncomingWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetIncomingWebhookdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetIncomingWebhookdefaultJSONResponse) VisitGetIncomingWebhookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIncomingWebhookAddressRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	WebhookId      WebhookId      `json:"webhookId"`
+}
+
+type CreateIncomingWebhookAddressResponseObject interface {
+	VisitCreateIncomingWebhookAddressResponse(w http.ResponseWriter) error
+}
+
+type CreateIncomingWebhookAddress200JSONResponse CreatedIncomingWebhook
+
+func (response CreateIncomingWebhookAddress200JSONResponse) VisitCreateIncomingWebhookAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIncomingWebhookAddressdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIncomingWebhookAddressdefaultJSONResponse) VisitCreateIncomingWebhookAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutIncomingWebhookRevocationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	WebhookId      WebhookId      `json:"webhookId"`
+}
+
+type PutIncomingWebhookRevocationResponseObject interface {
+	VisitPutIncomingWebhookRevocationResponse(w http.ResponseWriter) error
+}
+
+type PutIncomingWebhookRevocation200JSONResponse IncomingWebhook
+
+func (response PutIncomingWebhookRevocation200JSONResponse) VisitPutIncomingWebhookRevocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutIncomingWebhookRevocationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutIncomingWebhookRevocationdefaultJSONResponse) VisitPutIncomingWebhookRevocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSpaceDeletionRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -14254,6 +14795,21 @@ type StrictServerInterface interface {
 	// CreateScheduledMessage Send a message later
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
 	CreateScheduledMessage(ctx context.Context, request CreateScheduledMessageRequestObject) (CreateScheduledMessageResponseObject, error)
+	// ListIncomingWebhooks The incoming webhooks of a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks)
+	ListIncomingWebhooks(ctx context.Context, request ListIncomingWebhooksRequestObject) (ListIncomingWebhooksResponseObject, error)
+	// CreateIncomingWebhook Create an incoming webhook
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks)
+	CreateIncomingWebhook(ctx context.Context, request CreateIncomingWebhookRequestObject) (CreateIncomingWebhookResponseObject, error)
+	// GetIncomingWebhook An incoming webhook, without its address
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId})
+	GetIncomingWebhook(ctx context.Context, request GetIncomingWebhookRequestObject) (GetIncomingWebhookResponseObject, error)
+	// CreateIncomingWebhookAddress Reissue an incoming webhook
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses)
+	CreateIncomingWebhookAddress(ctx context.Context, request CreateIncomingWebhookAddressRequestObject) (CreateIncomingWebhookAddressResponseObject, error)
+	// PutIncomingWebhookRevocation Revoke an incoming webhook
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
+	PutIncomingWebhookRevocation(ctx context.Context, request PutIncomingWebhookRevocationRequestObject) (PutIncomingWebhookRevocationResponseObject, error)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(ctx context.Context, request DeleteSpaceDeletionRequestObject) (DeleteSpaceDeletionResponseObject, error)
@@ -16488,6 +17044,151 @@ func (sh *strictHandler) CreateScheduledMessage(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateScheduledMessageResponseObject); ok {
 		if err := validResponse.VisitCreateScheduledMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIncomingWebhooks operation middleware
+func (sh *strictHandler) ListIncomingWebhooks(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request ListIncomingWebhooksRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIncomingWebhooks(ctx, request.(ListIncomingWebhooksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIncomingWebhooks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIncomingWebhooksResponseObject); ok {
+		if err := validResponse.VisitListIncomingWebhooksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIncomingWebhook operation middleware
+func (sh *strictHandler) CreateIncomingWebhook(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateIncomingWebhookRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body CreateIncomingWebhookJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIncomingWebhook(ctx, request.(CreateIncomingWebhookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIncomingWebhook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIncomingWebhookResponseObject); ok {
+		if err := validResponse.VisitCreateIncomingWebhookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetIncomingWebhook operation middleware
+func (sh *strictHandler) GetIncomingWebhook(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId) {
+	var request GetIncomingWebhookRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.WebhookId = webhookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetIncomingWebhook(ctx, request.(GetIncomingWebhookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetIncomingWebhook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetIncomingWebhookResponseObject); ok {
+		if err := validResponse.VisitGetIncomingWebhookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIncomingWebhookAddress operation middleware
+func (sh *strictHandler) CreateIncomingWebhookAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId) {
+	var request CreateIncomingWebhookAddressRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.WebhookId = webhookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIncomingWebhookAddress(ctx, request.(CreateIncomingWebhookAddressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIncomingWebhookAddress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIncomingWebhookAddressResponseObject); ok {
+		if err := validResponse.VisitCreateIncomingWebhookAddressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutIncomingWebhookRevocation operation middleware
+func (sh *strictHandler) PutIncomingWebhookRevocation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId) {
+	var request PutIncomingWebhookRevocationRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.WebhookId = webhookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutIncomingWebhookRevocation(ctx, request.(PutIncomingWebhookRevocationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutIncomingWebhookRevocation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutIncomingWebhookRevocationResponseObject); ok {
+		if err := validResponse.VisitPutIncomingWebhookRevocationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

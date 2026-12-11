@@ -45,6 +45,7 @@ const (
 	CodeUnauthenticated      Code = "unauthenticated"
 	CodeUnknownCommand       Code = "unknown_command"
 	CodeUploadIncomplete     Code = "upload_incomplete"
+	CodeWebhookRevoked       Code = "webhook_revoked"
 )
 
 // Codes lists every code the backend can answer with.
@@ -54,7 +55,7 @@ var Codes = []Code{
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
-	CodeUploadIncomplete,
+	CodeUploadIncomplete, CodeWebhookRevoked,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -174,6 +175,11 @@ func FileNotReleased() *Error {
 // or at least one file. What is left to do is to delete the message.
 func MessageWouldBeEmpty() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeMessageWouldBeEmpty, Message: "the message would keep neither text nor a file"}
+}
+
+// WebhookRevoked answers the reissue of an incoming webhook that was revoked: revoking ends it for good.
+func WebhookRevoked() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeWebhookRevoked, Message: "the webhook is revoked"}
 }
 
 func LastOwner() *Error {

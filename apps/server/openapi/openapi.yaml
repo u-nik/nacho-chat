@@ -27,6 +27,20 @@ info:
     have not joined, a bot's token gets `not_found`, on the routes of the conversation as on those that name
     it in a parameter.
 
+    An incoming webhook (tag `webhooks`) posts into one channel as one bot, with one call and no client code:
+    `POST /hooks/{webhookId}/{secret}` with a JSON body as `IncomingWebhookPost`. The route lies outside
+    `/api/v1`, so it is no operation of this description: it takes no session cookie, no token, no CSRF header and
+    no `Origin`, answers no CORS preflight and never sets a cookie. Its address is shown once, when the webhook is
+    created or reissued (`CreatedIncomingWebhook`). It answers `200` with `IncomingWebhookPosted`, or an error in the
+    uniform format: `not_found` alike for an unknown webhook, a wrong secret, a revoked webhook and one whose bot or
+    channel is gone or whose bot is no longer in the channel; `invalid_request` for a body that is no such object or
+    is larger than 64 KiB, with `fields` for `text`, `username` and `iconEmoji`; `forbidden` for `<@channel>`,
+    `<@here>` or a group beyond `groupMentionFreeMembers` from a webhook without `mentionChannel`;
+    `conversation_archived`; and `rate_limited` with `Retry-After` beyond `webhookBurst` calls at once and one per
+    second after that, per webhook. A header `Idempotency-Key` of 1 to `webhookIdempotencyKeyLength` visible ASCII
+    characters names the message: the same key again returns the message the first call posted, instead of posting
+    it again.
+
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
 
@@ -114,6 +128,9 @@ x-limits:
   # A group with more active members than this is a broadcast: mentioning it in a channel needs the permission for
   # `@channel`.
   groupMentionFreeMembers: 50
+  webhooksPerChannel: 10
+  webhookBurst: 10
+  webhookIdempotencyKeyLength: 255
 security:
   - session: []
   - bot: []
@@ -133,6 +150,7 @@ tags:
   - name: notifications
   - name: audit
   - name: groups
+  - name: webhooks
 paths:
   /api/version:
     get:
@@ -2182,6 +2200,144 @@ paths:
           description: The member no longer belongs to the channel.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listIncomingWebhooks
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [webhooks]
+      summary: The incoming webhooks of a channel
+      description: |
+        For those who may manage bots and see the channel. The secret of an address is never shown again.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The webhooks, those not revoked first and then the revoked ones, each the newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomingWebhookList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createIncomingWebhook
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [webhooks]
+      summary: Create an incoming webhook
+      description: |
+        For those who may manage bots and may add others to the channel; a direct message takes no webhook
+        (`forbidden`). The webhook posts as a bot: an existing one (`botId`) or one created with it (`bot`), exactly
+        one of the two. The bot joins the channel if it is not in it yet. With `mentionChannel`, a message through
+        the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
+        whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
+        that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
+        takes none (`conversation_archived`). The response is the only time the address is shown.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncomingWebhookCreate"
+      responses:
+        "201":
+          description: The webhook with its address
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedIncomingWebhook"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      operationId: getIncomingWebhook
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [webhooks]
+      summary: An incoming webhook, without its address
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The webhook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomingWebhook"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/WebhookId"
+    put:
+      operationId: putIncomingWebhookRevocation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [webhooks]
+      summary: Revoke an incoming webhook
+      description: |
+        The address no longer posts, at once and for good: a revoked webhook cannot be reissued. It stays in the
+        list of the channel, marked as revoked. Revoking a revoked webhook changes nothing.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The revoked webhook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomingWebhook"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      operationId: createIncomingWebhookAddress
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [webhooks]
+      summary: Reissue an incoming webhook
+      description: |
+        A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
+        and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+        the new address is shown.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, webhook_revoked, internal]
+      responses:
+        "200":
+          description: The webhook with its new address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedIncomingWebhook"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -3591,6 +3747,13 @@ components:
       schema:
         type: string
         format: uuid
+    WebhookId:
+      name: webhookId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ConversationId:
       name: conversationId
       in: path
@@ -4708,6 +4871,9 @@ components:
         - bot.removed
         - token.created
         - token.revoked
+        - webhook.created
+        - webhook.reissued
+        - webhook.revoked
     AuditObjectType:
       type: string
       enum: [space, member, invitation, conversation, message, file, group, token]
@@ -5139,6 +5305,127 @@ components:
           description: |
             The value for `Authorization: Bearer …`. Shown only in this response; whoever loses it creates a
             new token.
+    IncomingWebhook:
+      type: object
+      description: |
+        An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
+        address itself: its secret is shown once.
+      required: [id, conversationId, bot, createdBy, mentionChannel, active, createdAt, reissuedAt, revokedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        bot:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          description: The bot whose messages the webhook posts; `status` is `removed` once the bot is gone.
+        createdBy:
+          $ref: "#/components/schemas/MemberRef"
+        mentionChannel:
+          type: boolean
+          description: |
+            Whether a message through the webhook may use `<@channel>` and `<@here>` and mention a group beyond
+            `groupMentionFreeMembers`.
+        active:
+          type: boolean
+          description: |
+            Whether a call posts now: the webhook is not revoked, its bot is still in the Space and in the
+            channel, and the channel is not archived. Taking the bot out of the channel stops the webhook until
+            somebody adds the bot again, archiving the channel until it is restored.
+        createdAt:
+          type: string
+          format: date-time
+        reissuedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the address was last replaced.
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+    IncomingWebhookList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/IncomingWebhook"
+    IncomingWebhookCreate:
+      type: object
+      description: Exactly one of `botId` and `bot`.
+      properties:
+        botId:
+          type: string
+          format: uuid
+          description: An existing bot of the Space.
+        bot:
+          allOf:
+            - $ref: "#/components/schemas/BotCreate"
+          description: A bot created with the webhook, an ordinary bot of the Space from then on.
+        mentionChannel:
+          type: boolean
+          default: false
+    CreatedIncomingWebhook:
+      type: object
+      required: [webhook, url]
+      properties:
+        webhook:
+          $ref: "#/components/schemas/IncomingWebhook"
+        url:
+          type: string
+          description: |
+            The address with its secret, `https://…/hooks/{webhookId}/{secret}`. Shown only in this response;
+            whoever loses it reissues the webhook.
+    IncomingWebhookPost:
+      type: object
+      description: |
+        The body of `POST /hooks/{webhookId}/{secret}`, outside `/api/v1`. Other fields are ignored.
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: |
+            The message, in the Markdown of messages (3.7 of the specification). Mentions are tokens as in
+            `Message.body`: `<@member-ID>`, `<@&group-ID>`, `<#conversation-ID>`, and `<@channel>` and `<@here>`
+            with `mentionChannel`.
+        username:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: A name for this one message, shown next to the name of the bot, never instead of it.
+        iconEmoji:
+          type: string
+          description: Exactly one emoji for this one message, shown next to the picture of the bot.
+    IncomingWebhookPosted:
+      type: object
+      description: The answer of `POST /hooks/{webhookId}/{secret}`.
+      required: [id, permalink]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The message.
+        permalink:
+          type: string
+          description: Address of the message in the web client.
+    MessageLabel:
+      type: object
+      description: |
+        How a message posted through an incoming webhook labels itself, next to its author and never instead
+        of it: a name, an emoji, or both.
+      properties:
+        name:
+          type: string
+        emoji:
+          type: string
     InvitationKind:
       type: string
       enum: [email, link]
@@ -5846,6 +6133,13 @@ components:
         permalink:
           type: string
           description: Address of the message in the web client, for copying.
+        label:
+          allOf:
+            - $ref: "#/components/schemas/MessageLabel"
+          nullable: true
+          description: |
+            For a message posted through an incoming webhook with `username` or `iconEmoji`; `null` otherwise
+            and for a deleted message. Missing in the answers and events of a pod of an earlier release.
         pinned:
           allOf:
             - $ref: "#/components/schemas/MessagePin"

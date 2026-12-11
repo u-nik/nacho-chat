@@ -175,9 +175,11 @@ func (q *Queries) CountUnreadMentions(ctx context.Context, arg CountUnreadMentio
 }
 
 const createMessage = `-- name: CreateMessage :one
-insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
+                      label_name, label_emoji)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true,
+        $10, $11)
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 `
 
 type CreateMessageParams struct {
@@ -190,9 +192,12 @@ type CreateMessageParams struct {
 	Body           string
 	Kind           string
 	ThreadRootID   *uuid.UUID
+	LabelName      *string
+	LabelEmoji     *string
 }
 
-// Whoever stores a message adds it to the search index in the same transaction (IndexMessages).
+// Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
+// through a webhook may carry a label (label_name, label_emoji).
 func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createMessage,
 		arg.SpaceID,
@@ -204,6 +209,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.Body,
 		arg.Kind,
 		arg.ThreadRootID,
+		arg.LabelName,
+		arg.LabelEmoji,
 	)
 	var i Message
 	err := row.Scan(
@@ -225,6 +232,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -423,7 +432,7 @@ func (q *Queries) FollowThreadAsMembers(ctx context.Context, arg FollowThreadAsM
 }
 
 const getMessage = `-- name: GetMessage :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -458,12 +467,14 @@ func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (Message
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
 
 const getMessageByClientID = `-- name: GetMessageByClientID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -505,6 +516,8 @@ func (q *Queries) GetMessageByClientID(ctx context.Context, arg GetMessageByClie
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -719,7 +732,7 @@ func (q *Queries) ListMentionCountChanges(ctx context.Context, arg ListMentionCo
 }
 
 const listMessagesAfter = `-- name: ListMessagesAfter :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -769,6 +782,8 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 			&i.LastReplyAt,
 			&i.ReplyAuthors,
 			&i.SearchIndexed,
+			&i.LabelName,
+			&i.LabelEmoji,
 		); err != nil {
 			return nil, err
 		}
@@ -781,7 +796,7 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -833,6 +848,8 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.LastReplyAt,
 			&i.ReplyAuthors,
 			&i.SearchIndexed,
+			&i.LabelName,
+			&i.LabelEmoji,
 		); err != nil {
 			return nil, err
 		}
@@ -966,7 +983,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 }
 
 const listRepliesAfter = `-- name: ListRepliesAfter :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and thread_root_id = $2::uuid
@@ -1015,6 +1032,8 @@ func (q *Queries) ListRepliesAfter(ctx context.Context, arg ListRepliesAfterPara
 			&i.LastReplyAt,
 			&i.ReplyAuthors,
 			&i.SearchIndexed,
+			&i.LabelName,
+			&i.LabelEmoji,
 		); err != nil {
 			return nil, err
 		}
@@ -1027,7 +1046,7 @@ func (q *Queries) ListRepliesAfter(ctx context.Context, arg ListRepliesAfterPara
 }
 
 const listRepliesBefore = `-- name: ListRepliesBefore :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and thread_root_id = $2::uuid
@@ -1077,6 +1096,8 @@ func (q *Queries) ListRepliesBefore(ctx context.Context, arg ListRepliesBeforePa
 			&i.LastReplyAt,
 			&i.ReplyAuthors,
 			&i.SearchIndexed,
+			&i.LabelName,
+			&i.LabelEmoji,
 		); err != nil {
 			return nil, err
 		}
@@ -1127,7 +1148,7 @@ func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowe
 }
 
 const listThreadsOfMember = `-- name: ListThreadsOfMember :many
-select r.space_id, r.id, r.conversation_id, r.seq, r.author_id, r.client_id, r.body, r.edited_at, r.deleted_at, r.created_at, r.thread_root_id, r.kind, r.revision, r.reply_count, r.last_reply_seq, r.last_reply_at, r.reply_authors, r.search_indexed, ts.last_read_seq,
+select r.space_id, r.id, r.conversation_id, r.seq, r.author_id, r.client_id, r.body, r.edited_at, r.deleted_at, r.created_at, r.thread_root_id, r.kind, r.revision, r.reply_count, r.last_reply_seq, r.last_reply_at, r.reply_authors, r.search_indexed, r.label_name, r.label_emoji, ts.last_read_seq,
        coalesce(r.last_reply_at, r.created_at)::timestamptz as moved_at
 from thread_subscriptions ts
 join messages r on r.space_id = ts.space_id and r.id = ts.root_id
@@ -1195,6 +1216,8 @@ func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemb
 			&i.Message.LastReplyAt,
 			&i.Message.ReplyAuthors,
 			&i.Message.SearchIndexed,
+			&i.Message.LabelName,
+			&i.Message.LabelEmoji,
 			&i.LastReadSeq,
 			&i.MovedAt,
 		); err != nil {
@@ -1209,7 +1232,7 @@ func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemb
 }
 
 const lockMessage = `-- name: LockMessage :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -1245,6 +1268,8 @@ func (q *Queries) LockMessage(ctx context.Context, arg LockMessageParams) (Messa
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -1293,7 +1318,7 @@ set body       = '',
     revision   = revision + 1
 where space_id = $1
   and id = $2
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 `
 
 type MarkMessageDeletedParams struct {
@@ -1324,6 +1349,8 @@ func (q *Queries) MarkMessageDeleted(ctx context.Context, arg MarkMessageDeleted
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -1358,7 +1385,7 @@ set reply_count    = reply_count + 1,
     revision       = revision + 1
 where space_id = $2
   and id = $3
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 `
 
 type NoteReplyParams struct {
@@ -1391,6 +1418,8 @@ func (q *Queries) NoteReply(ctx context.Context, arg NoteReplyParams) (Message, 
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -1538,7 +1567,7 @@ update messages
 set revision = revision + 1
 where space_id = $1
   and id = $2
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 `
 
 type TouchMessageParams struct {
@@ -1569,6 +1598,8 @@ func (q *Queries) TouchMessage(ctx context.Context, arg TouchMessageParams) (Mes
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }
@@ -1601,7 +1632,7 @@ set body      = $1,
     revision  = revision + 1
 where space_id = $2
   and id = $3
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
 `
 
 type UpdateMessageBodyParams struct {
@@ -1632,6 +1663,8 @@ func (q *Queries) UpdateMessageBody(ctx context.Context, arg UpdateMessageBodyPa
 		&i.LastReplyAt,
 		&i.ReplyAuthors,
 		&i.SearchIndexed,
+		&i.LabelName,
+		&i.LabelEmoji,
 	)
 	return i, err
 }

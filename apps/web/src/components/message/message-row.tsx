@@ -18,6 +18,7 @@ import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageEditor } from "./message-editor";
+import { MessageLabel } from "./message-label";
 import { MessageLinkPreviews } from "./message-link-previews";
 import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
@@ -181,6 +182,7 @@ export const MessageRow = memo(function MessageRow({
               {author}
             </span>
             <BotBadge kind={message.author.kind} />
+            <MessageLabel label={message.label} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
         )}

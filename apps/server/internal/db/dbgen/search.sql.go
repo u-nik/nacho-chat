@@ -136,7 +136,7 @@ func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchPara
 }
 
 const searchMessages = `-- name: SearchMessages :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed,
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
@@ -233,6 +233,8 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 			&i.Message.LastReplyAt,
 			&i.Message.ReplyAuthors,
 			&i.Message.SearchIndexed,
+			&i.Message.LabelName,
+			&i.Message.LabelEmoji,
 			&i.Marked,
 		); err != nil {
 			return nil, err

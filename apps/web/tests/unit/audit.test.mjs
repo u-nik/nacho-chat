@@ -164,6 +164,26 @@ test("a token goes by its name and names its bot; a bot's picture is a changed f
   assert.equal(auditLink(created), null);
 });
 
+test("a webhook goes by its channel and names its bot, never its address", () => {
+  const texts = words(en);
+  const ops = { type: "conversation", id: "0190cccc-0000-7000-8000-000000000005", name: "ops" };
+  const alerts = { type: "member", id: "0190aaaa-0000-7000-8000-000000000010", name: "Alerts" };
+  const data = { webhook: "0190cccc-0000-7000-8000-000000000006", bot: alerts.id };
+  const created = event("webhook.created", {
+    target: ops,
+    data: { ...data, mentionChannel: false },
+    related: [alerts],
+  });
+  assert.equal(auditSentence(created, texts), "Ada created a webhook in #ops that posts as Alerts");
+  assert.equal(auditSentence(created, words(de)), "Ada hat in #ops einen Webhook angelegt, der als Alerts schreibt");
+  const reissued = event("webhook.reissued", { target: ops, data, related: [alerts] });
+  assert.equal(auditSentence(reissued, texts), "Ada replaced the address of the webhook of Alerts in #ops");
+  // A deleted channel and a removed bot still appear, by their IDs.
+  const revoked = event("webhook.revoked", { target: { ...ops, name: null }, data, related: [] });
+  assert.equal(auditSentence(revoked, texts), `Ada revoked the webhook of ${alerts.id} in ${ops.id}`);
+  assert.deepEqual(auditLink(created), { kind: "channel", conversationId: ops.id });
+});
+
 test("changed fields appear as a list in the reader's language", () => {
   const updated = event("space.updated", { data: { changed: ["name", "settings.membersMayInvite"] } });
   assert.equal(auditSentence(updated, words(en)), "Ada changed the settings: name and members may invite");

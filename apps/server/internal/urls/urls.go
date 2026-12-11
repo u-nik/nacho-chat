@@ -127,6 +127,21 @@ func AccountInvitationIcon(invitationID, picture string) string {
 	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
+// HooksPrefix is where the incoming webhooks are, outside /api/v1 and its session (docs/specification.md 3.23);
+// HookPattern is the route of one of them, as the server mounts it, with the path values HookID and HookSecret.
+const (
+	HooksPrefix = "/hooks/"
+	HookPattern = "POST " + HooksPrefix + "{" + HookID + "}/{" + HookSecret + "}"
+	HookID      = "webhookId"
+	HookSecret  = "secret"
+)
+
+// Hook is the address of an incoming webhook: whoever has it posts into its channel. It is shown once and goes into
+// no log.
+func (p *Public) Hook(webhookID, secret string) string {
+	return p.Absolute(HooksPrefix + url.PathEscape(webhookID) + "/" + url.PathEscape(secret))
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {
@@ -142,7 +157,7 @@ func InvitationToken(target string) (string, bool) {
 }
 
 // notPages are the paths under the public host that do not lead to a page of the web client.
-var notPages = []string{"/auth/", "/api/", "/ws/"}
+var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix}
 
 // LocalPath returns target if it is a page of the application and fallback otherwise. A return address
 // from a query parameter must never lead to another site.

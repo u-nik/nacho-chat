@@ -1,0 +1,105 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+)
+
+// The calls of incoming webhooks (docs/specification.md 3.23): POST /hooks/{webhookId}/{secret} with a JSON body,
+// outside /api/v1 and its session. The address is the credential. The route therefore reads no cookie and no token,
+// wants no CSRF header and no origin, answers no preflight and sets no cookie. Before anything here, the ingress
+// limits what an IP address may send, as for the sign-in (7.1). The server reads the body within the bound of every
+// request, checks the secret, brakes the calls of the webhook and posts as its bot. The address goes into no log:
+// the log line of a request names the route pattern, never the path (httpx.Wrap).
+
+// idempotencyHeader names a message for the caller: the same key again returns the message posted first.
+const idempotencyHeader = "Idempotency-Key"
+
+// Hooks is what the route of incoming webhooks needs of the service behind it (spaces.Service).
+type Hooks interface {
+	VerifyHook(ctx context.Context, webhookID, secret string) (spaces.Hook, error)
+	PostThroughHook(ctx context.Context, hook spaces.Hook, post spaces.HookPost) (openapi.IncomingWebhookPosted, error)
+}
+
+// registerHooks mounts the route of incoming webhooks on mux. Whatever else lies under /hooks/ answers not_found in
+// the uniform format instead of falling through to the web client.
+func registerHooks(mux *http.ServeMux, hooks Hooks, limits Limits) {
+	routes := http.NewServeMux()
+	routes.Handle(urls.HookPattern, postThroughHook(hooks, limits))
+	routes.HandleFunc(urls.HooksPrefix, func(w http.ResponseWriter, r *http.Request) {
+		apierror.Write(w, r, apierror.NotFound())
+	})
+	mux.Handle(urls.HooksPrefix, noPage(routes))
+}
+
+// errNotAnObject means a body that is valid JSON but no object.
+var errNotAnObject = errors.New("the body is no JSON object")
+
+// readHookBody reads one JSON object into post, and nothing after it.
+func readHookBody(body io.Reader, post *openapi.IncomingWebhookPost) error {
+	decoder := json.NewDecoder(body)
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
+		return err
+	}
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
+		return errNotAnObject
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("the body goes on after its object")
+	}
+	return json.Unmarshal(raw, post)
+}
+
+// postThroughHook answers a call of an incoming webhook: the format of the request first, then the secret, then the
+// brake of the webhook, then sending with all its checks.
+func postThroughHook(hooks Hooks, limits Limits) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		var post spaces.HookPost
+		if err := readHookBody(r.Body, &post.Body); err != nil {
+			apierror.Write(w, r, apierror.InvalidRequest("the body is no JSON object of at most 64 KiB with the fields of IncomingWebhookPost"))
+			return
+		}
+		switch keys := r.Header.Values(idempotencyHeader); len(keys) {
+		case 0:
+		case 1:
+			post.IdempotencyKey = &keys[0]
+		default:
+			apierror.Write(w, r, apierror.InvalidRequest("a call carries at most one Idempotency-Key"))
+			return
+		}
+		hook, err := hooks.VerifyHook(r.Context(), r.PathValue(urls.HookID), r.PathValue(urls.HookSecret))
+		if err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		if limits != nil {
+			if allowed, wait := limits.Allow(ratelimit.Webhooks, hook.ID().String()); !allowed {
+				apierror.Write(w, r, apierror.RateLimited(wait))
+				return
+			}
+		}
+		posted, err := hooks.PostThroughHook(r.Context(), hook, post)
+		if err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if err := json.NewEncoder(w).Encode(posted); err != nil {
+			slog.DebugContext(r.Context(), "write answer of webhook", "error", err)
+		}
+	})
+}

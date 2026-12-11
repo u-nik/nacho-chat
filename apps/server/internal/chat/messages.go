@@ -118,6 +118,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 			DeletedAt:      message.DeletedAt,
 			CreatedAt:      message.CreatedAt,
 			Permalink:      s.public.Message(scope.Space.Slug, message.ConversationID.String(), message.ID.String()),
+			Label:          labelView(message),
 		}
 		for _, id := range named[i].members {
 			// An id nobody in the space answers to stays text.
@@ -288,8 +289,28 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
+	// Label is how a message posted through an incoming webhook labels itself, next to its bot; nil for every
+	// other message. The webhook has checked it (docs/specification.md 3.23).
+	Label *Label
+	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
+	// once: an incoming webhook carries this permission itself.
+	MentionChannel *bool
 	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
 	scheduled *uuid.UUID
+}
+
+// Label is a name, an emoji, or both, that a message shows next to its author and never instead of it.
+type Label struct {
+	Name  *string
+	Emoji *string
+}
+
+// labelView shows the label of a stored message; a deleted message and one without a label have none.
+func labelView(message dbgen.Message) *openapi.MessageLabel {
+	if message.DeletedAt != nil || (message.LabelName == nil && message.LabelEmoji == nil) {
+		return nil
+	}
+	return &openapi.MessageLabel{Name: message.LabelName, Emoji: message.LabelEmoji}
 }
 
 // attachmentsIn returns the files a request names, none if it names none.
@@ -318,11 +339,15 @@ func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, space
 // MaxGroupMentionsPerMessage groups, and everybody at once, or a group so large that it is a broadcast, only
 // for those the space lets. In a direct message everybody is a handful of people, and anybody may address
 // them.
-func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned) error {
+func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned, broadcast *bool) error {
 	if len(named.members) > MaxMentionsPerMessage || len(named.groups) > MaxGroupMentionsPerMessage {
 		return invalidField("body", apierror.FieldInvalid)
 	}
-	if !isChannel(conversation) || scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+	allowed := scope.Member.Can(authz.MentionChannel, scope.Settings())
+	if broadcast != nil {
+		allowed = *broadcast
+	}
+	if !isChannel(conversation) || allowed {
 		return nil
 	}
 	if named.everyone {
@@ -412,6 +437,20 @@ type prepared struct {
 	named mentioned
 }
 
+func (p Post) labelName() *string {
+	if p.Label == nil {
+		return nil
+	}
+	return p.Label.Name
+}
+
+func (p Post) labelEmoji() *string {
+	if p.Label == nil {
+		return nil
+	}
+	return p.Label.Emoji
+}
+
 // preparePost checks a post as far as that goes without the database.
 func preparePost(post Post) (prepared, error) {
 	fields := &validate.Fields{}
@@ -496,7 +535,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return openapi.Message{}, false, fmt.Errorf("look up message of client: %w", err)
 	}
-	if err := mayMention(ctx, scope, conversation, post.named); err != nil {
+	if err := mayMention(ctx, scope, conversation, post.named, post.MentionChannel); err != nil {
 		// Too many members by name is a matter of the text; forbidden is everybody at once.
 		var refused *apierror.Error
 		if errors.As(err, &refused) && refused.Code == apierror.CodeForbidden {
@@ -527,6 +566,8 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		Body:           post.text,
 		Kind:           string(post.Kind),
 		ThreadRootID:   post.ThreadRootID,
+		LabelName:      post.labelName(),
+		LabelEmoji:     post.labelEmoji(),
 	})
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
@@ -659,7 +700,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		changed := message.Body != text
 		before := mentionsIn(message.Body)
 		if changed {
-			if err := mayMention(ctx, scope, conversation, named); err != nil {
+			if err := mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
 			message, err = scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: spaceID, ID: messageID, Body: text})

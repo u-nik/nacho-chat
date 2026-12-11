@@ -6,8 +6,9 @@ One host name for the application: /ws goes to realtime, everything else to api 
 a prefix, not exact: Traefik orders Ingress rules by their length and would otherwise prefer `/`; of two prefixes,
 the longer one wins with every controller and every Gateway. The bundled Keycloak has its own host name and exposes
 only what browsers need, realms other than the application's only with the admin console; an existing Keycloak
-brings its own routing. Traefik rate limits what is reachable before sign-in (the bundled Keycloak and the
-application's /auth/) per IP address (docs/specification.md 5.7); exempt is what api and worker fetch from Keycloak
+brings its own routing. Traefik rate limits what is reachable before sign-in (the bundled Keycloak, the
+application's /auth/ and the addresses of incoming webhooks under /hooks/) per IP address (docs/specification.md 5.7,
+3.23); exempt is what api and worker fetch from Keycloak
 themselves. The chart's object storage has a third one: browsers upload and download files there, bypassing the
 application, and only with an address that api signed for exactly that file (docs/specification.md 5.10).
 */}}
@@ -22,9 +23,13 @@ application, and only with an address that api signed for exactly that file (doc
   (dict "path" "/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
 ) ) }}
 {{- if $limit }}
-{{- /* Sign-in, registration and the way back from Keycloak: the same target, but with the limit. The longer prefix wins. */}}
+{{- /*
+Sign-in, registration and the way back from Keycloak, and the calls of incoming webhooks, whose address is the
+credential: the same target, but with the limit, before api checks a secret. The longer prefix wins.
+*/}}
 {{- $routes = append $routes (dict "name" "app-sign-in" "host" .Values.hosts.app "tls" .Values.ingress.tlsSecrets.app "limit" true "paths" (list
   (dict "path" "/auth/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
+  (dict "path" "/hooks/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
 ) ) }}
 {{- end }}
 {{- if .Values.keycloak.enabled }}
