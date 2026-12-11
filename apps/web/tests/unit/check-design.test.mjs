@@ -29,6 +29,7 @@ test("the tokens and the named levels pass", () => {
     'const b = "bg-warning/10 border-warning bg-danger/10";',
     'const c = "opacity-0 opacity-50 opacity-100 group-hover:opacity-100";',
     'const d = "transition-colors -translate-y-1/2 w-1/2 avatar-tone";',
+    'const e = "duration-(--dur-2) delay-(--dur-1) ease-(--ease-out) ease-spring";',
   ].join("\n");
   assert.deepEqual(findings({ "components/ok.tsx": ok }), []);
 });
@@ -54,13 +55,22 @@ test("a gradient or a mixed color outside globals.css is reported, inside it is 
 
 test("a color at a level of its own, or an element at an opacity of its own, is reported", () => {
   const lines = findings({
-    "components/a.tsx": ['const a = "bg-accent/24";', 'const b = "text-muted/60";', 'const c = "opacity-60";'].join(
-      "\n",
-    ),
+    "components/a.tsx": [
+      'const a = "bg-accent/24";',
+      'const b = "text-muted/60";',
+      'const c = "opacity-60";',
+      'const d = "bg-warning/10.5";',
+      'const e = "opacity-50.5";',
+    ].join("\n"),
   });
-  assert.equal(lines.length, 3);
-  assert.match(lines[0], /levels of DESIGN\.md/);
-  assert.match(lines[2], /hidden \(0\), dimmed \(50\) or shown \(100\)/);
+  const at = (line) => lines.find((found) => found.startsWith(`src/components/a.tsx:${line} `)) ?? "";
+  assert.equal(lines.length, 5);
+  for (const line of [1, 2, 4]) {
+    assert.match(at(line), /levels of DESIGN\.md/);
+  }
+  for (const line of [3, 5]) {
+    assert.match(at(line), /hidden \(0\), dimmed \(50\) or shown \(100\)/);
+  }
 });
 
 test("motion without the tokens, or on every property, is reported", () => {
@@ -71,7 +81,11 @@ test("motion without the tokens, or on every property, is reported", () => {
       'const c = "ease-[cubic-bezier(0,0,1,1)]";',
       'const d = "transition-all";',
       'const e = "animate-[spin_1s]";',
+      'const f = "duration-(--custom)";',
+      'const g = "delay-(--custom)";',
+      'const h = "ease-(--custom)";',
+      'const i = "animate-(--custom)";',
     ].join("\n"),
   });
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 9);
 });
