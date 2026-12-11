@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { usePop } from "@/components/ui/use-pop";
 import { listCounts, spaceCounts, unreadBadge, waitingIn } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
@@ -28,6 +30,14 @@ export function SpaceRailItem({ space }: { space: Space }) {
   const counts = useQuery(unreadQueries.counts()).data;
   const { unread, mentions, threads } = spaceCounts(space, counts, shown ? list.data : undefined);
   const total = unread + threads;
+  // With mentions, the counter names them: they are addressed to the person.
+  const badge = mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total);
+  // Not while one of its conversations is open, for the same reason as there (ConversationLink).
+  const reading = useParams({
+    strict: false,
+    select: (params) => params.slug === space.slug && params.conversationId !== undefined,
+  });
+  const pop = usePop(badge, counts !== undefined && (!shown || list.data !== undefined) && !reading);
   const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
   const waiting = waitingIn(unread, threads, mentions).map((entry) => messages.shell.waiting[entry.kind](entry.count));
   const label = messages.shell.spaceLabel(name, waiting);
@@ -55,7 +65,8 @@ export function SpaceRailItem({ space }: { space: Space }) {
         name={space.name}
         icon={space.icon}
         src={space.iconUrl}
-        className="group-hover:shadow-raised group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50"
+        // Hovered it rises by 2 px, pressed it gives way (DESIGN.md, Focus and motion).
+        className="transition duration-(--dur-1) group-hover:shadow-raised motion-safe:ease-spring group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-96"
       />
       {deleted && (
         <span
@@ -67,13 +78,13 @@ export function SpaceRailItem({ space }: { space: Space }) {
       )}
       {total > 0 && (
         <Badge
+          key={pop}
           aria-hidden="true"
           variant={mentions > 0 ? "mention" : "count"}
-          className="absolute -top-2 -right-2"
+          className={cn("absolute -top-2 -right-2", pop > 0 && "animate-pop")}
           data-testid="space-unread"
         >
-          {/* With mentions, the counter names them: they are addressed to the person. */}
-          {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total)}
+          {badge}
         </Badge>
       )}
     </Link>

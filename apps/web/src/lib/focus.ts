@@ -80,6 +80,35 @@ export function focusFirstIn(container: HTMLElement | null): void {
   }
 }
 
+// With reduced motion, the row a permalink leads to does not flash: it takes focus, once, when the view opens there
+// (DESIGN.md, Focus and motion), and shows the ring also when a click led there (`data-permalink-focus`). Once focus
+// leaves it, it is an ordinary row again: it is not focusable by itself. A row that cannot take focus (in a column
+// behind another one) is one at once.
+export function focusPermalink(row: HTMLElement): void {
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  const release = () => {
+    row.removeEventListener("blur", onBlur);
+    row.removeAttribute("tabindex");
+    delete row.dataset.permalinkFocus;
+  };
+  // When the window loses focus, the row keeps it and gets it back with the window.
+  const onBlur = () => {
+    if (document.hasFocus()) {
+      release();
+    }
+  };
+  row.tabIndex = -1;
+  row.dataset.permalinkFocus = "";
+  row.focus({ preventScroll: true });
+  if (document.activeElement === row) {
+    row.addEventListener("blur", onBlur);
+  } else {
+    release();
+  }
+}
+
 // Where the element with focus was before it disappeared: what identifies it (kind and label), which one of this kind
 // it was and which usable element it was overall.
 export interface LostFocus {

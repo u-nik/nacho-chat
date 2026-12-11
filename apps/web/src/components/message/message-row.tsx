@@ -13,6 +13,7 @@ import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
+import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
@@ -59,9 +60,13 @@ const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 const ACTIONS = cn(
   "flex shrink-0 gap-1 self-start",
   "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:rounded-surface pointer-fine:border pointer-fine:border-border pointer-fine:bg-surface pointer-fine:p-1 pointer-fine:opacity-0 pointer-fine:shadow-raised",
-  "pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100",
-  "pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100",
-  "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:opacity-100",
+  // It fades in and grows from its bottom right corner, and back (DESIGN.md, Focus and motion). While its menu is open
+  // and closing (`data-closing`, until focus is back on the menu's button), it stays.
+  "pointer-fine:origin-bottom-right pointer-fine:transition pointer-fine:duration-(--dur-2) pointer-fine:ease-out motion-safe:pointer-fine:scale-97",
+  "pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:scale-100 pointer-fine:group-hover:opacity-100",
+  "pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:scale-100 pointer-fine:group-focus-within:opacity-100",
+  "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:scale-100 pointer-fine:has-[[data-state=open]]:opacity-100",
+  "pointer-fine:has-[[data-closing]]:pointer-events-auto pointer-fine:has-[[data-closing]]:scale-100 pointer-fine:has-[[data-closing]]:opacity-100",
   "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1",
 );
 
@@ -94,6 +99,8 @@ export const MessageRow = memo(function MessageRow({
   const actor = { memberId: ownMemberId, role: space.membership.role };
   const menuRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
+  // A message that arrived live a moment ago rises in, once: a row that renders again later stays put.
+  const [live] = useState(() => justArrived(message.id));
   const { openThread } = handlers;
   const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
 
@@ -155,10 +162,11 @@ export const MessageRow = memo(function MessageRow({
       />
     );
   const removeFile = removable ? (file: FileAttachment) => handlers.removeFile(message, file) : null;
+  // The row a permalink leads to flashes; without motion it is normal at once and takes focus (focusPermalink).
   return (
     <div
       ref={rowRef}
-      className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:bg-surface-raised md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
+      className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
       {...longPress}
       data-testid="message"
       data-message-id={message.id}
@@ -170,6 +178,7 @@ export const MessageRow = memo(function MessageRow({
       data-grouped={grouped}
       data-anchor={anchor}
       data-highlighted={highlighted}
+      data-live={live}
       data-pinned={pin !== null}
     >
       {grouped ? (
@@ -246,7 +255,7 @@ export const MessageRow = memo(function MessageRow({
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
         // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
         // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
-        <div className={ACTIONS}>
+        <div className={ACTIONS} data-testid="message-actions">
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}

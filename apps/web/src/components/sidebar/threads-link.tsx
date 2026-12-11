@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { MessagesSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { usePop } from "@/components/ui/use-pop";
 import { spaceThreads, unreadBadge } from "@/lib/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,9 @@ export function ThreadsLink({ space }: { space: Space }) {
   const texts = useMessages().threads;
   const { data: counts } = useQuery(unreadQueries.counts());
   const unread = spaceThreads(counts, space.id);
+  // Not while a thread is open: the replies there count until its read state comes back (ConversationLink).
+  const threadOpen = useSearch({ strict: false, select: (search) => search.thread !== undefined });
+  const pop = usePop(unreadBadge(unread), counts !== undefined && !threadOpen);
   return (
     <Link
       to="/s/$slug/threads"
@@ -26,7 +30,13 @@ export function ThreadsLink({ space }: { space: Space }) {
       {texts.title}
       {unread > 0 && (
         <>
-          <Badge aria-hidden="true" variant="count" className="ml-auto" data-testid="threads-unread">
+          <Badge
+            key={pop}
+            aria-hidden="true"
+            variant="count"
+            className={cn("ml-auto", pop > 0 && "animate-pop")}
+            data-testid="threads-unread"
+          >
             {unreadBadge(unread)}
           </Badge>
           <span className="sr-only">{texts.unreadTotal(unread)}</span>

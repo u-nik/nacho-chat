@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { usePop } from "@/components/ui/use-pop";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { scheduledCounts } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,8 @@ export function ScheduledLink({ space }: { space: Space }) {
   const texts = useMessages().scheduled;
   const { data } = useQuery(scheduledQueries.list(space.id));
   const counts = data === undefined ? null : scheduledCounts(data.items);
+  const failedPop = usePop(String(counts?.failed ?? 0), counts !== null);
+  const totalPop = usePop(String(counts?.total ?? 0), counts !== null);
   return (
     <Link
       to="/s/$slug/scheduled"
@@ -31,12 +34,24 @@ export function ScheduledLink({ space }: { space: Space }) {
         <span className="ml-auto flex items-center gap-1">
           <span className="sr-only">{texts.count(counts.total, counts.failed)}</span>
           {counts.failed > 0 && (
-            <Badge variant="danger" aria-hidden="true" data-testid="scheduled-failed-count">
+            <Badge
+              key={`failed-${failedPop}`}
+              variant="danger"
+              aria-hidden="true"
+              className={cn(failedPop > 0 && "animate-pop")}
+              data-testid="scheduled-failed-count"
+            >
               <TriangleAlert className="text-danger" />
               {counts.failed}
             </Badge>
           )}
-          <Badge aria-hidden="true" variant="count" data-testid="scheduled-count">
+          <Badge
+            key={`total-${totalPop}`}
+            aria-hidden="true"
+            variant="count"
+            className={cn(totalPop > 0 && "animate-pop")}
+            data-testid="scheduled-count"
+          >
             {counts.total}
           </Badge>
         </span>

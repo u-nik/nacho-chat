@@ -85,7 +85,8 @@ test("motion without the tokens, or on every property, is reported", () => {
       'const g = "delay-(--custom)";',
       'const h = "ease-(--custom)";',
       'const i = "animate-(--custom)";',
+      'const j = "ease-linear";',
     ].join("\n"),
   });
-  assert.equal(lines.length, 9);
+  assert.equal(lines.length, 10);
 });

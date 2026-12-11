@@ -1,3 +1,4 @@
+import { useSearch } from "@tanstack/react-router";
 import { ArrowDown, LoaderCircle } from "lucide-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
@@ -44,9 +45,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const ownMemberId = space.membership.memberId;
   const name = useConversationName(space)(conversation);
   const history = useHistory(space.id, ownMemberId, conversation);
+  const linkedReply = useSearch({ strict: false, select: (search) => search.reply !== undefined });
   const scroll = useHistoryScroll({
     rows: history.rows,
     anchorId,
+    focusAnchor: !linkedReply,
     hasOlder: history.hasOlder,
     atEnd: history.atEnd,
     idle: history.idle,

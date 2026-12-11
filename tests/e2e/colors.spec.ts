@@ -195,6 +195,8 @@ test("custom colors: a pasted share code applies, and the dialog works with the 
   await page.keyboard.press("Enter");
   const dialog = page.getByTestId("custom-colors-dialog");
   await expect(dialog).toBeVisible();
+  // Escape reaches it, not the profile below, once it has taken focus: then it is the topmost layer.
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   // It starts from Nacho's own colors while the Space has none, and says that text stays readable.
   await expect(page.getByTestId("custom-color-navigation")).toHaveValue(NACHO_LIGHT);
   await expect(page.getByTestId("custom-colors-readable")).toBeVisible();

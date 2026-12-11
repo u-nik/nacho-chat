@@ -131,6 +131,120 @@
   color-scheme: dark;
 }
 
+/* Motion (DESIGN.md, Focus and motion): the curves and every animation of the interface. `static`, so that they exist
+   as variables too: the animations name the curves, and the keyframes are not Tailwind's. */
+@theme static {
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  /* A transition without its own time and curve takes the shortest token, not Tailwind's own. */
+  --default-transition-duration: var(--dur-1);
+  --default-transition-timing-function: var(--ease-out);
+
+  --animate-*: initial;
+  --animate-spin: spin 1s linear infinite;
+  /* A message that arrives live rises 8 px. */
+  --animate-rise: rise var(--dur-3) var(--ease-out);
+  /* A counter that changes pops and springs back. */
+  --animate-pop: pop var(--dur-3) var(--ease-spring);
+  /* Menus and popovers open from their trigger (the transform origin says where it is), dialogs from their center. */
+  --animate-open: open var(--dur-2) var(--ease-out);
+  /* The column of a thread or the pins comes in from the right, the thread as a layer rises. */
+  --animate-column: column var(--dur-3) var(--ease-out);
+  --animate-layer: layer var(--dur-3) var(--ease-out);
+  /* The drawer slides in from the left, a sheet from the bottom rises, the dimming behind them fades in. */
+  --animate-drawer: drawer var(--dur-3) var(--ease-out);
+  --animate-sheet: sheet var(--dur-3) var(--ease-out);
+  --animate-dim: dim var(--dur-3) var(--ease-out);
+  /* The row a permalink leads to flashes in the accent and fades back. */
+  --animate-flash: flash 2s var(--ease-out);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Only transform and opacity move: a height that moved would make the virtualized history measure again. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes pop {
+  50% {
+    transform: scale(1.2);
+  }
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes column {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
+  }
+}
+
+@keyframes layer {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}
+
+@keyframes drawer {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes flash {
+  from {
+    background-color: color-mix(in oklch, var(--accent) var(--opacity-flash), var(--surface));
+  }
+}
+
+/* The dots of the typing indicator rise one after another, in a loop of 1.2 s. */
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+
+  30% {
+    transform: translateY(-0.25rem);
+  }
+}
+
+/* The band of a skeleton line runs over it from left to right: it moves, not the background. */
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @theme inline {
   --color-*: initial;
   --color-background: var(--background);
@@ -195,10 +309,6 @@
 
   --shadow-*: initial;
   --shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08);
-
-  --ease-*: initial;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* The smallest target for a finger (WCAG 2.5.5): every control on a touch device (pointer-coarse) is this large. */
   --spacing-touch: 2.75rem;
@@ -375,10 +485,37 @@
   background-image: linear-gradient(90deg, transparent, var(--accent));
 }
 
-/* A stand-in for content that is loading (DESIGN.md, Spacing and sizes). */
+/* A stand-in for content that is loading (DESIGN.md, Spacing and sizes): a band in `surface` runs over it. */
 @utility skeleton {
+  position: relative;
+  overflow: hidden;
   border-radius: var(--radius-full);
   background-color: var(--surface-raised);
+
+  /* Outside the line until it runs, so that without motion the line is plain. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(90deg, transparent, var(--surface), transparent);
+    transform: translateX(-100%);
+    animation: shimmer 1.4s var(--ease-out) infinite;
+  }
+}
+
+/* The three dots in front of "… is typing": the second and third follow the first. */
+@utility typing-dots {
+  & > * {
+    animation: typing 1.2s var(--ease-out) infinite;
+  }
+
+  & > :nth-child(2) {
+    animation-delay: 0.2s;
+  }
+
+  & > :nth-child(3) {
+    animation-delay: 0.4s;
+  }
 }
 
 /* A layer at the bottom edge of the visible area, above the on-screen keyboard: a sheet from the bottom. */
@@ -437,5 +574,23 @@
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+
+  /* The row a permalink leads to, with reduced motion: its ring shows also when a click led there, inside the row,
+     which fills the history's width (focusPermalink). */
+  [data-permalink-focus]:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+}
+
+/* Reduced motion: nothing moves; only colors still change softly. Outside the layers, so that it holds over every
+   utility. Scaling and rising are motion-safe in the components: a translate that places something stays. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none;
+    transition-property: color, background-color, border-color;
   }
 }

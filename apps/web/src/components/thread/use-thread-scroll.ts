@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { HISTORY_END_THRESHOLD_PX } from "@/constants/chat";
+import { focusPermalink } from "@/lib/focus";
 
 interface ThreadScrollOptions {
   // The keys of the first and the last row and how many rows there are: if they change, rows were added or removed.
@@ -153,6 +154,9 @@ export function useThreadScroll(options: ThreadScrollOptions): ThreadScroll {
       return;
     }
     target.scrollIntoView({ block: linked === null ? "start" : "center" });
+    if (linked instanceof HTMLElement) {
+      focusPermalink(linked);
+    }
     measure();
   });
   useLayoutEffect(() => {

@@ -7,12 +7,15 @@ import {
   MESSAGE_HIGHLIGHT_MS,
   USER_SCROLL_WINDOW_MS,
 } from "@/constants/chat";
+import { focusPermalink } from "@/lib/focus";
 import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
 
 interface ScrollOptions {
   rows: readonly HistoryRow[];
   // The message at which a permalink opens the history.
   anchorId: string | null;
+  // Whether that message takes focus without motion: not when the permalink is a reply's, which takes it in the thread.
+  focusAnchor: boolean;
   hasOlder: boolean;
   atEnd: boolean;
   idle: boolean;
@@ -47,10 +50,13 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 // `followOnAppend`): when rows come or go at an edge, it holds on to the row at the top of the view, with the heights
 // it knew before the change.
 export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
-  const { rows, anchorId, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } = options;
+  const { rows, anchorId, focusAnchor, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } =
+    options;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const count = rows.length;
   const [opening] = useState(() => openingRow(rows, anchorId));
+  // Fixed on opening as well: closing the thread later does not move focus to the history.
+  const [focusOpening] = useState(focusAnchor);
   const [positioned, setPositioned] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
@@ -234,6 +240,16 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       scroller.removeEventListener("pointerdown", onPointerDown);
     };
   }, [virtualizer]);
+
+  // Once the history is at the permalink's message: without motion, focus shows where it is.
+  useEffect(() => {
+    if (positioned && focusOpening && opening?.align === "center") {
+      const row = scrollerRef.current?.querySelector<HTMLElement>('[data-anchor="true"]');
+      if (row !== null && row !== undefined) {
+        focusPermalink(row);
+      }
+    }
+  }, [positioned, focusOpening, opening]);
 
   useEffect(() => {
     if (!highlighted) {

@@ -32,7 +32,7 @@ export function TypingNotice({ place, ownMemberId }: TypingNoticeProps) {
     >
       {/* The text says who is typing; the dots in front of it only decorate. */}
       {notice !== null && (
-        <span aria-hidden="true" className="mr-2 flex shrink-0 gap-1" data-testid="typing-dots">
+        <span aria-hidden="true" className="typing-dots mr-2 flex shrink-0 gap-1" data-testid="typing-dots">
           <span className="size-1 rounded-full bg-current" />
           <span className="size-1 rounded-full bg-current" />
           <span className="size-1 rounded-full bg-current" />

@@ -12,7 +12,7 @@ import {
   SmilePlus,
   Trash2,
 } from "lucide-react";
-import { Fragment, type RefObject, useId, useRef } from "react";
+import { Fragment, type RefObject, useId, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -169,7 +169,17 @@ export function MessageMenu({
     handsOverFocus.current = entry.handsOverFocus === true;
     entry.run();
   };
+  // From the menu closing until focus is back on its button, a moment later, nothing else holds the toolbar the button
+  // sits in: `data-closing` does (message-row.tsx), so that it does not blink.
+  const [closing, setClosing] = useState(false);
+  const changeOpen = (next: boolean) => {
+    if (open && !next) {
+      setClosing(true);
+    }
+    onOpenChange(next);
+  };
   const keepFocusAway = (event: Event) => {
+    setClosing(false);
     if (handsOverFocus.current) {
       handsOverFocus.current = false;
       event.preventDefault();
@@ -179,12 +189,13 @@ export function MessageMenu({
 
   if (sheet) {
     return (
-      <Sheet open={open} onOpenChange={onOpenChange}>
+      <Sheet open={open} onOpenChange={changeOpen}>
         <DialogTrigger
           ref={triggerRef}
           id={triggerId}
           aria-label={label}
           className={TRIGGER}
+          data-closing={closing || undefined}
           data-testid="message-menu"
         >
           <Ellipsis aria-hidden="true" />
@@ -205,7 +216,7 @@ export function MessageMenu({
                   type="button"
                   className={cn(SHEET_ITEM, entry.danger && "text-danger hover:bg-danger/10")}
                   onClick={() => {
-                    onOpenChange(false);
+                    changeOpen(false);
                     choose(entry);
                   }}
                   data-testid={entry.testId}
@@ -221,8 +232,14 @@ export function MessageMenu({
     );
   }
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger ref={triggerRef} aria-label={label} className={TRIGGER} data-testid="message-menu">
+    <DropdownMenu open={open} onOpenChange={changeOpen}>
+      <DropdownMenuTrigger
+        ref={triggerRef}
+        aria-label={label}
+        className={TRIGGER}
+        data-closing={closing || undefined}
+        data-testid="message-menu"
+      >
         <Ellipsis aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={keepFocusAway} data-testid="message-menu-content">
