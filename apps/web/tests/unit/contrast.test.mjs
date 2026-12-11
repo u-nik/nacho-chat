@@ -64,6 +64,11 @@ test("text reaches 4.5:1 on all surfaces", () => {
   assertContrast("danger-foreground", ["danger"], 4.5);
 });
 
+test("the sign-in pages: an error as text on the card, the primary button's text across its gradient (4.5:1)", () => {
+  assertContrast("danger", ["surface"], 4.5);
+  assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
+});
+
 test("the line between surfaces is deliberately quieter than the border of an input field", () => {
   for (const values of Object.values(tokens)) {
     assert.ok(contrast(values.border, values.surface) < contrast(values.control, values.surface));

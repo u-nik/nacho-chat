@@ -294,14 +294,21 @@ data:
     {{- end }}
 
 
-    # The message of the domain check (userProfile below) for the sign-in pages and the account console, with
-    # any theme. keycloak-config-cli writes these as the realm's own texts (messageBundles; it ignores Keycloak's
-    # localizationTexts). They exist in every mode; only the check with registration.mode=domains uses them.
+    # The realm's own texts for the sign-in pages and the account console, with any theme: keycloak-config-cli
+    # writes them as messageBundles (it ignores Keycloak's localizationTexts). nachoEmailDomainNotAllowed is the
+    # message of the domain check (userProfile below); it exists in every mode, only registration.mode=domains uses
+    # it. The two password texts name the rule of passwordPolicy above and change with it; Keycloak shows them above
+    # the fields when a password is set through the link in an email (the first one after registering, a new one after
+    # "Forgot password?"), not when the change starts from the account pages: there Keycloak hides the text.
     messageBundles:
       de:
         nachoEmailDomainNotAllowed: Adressen dieser Domain sind hier nicht möglich.
+        updatePasswordMessage: "Lege ein Passwort für deinen Account fest: mindestens 10 Zeichen, nicht deine E-Mail-Adresse."
+        resetPasswordMessage: "Lege ein neues Passwort fest: mindestens 10 Zeichen, nicht deine E-Mail-Adresse."
       en:
         nachoEmailDomainNotAllowed: Addresses under this domain cannot be used here.
+        updatePasswordMessage: "Choose a password for your account: at least 10 characters, not your email address."
+        resetPasswordMessage: "Choose a new password: at least 10 characters, not your email address."
 
     attributes:
       # Without this attribute, keycloak-config-cli skips the userProfile section.

@@ -1,75 +1,1093 @@
 /*
- * Nacho's colors on the login pages. The values match the tokens of the web client
- * (apps/web/src/globals.css); Keycloak serves its pages itself and cannot share them.
+ * Nacho's look on the sign-in pages, in light and dark (docs/specification.md 5.3): the shell, the card, the fields and
+ * the buttons of the web client. The markup stays keycloak.v2's; this file only restyles it.
+ *
+ * Keycloak serves these pages itself and cannot load the web client's globals.css. The values below repeat its tokens;
+ * the comment after each names the source. apps/web/DESIGN.md lists them, and
+ * apps/web/tests/unit/keycloak-theme.test.mjs fails when one differs from globals.css.
+ *
+ * PatternFly's utility classes (pf-v5-u-*) set their values with !important; where this file overrides one, it has to
+ * as well.
  */
+
 :root {
-  --nacho-background: #faf8f3;
-  --nacho-surface: #ffffff;
-  --nacho-foreground: #2a2118;
-  --nacho-border: #e4dfd3;
-  --nacho-accent: #f0b23e;
-  --nacho-accent-hover: #e3a022;
-  --nacho-accent-foreground: #2e1f08;
-  --nacho-focus: #2b5fc7;
+  --nacho-background: oklch(0.985 0.006 85); /* --background */
+  --nacho-surface: oklch(1 0 0); /* --surface */
+  --nacho-surface-raised: oklch(0.965 0.008 85); /* --surface-raised */
+  --nacho-foreground: oklch(0.24 0.02 60); /* --foreground */
+  --nacho-muted: oklch(0.48 0.02 65); /* --muted */
+  --nacho-border: oklch(0.89 0.012 85); /* --border */
+  --nacho-control: oklch(0.62 0.015 85); /* --control */
+  --nacho-accent: oklch(0.8 0.155 78); /* --accent */
+  --nacho-accent-hover: oklch(0.75 0.16 75); /* --accent-hover */
+  --nacho-accent-foreground: oklch(0.25 0.05 65); /* --accent-foreground */
+  --nacho-danger: oklch(0.52 0.19 27); /* --danger */
+  --nacho-focus: oklch(0.5 0.17 255); /* --focus */
+  --nacho-tint-amber: oklch(0.94 0.06 82); /* --tint-amber */
+  --nacho-avatar-1: oklch(0.9 0.06 80); /* --avatar-1 */
+  --nacho-avatar-2: oklch(0.89 0.05 40); /* --avatar-2 */
+
+  --nacho-shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08); /* --shadow-raised */
+  --nacho-radius-control: 0.5rem; /* --radius-control */
+  --nacho-radius-surface: 0.875rem; /* --radius-surface */
+  --nacho-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; /* --font-sans */
+  --nacho-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; /* --font-mono */
+
+  /* Composed from the tokens above, as the web client composes them. */
+  --nacho-shell: radial-gradient(80% 55% at 0% 0%, var(--nacho-tint-amber), transparent), var(--nacho-background);
+  --nacho-gradient-primary: linear-gradient(135deg, var(--nacho-accent), var(--nacho-accent-hover));
+  --nacho-danger-tint: color-mix(in oklch, var(--nacho-danger) 10%, transparent);
+  --nacho-transition: 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --pf-v5-global--FontFamily--text: var(--nacho-font-sans);
+  --pf-v5-global--FontFamily--text--vf: var(--nacho-font-sans);
+  --pf-v5-global--FontFamily--heading: var(--nacho-font-sans);
+  --pf-v5-global--FontFamily--heading--vf: var(--nacho-font-sans);
+  --pf-v5-global--FontFamily--monospace: var(--nacho-font-mono);
+  --pf-v5-global--FontFamily--monospace--vf: var(--nacho-font-mono);
 }
 
-html.login-pf,
-.login-pf body,
-.pf-v5-c-login {
-  background: var(--nacho-background);
-  background-image: none;
+/* Dark hangs on the switch PatternFly's dark parts hang on: keycloak.v2 sets this class on <html> while the system is
+   dark, as long as the theme property darkMode is on. */
+:root.pf-v5-theme-dark {
+  --nacho-background: oklch(0.185 0.008 75); /* --background */
+  --nacho-surface: oklch(0.225 0.009 75); /* --surface */
+  --nacho-surface-raised: oklch(0.27 0.01 75); /* --surface-raised */
+  --nacho-foreground: oklch(0.95 0.008 85); /* --foreground */
+  --nacho-muted: oklch(0.72 0.012 80); /* --muted */
+  --nacho-border: oklch(0.34 0.012 75); /* --border */
+  --nacho-control: oklch(0.56 0.012 75); /* --control */
+  --nacho-accent: oklch(0.82 0.15 80); /* --accent */
+  --nacho-accent-hover: oklch(0.87 0.14 82); /* --accent-hover */
+  --nacho-accent-foreground: oklch(0.22 0.04 65); /* --accent-foreground */
+  --nacho-danger: oklch(0.72 0.16 25); /* --danger */
+  --nacho-focus: oklch(0.75 0.13 250); /* --focus */
+  --nacho-tint-amber: oklch(0.27 0.045 75); /* --tint-amber */
+  --nacho-avatar-1: oklch(0.42 0.07 75); /* --avatar-1 */
+  --nacho-avatar-2: oklch(0.42 0.07 40); /* --avatar-2 */
+}
+
+/* --- The shell ---------------------------------------------------------------------------------------------------- */
+
+/* PatternFly makes html exactly one viewport tall: the glow is painted once, a longer page continues in background. */
+html.login-pf {
+  background: var(--nacho-shell);
+  background-repeat: no-repeat;
+}
+
+.login-pf body {
+  min-height: 100%;
+  background: none;
   color: var(--nacho-foreground);
+  font-family: var(--nacho-font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  -webkit-font-smoothing: antialiased;
 }
 
-.pf-v5-c-login__main {
-  background: var(--nacho-surface);
-  border: 1px solid var(--nacho-border);
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 8%);
+.login-pf button,
+.login-pf input,
+.login-pf select {
+  font-family: inherit;
 }
 
-/* The name above the card. Keycloak sets it white and in capitals, with !important. */
+.login-pf :focus-visible {
+  outline: 2px solid var(--nacho-focus);
+  outline-offset: 2px;
+}
+
+.pf-v5-c-login {
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 64px 24px 48px;
+  background: none;
+}
+
+.pf-v5-c-login__container {
+  display: block;
+  width: 100%;
+  max-width: 448px;
+  padding: 0;
+}
+
+/* Above the card: the app's logo on a tile and the installation's name. */
+.pf-v5-c-login__header {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 32px;
+  padding: 0;
+}
+
 #kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
   color: var(--nacho-foreground) !important;
+  font-size: 1.75rem;
   font-weight: 700;
+  line-height: 2.25rem;
   letter-spacing: -0.015em;
+  text-align: start;
   text-transform: none;
 }
 
-/* The line at the top edge of the card. */
+#kc-header-wrapper::before {
+  content: "";
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--nacho-radius-surface);
+  background:
+    url("../img/logo.svg") center / 24px no-repeat,
+    linear-gradient(135deg, var(--nacho-avatar-1), var(--nacho-avatar-2));
+}
+
+/* --- The card ----------------------------------------------------------------------------------------------------- */
+
+.pf-v5-c-login__main {
+  width: 100%;
+  margin: 0;
+  /* An email address in running text breaks rather than run out of the card on a phone. */
+  overflow-wrap: anywhere;
+  border: 1px solid var(--nacho-border);
+  border-radius: var(--nacho-radius-surface);
+  background: var(--nacho-surface);
+  box-shadow: var(--nacho-shadow-raised);
+  color: var(--nacho-foreground);
+}
+
+/* The head: the title, with the language on the right. Keycloak's accent line at the top edge goes. */
 .pf-v5-c-login__main-header {
-  border-top-color: var(--nacho-accent);
-  border-radius: 14px 14px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 32px 32px 0;
+  border-top: 0;
+}
+
+#kc-page-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--nacho-foreground);
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+.pf-v5-c-login__main-header-utilities {
+  flex: none;
+  margin: 0;
+}
+
+/* The language: an outline button with a globe and a chevron around the native select. */
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control {
+  position: relative;
+  width: auto;
+  min-height: 32px;
+  border-color: var(--nacho-control);
+  background: none;
+  transition: background-color var(--nacho-transition);
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control:hover {
+  background: var(--nacho-surface-raised);
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control > select {
+  height: 30px;
+  padding: 0 32px;
+  border: 0;
+  background: none;
+  color: var(--nacho-foreground);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+  cursor: pointer;
+  appearance: none;
+  field-sizing: content;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control::before,
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border: 0;
+  background-color: currentColor;
+  color: var(--nacho-foreground);
+  pointer-events: none;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control::before {
+  inset-inline-start: 8px;
+  mask: url("../img/icons/globe.svg") center / 16px no-repeat;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control::after {
+  inset-inline-start: auto;
+  inset-inline-end: 8px;
+  mask: url("../img/icons/chevron-down.svg") center / 16px no-repeat;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control__utilities {
+  display: none;
+}
+
+.pf-v5-c-login__main > .pf-v5-c-login__main-body {
+  position: relative;
+  padding: 24px 32px 32px;
+}
+
+.pf-v5-c-login__main > .pf-v5-c-login__main-footer:empty {
+  display: none;
+}
+
+.pf-v5-c-form {
+  --pf-v5-c-form--GridGap: 16px;
+}
+
+/* What keycloak.v2 puts above the form (the address on the one-time code page) keeps its distance on a phone too. */
+.pf-v5-c-login__main-body > .pf-v5-u-mb-md-on-md {
+  margin-bottom: 16px !important;
+}
+
+.pf-v5-c-form__group-label {
+  padding-bottom: 8px !important;
+}
+
+.pf-v5-c-form__label {
+  color: var(--nacho-foreground);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+}
+
+.pf-v5-c-form__label-required {
+  color: var(--nacho-danger);
+}
+
+.instruction,
+.pf-v5-c-login__main-body p {
+  margin: 0;
+}
+
+/* --- Links -------------------------------------------------------------------------------------------------------- */
+
+.login-pf a:not(.pf-v5-c-button),
+.pf-v5-c-button.pf-m-link {
+  color: var(--nacho-foreground);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-pf a:not(.pf-v5-c-button):hover {
+  color: var(--nacho-foreground);
+  text-decoration-thickness: 2px;
+}
+
+/* --- Fields ------------------------------------------------------------------------------------------------------- */
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--Color: var(--nacho-foreground);
+  --pf-v5-c-form-control--BackgroundColor: transparent;
+  min-height: 40px;
+  border: 1px solid var(--nacho-control);
+  border-radius: var(--nacho-radius-control);
+  background: var(--nacho-surface);
+  transition: border-color var(--nacho-transition);
+}
+
+/* PatternFly draws the border with these, and a thicker line underneath on hover and focus. */
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none;
+}
+
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > select,
+.pf-v5-c-form-control > textarea {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--nacho-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  outline: 0;
+}
+
+/* Fields from the user profile carry the class on the input as well; only the wrapper draws. */
+.pf-v5-c-form-control > .pf-v5-c-form-control,
+.pf-v5-c-form-control > .pf-v5-c-form-control:focus-within {
+  border: 0;
+  outline: 0;
+  background: none;
+}
+
+/* The focus ring of the app, around the whole field rather than the input inside it. */
+.pf-v5-c-form-control:focus-within {
+  outline: 2px solid var(--nacho-focus);
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-form-control > :focus-visible {
+  outline: 0;
+}
+
+.pf-v5-c-form-control.pf-m-readonly {
+  background: var(--nacho-surface-raised);
+}
+
+.pf-v5-c-form-control.pf-m-error,
+.pf-v5-c-form-control:has(> [aria-invalid="true"]),
+#kc-form-login:has(#input-error-username) .pf-v5-c-form-control {
+  border-color: var(--nacho-danger);
+}
+
+/* The error says it below the field, with an icon; the field shows no icon of its own. */
+.pf-v5-c-form-control__utilities:has(> .pf-m-status) {
+  display: none;
+}
+
+.pf-v5-c-form__helper-text {
+  margin-top: 8px;
+}
+
+.pf-v5-c-form__helper-text:not(:has(.pf-v5-c-helper-text__item)) {
+  display: none;
+}
+
+.pf-v5-c-helper-text__item,
+.pf-v5-c-helper-text__item-text {
+  color: var(--nacho-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* A note under a field (register.ftl): as close to it as its label. */
+.pf-v5-c-form > .nacho-field-help {
+  margin: -8px 0 0;
+  color: var(--nacho-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* "Forgot password?" sits at the right end, under the password. */
+.pf-v5-c-helper-text:has(a[href*="reset-credentials"]) {
+  justify-content: flex-end !important;
+}
+
+.pf-v5-c-helper-text__item.pf-m-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pf-v5-c-helper-text__item.pf-m-error::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  background-color: var(--nacho-danger);
+  mask: url("../img/icons/alert.svg") center / 16px no-repeat;
+}
+
+.pf-v5-c-helper-text__item.pf-m-error,
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  color: var(--nacho-danger);
+}
+
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A field with a button inside it: the password with show and hide, the address with "restart". */
+.pf-v5-c-input-group {
+  position: relative;
+}
+
+.pf-v5-c-input-group > .pf-m-fill + .pf-v5-c-input-group__item:last-child {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  margin: 0;
+  border: 0;
+}
+
+.pf-v5-c-input-group:has(> .pf-m-fill + .pf-v5-c-input-group__item:last-child) .pf-v5-c-form-control > input {
+  padding-inline-end: 44px;
+}
+
+.pf-v5-c-button.pf-m-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--nacho-radius-control);
+  background: none;
+  color: var(--nacho-muted);
+  transition:
+    background-color var(--nacho-transition),
+    color var(--nacho-transition);
+}
+
+.pf-v5-c-button.pf-m-control:hover {
+  background: var(--nacho-surface-raised);
+  color: var(--nacho-foreground);
+}
+
+.pf-v5-c-button.pf-m-control > .fa-eye,
+.pf-v5-c-button.pf-m-control > .fa-eye-slash {
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  mask: url("../img/icons/eye.svg") center / 16px no-repeat;
+}
+
+.pf-v5-c-button.pf-m-control > .fa-eye-slash {
+  mask-image: url("../img/icons/eye-off.svg");
+}
+
+.pf-v5-c-button.pf-m-control > .fa-eye::before,
+.pf-v5-c-button.pf-m-control > .fa-eye-slash::before {
+  content: none;
+}
+
+/* The hint on the button that restarts the sign-in (one-time code page): below the button, without fading in. */
+.kc-login-tooltip .kc-tooltip-text {
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  z-index: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--nacho-radius-control);
+  background: var(--nacho-foreground);
+  box-shadow: var(--nacho-shadow-raised);
+  color: var(--nacho-background);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  white-space: nowrap;
+  transition: none;
+}
+
+.kc-login-tooltip:hover .kc-tooltip-text {
+  opacity: 1;
+}
+
+.kc-login-tooltip .kc-tooltip-text::after {
+  display: none;
+}
+
+/* The one-time code: large, in monospace and spaced out. */
+.pf-v5-c-form-control:has(> #otp) {
+  min-height: 48px;
+}
+
+.pf-v5-c-form-control > #otp {
+  min-height: 46px;
+  font-family: var(--nacho-font-mono);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+/* A checkbox as in the app. */
+.pf-v5-c-check {
+  align-items: center;
+  column-gap: 8px;
+}
+
+.pf-v5-c-check__input {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--nacho-control);
+  border-radius: var(--nacho-radius-control);
+  background: var(--nacho-surface);
+  appearance: none;
+  transition:
+    background-color var(--nacho-transition),
+    border-color var(--nacho-transition);
+}
+
+.pf-v5-c-check__input:checked {
+  border-color: var(--nacho-accent);
+  background: var(--nacho-accent);
+}
+
+.pf-v5-c-check__input:checked::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background-color: var(--nacho-accent-foreground);
+  mask: url("../img/icons/check.svg") center / 16px no-repeat;
+}
+
+.pf-v5-c-check__label {
+  color: var(--nacho-foreground);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+}
+
+/* --- Buttons ------------------------------------------------------------------------------------------------------ */
+
+.pf-v5-c-form__actions {
+  gap: 8px;
+  margin: 0;
+  padding-top: 0 !important;
+}
+
+.pf-v5-c-form__actions > * {
+  margin: 0;
+}
+
+.pf-v5-c-button.pf-m-primary,
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-tertiary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--nacho-radius-control);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+  text-decoration: none;
+  appearance: none;
+  transition:
+    background-color var(--nacho-transition),
+    border-color var(--nacho-transition),
+    color var(--nacho-transition);
+}
+
+.pf-v5-c-button::after {
+  display: none;
 }
 
 .pf-v5-c-button.pf-m-primary {
-  --pf-v5-c-button--m-primary--BackgroundColor: var(--nacho-accent);
-  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--nacho-accent-hover);
-  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--nacho-accent-hover);
-  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--nacho-accent-hover);
-  --pf-v5-c-button--m-primary--Color: var(--nacho-accent-foreground);
-  --pf-v5-c-button--m-primary--hover--Color: var(--nacho-accent-foreground);
-  --pf-v5-c-button--m-primary--focus--Color: var(--nacho-accent-foreground);
-  --pf-v5-c-button--m-primary--active--Color: var(--nacho-accent-foreground);
-  font-weight: 600;
+  background: var(--nacho-gradient-primary);
+  color: var(--nacho-accent-foreground);
 }
 
-.pf-v5-c-form-control {
-  --pf-v5-c-form-control--focus--BorderBottomColor: var(--nacho-focus);
+.pf-v5-c-button.pf-m-primary:hover {
+  background: var(--nacho-accent-hover);
+  color: var(--nacho-accent-foreground);
 }
 
-a,
-.pf-v5-c-button.pf-m-link {
-  --pf-v5-c-button--m-link--Color: var(--nacho-focus);
-  color: var(--nacho-focus);
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-tertiary {
+  border-color: var(--nacho-control);
+  background: none;
+  color: var(--nacho-foreground);
 }
 
-/* The registration captcha (ALTCHA) in the card's colors and as wide as the fields. */
+.pf-v5-c-button.pf-m-secondary:hover,
+.pf-v5-c-button.pf-m-tertiary:hover {
+  background: var(--nacho-surface-raised);
+  color: var(--nacho-foreground);
+}
+
+.pf-v5-c-button.pf-m-block {
+  width: 100%;
+}
+
+.pf-v5-c-button:disabled,
+.pf-v5-c-button.pf-m-aria-disabled {
+  opacity: 0.5;
+}
+
+/* Google and Microsoft: two outline buttons side by side, under "Or sign in with". */
+.kc-login-divider {
+  --pf-v5-global--Color--200: var(--nacho-muted);
+  gap: 12px;
+  margin: 16px 0;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.kc-login-divider > span {
+  font-size: 0.8125rem !important;
+}
+
+.kc-login-divider::before,
+.kc-login-divider::after {
+  border-color: var(--nacho-border);
+}
+
+#kc-social-providers > ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0 !important;
+  list-style: none;
+}
+
+#kc-social-providers > ul > li {
+  min-width: 0;
+  padding: 0 !important;
+}
+
+#kc-social-providers .pf-v5-c-button {
+  justify-content: center !important;
+}
+
+#kc-social-providers .pf-v5-c-button > span {
+  overflow: hidden;
+  margin: 0 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#kc-social-providers img,
+#kc-social-providers picture {
+  display: none;
+}
+
+/* --- Notices ------------------------------------------------------------------------------------------------------ */
+
+/* What Keycloak asks or tells on a page reads as its text; only an error stands out, on a tint as in the app. */
+.pf-v5-c-alert {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px !important;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--nacho-muted);
+}
+
+.pf-v5-c-alert::before {
+  display: none;
+}
+
+.pf-v5-c-alert__icon {
+  display: none;
+}
+
+.pf-v5-c-alert__title {
+  margin: 0;
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.5rem;
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  padding: 12px;
+  border: 1px solid var(--nacho-danger);
+  border-radius: var(--nacho-radius-control);
+  background: var(--nacho-danger-tint);
+  color: var(--nacho-foreground);
+}
+
+.pf-v5-c-alert.pf-m-danger::before {
+  content: "";
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 0;
+  background-color: var(--nacho-danger);
+  mask: url("../img/icons/alert.svg") center / 16px no-repeat;
+}
+
+/* "This account already exists": Keycloak's question is no error. */
+[data-page-id="login-login-idp-link-confirm"] .pf-v5-c-alert.pf-m-danger {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+[data-page-id="login-login-idp-link-confirm"] .pf-v5-c-alert.pf-m-danger::before {
+  display: none;
+}
+
+/* --- The footer of the card --------------------------------------------------------------------------------------- */
+
+/* "No account yet? Register", "« Back to sign in", "« Back to Nacho": a band on surface-raised at the bottom edge. */
+.pf-v5-c-login__main .pf-v5-c-login__main-footer-band,
+#kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary,
+#kc-error-message > p:has(> #backToApplication),
+#kc-info-message > p:not(.instruction, :has(> a[href*="/login-actions/"])) {
+  display: block;
+  width: auto !important;
+  min-height: 0;
+  margin: 32px -32px -32px;
+  padding: 16px 32px;
+  border: 0;
+  border-top: 1px solid var(--nacho-border);
+  border-radius: 0 0 calc(var(--nacho-radius-surface) - 1px) calc(var(--nacho-radius-surface) - 1px);
+  background: var(--nacho-surface-raised);
+  color: var(--nacho-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+/* A button among the form's buttons: as wide as the card. */
+#kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary {
+  flex: 0 0 calc(100% + 64px);
+  margin-top: 24px;
+  color: var(--nacho-foreground);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary:hover {
+  background: var(--nacho-surface-raised);
+}
+
+/* An information page that continues the flow ("» Hier geht es weiter", for example an address confirmed in another
+   browser): its link into Keycloak's actions is the page's one action, as the primary button. */
+#kc-info-message > p:has(> a[href*="/login-actions/"]) {
+  margin: 24px 0 0;
+}
+
+#kc-info-message > p > a[href*="/login-actions/"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--nacho-radius-control);
+  background: var(--nacho-gradient-primary);
+  color: var(--nacho-accent-foreground);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+  text-decoration: none;
+  transition: background-color var(--nacho-transition);
+}
+
+#kc-info-message > p > a[href*="/login-actions/"]:hover {
+  background: var(--nacho-accent-hover);
+  color: var(--nacho-accent-foreground);
+}
+
+/* The whole band is the link: its focus ring stays inside the card. */
+#kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary:focus-visible {
+  outline-offset: -4px;
+}
+
+.pf-v5-c-login__main-footer-band-item {
+  margin: 0;
+}
+
+.pf-v5-c-login__main-footer {
+  display: block;
+}
+
+/* On these pages the band holds text that belongs to the page. */
+[data-page-id="login-login-verify-email"] #kc-info,
+[data-page-id="login-login-reset-password"] #kc-info {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+[data-page-id="login-login-verify-email"] #kc-info .instruction {
+  color: var(--nacho-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+[data-page-id="login-login-verify-email"] #kc-info br {
+  display: none;
+}
+
+/* Forgot password: what happens comes first, then the address and the button. */
+[data-page-id="login-login-reset-password"] .pf-v5-c-login__main > .pf-v5-c-login__main-body {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-page-id="login-login-reset-password"] .pf-v5-c-login__main-body > .pf-v5-c-login__main-footer {
+  order: -1;
+}
+
+[data-page-id="login-login-reset-password"] #kc-info {
+  margin: 0 0 16px;
+}
+
+[data-page-id="login-login-reset-password"] #kc-info span {
+  color: var(--nacho-muted) !important;
+  font-size: 0.9375rem !important;
+  line-height: 1.5rem;
+}
+
+/* Registration: one field, so no note about required fields. */
+[data-page-id="login-register"] .pf-v5-c-login__main-body > :has(> .subtitle),
+[data-page-id="login-register"] .pf-v5-c-form__label-required {
+  display: none;
+}
+
+#kc-register-form .pf-v5-c-login__main-footer-band {
+  margin-top: 16px;
+}
+
+/* --- Confirm the address, sign out, error: an icon in a circle above the text ------------------------------------- */
+
+[data-page-id="login-login-verify-email"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::before,
+[data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::before,
+[data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::before {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 16px;
+  border-radius: 9999px;
+  background: var(--nacho-surface-raised);
+}
+
+[data-page-id="login-login-verify-email"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
+[data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
+[data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
+  content: "";
+  position: absolute;
+  top: 36px;
+  inset-inline-start: 44px;
+  width: 24px;
+  height: 24px;
+  background-color: var(--nacho-foreground);
+  mask: url("../img/icons/mail.svg") center / 24px no-repeat;
+}
+
+[data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
+  mask-image: url("../img/icons/log-out.svg");
+}
+
+[data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::before {
+  background: var(--nacho-danger-tint);
+}
+
+[data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
+  background-color: var(--nacho-danger);
+  mask-image: url("../img/icons/alert.svg");
+}
+
+#kc-logout-confirm .instruction {
+  margin-bottom: 16px;
+}
+
+#kc-error-message #traceId {
+  margin-top: 8px;
+  color: var(--nacho-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* --- The registration captcha (ALTCHA): a box on surface with the app's checkbox ---------------------------------- */
+
 .nacho-captcha altcha-widget {
+  --altcha-max-width: 100%;
+  --altcha-padding: 12px;
+  --altcha-border-width: 1px;
+  --altcha-border-radius: var(--nacho-radius-control);
+  --altcha-border-color: var(--nacho-border);
   --altcha-color-base: var(--nacho-surface);
   --altcha-color-base-content: var(--nacho-foreground);
-  --altcha-border-color: var(--nacho-border);
-  --altcha-color-primary: var(--nacho-focus);
-  --altcha-max-width: 100%;
+  --altcha-color-primary: var(--nacho-accent);
+  --altcha-color-primary-content: var(--nacho-accent-foreground);
+  --altcha-color-success: var(--nacho-accent);
+  --altcha-color-success-content: var(--nacho-accent-foreground);
+  --altcha-color-error: var(--nacho-danger);
+  --altcha-color-neutral: var(--nacho-control);
+  --altcha-checkbox-size: 20px;
+  --altcha-checkbox-border-width: 1px;
+  --altcha-checkbox-border-color: var(--nacho-control);
+  --altcha-checkbox-border-radius: var(--nacho-radius-control);
+  --altcha-checkbox-outline: 2px solid var(--nacho-focus);
+  --altcha-checkbox-outline-offset: 2px;
+  --altcha-input-background-color: var(--nacho-surface);
+  --altcha-spinner-color: var(--nacho-muted);
+  --altcha-shadow: none;
+  /* Only color changes: no growing checkbox, no drawn check mark. */
+  --altcha-transition-duration: 0s;
+  --altcha-checkbox-transition-duration: 0s;
   display: block;
+}
+
+.nacho-captcha .altcha-main {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.nacho-captcha .altcha-main > * {
+  width: auto;
+}
+
+.nacho-captcha .altcha-main > :first-child {
+  flex: 1 1 auto;
+}
+
+.nacho-captcha .altcha-checkbox-wrap label {
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+}
+
+.nacho-captcha .altcha-checkbox input::before {
+  display: none;
+}
+
+.nacho-captcha .altcha-logo {
+  display: none;
+}
+
+.nacho-captcha .altcha-footer {
+  flex: none;
+  padding: 0;
+  color: var(--nacho-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  opacity: 1;
+}
+
+.nacho-captcha .altcha-footer a {
+  font-weight: 400;
+}
+
+/* --- Below 640 px: larger targets, 16 px text in fields (iOS zooms into smaller), the top safe area free ---------- */
+
+@media (width < 640px) {
+  .pf-v5-c-login {
+    padding: calc(48px + env(safe-area-inset-top, 0px)) 16px 32px;
+  }
+
+  .pf-v5-c-login__header {
+    margin-bottom: 24px;
+  }
+
+  .pf-v5-c-login__main-header {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 24px 24px 0;
+  }
+
+  .pf-v5-c-login__main-header-utilities {
+    align-self: flex-end;
+  }
+
+  .pf-v5-c-login__main > .pf-v5-c-login__main-body {
+    padding: 24px;
+  }
+
+  .pf-v5-c-login__main .pf-v5-c-login__main-footer-band,
+  #kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary,
+  #kc-error-message > p:has(> #backToApplication),
+  #kc-info-message > p:not(.instruction, :has(> a[href*="/login-actions/"])) {
+    margin-right: -24px;
+    margin-bottom: -24px;
+    margin-left: -24px;
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  #kc-reset-password-form .pf-v5-c-form__actions > a.pf-m-secondary {
+    flex-basis: calc(100% + 48px);
+  }
+
+  .pf-v5-c-form-control {
+    min-height: 44px;
+  }
+
+  .pf-v5-c-form-control > input,
+  .pf-v5-c-form-control > select,
+  .pf-v5-c-form-control > textarea {
+    min-height: 42px;
+    font-size: 1rem;
+  }
+
+  .pf-v5-c-form-control:has(> #otp) {
+    min-height: 56px;
+  }
+
+  .pf-v5-c-form-control > #otp {
+    min-height: 54px;
+    font-size: 1.25rem;
+  }
+
+  .pf-v5-c-input-group > .pf-m-fill + .pf-v5-c-input-group__item:last-child {
+    top: 0;
+    inset-inline-end: 0;
+  }
+
+  .pf-v5-c-input-group > .pf-m-fill + .pf-v5-c-input-group__item:last-child > .pf-m-control {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pf-v5-c-button.pf-m-primary,
+  .pf-v5-c-button.pf-m-secondary,
+  .pf-v5-c-button.pf-m-tertiary,
+  #kc-info-message > p > a[href*="/login-actions/"] {
+    min-height: 48px;
+  }
+
+  #kc-social-providers > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-page-id="login-login-verify-email"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
+  [data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
+  [data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
+    inset-inline-start: 36px;
+  }
+}
+
+/* On a touch screen, the language is as large as a finger, as everything that can be tapped in the app. */
+@media (pointer: coarse) {
+  .pf-v5-c-login__main-header-utilities .pf-v5-c-form-control {
+    min-height: 44px;
+  }
+
+  .pf-v5-c-login__main-header-utilities .pf-v5-c-form-control > select {
+    height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-pf *,
+  .login-pf *::before,
+  .login-pf *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

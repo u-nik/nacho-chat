@@ -15,9 +15,10 @@ ENV KC_DB=postgres \
 COPY themes/ /opt/keycloak/themes/
 
 # Registration captcha: ALTCHA, self-hosted (docs/specification.md 5.3). The Keycloak extension and the
-# widget are the only third-party components in the image. Both are kept with their license under vendor/
-# (vendor/README.md), so the build does not depend on any third-party server. Version and checksum are set
-# here: the build fails if a file is not the published one.
+# widget are the only third-party components in the image besides a few of Lucide's icons in the theme
+# (themes/nacho/login/resources/img/icons/, with Lucide's license). Extension and widget are kept with their
+# license under vendor/ (vendor/README.md), so the build does not depend on any third-party server. Version
+# and checksum are set here: the build fails if a file is not the published one.
 #   keycloak-altcha 2.0.0  https://git.lacontrevoie.fr/lacontrevoie/keycloak-altcha (MIT)
 #   altcha 3.0.11          https://github.com/altcha-org/altcha (MIT)
 ARG ALTCHA_EXTENSION=keycloak-altcha-2.0.0.jar
@@ -29,9 +30,10 @@ COPY --chown=1000:0 --chmod=0644 vendor/${ALTCHA_WIDGET} /opt/keycloak/themes/na
 RUN echo "${ALTCHA_EXTENSION_SHA256}  /opt/keycloak/providers/keycloak-altcha.jar" | sha256sum -c - \
     && echo "${ALTCHA_WIDGET_SHA256}  /opt/keycloak/themes/nacho/login/resources/js/altcha.min.js" | sha256sum -c -
 
-# The theme ships its own register.ftl: the Keycloak template, extended with the captcha. The copy comes from
-# exactly this JAR. With a new Keycloak version the JAR changes, and the build fails here until someone has
-# compared the new template with the copy and updated the checksum (vendor/README.md).
+# The theme ships its own register.ftl: the Keycloak template with three changes (its header comment names
+# them). The copy comes from exactly this JAR. With a new Keycloak version the JAR changes, and the build fails
+# here until someone has compared the new template with the copy, looked at the sign-in pages (nacho.css relies
+# on keycloak.v2's markup) and updated the checksum (vendor/README.md).
 ARG KEYCLOAK_THEMES_JAR=org.keycloak.keycloak-themes-26.8.2.jar
 ARG KEYCLOAK_THEMES_SHA256=aac68019d43417fbc23d822e440b470bdcf90565db6c7adfd44cba79bdb0dbe9
 RUN echo "${KEYCLOAK_THEMES_SHA256}  /opt/keycloak/lib/lib/main/${KEYCLOAK_THEMES_JAR}" | sha256sum -c -

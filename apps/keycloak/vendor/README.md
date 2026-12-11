@@ -2,7 +2,8 @@
 
 This directory holds what the image contains apart from Keycloak itself and the theme: the registration captcha
 (`docs/specification.md`, section 5.3). The files are in the repository so that the build depends on no third-party
-server and the review shows what goes into the image.
+server and the review shows what goes into the image. The theme itself uses a few icons of Lucide (ISC, the icon set
+of the web client); they are in `themes/nacho/login/resources/img/icons/` together with Lucide's license.
 
 | File                        | What                                            | Version | Source                                                      | License                         |
 | --------------------------- | ----------------------------------------------- | ------- | ----------------------------------------------------------- | ------------------------------- |
@@ -30,7 +31,11 @@ aborts if a file does not match.
 ## Registration template
 
 The theme ships its own `register.ftl` (`themes/nacho/login/register.ftl`): the Keycloak template, extended with the
-captcha. It comes from `theme/keycloak.v2/login/register.ftl` in the themes JAR of Keycloak 26.8.2 (SHA-256 of the
-template: `75661cb29cd3139aa7b8bcfed5bad9192cb3a2f4788f88c98777f0888725dc24`). The build verifies the checksum of the
-themes JAR: with a new Keycloak version it fails until someone has compared the new template with the copy, re-applied
-the two changes and updated the checksum in the `Dockerfile`.
+captcha and with the note under the email address that a link to set the password follows. It comes from
+`theme/keycloak.v2/login/register.ftl` in the themes JAR of Keycloak 26.8.2 (SHA-256 of the template:
+`75661cb29cd3139aa7b8bcfed5bad9192cb3a2f4788f88c98777f0888725dc24`). The build verifies the checksum of the themes JAR:
+with a new Keycloak version it fails until someone has compared the new template with the copy, re-applied the three
+changes (the template's header comment names them) and updated the checksum in the `Dockerfile`. The stylesheet
+`themes/nacho/login/resources/css/nacho.css` relies on keycloak.v2's markup too (classes, IDs, the order of elements):
+before updating the checksum, look at the sign-in pages in light, in dark and on a phone, with the new Keycloak and with
+the oldest one an existing installation may run (`keycloakMinimumVersion` in `.infra/Chart.yaml`).
