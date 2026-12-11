@@ -591,7 +591,10 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		return none, false, fmt.Errorf("load membership: %w", err)
 	}
 
-	viewer := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Role: authz.Role(membership.Role), Away: membership.Away}
+	viewer := authz.Member{
+		ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Role: authz.Role(membership.Role),
+		Away: membership.Away, Colors: membership.Colors,
+	}
 	if known && membership.Status == statusActive {
 		if space.DeletedAt != nil {
 			return none, false, apierror.InvitationGone()

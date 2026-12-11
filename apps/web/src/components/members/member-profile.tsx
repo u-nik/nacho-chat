@@ -4,16 +4,19 @@ import { PictureField } from "@/components/picture/picture-field";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { DisplayNameForm } from "./display-name-form";
+import { SpaceColors } from "./space-colors";
 import { useDisplayNameForm } from "./use-display-name-form";
 import { useMemberAvatarControl } from "./use-member-avatar-control";
 
 interface MemberProfileProps {
   space: Space;
   member: Member;
+  // Opened from the Space's header in the sidebar: focus starts at the colors.
+  atColors: boolean;
 }
 
 // While picture or name is saving, the other waits and the dialog stays open: the outcome needs its place.
-export function MemberProfile({ space, member }: MemberProfileProps) {
+export function MemberProfile({ space, member, atColors }: MemberProfileProps) {
   const texts = useMessages().members.profile;
   const picture = useMemberAvatarControl(space, member);
   const name = useDisplayNameForm(space, member, picture.busy);
@@ -30,6 +33,7 @@ export function MemberProfile({ space, member }: MemberProfileProps) {
         disabled={name.busy}
         testId="member-picture"
       />
+      <SpaceColors space={space} autoFocus={atColors} />
       <DisplayNameForm form={name} waiting={picture.busy} />
     </div>
   );

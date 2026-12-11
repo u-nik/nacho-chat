@@ -30,6 +30,13 @@ import (
 // description does not know fails the test.
 func exported[T any](t *testing.T, a *app, who *person, path, name string) T {
 	t.Helper()
+	value, _ := exportedWithBody[T](t, a, who, path, name)
+	return value
+}
+
+// exportedWithBody is exported with the file as it arrived, for what the type does not know.
+func exportedWithBody[T any](t *testing.T, a *app, who *person, path, name string) (T, []byte) {
+	t.Helper()
 	got := a.call(t, who, http.MethodGet, path, nil)
 	value := into[T](t, got, http.StatusOK)
 	disposition, params, err := mime.ParseMediaType(got.header.Get("Content-Disposition"))
@@ -39,7 +46,7 @@ func exported[T any](t *testing.T, a *app, who *person, path, name string) T {
 	if kind := got.header.Get("Content-Type"); kind != "application/json" {
 		t.Errorf("Content-Type %q", kind)
 	}
-	return value
+	return value, got.body
 }
 
 func exportedBodies(messages []openapi.ExportedMessage) []string {
@@ -95,8 +102,11 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
 	profile, _ := a.account(t, ada)
-	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light"}, ifMatch(profile.Etag)); got.status != http.StatusOK {
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light", "colorScheme": "dark"}, ifMatch(profile.Etag)); got.status != http.StatusOK {
 		t.Fatalf("skin tone: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum}); got.status != http.StatusOK {
+		t.Fatalf("colors: status %d, body %q", got.status, got.body)
 	}
 	general := a.mainChannel(t, ada, acme)
 	hello := a.say(t, ada, acme, general.Id, "hello")
@@ -165,6 +175,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if export.Account.EmojiSkinTone != "light" {
 		t.Errorf("skin tone in the export = %q, want light", export.Account.EmojiSkinTone)
 	}
+	if export.Account.ColorScheme != openapi.ColorSchemeDark {
+		t.Errorf("color scheme in the export = %q, want dark", export.Account.ColorScheme)
+	}
 	if sound := export.Account.Notifications.Sound; sound == nil || *sound {
 		t.Errorf("the switch for the sound is exported as %v, want false", sound)
 	}
@@ -177,6 +190,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	own := export.Spaces[0]
 	if own.Membership.MemberId != acme.Membership.MemberId || own.Membership.Role != openapi.RoleOwner {
 		t.Errorf("membership %+v", own.Membership)
+	}
+	if colors := own.Membership.Colors; colors == nil || colors.Navigation != "#3b1a3e" || colors.Background != "#ffffff" {
+		t.Errorf("colors of the membership in the export = %+v", colors)
 	}
 	// The picture of her own in the space, as the server stored and serves it.
 	if inAcme.AvatarUrl == nil {
@@ -340,6 +356,10 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
 	cyInAcme := into[openapi.Member](t, a.setPicture(t, cy, memberPath(acme, cyMember.Id)+"/avatar", pngOf(t, 40, 40)), http.StatusOK)
+	// Colors of one's own say nothing about the space: its export leaves them out (docs/specification.md 3.15).
+	if got := a.call(t, cy, http.MethodPatch, memberPath(acme, cyMember.Id), object{"colors": plum}); got.status != http.StatusOK {
+		t.Fatalf("colors: status %d, body %q", got.status, got.body)
+	}
 	if got := a.setPicture(t, bob, "/api/v1/account/avatar", pngOf(t, 64, 64)); got.status != http.StatusOK {
 		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
 	}
@@ -357,7 +377,10 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		}
 	}
 
-	export := exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
+	export, raw := exportedWithBody[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
+	if strings.Contains(strings.ToLower(string(raw)), "#3b1a3e") {
+		t.Error("the export of the space holds the colors of a member")
+	}
 
 	if export.Format != openapi.NachoSpaceExport || export.ExportedBy != acme.Membership.MemberId || export.Space.Slug != "acme" || export.Space.DeletedAt != nil {
 		t.Errorf("format %q, by %s, space %+v", export.Format, export.ExportedBy, export.Space)

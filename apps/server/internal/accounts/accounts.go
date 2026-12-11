@@ -78,6 +78,7 @@ func (s *Service) view(caller Caller, row dbgen.GetAccountRow) openapi.Account {
 
 func accountView(row dbgen.GetAccountRow) openapi.Account {
 	skinTone := openapi.EmojiSkinTone(row.EmojiSkinTone)
+	scheme := openapi.ColorScheme(row.ColorScheme)
 	view := openapi.Account{
 		Id:     row.ID,
 		Etag:   etag.Of(row.Version),
@@ -88,6 +89,7 @@ func accountView(row dbgen.GetAccountRow) openapi.Account {
 			Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound,
 		},
 		EmojiSkinTone: &skinTone,
+		ColorScheme:   &scheme,
 		CreatedAt:     row.CreatedAt,
 	}
 	if row.AvatarID != nil {
@@ -118,8 +120,8 @@ func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, erro
 	return s.view(caller, row), nil
 }
 
-// Update changes name, language, notification channels, sound and the skin tone for emoji of the profile,
-// based on the state the caller has read.
+// Update changes name, language, notification channels, sound, the skin tone for emoji and the color scheme of
+// the profile, based on the state the caller has read.
 func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
@@ -147,6 +149,13 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		skinTone := string(*body.EmojiSkinTone)
 		update.EmojiSkinTone = &skinTone
 	}
+	if body.ColorScheme != nil {
+		if !body.ColorScheme.Valid() {
+			fields.Add("colorScheme", apierror.FieldInvalid)
+		}
+		scheme := string(*body.ColorScheme)
+		update.ColorScheme = &scheme
+	}
 	if err := fields.Err(); err != nil {
 		return openapi.Account{}, err
 	}
@@ -166,6 +175,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 	same := func(wanted *bool, is bool) bool { return wanted == nil || *wanted == is }
 	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
 		(update.EmojiSkinTone == nil || *update.EmojiSkinTone == current.EmojiSkinTone) &&
+		(update.ColorScheme == nil || *update.ColorScheme == current.ColorScheme) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) &&
 		same(update.NotifySound, current.NotifySound) {
 		return s.view(caller, current), nil
@@ -182,7 +192,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		if err != nil {
 			return fmt.Errorf("update account: %w", err)
 		}
-		// Language and notifications are nobody else's business.
+		// Language, notifications and the color scheme are nobody else's business.
 		if row.Name == current.Name {
 			return nil
 		}

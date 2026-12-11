@@ -36,7 +36,7 @@ func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error)
 
 const getAccount = `-- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-       emoji_skin_tone, notify_sound
+       emoji_skin_tone, notify_sound, color_scheme
 from accounts
 where id = $1
 `
@@ -54,6 +54,7 @@ type GetAccountRow struct {
 	AvatarID      *uuid.UUID
 	EmojiSkinTone string
 	NotifySound   bool
+	ColorScheme   string
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -72,6 +73,7 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.AvatarID,
 		&i.EmojiSkinTone,
 		&i.NotifySound,
+		&i.ColorScheme,
 	)
 	return i, err
 }
@@ -279,12 +281,13 @@ set name            = coalesce($1, name),
     notify_email    = coalesce($5, notify_email),
     emoji_skin_tone = coalesce($6, emoji_skin_tone),
     notify_sound    = coalesce($7, notify_sound),
+    color_scheme    = coalesce($8, color_scheme),
     version         = version + 1,
     updated_at      = now()
-where id = $8
-  and version = $9
+where id = $9
+  and version = $10
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound
+          emoji_skin_tone, notify_sound, color_scheme
 `
 
 type UpdateAccountProfileParams struct {
@@ -295,6 +298,7 @@ type UpdateAccountProfileParams struct {
 	NotifyEmail   *bool
 	EmojiSkinTone *string
 	NotifySound   *bool
+	ColorScheme   *string
 	ID            uuid.UUID
 	Version       int32
 }
@@ -312,6 +316,7 @@ type UpdateAccountProfileRow struct {
 	AvatarID      *uuid.UUID
 	EmojiSkinTone string
 	NotifySound   bool
+	ColorScheme   string
 }
 
 // Returns no row if version is no longer the state that was read.
@@ -324,6 +329,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		arg.NotifyEmail,
 		arg.EmojiSkinTone,
 		arg.NotifySound,
+		arg.ColorScheme,
 		arg.ID,
 		arg.Version,
 	)
@@ -341,6 +347,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.AvatarID,
 		&i.EmojiSkinTone,
 		&i.NotifySound,
+		&i.ColorScheme,
 	)
 	return i, err
 }

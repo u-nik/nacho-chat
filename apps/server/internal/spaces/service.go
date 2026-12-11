@@ -209,8 +209,10 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
 			LinkPreviews:             space.LinkPreviews,
 		},
-		Membership: openapi.SpaceMembership{MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away},
-		CreatedAt:  space.CreatedAt,
+		Membership: openapi.SpaceMembership{
+			MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away, Colors: colorsView(member.Colors),
+		},
+		CreatedAt: space.CreatedAt,
 	}
 	if space.DeletedAt != nil && space.PurgeAt != nil {
 		view.Deletion = &openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}

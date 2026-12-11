@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AccountDeletion } from "@/components/account/account-deletion";
 import { AccountSecurity } from "@/components/account/account-security";
+import { AppearanceSection } from "@/components/account/appearance-section";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ProfilePicture } from "@/components/account/profile-picture";
 import { ExportButton } from "@/components/export/export-button";
@@ -20,6 +21,7 @@ function Profile() {
     <ContentPage title={messages.profile.title} description={messages.profile.description} testId="profile">
       <ProfilePicture />
       <ProfileForm />
+      <AppearanceSection />
       <Section
         title={messages.notify.device.title}
         description={messages.notify.device.text}

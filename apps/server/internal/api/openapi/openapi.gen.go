@@ -207,6 +207,27 @@ func (e AuditObjectType) Valid() bool {
 	}
 }
 
+// Defines values for ColorScheme.
+const (
+	ColorSchemeDark   ColorScheme = "dark"
+	ColorSchemeLight  ColorScheme = "light"
+	ColorSchemeSystem ColorScheme = "system"
+)
+
+// Valid indicates whether the value is a known member of the ColorScheme enum.
+func (e ColorScheme) Valid() bool {
+	switch e {
+	case ColorSchemeDark:
+		return true
+	case ColorSchemeLight:
+		return true
+	case ColorSchemeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationChangedEventType.
 const (
 	ConversationChanged ConversationChangedEventType = "conversation.changed"
@@ -263,28 +284,28 @@ func (e ConversationsChangedEventType) Valid() bool {
 
 // Defines values for EmojiSkinTone.
 const (
-	Dark        EmojiSkinTone = "dark"
-	Light       EmojiSkinTone = "light"
-	Medium      EmojiSkinTone = "medium"
-	MediumDark  EmojiSkinTone = "medium_dark"
-	MediumLight EmojiSkinTone = "medium_light"
-	None        EmojiSkinTone = "none"
+	EmojiSkinToneDark        EmojiSkinTone = "dark"
+	EmojiSkinToneLight       EmojiSkinTone = "light"
+	EmojiSkinToneMedium      EmojiSkinTone = "medium"
+	EmojiSkinToneMediumDark  EmojiSkinTone = "medium_dark"
+	EmojiSkinToneMediumLight EmojiSkinTone = "medium_light"
+	EmojiSkinToneNone        EmojiSkinTone = "none"
 )
 
 // Valid indicates whether the value is a known member of the EmojiSkinTone enum.
 func (e EmojiSkinTone) Valid() bool {
 	switch e {
-	case Dark:
+	case EmojiSkinToneDark:
 		return true
-	case Light:
+	case EmojiSkinToneLight:
 		return true
-	case Medium:
+	case EmojiSkinToneMedium:
 		return true
-	case MediumDark:
+	case EmojiSkinToneMediumDark:
 		return true
-	case MediumLight:
+	case EmojiSkinToneMediumLight:
 		return true
-	case None:
+	case EmojiSkinToneNone:
 		return true
 	default:
 		return false
@@ -985,8 +1006,13 @@ type Account struct {
 	// account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
 	// belongs to the session, not to the profile, and has no part in its version. Missing in the answers
 	// of a pod of an earlier release; a client then takes it as true.
-	CanCreateSpaces *bool     `json:"canCreateSpaces,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
+	CanCreateSpaces *bool `json:"canCreateSpaces,omitempty"`
+
+	// ColorScheme Light or dark on every device of the account, outside a Space and in a Space without colors of
+	// one's own (`SpaceMembership.colors`). Another device takes a change at its next start. Missing in the
+	// answers of a pod of an earlier release; a client then takes it as `system`.
+	ColorScheme *ColorScheme `json:"colorScheme,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
 
 	// Email Copy of the email address confirmed at Keycloak.
 	Email string `json:"email"`
@@ -1092,6 +1118,9 @@ type AccountInvitationList struct {
 
 // AccountUpdate defines model for AccountUpdate.
 type AccountUpdate struct {
+	// ColorScheme Light or dark; `system` follows the setting of the browser.
+	ColorScheme *ColorScheme `json:"colorScheme,omitempty"`
+
 	// EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
 	// own, the others are the five tones of Unicode from the lightest to the darkest.
 	EmojiSkinTone *EmojiSkinTone `json:"emojiSkinTone,omitempty"`
@@ -1286,6 +1315,9 @@ type ChannelCreate struct {
 	Private *bool   `json:"private,omitempty"`
 	Topic   *string `json:"topic,omitempty"`
 }
+
+// ColorScheme Light or dark; `system` follows the setting of the browser.
+type ColorScheme string
 
 // Command defines model for Command.
 type Command struct {
@@ -1545,8 +1577,11 @@ type Error struct {
 
 // ExportedAccount defines model for ExportedAccount.
 type ExportedAccount struct {
-	Avatar    *ExportedPicture `json:"avatar"`
-	CreatedAt time.Time        `json:"createdAt"`
+	Avatar *ExportedPicture `json:"avatar"`
+
+	// ColorScheme Light or dark; `system` follows the setting of the browser.
+	ColorScheme ColorScheme `json:"colorScheme"`
+	CreatedAt   time.Time   `json:"createdAt"`
 
 	// Email The copy of the address that Keycloak confirmed.
 	Email string `json:"email"`
@@ -1662,10 +1697,13 @@ type ExportedMember struct {
 // ExportedMembership defines model for ExportedMembership.
 type ExportedMembership struct {
 	// Avatar The picture of one's own in the Space; empty if the avatar of the account applies there.
-	Avatar      *ExportedPicture `json:"avatar"`
-	Away        bool             `json:"away"`
-	DisplayName string           `json:"displayName"`
-	JoinedAt    time.Time        `json:"joinedAt"`
+	Avatar *ExportedPicture `json:"avatar"`
+	Away   bool             `json:"away"`
+
+	// Colors The colors of one's own in the Space; empty without.
+	Colors      *ThemeColors `json:"colors"`
+	DisplayName string       `json:"displayName"`
+	JoinedAt    time.Time    `json:"joinedAt"`
 
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
@@ -2179,6 +2217,10 @@ type MemberUpdate struct {
 	// Away Manually away or back again; only for the member themselves.
 	Away *bool `json:"away,omitempty"`
 
+	// Colors Colors of one's own in this Space, or `null` to take them away; only for the member themselves. A
+	// color that is not `#rrggbb` is `invalid_request`.
+	Colors ColorsUpdate `json:"colors,omitempty"`
+
 	// DisplayName Empty resets it to the name of the account.
 	DisplayName *string             `json:"displayName,omitempty"`
 	Role        *Role               `json:"role,omitempty"`
@@ -2203,7 +2245,7 @@ type MemberUpdatedEvent struct {
 type MemberUpdatedEventType string
 
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
+// itself away there or changed its colors there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
 // restored, every active member of it hears this, whoever restored it at once and the others shortly
 // after through a job.
 type MembershipsChangedEvent struct {
@@ -2848,7 +2890,13 @@ type SpaceList struct {
 type SpaceMembership struct {
 	// Away Manually away: the member counts as away while connected, until they switch it off again. Others
 	// see this in the status (`PresenceEvent`), not in this field.
-	Away     bool               `json:"away"`
+	Away bool `json:"away"`
+
+	// Colors The member's colors of their own in this Space; `null` without, and then the Space looks like
+	// Nacho in the scheme of the account. Nobody else sees them: `Member` has no such field. Leaving the
+	// Space or being removed takes them away; being deactivated keeps them. Missing in the answers of a
+	// pod of an earlier release; a client then takes it as `null`.
+	Colors   *ThemeColors       `json:"colors"`
 	MemberId openapi_types.UUID `json:"memberId"`
 	Role     Role               `json:"role"`
 }
@@ -2903,6 +2951,24 @@ type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
 	Name     *string              `json:"name,omitempty"`
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
+}
+
+// ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so
+// that text stays readable whatever they are. Each is `#rrggbb` in upper or lower case; the server
+// stores and returns lower case. Together they are what the share code writes, in this order.
+type ThemeColors struct {
+	// Accent The one primary action of a view, counters and highlights.
+	Accent string `json:"accent"`
+
+	// Background The history, the thread, pages, cards, dialogs and popovers. Whether the Space is light or dark
+	// follows from it.
+	Background string `json:"background"`
+
+	// Navigation The Space rail, the sidebar and, in a narrow window, the drawer.
+	Navigation string `json:"navigation"`
+
+	// Selected The current entry in the sidebar.
+	Selected string `json:"selected"`
 }
 
 // Thread A thread as the requesting member sees it.
@@ -3816,7 +3882,7 @@ type ServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// UpdateMember Change role, status, display name or away status
+	// UpdateMember Change role, status, display name, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space
@@ -14272,7 +14338,7 @@ type StrictServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(ctx context.Context, request GetMemberRequestObject) (GetMemberResponseObject, error)
-	// UpdateMember Change role, status, display name or away status
+	// UpdateMember Change role, status, display name, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space

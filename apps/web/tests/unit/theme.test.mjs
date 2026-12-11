@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { THEME_PRESETS } from "../../src/constants/themes.ts";
-import { contrast, isHexColor, parseHex } from "../../src/lib/color.ts";
+import { NACHO_COLORS, THEME_PRESETS } from "../../src/constants/themes.ts";
+import { contrast, formatHex, isHexColor, oklchToRgb, parseHex } from "../../src/lib/color.ts";
 import {
+  asShown,
   CONTRAST_RULES,
   deriveTheme,
   formatShareCode,
@@ -13,6 +14,7 @@ import {
   QUIETER_LINES,
   SELECTED_DISTINCT,
   SURFACE_STEPS,
+  sameColors,
   THEME_TOKENS,
 } from "../../src/lib/theme.ts";
 
@@ -196,6 +198,32 @@ test("a share code with the wrong number of colors or an invalid color reads as 
   ]) {
     assert.equal(parseShareCode(text), null, text);
   }
+});
+
+test("the four colors of Nacho's own light theme are those of globals.css", () => {
+  const hex = (token) => formatHex(oklchToRgb(nacho(token).light.slice(0, 3)));
+  assert.deepEqual(NACHO_COLORS, {
+    navigation: hex("background"),
+    selected: hex("surface-raised"),
+    accent: hex("accent"),
+    background: hex("surface"),
+  });
+  assertReadable(NACHO_COLORS);
+});
+
+test("the colors as shown move only a Selected too close to Navigation", () => {
+  const shown = asShown(NACHO_COLORS);
+  assert.deepEqual({ ...shown, selected: NACHO_COLORS.selected }, NACHO_COLORS);
+  assert.ok(contrast(parseHex(shown.selected), parseHex(shown.navigation)) >= SELECTED_DISTINCT);
+  for (const preset of THEME_PRESETS) {
+    assert.deepEqual(asShown(preset.colors), preset.colors, preset.id);
+  }
+});
+
+test("two sets are the same colors whatever the case", () => {
+  const colors = { navigation: "#1A0F2D", selected: "#1c1c1c", accent: "#6b16ed", background: "#0a0a0a" };
+  assert.equal(sameColors(colors, { ...colors, navigation: "#1a0f2d" }), true);
+  assert.equal(sameColors(colors, { ...colors, accent: "#6b16ee" }), false);
 });
 
 test("there are about nine presets, each with an ID of its own and four colors in lower case", () => {

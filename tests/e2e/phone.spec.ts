@@ -431,3 +431,36 @@ test("a thread over a conversation with unread messages reads none of them", asy
   await expect.poll(() => readState(page, main)).toEqual({ lastReadSeq: 3, unreadCount: 0 });
   await expect(page.getByTestId("navigation-open")).toHaveAttribute("data-waiting", "false");
 });
+
+test("on a phone, the drawer shows the navigation in the Space's colors of one's own", async ({ page }) => {
+  const person = newPerson();
+  await signUpOnPhone(page, person);
+  await createSpaceOnPhone(page);
+
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("nav-members").tap();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByTestId("members")).toBeVisible();
+  await page.locator('[data-testid="member-row"][data-self="true"]').getByTestId("member-menu").tap();
+  await page.getByTestId("member-rename").tap();
+  const dialog = page.getByTestId("display-name-dialog");
+  await expect(dialog).toBeVisible();
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && /\/members\/[^/]+$/.test(new URL(response.url()).pathname),
+  );
+  const plum = page.locator('[data-testid="space-colors-tile"][data-preset="plum"]');
+  await plum.tap();
+  await saved;
+  await expect(plum).toHaveAttribute("aria-pressed", "true");
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+
+  // Plum's Navigation (apps/web/src/constants/themes.ts), on the sidebar in the drawer and on the browser's bar.
+  const open = await openDrawer(page);
+  await expect
+    .poll(() => open.getByTestId("space-sidebar").evaluate((node) => getComputedStyle(node).backgroundColor))
+    .toBe("rgb(59, 26, 62)");
+  expect(
+    await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? ""),
+  ).toBe("#3b1a3e");
+});

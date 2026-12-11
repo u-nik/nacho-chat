@@ -404,3 +404,17 @@ func (f *Fields) Emoji(field, value string) string {
 	}
 	return value
 }
+
+// Color checks a color of one's own (docs/specification.md 3.16): `#rrggbb` in upper or lower case. It returns
+// the color in lower case, as it is stored.
+func (f *Fields) Color(field, value string) string {
+	if len(value) != 7 || value[0] != '#' || strings.IndexFunc(value[1:], notHexDigit) >= 0 {
+		f.Add(field, apierror.FieldInvalid)
+		return value
+	}
+	return strings.ToLower(value)
+}
+
+func notHexDigit(r rune) bool {
+	return (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F')
+}

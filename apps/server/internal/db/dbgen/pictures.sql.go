@@ -124,7 +124,7 @@ set avatar_id  = $1,
     updated_at = now()
 where id = $2
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound
+          emoji_skin_tone, notify_sound, color_scheme
 `
 
 type NoteAccountAvatarParams struct {
@@ -145,6 +145,7 @@ type NoteAccountAvatarRow struct {
 	AvatarID      *uuid.UUID
 	EmojiSkinTone string
 	NotifySound   bool
+	ColorScheme   string
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -165,6 +166,7 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.AvatarID,
 		&i.EmojiSkinTone,
 		&i.NotifySound,
+		&i.ColorScheme,
 	)
 	return i, err
 }

@@ -1,3 +1,4 @@
+import type { ThemeColors } from "../types/index.ts";
 import {
   contrast,
   eachChannel,
@@ -16,14 +17,6 @@ import {
 
 // Whether a surface, and with it the text on it, is light or dark.
 export type LightOrDark = "light" | "dark";
-
-// The four colors of one's own, each `#rrggbb`.
-export interface ThemeColors {
-  navigation: string;
-  selected: string;
-  accent: string;
-  background: string;
-}
 
 // The order of the share code and of the dialog.
 export const THEME_COLOR_KEYS = ["navigation", "selected", "accent", "background"] as const;
@@ -392,6 +385,16 @@ export function deriveTheme(colors: ThemeColors): DerivedTheme {
     ]),
   ) as Record<ThemeToken, string>;
   return { scheme, navScheme, tokens };
+}
+
+// The four colors as the screen shows them: a Selected too close to Navigation as it is moved away (`distinct`).
+export function asShown(colors: ThemeColors): ThemeColors {
+  return { ...colors, selected: deriveTheme(colors).tokens["nav-selected"] };
+}
+
+// Whether two sets are the same colors, whatever the case of their letters.
+export function sameColors(first: ThemeColors, second: ThemeColors): boolean {
+  return THEME_COLOR_KEYS.every((key) => first[key].toLowerCase() === second[key].toLowerCase());
 }
 
 // The share code: the four colors in the order of THEME_COLOR_KEYS, lower case, separated by commas.

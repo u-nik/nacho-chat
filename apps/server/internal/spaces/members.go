@@ -244,8 +244,8 @@ func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
 	return nil
 }
 
-// UpdateMember changes role, status or display name of a member. Whoever sends a field needs the right to
-// change it, whether or not the value differs from what is stored.
+// UpdateMember changes role, status, display name, away status or colors of a member. Whoever sends a field
+// needs the right to change it, whether or not the value differs from what is stored.
 func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, body openapi.MemberUpdate) (openapi.Member, error) {
 	fields := &validate.Fields{}
 	var displayName *string
@@ -258,6 +258,17 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	}
 	if body.Status != nil && !body.Status.Valid() {
 		fields.Add("status", apierror.FieldInvalid)
+	}
+	// Absent changes nothing; null (a nil value) takes the colors away.
+	var colors *string
+	if body.Colors.Given() {
+		given, err := body.Colors.Colors()
+		if err != nil {
+			fields.Add("colors", apierror.FieldInvalid)
+		} else if given != nil {
+			stored := checkedColors(fields, *given)
+			colors = &stored
+		}
 	}
 	if err := fields.Err(); err != nil {
 		return openapi.Member{}, err
@@ -309,6 +320,20 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			if rows > 0 {
 				// The other members see it in the status of the member, which realtime reads anew for the
 				// connections of the account; its own tabs load their spaces again (docs/specification.md 5.8).
+				membershipsChanged(scope.Outbox, target.AccountID)
+			}
+		}
+		if body.Colors.Given() {
+			// Colors of one's own are only the member's: nobody else sets them or sees them.
+			if target.ID != scope.Member.ID {
+				return apierror.Forbidden()
+			}
+			rows, err := scope.Queries.SetMemberColors(ctx, dbgen.SetMemberColorsParams{SpaceID: spaceID, ID: memberID, Colors: colors})
+			if err != nil {
+				return fmt.Errorf("set member colors: %w", err)
+			}
+			if rows > 0 {
+				// Every tab and device of the account applies them without reloading (docs/specification.md 5.8).
 				membershipsChanged(scope.Outbox, target.AccountID)
 			}
 		}
@@ -437,6 +462,10 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		}
 		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
 			return err
+		}
+		// The colors of one's own go with the membership, like its picture.
+		if _, err := scope.Queries.SetMemberColors(ctx, dbgen.SetMemberColorsParams{SpaceID: spaceID, ID: memberID}); err != nil {
+			return fmt.Errorf("remove member colors: %w", err)
 		}
 		action := audit.MemberRemoved
 		if self {

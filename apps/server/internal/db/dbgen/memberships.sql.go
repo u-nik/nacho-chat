@@ -19,6 +19,7 @@ set account_id   = null,
     status       = 'removed',
     display_name = '',
     away         = false,
+    colors       = null,
     updated_at   = now()
 where space_id = $1
   and id = $2
@@ -104,7 +105,7 @@ func (q *Queries) GetActiveBotMembership(ctx context.Context, arg GetActiveBotMe
 }
 
 const getActiveMembership = `-- name: GetActiveMembership :one
-select id, role, away
+select id, role, away, colors
 from memberships
 where space_id = $1
   and account_id = $2
@@ -117,15 +118,21 @@ type GetActiveMembershipParams struct {
 }
 
 type GetActiveMembershipRow struct {
-	ID   uuid.UUID
-	Role string
-	Away bool
+	ID     uuid.UUID
+	Role   string
+	Away   bool
+	Colors *string
 }
 
 func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembershipParams) (GetActiveMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getActiveMembership, arg.SpaceID, arg.AccountID)
 	var i GetActiveMembershipRow
-	err := row.Scan(&i.ID, &i.Role, &i.Away)
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.Away,
+		&i.Colors,
+	)
 	return i, err
 }
 
@@ -178,7 +185,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 }
 
 const getMembershipOfAccount = `-- name: GetMembershipOfAccount :one
-select id, role, status, away
+select id, role, status, away, colors
 from memberships
 where space_id = $1
   and account_id = $2
@@ -195,6 +202,7 @@ type GetMembershipOfAccountRow struct {
 	Role   string
 	Status string
 	Away   bool
+	Colors *string
 }
 
 // Locked like LockMember: rows that refer to the member do not wait for it.
@@ -206,6 +214,7 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 		&i.Role,
 		&i.Status,
 		&i.Away,
+		&i.Colors,
 	)
 	return i, err
 }
@@ -604,6 +613,29 @@ type SetMemberAwayParams struct {
 
 func (q *Queries) SetMemberAway(ctx context.Context, arg SetMemberAwayParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setMemberAway, arg.Away, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setMemberColors = `-- name: SetMemberColors :execrows
+update memberships
+set colors = $1
+where space_id = $2
+  and id = $3
+  and colors is distinct from $1
+`
+
+type SetMemberColorsParams struct {
+	Colors  *string
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The member's colors of their own in the Space, as the share code writes them; null takes them away.
+func (q *Queries) SetMemberColors(ctx context.Context, arg SetMemberColorsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMemberColors, arg.Colors, arg.SpaceID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

@@ -1,5 +1,6 @@
 -- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
+       created_at
 from accounts
 where id = @id
   and deleted_at is null;
@@ -29,7 +30,8 @@ order by lower(s.name collate name_order), s.id;
 
 -- name: GetMembershipForExport :one
 -- With the member's own picture in the Space, if they have one.
-select m.id, m.role, m.display_name, m.away, m.created_at, o.media_type as avatar_media_type, o.data as avatar_data
+select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, o.media_type as avatar_media_type,
+       o.data as avatar_data
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 where m.space_id = @space_id

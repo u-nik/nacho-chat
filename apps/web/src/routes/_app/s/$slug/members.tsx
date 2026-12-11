@@ -5,9 +5,16 @@ import { MemberList } from "@/components/members/member-list";
 import { useSpace } from "@/components/space/use-active-space";
 import { memberQueries } from "@/lib/queries/members";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 
+// `profile`: "Your profile in this space" is open at its colors, where the Space's header in the sidebar leads.
+const searchSchema = z.object({
+  profile: z.literal("colors").optional().catch(undefined),
+});
+
 export const Route = createFileRoute("/_app/s/$slug/members")({
+  validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null) {

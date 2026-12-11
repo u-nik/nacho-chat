@@ -80,6 +80,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 	}
 	s.Member.Role = authz.Role(membership.Role)
 	s.Member.Away = membership.Away
+	s.Member.Colors = membership.Colors
 	if !admits(space, s.Member, s.access) {
 		return apierror.NotFound()
 	}
@@ -127,6 +128,8 @@ type membershipRow struct {
 	ID   uuid.UUID
 	Role string
 	Away bool
+	// A bot has no colors of its own.
+	Colors *string
 }
 
 // membership reads the active membership of the principal in the space: a person's by their account, a
@@ -140,7 +143,7 @@ func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, space
 		return membershipRow{}, pgx.ErrNoRows
 	}
 	row, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &p.AccountID})
-	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away}, err
+	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
 }
 
 type Tenants struct {
@@ -289,7 +292,7 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 		}
 		member := authz.Member{
 			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID, Role: authz.Role(membership.Role),
-			Away: membership.Away, Bot: who.IsBot(),
+			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
 		}
 		if !admits(space, member, access) {
 			return apierror.NotFound()

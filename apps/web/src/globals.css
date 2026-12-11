@@ -205,6 +205,16 @@
   --danger: var(--nav-danger);
   --success: var(--nav-success);
   --warning: var(--nav-warning);
+
+  /* Colors of one's own can make the navigation dark next to a light page or the other way round: its scroll bars and
+     native controls follow (appearance.ts sets the attribute). */
+  :root[data-nav-theme="light"] & {
+    color-scheme: light;
+  }
+
+  :root[data-nav-theme="dark"] & {
+    color-scheme: dark;
+  }
 }
 
 /* The current entry of the navigation: whatever it draws on Selected takes the colors derived on it. */

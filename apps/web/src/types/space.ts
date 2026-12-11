@@ -7,6 +7,8 @@ export type SpaceSettings = Schema<"SpaceSettings">;
 export type InvitedSpace = Schema<"InvitedSpace">;
 export type Role = Schema<"Role">;
 export type SearchLanguage = Schema<"SearchLanguage">;
+// The four colors of one's own in a Space (docs/specification.md 3.16).
+export type ThemeColors = Schema<"ThemeColors">;
 
 // The draft in the "Settings" form: name, icon, the switches and the search language side by side.
 export interface SpaceSettingsDraft extends Pick<SpaceSettings, SettingSwitch>, Record<string, unknown> {

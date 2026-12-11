@@ -1,5 +1,6 @@
 import type { AuditGroup } from "@/constants/audit";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
+import type { ThemePresetId } from "@/constants/themes";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { RefusalReason } from "@/lib/attachments";
 import type { AuditParts } from "@/lib/audit";
@@ -13,6 +14,7 @@ import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
+  ColorScheme,
   ConversationKind,
   EmojiSkinTone,
   LocaleSetting,
@@ -22,6 +24,7 @@ import type {
   Role,
   ScheduledFailure,
   SearchLanguage,
+  ThemeColors,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
@@ -303,6 +306,7 @@ export const de = {
     },
     nav: {
       manage: "Verwaltung",
+      colors: "Deine Farben in diesem Space",
       members: "Mitglieder",
       groups: "Gruppen",
       invitations: "Einladungen",
@@ -1025,6 +1029,61 @@ export const de = {
       picture: "Bild",
       pictureHint:
         "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
+      colors: {
+        title: "Farben",
+        text: "Nur du siehst sie, und nur in diesem Space. Text bleibt auf jeder Farbe lesbar.",
+        nacho: "Nacho",
+        presets: {
+          plum: "Pflaume",
+          forest: "Wald",
+          ocean: "Ozean",
+          ember: "Glut",
+          sand: "Sand",
+          lagoon: "Lagune",
+          slate: "Schiefer",
+          midnight: "Mitternacht",
+          nightshade: "Nachtschatten",
+        } satisfies Record<ThemePresetId, string>,
+        custom: "Eigene Farben …",
+        selected: "(ausgewählt)",
+        failed: "Die Farben wurden nicht gespeichert.",
+      },
+      customColors: {
+        title: "Eigene Farben",
+        description: "Vier Farben für diesen Space. Nacho leitet alle anderen daraus ab.",
+        readable:
+          "Text bleibt auf jeder Farbe lesbar: Wo eine Farbe zu wenig Kontrast hätte, passt Nacho die Schrift an.",
+        fields: {
+          navigation: "Navigation",
+          selected: "Auswahl",
+          accent: "Akzent",
+          background: "Hintergrund",
+        } satisfies Record<keyof ThemeColors, string>,
+        hints: {
+          navigation: "Space-Leiste und Seitenleiste",
+          selected: "Der aktuelle Eintrag in der Seitenleiste",
+          accent: "Die Hauptaktion, Zähler und Hervorhebungen",
+          background: "Verlauf, Seiten, Karten und Dialoge",
+        } satisfies Record<keyof ThemeColors, string>,
+        picker: (field: string) => `${field}: Farbe wählen`,
+        invalid: (example: string) => `Ein Hex-Wert wie ${example}.`,
+        preview: "Vorschau",
+        previewSpace: "Space",
+        previewChannel: "allgemein",
+        previewOther: "zufällig",
+        previewAuthor: "Ada",
+        previewMessage: "Wie gefällt euch das?",
+        previewAction: "Senden",
+        shareCode: "Code zum Teilen",
+        shareHint: "Die vier Farben in einer Zeile: Kopiere deinen Code, oder füge den von jemand anderem hier ein.",
+        codeInvalid: (example: string) => `Ein Code aus vier Farben wie ${example}.`,
+        copy: "Code kopieren",
+        copied: "Code kopiert",
+        copyFailed: "Der Code wurde nicht kopiert",
+        cancel: "Abbrechen",
+        save: "Speichern",
+        saving: "Wird gespeichert …",
+      },
     },
   },
   groups: {
@@ -1703,6 +1762,16 @@ export const de = {
     saved: "Profil gespeichert",
     picture: "Bild",
     pictureHint: "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
+    appearance: {
+      title: "Darstellung",
+      text: "Hell oder dunkel, auf allen deinen Geräten. Ein Space mit eigenen Farben zeigt seine.",
+      schemes: {
+        system: "System",
+        light: "Hell",
+        dark: "Dunkel",
+      } satisfies Record<ColorScheme, string>,
+      failed: "Die Darstellung wurde nicht gespeichert.",
+    },
     security: {
       title: "Anmeldung und Sicherheit",
       text: "E-Mail-Adresse, Passwort und Zwei-Faktor-Anmeldung verwaltest du auf den Kontoseiten der Anmeldung.",

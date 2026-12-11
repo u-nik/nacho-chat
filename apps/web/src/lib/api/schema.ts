@@ -525,10 +525,11 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change role, status, display name or away status
+         * Change role, status, display name, away status or colors
          * @description Owners and admins change `role` and `status` according to the table of permissions: admins not for
          *     owners, and only owners appoint owners or demote them. Only the member themselves changes
-         *     `displayName` and `away`, and nobody changes their own `status`: whoever wants to go leaves the Space.
+         *     `displayName`, `away` and `colors`, and nobody changes their own `status`: whoever wants to go leaves
+         *     the Space.
          *     Whoever sends a field needs the permission for it, even if the value stays the same. The last owner
          *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
          *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
@@ -2116,6 +2117,12 @@ export interface components {
              *     takes it as `none`.
              */
             emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
+            /**
+             * @description Light or dark on every device of the account, outside a Space and in a Space without colors of
+             *     one's own (`SpaceMembership.colors`). Another device takes a change at its next start. Missing in the
+             *     answers of a pod of an earlier release; a client then takes it as `system`.
+             */
+            colorScheme?: components["schemas"]["ColorScheme"];
         };
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
@@ -2157,11 +2164,35 @@ export interface components {
          * @enum {string}
          */
         EmojiSkinTone: "none" | "light" | "medium_light" | "medium" | "medium_dark" | "dark";
+        /**
+         * @description Light or dark; `system` follows the setting of the browser.
+         * @enum {string}
+         */
+        ColorScheme: "system" | "light" | "dark";
+        /**
+         * @description Colors of one's own in a Space. The client derives every color of the interface from these four, so
+         *     that text stays readable whatever they are. Each is `#rrggbb` in upper or lower case; the server
+         *     stores and returns lower case. Together they are what the share code writes, in this order.
+         */
+        ThemeColors: {
+            /** @description The Space rail, the sidebar and, in a narrow window, the drawer. */
+            navigation: string;
+            /** @description The current entry in the sidebar. */
+            selected: string;
+            /** @description The one primary action of a view, counters and highlights. */
+            accent: string;
+            /**
+             * @description The history, the thread, pages, cards, dialogs and popovers. Whether the Space is light or dark
+             *     follows from it.
+             */
+            background: string;
+        };
         AccountUpdate: {
             name?: string;
             locale?: components["schemas"]["Locale"];
             notifications?: components["schemas"]["NotificationChannelsUpdate"];
             emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
+            colorScheme?: components["schemas"]["ColorScheme"];
         };
         PushConfiguration: {
             /**
@@ -2301,6 +2332,13 @@ export interface components {
              *     see this in the status (`PresenceEvent`), not in this field.
              */
             away: boolean;
+            /**
+             * @description The member's colors of their own in this Space; `null` without, and then the Space looks like
+             *     Nacho in the scheme of the account. Nobody else sees them: `Member` has no such field. Leaving the
+             *     Space or being removed takes them away; being deactivated keeps them. Missing in the answers of a
+             *     pod of an earlier release; a client then takes it as `null`.
+             */
+            colors?: components["schemas"]["ThemeColors"] | null;
         };
         SpaceDeletion: {
             /** Format: date-time */
@@ -2355,6 +2393,7 @@ export interface components {
             locale: components["schemas"]["Locale"];
             notifications: components["schemas"]["NotificationChannels"];
             emojiSkinTone: components["schemas"]["EmojiSkinTone"];
+            colorScheme: components["schemas"]["ColorScheme"];
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -2453,6 +2492,8 @@ export interface components {
             /** @description The picture of one's own in the Space; empty if the avatar of the account applies there. */
             avatar: components["schemas"]["ExportedPicture"] | null;
             away: boolean;
+            /** @description The colors of one's own in the Space; empty without. */
+            colors: components["schemas"]["ThemeColors"] | null;
             /** Format: date-time */
             joinedAt: string;
         };
@@ -2834,6 +2875,11 @@ export interface components {
             displayName?: string;
             /** @description Manually away or back again; only for the member themselves. */
             away?: boolean;
+            /**
+             * @description Colors of one's own in this Space, or `null` to take them away; only for the member themselves. A
+             *     color that is not `#rrggbb` is `invalid_request`.
+             */
+            colors?: components["schemas"]["ThemeColors"] | null;
         };
         Bot: {
             /**
@@ -3925,7 +3971,7 @@ export interface components {
         };
         /**
          * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
-         *     itself away there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
+         *     itself away there or changed its colors there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
          *     restored, every active member of it hears this, whoever restored it at once and the others shortly
          *     after through a job.
          */

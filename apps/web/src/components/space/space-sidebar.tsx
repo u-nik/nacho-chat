@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Bot, MailPlus, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
+import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Bot, MailPlus, Palette, Settings, TriangleAlert, Users, UsersRound } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
@@ -8,7 +8,7 @@ import { SearchLink } from "@/components/sidebar/search-link";
 import { SIDEBAR_LINK } from "@/components/sidebar/sidebar-link";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { canEditSpaceSettings, canInvite, canManageBots } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
@@ -22,6 +22,8 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const params = { slug: space.slug };
   const role = space.membership.role;
+  // On the member list already, the way to the colors adds no step to the history.
+  const onMembers = useMatchRoute()({ to: "/s/$slug/members", params }) !== false;
   // The groups of the Space stay loaded while it is open: whether a new message mentions the person through a group
   // decides its counter (specification 3.21). Without them, the counters ask the server.
   useQuery(groupQueries.list(space.id));
@@ -40,6 +42,18 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <p className="truncate text-caption text-muted">{messages.roles[role]}</p>
         </div>
         <OwnStatus space={space} />
+        <Link
+          to="/s/$slug/members"
+          params={params}
+          search={{ profile: "colors" }}
+          replace={onMembers}
+          aria-label={messages.space.nav.colors}
+          title={messages.space.nav.colors}
+          className={buttonVariants({ variant: "ghost", size: "icon" })}
+          data-testid="space-colors-link"
+        >
+          <Palette aria-hidden="true" />
+        </Link>
       </header>
       <nav aria-label={space.name} className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-3 pt-3 pb-3">
         <div className="flex flex-col gap-1">

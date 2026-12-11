@@ -332,7 +332,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
   startup knows before the first response which Space the address shows), column widths (`panels:<group>`), custom
   keyboard shortcuts (`hotkeys`), whether the bar about notifications has been dismissed (`notification-prompt`), the
-  theme cache. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
+  colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
   account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. Outside of this, only the service
@@ -362,6 +362,10 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
 - Spacing only from the scale defined there.
 - Colors only through semantic tokens, no `#hex`, `rgb()` or `hsl()` values. The theme is set on `html[data-theme]`; no
   custom fixed light/dark colors, no `next-themes`.
+- Colors of one's own (`docs/specification.md` 3.16) become tokens only through `deriveTheme` in `src/lib/theme.ts`,
+  and only `useAppearance` puts them on `<html>`, through the CSSOM with `applyTheme` (`src/lib/appearance.ts`); the
+  script in `index.html` does the same before the first paint and changes with it. Raw colors outside `globals.css` are
+  the presets in `src/constants/themes.ts` and what a person picks, shown as it is (`ColorSwatch`, the color fields).
 - The Space rail, the sidebar and the drawer carry `nav-scope`: inside, the ordinary tokens take the navigation's colors
   (DESIGN.md). A component there uses the ordinary tokens; the current entry carries `nav-current`.
 - `npm run lint` checks this with `scripts/check-design.mjs`; exceptions only as `ALLOW` in the script.

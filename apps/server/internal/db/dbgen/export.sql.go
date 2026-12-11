@@ -13,7 +13,8 @@ import (
 )
 
 const getAccountForExport = `-- name: GetAccountForExport :one
-select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, created_at
+select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
+       created_at
 from accounts
 where id = $1
   and deleted_at is null
@@ -29,6 +30,7 @@ type GetAccountForExportRow struct {
 	NotifyEmail   bool
 	EmojiSkinTone string
 	NotifySound   bool
+	ColorScheme   string
 	CreatedAt     time.Time
 }
 
@@ -45,13 +47,15 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 		&i.NotifyEmail,
 		&i.EmojiSkinTone,
 		&i.NotifySound,
+		&i.ColorScheme,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select m.id, m.role, m.display_name, m.away, m.created_at, o.media_type as avatar_media_type, o.data as avatar_data
+select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, o.media_type as avatar_media_type,
+       o.data as avatar_data
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 where m.space_id = $1
@@ -68,6 +72,7 @@ type GetMembershipForExportRow struct {
 	Role            string
 	DisplayName     string
 	Away            bool
+	Colors          *string
 	CreatedAt       time.Time
 	AvatarMediaType *string
 	AvatarData      []byte
@@ -82,6 +87,7 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.Role,
 		&i.DisplayName,
 		&i.Away,
+		&i.Colors,
 		&i.CreatedAt,
 		&i.AvatarMediaType,
 		&i.AvatarData,

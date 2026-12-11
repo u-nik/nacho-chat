@@ -1,6 +1,7 @@
-import type { ThemeColors } from "../lib/theme.ts";
+import type { ThemeColors } from "../types/index.ts";
 
-// Picking a preset stores its four colors, not its ID: a later change here changes nobody's Space.
+// Picking a preset stores its four colors, not its ID: a later change here changes nobody's Space. The names are in the
+// language catalogs under the ID.
 export const THEME_PRESETS = [
   { id: "plum", colors: { navigation: "#3b1a3e", selected: "#6a3a6e", accent: "#d9822b", background: "#ffffff" } },
   { id: "forest", colors: { navigation: "#1e3a2c", selected: "#2f5e45", accent: "#3f9e5f", background: "#ffffff" } },
@@ -17,3 +18,15 @@ export const THEME_PRESETS = [
 ] as const satisfies readonly { id: string; colors: ThemeColors }[];
 
 export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
+
+// What the dialog for custom colors names as an example of a color and of a share code.
+export const EXAMPLE_COLORS: ThemeColors = THEME_PRESETS[0].colors;
+
+// Nacho's own light theme as four colors (globals.css: background, surface-raised, accent, surface): the tile "Nacho"
+// shows them, and the dialog for custom colors starts from them while the Space has none.
+export const NACHO_COLORS: ThemeColors = {
+  navigation: "#fcfaf6",
+  selected: "#f6f3ed",
+  accent: "#f4af2d",
+  background: "#ffffff",
+};

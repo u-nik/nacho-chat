@@ -1,5 +1,5 @@
 -- name: GetActiveMembership :one
-select id, role, away
+select id, role, away, colors
 from memberships
 where space_id = @space_id
   and account_id = @account_id
@@ -16,7 +16,7 @@ where space_id = @space_id
 
 -- name: GetMembershipOfAccount :one
 -- Locked like LockMember: rows that refer to the member do not wait for it.
-select id, role, status, away
+select id, role, status, away, colors
 from memberships
 where space_id = @space_id
   and account_id = @account_id
@@ -112,6 +112,14 @@ where space_id = @space_id
   and id = @id
   and away <> @away;
 
+-- name: SetMemberColors :execrows
+-- The member's colors of their own in the Space, as the share code writes them; null takes them away.
+update memberships
+set colors = sqlc.narg('colors')
+where space_id = @space_id
+  and id = @id
+  and colors is distinct from sqlc.narg('colors');
+
 -- name: CountActiveOwners :one
 -- An Owner whose account is being deleted no longer counts: they will be gone in a few moments.
 select count(*)
@@ -170,6 +178,7 @@ set account_id   = null,
     status       = 'removed',
     display_name = '',
     away         = false,
+    colors       = null,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
