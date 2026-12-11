@@ -1633,8 +1633,10 @@ export const de = {
     reissued: (date: string) => `Adresse ersetzt am ${date}`,
     revokedOn: (date: string) => `Widerrufen am ${date}`,
     state: { active: "Aktiv", inactive: "Inaktiv", revoked: "Widerrufen" },
-    inactive:
-      "Der Bot ist nicht mehr in diesem Channel oder im Space. Füge ihn wieder zum Channel hinzu, dann schreibt der Webhook wieder.",
+    inactive: {
+      botRemoved: "Sein Bot wurde aus dem Space entfernt: Der Webhook schreibt nichts mehr.",
+      botAway: "Der Bot ist nicht mehr in diesem Channel. Füge ihn wieder hinzu, dann schreibt der Webhook wieder.",
+    },
     mentionChannel: "@channel und @here",
     reissue: "Neue Adresse",
     revoke: "Widerrufen",

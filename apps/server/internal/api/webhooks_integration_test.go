@@ -147,8 +147,14 @@ func TestAWrongSecretAndAnUnknownWebhookAnswerTheSame(t *testing.T) {
 	if !reference.failed(t, http.StatusNotFound, "not_found") {
 		t.Fatalf("unknown webhook: status %d, body %q", reference.status, reference.body)
 	}
+	// Another character in the middle: the last one holds two bits that decoding drops, so changing it there may name
+	// the same secret.
 	wrong := []byte(secret)
-	wrong[len(wrong)-1] ^= 1
+	if middle := len(wrong) / 2; wrong[middle] == 'A' {
+		wrong[middle] = 'B'
+	} else {
+		wrong[middle] = 'A'
+	}
 	for name, address := range map[string]string{
 		"a wrong secret":         a.origin + "/hooks/" + id + "/" + string(wrong),
 		"a secret of another":    a.origin + "/hooks/" + id + "/nacho_" + strings.Repeat("A", 43),
@@ -256,6 +262,9 @@ func TestAWebhookStopsWithItsChannelAndItsBot(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPost, conversationPath(acme, ops.Id, "/webhooks"), object{"botId": bot}); !got.failed(t, http.StatusConflict, "conversation_archived") {
 		t.Errorf("create a webhook in an archived channel: status %d, body %q", got.status, got.body)
 	}
+	if view := into[openapi.IncomingWebhook](t, a.call(t, ada, http.MethodGet, webhookPath(acme, ops.Id, alerts.Webhook.Id), nil), http.StatusOK); view.Active {
+		t.Errorf("a webhook of an archived channel shows as active")
+	}
 	ops = a.conversation(t, ada, acme, ops.Id)
 	if got := a.patchChannel(t, ada, acme, ops, object{"archived": false}); got.status != http.StatusOK {
 		t.Fatalf("unarchive: status %d, body %q", got.status, got.body)
@@ -282,6 +291,10 @@ func TestAWebhookStopsWithItsChannelAndItsBot(t *testing.T) {
 	}
 	if got := a.hook(t, alerts.Url, object{"text": "gone"}, nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("the bot is removed: status %d, body %q", got.status, got.body)
+	}
+	view = into[openapi.IncomingWebhook](t, a.call(t, ada, http.MethodGet, webhookPath(acme, ops.Id, alerts.Webhook.Id), nil), http.StatusOK)
+	if view.Active || view.Bot.Status != openapi.MemberStatusRemoved {
+		t.Errorf("the webhook of a removed bot: active %v, bot %q", view.Active, view.Bot.Status)
 	}
 	// Deleting the channel ends every webhook of it.
 	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, ops.Id), nil); got.status != http.StatusNoContent {

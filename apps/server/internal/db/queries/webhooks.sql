@@ -11,29 +11,35 @@ where space_id = @space_id
   and revoked_at is null;
 
 -- name: GetIncomingWebhook :one
--- One webhook of a channel, revoked ones included, and whether its bot is in the channel.
+-- One webhook of a channel, revoked ones included, whether its bot is in the channel and whether the channel takes
+-- messages, which an archived one does not.
 select w.id, w.conversation_id, w.member_id, w.mention_channel, w.created_by, w.created_at, w.reissued_at,
        w.revoked_at,
        exists (select 1
                from conversation_members cm
                where cm.space_id = w.space_id
                  and cm.conversation_id = w.conversation_id
-                 and cm.member_id = w.member_id)::boolean as bot_in_channel
+                 and cm.member_id = w.member_id)::boolean as bot_in_channel,
+       (c.archived_at is null)::boolean as channel_open
 from incoming_webhooks w
+join conversations c on c.space_id = w.space_id and c.id = w.conversation_id
 where w.space_id = @space_id
   and w.conversation_id = @conversation_id
   and w.id = @id;
 
 -- name: ListIncomingWebhooks :many
--- The webhooks of a channel: the ones not revoked first, then the revoked ones, each the newest first.
+-- The webhooks of a channel: the ones not revoked first, then the revoked ones, each the newest first. The same
+-- columns as GetIncomingWebhook.
 select w.id, w.conversation_id, w.member_id, w.mention_channel, w.created_by, w.created_at, w.reissued_at,
        w.revoked_at,
        exists (select 1
                from conversation_members cm
                where cm.space_id = w.space_id
                  and cm.conversation_id = w.conversation_id
-                 and cm.member_id = w.member_id)::boolean as bot_in_channel
+                 and cm.member_id = w.member_id)::boolean as bot_in_channel,
+       (c.archived_at is null)::boolean as channel_open
 from incoming_webhooks w
+join conversations c on c.space_id = w.space_id and c.id = w.conversation_id
 where w.space_id = @space_id
   and w.conversation_id = @conversation_id
 order by (w.revoked_at is not null), w.created_at desc, w.id desc

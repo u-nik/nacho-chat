@@ -41,6 +41,23 @@ export function webhookState(webhook: Pick<IncomingWebhook, "active" | "revokedA
   return webhook.active ? "active" : "inactive";
 }
 
+// Why a webhook that is not revoked posts nothing (3.23): its bot was removed from the Space, the channel is archived,
+// or the bot is no longer in the channel, which only lasts until somebody adds it again. Null while it posts.
+export type WebhookPause = "botRemoved" | "archived" | "botAway";
+
+export function webhookPause(
+  webhook: Pick<IncomingWebhook, "active" | "revokedAt" | "bot">,
+  channel: { archivedAt: string | null },
+): WebhookPause | null {
+  if (webhook.revokedAt !== null || webhook.active) {
+    return null;
+  }
+  if (webhook.bot.status !== "active") {
+    return "botRemoved";
+  }
+  return channel.archivedAt !== null ? "archived" : "botAway";
+}
+
 export interface WebhookDraft {
   // An existing bot, or NEW_BOT for one created with the webhook.
   botId: string;

@@ -1562,8 +1562,10 @@ export const en: Messages = {
     reissued: (date) => `Address replaced on ${date}`,
     revokedOn: (date) => `Revoked on ${date}`,
     state: { active: "Active", inactive: "Inactive", revoked: "Revoked" },
-    inactive:
-      "The bot is no longer in this channel or in the space. Add it to the channel again, and the webhook posts again.",
+    inactive: {
+      botRemoved: "Its bot was removed from the space: the webhook posts nothing anymore.",
+      botAway: "The bot is no longer in this channel. Add it again, and the webhook posts again.",
+    },
     mentionChannel: "@channel and @here",
     reissue: "New address",
     revoke: "Revoke",

@@ -2027,8 +2027,9 @@ type ImageSize struct {
 // IncomingWebhook An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
 // address itself: its secret is shown once.
 type IncomingWebhook struct {
-	// Active Whether a call posts now: the webhook is not revoked, and its bot is still in the Space and in the
-	// channel. Taking the bot out of the channel stops the webhook until somebody adds the bot again.
+	// Active Whether a call posts now: the webhook is not revoked, its bot is still in the Space and in the
+	// channel, and the channel is not archived. Taking the bot out of the channel stops the webhook until
+	// somebody adds the bot again, archiving the channel until it is restored.
 	Active bool `json:"active"`
 
 	// Bot The bot whose messages the webhook posts; `status` is `removed` once the bot is gone.

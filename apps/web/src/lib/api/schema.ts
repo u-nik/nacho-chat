@@ -3081,8 +3081,9 @@ export interface components {
              */
             mentionChannel: boolean;
             /**
-             * @description Whether a call posts now: the webhook is not revoked, and its bot is still in the Space and in the
-             *     channel. Taking the bot out of the channel stops the webhook until somebody adds the bot again.
+             * @description Whether a call posts now: the webhook is not revoked, its bot is still in the Space and in the
+             *     channel, and the channel is not archived. Taking the bot out of the channel stops the webhook until
+             *     somebody adds the bot again, archiving the channel until it is restored.
              */
             active: boolean;
             /** Format: date-time */

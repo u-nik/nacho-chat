@@ -52,6 +52,7 @@ type webhookRow struct {
 	ReissuedAt     *time.Time
 	RevokedAt      *time.Time
 	BotInChannel   bool
+	ChannelOpen    bool
 }
 
 // webhookViews shows webhooks with their bot and who created them.
@@ -73,7 +74,7 @@ func webhookViews(ctx context.Context, scope *tenant.Scope, rows []webhookRow) (
 			Bot:            bot,
 			CreatedBy:      refs[row.CreatedBy],
 			MentionChannel: row.MentionChannel,
-			Active:         row.RevokedAt == nil && row.BotInChannel && bot.Status == openapi.MemberStatusActive,
+			Active:         row.RevokedAt == nil && row.BotInChannel && row.ChannelOpen && bot.Status == openapi.MemberStatusActive,
 			CreatedAt:      row.CreatedAt,
 			ReissuedAt:     row.ReissuedAt,
 			RevokedAt:      row.RevokedAt,

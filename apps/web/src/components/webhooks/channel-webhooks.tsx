@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Avatar } from "@/components/account/avatar";
-import { useFormDialogGuard } from "@/components/form/form-dialog-context";
+import { type FormDialogGuard, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
@@ -12,7 +12,7 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { formatDate } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { webhookQueries } from "@/lib/queries/webhooks";
-import { webhookRights, webhookState } from "@/lib/webhooks";
+import { webhookPause, webhookRights, webhookState } from "@/lib/webhooks";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, CreatedIncomingWebhook, Space } from "@/types";
 import { CreatedWebhook } from "./created-webhook";
@@ -25,6 +25,13 @@ interface ChannelWebhooksProps {
 }
 
 const STATE_BADGES = { active: "accent", inactive: "warning", revoked: "muted" } as const;
+
+// What the list and the address report to the dialog. Rendered with them, never with the form: coming back from the
+// form, it reports again and replaces what the form reported last.
+function WebhooksGuard(guard: FormDialogGuard) {
+  useFormDialogGuard(guard);
+  return null;
+}
 
 // The content of a channel's "Webhooks" dialog: the list, with replacing an address and revoking, and creating a new
 // one. An address appears once, right after it was created or replaced; closing asks first until it is copied.
@@ -43,20 +50,23 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
     setView("list");
   };
   const actions = useWebhookActions(space, conversation, show);
-  useFormDialogGuard({ dirty: created !== null && !confirmed, busy: actions.busy });
+  const guard = <WebhooksGuard dirty={created !== null && !confirmed} busy={actions.busy} />;
 
   const rights = webhookRights(space.membership.role, space.settings, conversation);
 
   if (created !== null) {
     return (
-      <CreatedWebhook
-        url={created.url}
-        onCopied={() => setConfirmed(true)}
-        onDone={() => {
-          setConfirmed(true);
-          setCreated(null);
-        }}
-      />
+      <>
+        {guard}
+        <CreatedWebhook
+          url={created.url}
+          onCopied={() => setConfirmed(true)}
+          onDone={() => {
+            setConfirmed(true);
+            setCreated(null);
+          }}
+        />
+      </>
     );
   }
   if (view === "form") {
@@ -64,17 +74,26 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
   }
   if (query.isPending) {
     return (
-      <p role="status" className="text-muted" data-testid="webhooks-pending">
-        {messages.loading}
-      </p>
+      <>
+        {guard}
+        <p role="status" className="text-muted" data-testid="webhooks-pending">
+          {messages.loading}
+        </p>
+      </>
     );
   }
   if (query.data === undefined) {
-    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
+    return (
+      <>
+        {guard}
+        <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
+      </>
+    );
   }
   const webhooks = query.data.items;
   return (
     <div className="flex flex-col gap-4" data-testid="channel-webhooks">
+      {guard}
       {query.isError && <ErrorNote error={query.error} testId="webhooks-error" />}
       {conversation.archivedAt !== null ? (
         <p className="text-caption text-muted" data-testid="webhooks-archived">
@@ -100,6 +119,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
         >
           {webhooks.map((webhook) => {
             const state = webhookState(webhook);
+            const pause = webhookPause(webhook, conversation);
             const bot = memberLabel(webhook.bot, messages.members.deletedAccount);
             const details = [
               texts.createdBy(
@@ -133,9 +153,9 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
                     )}
                   </p>
                   <p className="text-caption text-muted">{details.join(" · ")}</p>
-                  {state === "inactive" && (
-                    <p className="text-caption text-muted" data-testid="webhook-inactive">
-                      {texts.inactive}
+                  {pause !== null && pause !== "archived" && (
+                    <p className="text-caption text-muted" data-testid="webhook-inactive" data-pause={pause}>
+                      {texts.inactive[pause]}
                     </p>
                   )}
                 </div>

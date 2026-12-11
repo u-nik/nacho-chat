@@ -68,8 +68,10 @@ select w.id, w.conversation_id, w.member_id, w.mention_channel, w.created_by, w.
                from conversation_members cm
                where cm.space_id = w.space_id
                  and cm.conversation_id = w.conversation_id
-                 and cm.member_id = w.member_id)::boolean as bot_in_channel
+                 and cm.member_id = w.member_id)::boolean as bot_in_channel,
+       (c.archived_at is null)::boolean as channel_open
 from incoming_webhooks w
+join conversations c on c.space_id = w.space_id and c.id = w.conversation_id
 where w.space_id = $1
   and w.conversation_id = $2
   and w.id = $3
@@ -91,9 +93,11 @@ type GetIncomingWebhookRow struct {
 	ReissuedAt     *time.Time
 	RevokedAt      *time.Time
 	BotInChannel   bool
+	ChannelOpen    bool
 }
 
-// One webhook of a channel, revoked ones included, and whether its bot is in the channel.
+// One webhook of a channel, revoked ones included, whether its bot is in the channel and whether the channel takes
+// messages, which an archived one does not.
 func (q *Queries) GetIncomingWebhook(ctx context.Context, arg GetIncomingWebhookParams) (GetIncomingWebhookRow, error) {
 	row := q.db.QueryRow(ctx, getIncomingWebhook, arg.SpaceID, arg.ConversationID, arg.ID)
 	var i GetIncomingWebhookRow
@@ -107,6 +111,7 @@ func (q *Queries) GetIncomingWebhook(ctx context.Context, arg GetIncomingWebhook
 		&i.ReissuedAt,
 		&i.RevokedAt,
 		&i.BotInChannel,
+		&i.ChannelOpen,
 	)
 	return i, err
 }
@@ -148,8 +153,10 @@ select w.id, w.conversation_id, w.member_id, w.mention_channel, w.created_by, w.
                from conversation_members cm
                where cm.space_id = w.space_id
                  and cm.conversation_id = w.conversation_id
-                 and cm.member_id = w.member_id)::boolean as bot_in_channel
+                 and cm.member_id = w.member_id)::boolean as bot_in_channel,
+       (c.archived_at is null)::boolean as channel_open
 from incoming_webhooks w
+join conversations c on c.space_id = w.space_id and c.id = w.conversation_id
 where w.space_id = $1
   and w.conversation_id = $2
 order by (w.revoked_at is not null), w.created_at desc, w.id desc
@@ -172,9 +179,11 @@ type ListIncomingWebhooksRow struct {
 	ReissuedAt     *time.Time
 	RevokedAt      *time.Time
 	BotInChannel   bool
+	ChannelOpen    bool
 }
 
-// The webhooks of a channel: the ones not revoked first, then the revoked ones, each the newest first.
+// The webhooks of a channel: the ones not revoked first, then the revoked ones, each the newest first. The same
+// columns as GetIncomingWebhook.
 func (q *Queries) ListIncomingWebhooks(ctx context.Context, arg ListIncomingWebhooksParams) ([]ListIncomingWebhooksRow, error) {
 	rows, err := q.db.Query(ctx, listIncomingWebhooks, arg.SpaceID, arg.ConversationID, arg.MaxRows)
 	if err != nil {
@@ -194,6 +203,7 @@ func (q *Queries) ListIncomingWebhooks(ctx context.Context, arg ListIncomingWebh
 			&i.ReissuedAt,
 			&i.RevokedAt,
 			&i.BotInChannel,
+			&i.ChannelOpen,
 		); err != nil {
 			return nil, err
 		}

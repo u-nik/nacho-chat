@@ -171,8 +171,9 @@ gateway:
   parentRefs: []
   annotations: {}
 
-# Limit per IP address for everything that is reachable before sign-in: the bundled Keycloak and the application's
-# /auth/ (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
+# Limit per IP address for everything that is reachable before sign-in: the bundled Keycloak, the application's
+# /auth/ and the addresses of incoming webhooks under /hooks/, which are checked against their secret only behind it
+# (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
 # HTTPRoutes as an ExtensionRef filter; with any other controller or Gateway, switch it off and set it up there.
 # Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many people can
 # be behind one address (office, mobile network).
