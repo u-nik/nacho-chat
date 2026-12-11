@@ -26,7 +26,11 @@ export function SpaceSidebar({ space }: { space: Space }) {
   // decides its counter (specification 3.21). Without them, the counters ask the server.
   useQuery(groupQueries.list(space.id));
   return (
-    <aside className="flex min-h-0 flex-1 flex-col bg-background" data-testid="space-sidebar" data-role={role}>
+    <aside
+      className="nav-scope flex min-h-0 flex-1 flex-col bg-background"
+      data-testid="space-sidebar"
+      data-role={role}
+    >
       <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4">
         <SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="sm" />
         <div className="flex min-w-0 flex-col">

@@ -39,7 +39,25 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 - Color alone carries no information: a status always also has an icon or a text.
 - Text on `background`, `surface`, `surface-raised` and `sunken` reaches a contrast of at least 4.5:1 with `foreground`
   and `muted`, as do `accent-foreground` on `accent` and `danger-foreground` on `danger`. A new token is checked in both
-  schemes before it is used.
+  schemes before it is used. The whole table of pairs and their minimums is `CONTRAST_RULES` in `src/lib/theme.ts`:
+
+  | Color                                             | On                                                     | Minimum |
+  | ------------------------------------------------- | ------------------------------------------------------ | ------- |
+  | `foreground`, `muted`                             | `background`, `surface`, `surface-raised`, `sunken`    | 4.5:1   |
+  | `danger`, `success`, `warning`                    | `background`, `surface`, `surface-raised`              | 4.5:1   |
+  | `danger`, `success`, `warning` (only icons there) | `sunken`                                               | 3:1     |
+  | `control`                                         | `background`, `surface`, `surface-raised`              | 3:1     |
+  | `focus`                                           | `background`, `surface`, `surface-raised`, `sunken`    | 3:1     |
+  | `focus` (a link in code), the syntax colors       | `surface-raised`                                       | 4.5:1   |
+  | `accent-foreground`                               | `accent`, `accent-hover`                               | 4.5:1   |
+  | `danger-foreground`                               | `danger`, `danger-hover`                               | 4.5:1   |
+  | `nav-foreground`, `nav-muted`                     | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`       | 4.5:1   |
+  | `nav-danger`, `nav-success`, `nav-warning`        | `nav`, `nav-surface`, `nav-raised` (`nav-sunken`: 3:1) | 4.5:1   |
+  | `nav-control`                                     | `nav`, `nav-surface`, `nav-raised`                     | 3:1     |
+  | `nav-focus`                                       | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`       | 3:1     |
+  | `nav-selected-foreground`, `nav-selected-muted`   | `nav-selected`                                         | 4.5:1   |
+  | `nav-selected-danger`, `-success`, `-warning`     | `nav-selected`                                         | 4.5:1   |
+
 - The boundary of an input field must be recognizable (WCAG 1.4.11, at least 3:1 against the adjacent surface). That is
   what `control` is for; at about 1.3:1, `border` is deliberately quieter and only separates surfaces. A `Switch` that
   is off shows its track in `muted` and its thumb in `surface`. The computed values (OKLCH → sRGB → luminance):
@@ -53,8 +71,9 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   | `muted` on `surface`                            | 6.56:1 | 6.89:1 |
   | `muted` on `surface-raised`                     | 5.93:1 | 6.08:1 |
 
-  `tests/unit/contrast.test.mjs` recomputes these and the text contrasts from `globals.css`; whoever changes a token
-  enters the new values here.
+  `tests/unit/contrast.test.mjs` recomputes these and every pair of the table above from `globals.css`, with the
+  functions of `src/lib/color.ts` that the colors of one's own use too; whoever changes a token enters the new values
+  here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
   color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color. Other
   opacity levels do not exist.
@@ -73,6 +92,21 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   to 8.5:1); `contrast.test.mjs` recomputes them too. In a diff, `+` and `-` at the start of a line say what was added
   and what was removed; the color only repeats it. Highlighting sets only color, neither bold nor italic, and carries no
   information that the text does not have.
+- The navigation (the Space rail, the sidebar and, in a narrow window, the drawer) has tokens of its own: `nav` (the
+  sidebar), `nav-sunken` (the rail), `nav-surface`, `nav-raised` (hover), and `nav-foreground`, `nav-muted`,
+  `nav-border`, `nav-control`, `nav-focus`, `nav-danger`, `nav-success`, `nav-warning` on them. The rail, the sidebar
+  and the drawer carry the class `nav-scope`, which gives these values to the ordinary tokens (`--background`,
+  `--sunken`, `--surface`, `--surface-raised`, `--foreground`, `--muted`, `--border`, `--control`, `--focus` and the
+  status colors) and sets the text color: the components inside use the ordinary tokens as everywhere else. Popovers
+  and dialogs opened from the navigation are rendered outside it and keep the colors of the content.
+- The current entry in the sidebar carries `nav-current` (in `aria-[current=page]:`): its background is
+  `nav-selected`, and whatever it draws (text, the counters, the presence of a direct message, a status) takes
+  `nav-selected-foreground`, `nav-selected-muted` and `nav-selected-danger`, `-success`, `-warning`, which are read on
+  `nav-selected`; a counter's own surface (`surface-raised`) is `nav-selected` there too. Selected may be lighter or
+  darker than Navigation.
+- In Nacho's own theme the navigation tokens take the values of the content (`nav` is `background`, `nav-sunken` is
+  `sunken`, `nav-selected` is `surface-raised`, `nav-selected-foreground` is `foreground` and so on), so it looks as it
+  always has. `contrast.test.mjs` checks both utilities.
 - Keycloak serves the login pages and cannot load `globals.css`. Their theme
   (`../keycloak/themes/nacho/login/resources/css/nacho.css`) repeats `background`, `surface`, `surface-raised`,
   `foreground`, `muted`, `border`, `control`, `accent`, `accent-hover`, `accent-foreground`, `danger`, `focus`,
@@ -82,6 +116,35 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   colors are not in `globals.css` yet: until they are, the theme carries the values of the design, and the test compares
   each as soon as it is. The pages are dark when the system is: they have no setting of their own. The logo above the
   card is `public/favicon.svg`, copied into the theme.
+
+## Colors of one's own
+
+A member can give each Space four colors of their own: Navigation, Selected, Accent and Background, each `#rrggbb`. `deriveTheme` in `src/lib/theme.ts` computes every token from them so that every pair
+of the contrast table holds for any choice; `tests/unit/theme.test.mjs` checks this for every preset and for many random
+sets.
+
+- Background decides whether the content is light or dark: light when dark text reads better on it than light text.
+  That sets `color-scheme` and decides which of Nacho's two sets the text, status, syntax and `overlay` colors start
+  from.
+- `surface` is Background itself. `background`, `surface-raised`, `sunken` and `border` shift its lightness in OKLCH by
+  the same steps as Nacho's own tokens (light: −0.015, −0.035, −0.05, −0.11; dark: −0.04, +0.045, −0.07, +0.115). A step
+  that would leave the range of lightness or turn a light surface dark goes the other way.
+- `foreground`, `muted`, `control`, `focus`, the status and the syntax colors keep the hue of their starting value; their
+  lightness moves away from the surfaces until each reaches its minimum on every surface of the table. Black reaches
+  4.58:1 on every light surface and white on every dark one, so this always succeeds.
+- `accent` is Accent itself. `accent-foreground` is near black or near white, whichever reads better on it; one of the
+  two always reaches 4.5:1. `accent-hover` moves the lightness of Accent by 0.05, darker in a light theme and lighter in
+  a dark one, or the other way if the text on it would no longer read. `danger-foreground` and `danger-hover` follow
+  the same rules on the derived `danger`.
+- The navigation tokens follow from Navigation in the same way, with Navigation as `nav` and the steps of Nacho's own
+  navigation (light: `nav-sunken` −0.035, `nav-surface` +0.015, `nav-raised` −0.02, `nav-border` −0.095; dark: −0.03,
+  +0.04, +0.085, +0.155). Whether the navigation is light or dark follows from Navigation, not from Background.
+- Selected becomes `nav-selected`. If it is closer to Navigation than 1.3:1, it moves away from it until it can be told
+  apart; the presets meet this as they are. The colors on it (`nav-selected-*`) start from Nacho's set of its own
+  scheme and are derived on the new value. Nacho's own theme marks the current entry, as before, with `surface-raised`
+  and the stronger text color.
+- Every derived token is a `#rrggbb` value, exactly what the screen shows: the contrasts are computed on it, not on a
+  color outside sRGB that the browser would clip.
 
 ## Typography
 

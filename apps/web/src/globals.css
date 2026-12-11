@@ -44,6 +44,26 @@
   --code-token-deleted: light-dark(oklch(0.5 0.19 27), oklch(0.78 0.14 25));
   --code-token-changed: light-dark(oklch(0.48 0.16 255), oklch(0.8 0.1 245));
 
+  /* The navigation's tokens (DESIGN.md): in Nacho's own theme those of the content. */
+  --nav: var(--background);
+  --nav-sunken: var(--sunken);
+  --nav-surface: var(--surface);
+  --nav-raised: var(--surface-raised);
+  --nav-selected: var(--surface-raised);
+  --nav-selected-foreground: var(--foreground);
+  --nav-selected-muted: var(--muted);
+  --nav-selected-danger: var(--danger);
+  --nav-selected-success: var(--success);
+  --nav-selected-warning: var(--warning);
+  --nav-foreground: var(--foreground);
+  --nav-muted: var(--muted);
+  --nav-border: var(--border);
+  --nav-control: var(--control);
+  --nav-focus: var(--focus);
+  --nav-danger: var(--danger);
+  --nav-success: var(--success);
+  --nav-warning: var(--warning);
+
   /* The part of the window that is visible (use-visual-viewport.ts sets these): on a phone, the on-screen keyboard and
      the browser's bars take the rest. Without JavaScript, the dynamic viewport. */
   --app-top: 0px;
@@ -170,6 +190,35 @@
   }
 }
 
+/* Inside the navigation, the ordinary tokens take its colors; popovers and dialogs from it are rendered outside. */
+@utility nav-scope {
+  color: var(--foreground);
+  --background: var(--nav);
+  --sunken: var(--nav-sunken);
+  --surface: var(--nav-surface);
+  --surface-raised: var(--nav-raised);
+  --foreground: var(--nav-foreground);
+  --muted: var(--nav-muted);
+  --border: var(--nav-border);
+  --control: var(--nav-control);
+  --focus: var(--nav-focus);
+  --danger: var(--nav-danger);
+  --success: var(--nav-success);
+  --warning: var(--nav-warning);
+}
+
+/* The current entry of the navigation: whatever it draws on Selected takes the colors derived on it. */
+@utility nav-current {
+  background-color: var(--nav-selected);
+  color: var(--nav-selected-foreground);
+  --surface-raised: var(--nav-selected);
+  --foreground: var(--nav-selected-foreground);
+  --muted: var(--nav-selected-muted);
+  --danger: var(--nav-selected-danger);
+  --success: var(--nav-selected-success);
+  --warning: var(--nav-selected-warning);
+}
+
 /* A layer at the bottom edge of the visible area, above the on-screen keyboard: a sheet from the bottom. */
 @utility bottom-viewport {
   top: calc(var(--app-top) + var(--app-height));
@@ -222,8 +271,9 @@
     touch-action: manipulation;
   }
 
+  /* The token, not its copy at the root: inside the navigation the ring takes the navigation's focus color. */
   :focus-visible {
-    outline: 2px solid var(--color-focus);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
 }
