@@ -362,6 +362,8 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
 - Spacing only from the scale defined there.
 - Colors only through semantic tokens, no `#hex`, `rgb()` or `hsl()` values. The theme is set on `html[data-theme]`; no
   custom fixed light/dark colors, no `next-themes`.
+- The Space rail, the sidebar and the drawer carry `nav-scope`: inside, the ordinary tokens take the navigation's colors
+  (DESIGN.md). A component there uses the ordinary tokens; the current entry carries `nav-current`.
 - `npm run lint` checks this with `scripts/check-design.mjs`; exceptions only as `ALLOW` in the script.
 
 ## Verification

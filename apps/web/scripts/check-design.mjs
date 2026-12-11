@@ -9,6 +9,8 @@ const SRC = fileURLToPath(new URL("../src", import.meta.url));
 const ALLOW = [
   // The theme defines the tokens and is the only place with raw color values.
   { file: "globals.css", rule: "raw-color" },
+  // The presets are colors a person picks for their Space; deriveTheme turns them into tokens (DESIGN.md).
+  { file: "constants/themes.ts", rule: "raw-color" },
 ];
 
 const RULES = [

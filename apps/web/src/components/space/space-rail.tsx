@@ -18,7 +18,7 @@ export function SpaceRail() {
   return (
     <nav
       aria-label={messages.shell.spaces}
-      className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
+      className="nav-scope flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
       data-space-rail=""
       data-testid="space-rail"
     >

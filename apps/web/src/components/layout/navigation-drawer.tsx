@@ -56,7 +56,7 @@ export function NavigationDrawer() {
         side="left"
         closeLabel={null}
         aria-describedby={undefined}
-        className="flex-row"
+        className="nav-scope flex-row"
         // A link to the view already shown leads nowhere: the drawer closes all the same.
         onClick={closeOnLink}
         data-testid="navigation-drawer"
