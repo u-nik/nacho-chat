@@ -54,10 +54,12 @@ const RULES = [
   },
   {
     id: "motion",
-    // `duration-(--dur-1)` is a token too; any other value in parentheses is not.
+    // `duration-(--dur-1)` is a token too; any other value in parentheses is not. `ease-linear` is not a theme value:
+    // resetting the curves in globals.css leaves it.
     pattern:
-      /\b(?:duration|delay)-(?:\d|\[|\((?!--dur-[1-3]\)))|\bease-(?:\[|\((?!--ease-(?:out|spring)\)))|\banimate-[[(]|\btransition-all\b/,
-    message: "Motion only with the tokens (dur-1 … dur-3, ease-out, ease-spring) and never on every property",
+      /\b(?:duration|delay)-(?:\d|\[|\((?!--dur-[1-3]\)))|\bease-(?:\[|\((?!--ease-(?:out|spring)\))|linear\b)|\banimate-[[(]|\btransition-all\b/,
+    message:
+      "Motion only with the tokens (dur-1 … dur-3, ease-out, ease-spring, the animations of globals.css) and never on every property",
   },
   {
     id: "palette-color",

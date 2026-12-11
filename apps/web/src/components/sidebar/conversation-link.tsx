@@ -1,7 +1,8 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { Archive, Ban, BellOff, Bot } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { Badge } from "@/components/ui/badge";
+import { usePop } from "@/components/ui/use-pop";
 import { inactiveParticipants, isMuted, reportedUnread, unreadBadge, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -26,6 +27,11 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
   const archived = conversation.archivedAt !== null;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
+  // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
+  // message, until the read state comes back.
+  const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
+  const mentionPop = usePop(unreadBadge(mentions), !open);
+  const unreadPop = usePop(unreadBadge(unread), !open);
   return (
     <Link
       to="/s/$slug/c/$conversationId"
@@ -84,7 +90,13 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       {/* Mentions sit separately before the counter: they are addressed to the person. */}
       {mentions > 0 && (
         <>
-          <Badge aria-hidden="true" variant="mention" className="ml-auto" data-testid="mention-count">
+          <Badge
+            key={mentionPop}
+            aria-hidden="true"
+            variant="mention"
+            className={cn("ml-auto", mentionPop > 0 && "animate-pop")}
+            data-testid="mention-count"
+          >
             @{unreadBadge(mentions)}
           </Badge>
           <span className="sr-only">{messages.sidebar.mentions(mentions)}</span>
@@ -93,9 +105,10 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       {unread > 0 && (
         <>
           <Badge
+            key={unreadPop}
             aria-hidden="true"
             variant="count"
-            className={cn(mentions === 0 && "ml-auto")}
+            className={cn(mentions === 0 && "ml-auto", unreadPop > 0 && "animate-pop")}
             data-testid="unread-count"
           >
             {unreadBadge(unread)}

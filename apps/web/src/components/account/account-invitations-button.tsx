@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { usePop } from "@/components/ui/use-pop";
 import { accountQueries } from "@/lib/queries/account";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -29,6 +30,7 @@ export function AccountInvitationsButton() {
   const more = data?.pages.at(-1)?.nextCursor != null;
   const count = more ? `${loaded}+` : String(loaded);
   const state = failed ? "error" : loaded === null ? "pending" : "loaded";
+  const pop = usePop(count, loaded !== null);
   const label = failed
     ? messages.shell.invitationsFailed
     : loaded !== null && loaded > 0
@@ -46,7 +48,12 @@ export function AccountInvitationsButton() {
       >
         <Mail aria-hidden="true" />
         {loaded !== null && loaded > 0 && (
-          <Badge aria-hidden="true" variant="count" className="absolute -top-2 -right-2">
+          <Badge
+            key={pop}
+            aria-hidden="true"
+            variant="count"
+            className={cn("absolute -top-2 -right-2", pop > 0 && "animate-pop")}
+          >
             {count}
           </Badge>
         )}

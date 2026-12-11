@@ -347,14 +347,45 @@ Tailwind's other radii and shadows are disabled.
 ## Focus and motion
 
 - Every interactive element shows the focus ring from `globals.css` during keyboard use; it is not removed and not
-  restyled per component. The one exception is the composer: its box takes the ring of its field (`focus-box`), so that
-  the ring goes around the whole box.
-- Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
-  `src/components/motion/` and respect `useReducedMotion`.
-- The tokens of motion are defined: the durations `dur-1` (120 ms), `dur-2` (180 ms) and `dur-3` (240 ms), and the
-  curves `ease-out` (`cubic-bezier(0.2, 0.8, 0.2, 1)`) and `ease-spring` (`cubic-bezier(0.34, 1.4, 0.64, 1)`). Nothing
-  moves with them yet; no other duration, delay or curve is written (`check-design.mjs`).
-- Dialogs, sheets and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
+  restyled per component. There are two exceptions. The composer's box takes the ring of its field (`focus-box`), so
+  that the ring goes around the whole box. The row a permalink leads to, which takes focus with reduced motion, shows
+  the ring also when a click led there, and inside the row, which fills the history's width (`data-permalink-focus`).
+- Motion is short and soft. Only `transform` and `opacity` move, never a height: the virtualized history would measure
+  again. Movement carries no information of its own; what it shows is also there without it.
+- The tokens: the durations `dur-1` (120 ms), `dur-2` (180 ms) and `dur-3` (240 ms), the curves `ease-out`
+  (`cubic-bezier(0.2, 0.8, 0.2, 1)`) and `ease-spring` (`cubic-bezier(0.34, 1.4, 0.64, 1)`), and the animations of
+  `globals.css` (`animate-rise`, `-pop`, `-open`, `-column`, `-layer`, `-drawer`, `-sheet`, `-dim`, `-flash`; of
+  Tailwind's own only `animate-spin` stays, for what is loading). No other duration, delay or curve is written (`check-design.mjs`); a transition without its own
+  takes `dur-1` and `ease-out`.
+
+| What                                      | How                                                                        | Time                   |
+| ----------------------------------------- | -------------------------------------------------------------------------- | ---------------------- |
+| A message that arrives live               | rises 8 px and fades in (`animate-rise`), never when loading or scrolling  | `dur-3`, `ease-out`    |
+| A counter                                 | pops and springs back when what it shows changes (`usePop`), not at first  | `dur-3`, `ease-spring` |
+| A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back      | `dur-2`, `ease-out`    |
+| Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once  | `dur-2`, `ease-out`    |
+| Dialogs                                   | open the same way from their center; close at once                         | `dur-2`, `ease-out`    |
+| Pressing a button, reaction or Space icon | gives way to 0.96; a hovered Space icon rises 2 px; the Space icon springs | `dur-1`, `ease-out`    |
+| Thread or pins column                     | comes in 16 px from the right (`animate-column`)                           | `dur-3`, `ease-out`    |
+| Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in               | `dur-3`, `ease-out`    |
+| Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                              | `dur-3`, `ease-out`    |
+| Typing indicator                          | three dots rise one after another (`typing-dots`)                          | a loop of 1.2 s        |
+| Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color  | a loop of 1.4 s        |
+| Permalink                                 | the row flashes in `accent` at 24 % over `surface` and fades back          | 2 s                    |
+
+- Whether a message arrived live, the history knows from the realtime event (`src/lib/live-messages.ts`), not from the
+  DOM; one's own message does not rise, it shows at once as it is sent. A row that renders again later stays put.
+- A counter pops on a change of what it shows: past "99+" it no longer does. The counters of the open conversation, of
+  its Space in the rail and of the threads while a thread is open do not pop: whoever reads at the end would see them
+  pop and vanish with every message, until the read state comes back.
+- `prefers-reduced-motion: reduce`: no animations, and transitions only for `color`, `background-color` and
+  `border-color` (an unlayered rule at the end of `globals.css`). Scaling and rising are written `motion-safe:`, so that
+  nothing grows or shrinks. Instead of the flash, the permalink's row is normal at once and takes focus, once, when
+  the history or the thread opens there (`focusPermalink` in `src/lib/focus.ts`); once focus leaves it, it is an
+  ordinary row again.
+- CSS keyframes and transitions are enough as long as nothing has to move when it leaves the page or be measured while
+  it moves. Only then `motion` comes in, through `src/components/motion/` and with `useReducedMotion`.
+- Menus, dialogs and sheets close without animation. Toasts bring the motion of `sonner` with them; it is dropped with
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
 - Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a
@@ -364,7 +395,7 @@ Tailwind's other radii and shadows are disabled.
 
 Raw color values, gradients and mixed colors outside `globals.css`, a color shown through another at a level other
 than `/10`, an element's opacity other than 0, 50 and 100, durations, delays and curves of motion other than the
-tokens and `transition-all`, Tailwind's font sizes and palette colors, arbitrary values for typography, radius and
-shadow, and standalone `leading-*` and `tracking-*`. `tests/unit/check-design.test.mjs` runs it on samples. The script
+tokens (also `ease-linear`) and `transition-all`, Tailwind's font sizes and palette colors, arbitrary values for
+typography, radius and shadow, and standalone `leading-*` and `tracking-*`. `tests/unit/check-design.test.mjs` runs it on samples. The script
 does not check spacing; the table above applies to it. An exception is an entry in `ALLOW` in the script, with its
 reason.

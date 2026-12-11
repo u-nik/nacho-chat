@@ -42,6 +42,8 @@ async function expectConnected(page: Page, person: Person): Promise<void> {
   await expect(drawer.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  // Its step back in the history must not race the next address.
+  await expectLayersClosed(page);
 }
 
 /** Registers the person on the phone; afterwards they are on the start page, still without a Space. */
@@ -137,6 +139,17 @@ async function expectZoomable(target: Locator): Promise<void> {
 
 /** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
 async function expectTouchTargets(scope: Locator): Promise<void> {
+  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less. What
+  // moves for as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+  await scope.evaluate((root) =>
+    Promise.all(
+      root
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+        // One that is cancelled meanwhile (its element gave way to another) ends too, without finishing.
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
       .filter((element) => element.getClientRects().length > 0)
@@ -370,8 +383,8 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   const dialog = page.getByTestId("channel-settings-dialog");
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize();
-  const box = await dialog.boundingBox();
-  expect(box?.width).toBe(viewport?.width);
+  // Once it has opened: it grows from 97 % (DESIGN.md, Focus and motion).
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(viewport?.width);
   await expectLayerEntry(page);
   await page.goBack();
   await expect(dialog).toBeHidden();

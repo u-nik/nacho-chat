@@ -29,7 +29,8 @@ export function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-surface border border-border bg-surface p-1 text-foreground shadow-raised",
+          // It opens from its trigger and closes at once (DESIGN.md, Focus and motion).
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 origin-(--radix-dropdown-menu-content-transform-origin) overflow-y-auto rounded-surface border border-border bg-surface p-1 text-foreground shadow-raised data-[state=open]:animate-open",
           className,
         )}
         {...props}
