@@ -42,6 +42,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
     the thread.
   - `gradient-primary`: `linear-gradient(135deg, var(--accent), var(--accent-hover))`, only for Send, the mention
     counters, the "New" divider and "n new". Its text is `accent-foreground`, which reads at both ends.
+  - The lines of the dividers fade in `globals.css` as well: `line-fade-in` and `line-fade-out` from transparent to
+    `border` and back, `line-fade-accent` from transparent to `accent`.
 - Light and dark sit side by side per token (`light-dark()`). Without `data-theme` on the `html` element, the system
   setting applies; `data-theme="light"` or `"dark"` fixes the scheme. No `dark:` variants and no custom fixed light/dark
   colors in components.
@@ -108,7 +110,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 - Counters are the `Badge` variants `count` and `mention`: unread messages a pill on `surface` with a border, mentions
   on `gradient-primary` (the utility of the same name) in `accent-foreground` with an `@` before the number, both at
   weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. The number is hidden from screen
-  readers; a text next to it says what it counts.
+  readers; a text next to it says what it counts. The variant `new` is "New" on the divider and "n new" on a thread, on
+  `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
   `surface-raised`) and carries a check mark: the border alone would not say so.
 - Code blocks sit on `surface-raised`. Their syntax colors are tokens of their own (`--code-token-keyword`, `-string`,
@@ -304,10 +307,31 @@ Below the `sm` breakpoint (640 px), a dialog fills the visible area (`fill-viewp
 A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons. Nothing scrolls
 sideways from 320 px on.
 
-With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, at the top edge of its row
-and halfway above it, so that they cover no text; while invisible, they accept no click. Without a mouse (`pointer-fine`
-does not match), they always sit next to the text. On a touch screen in the narrow layout, only the menu button stays
-there; react and reply are in the menu, which a long press on the message also opens. Nothing depends on hover.
+In the history, a message is a row of the 40 px avatar, a 12 px gap and the text, at most `max-w-3xl` wide; the author
+is at 600, and the first row of a group has 12 px more above it. A hovered row is `surface-raised`. The day divider puts
+its date between two fading lines, the "New" divider a `new` badge after an accent line. A thread's summary is a 32 px
+row: participants of 24 px side by side, the number of replies at 600, "n new" and the last reply; hovered
+it gets `surface` with an inset border. File cards are 320 px wide with a 40 px type icon. "New messages" and "Jump to
+latest" are one pill at the bottom center of the history, on `gradient-primary` while it counts something new. In front
+of "Anna is typing …" three dots stand for it, hidden from screen readers: the text says it.
+
+With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, as a floating pill
+(`rounded-surface`, `shadow-raised`, 4 px padding) at the top right of its row and halfway above it, so that they cover
+no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next
+to the text. On a touch screen in the narrow layout, only the menu button stays there, at the top right of a row at
+least 44 px tall; react and reply are in the menu, which a long press on the message also opens and which in the
+narrow layout is a sheet from the bottom. Nothing depends on hover. On a touch screen, suggestions at the composer are
+48 px rows. With any pointer, the selected one has a 4 px bar in `foreground` at its start: the color alone would not
+say so.
+
+The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, the
+field, the emoji and Send with "Send later" as a split button. That button is `muted` on `surface-raised` while the
+message cannot be sent, and on `gradient-primary` once it can (`sendLook`).
+
+While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
+threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
+of the administration keep the text alone.
 
 ## Radii and shadows
 
@@ -323,7 +347,8 @@ Tailwind's other radii and shadows are disabled.
 ## Focus and motion
 
 - Every interactive element shows the focus ring from `globals.css` during keyboard use; it is not removed and not
-  restyled per component.
+  restyled per component. The one exception is the composer: its box takes the ring of its field (`focus-box`), so that
+  the ring goes around the whole box.
 - Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
   `src/components/motion/` and respect `useReducedMotion`.
 - The tokens of motion are defined: the durations `dur-1` (120 ms), `dur-2` (180 ms) and `dur-3` (240 ms), and the

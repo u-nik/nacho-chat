@@ -45,7 +45,7 @@ export function ThemePreview({ colors }: { colors: ThemeColors }) {
               <span className="text-label">{texts.previewAuthor}</span>
               <span className="truncate text-caption text-muted">{texts.previewMessage}</span>
             </div>
-            <span className="self-end rounded-control bg-accent px-3 text-label text-accent-foreground">
+            <span className="self-end rounded-control px-3 text-label text-accent-foreground gradient-primary">
               {texts.previewAction}
             </span>
           </div>

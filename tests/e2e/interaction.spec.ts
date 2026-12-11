@@ -1942,6 +1942,8 @@ test("whoever types is shown to the other below the history until they send or c
   await input.pressSequentially("Ich schreibe");
   await expect(notice).toHaveAttribute("data-typing", "true");
   await expect(notice).toContainText(anna.name);
+  // The dots only decorate: the text says it.
+  await expect(notice.getByTestId("typing-dots")).toHaveAttribute("aria-hidden", "true");
   // Whoever types does not see this about themselves.
   await expect(page.getByTestId("typing-notice")).toHaveAttribute("data-typing", "false");
 

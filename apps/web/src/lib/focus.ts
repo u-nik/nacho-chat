@@ -1,16 +1,18 @@
 // The maximum time focus waits for an element that is disabled because the confirmed action is running.
 const FOCUS_WAIT_MS = 10_000;
 
-// Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu.
+// Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu. A
+// dropdown menu names that button with `aria-labelledby`, a menu that rises as a sheet with `data-menu-of`: the sheet
+// is gone by the time the dialog closes.
 export function focusOrigin(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement) || active === document.body) {
     return null;
   }
-  const menu = active.closest('[role="menu"]');
+  const menu = active.closest('[role="menu"], [data-menu-of]');
   if (menu === null) {
     return active;
   }
-  const triggerId = menu.getAttribute("aria-labelledby");
+  const triggerId = menu.getAttribute("data-menu-of") ?? menu.getAttribute("aria-labelledby");
   return triggerId === null ? null : document.getElementById(triggerId);
 }
 

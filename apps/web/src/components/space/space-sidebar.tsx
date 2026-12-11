@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { Area } from "@/components/layout/area";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
@@ -44,9 +45,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
         </div>
         <Area
           pending={
-            <p role="status" className="px-2 text-caption text-muted" data-testid="conversation-nav-pending">
-              {messages.loading}
-            </p>
+            <LoadingLines label={messages.loading} testId="conversation-nav-pending" rows={4} avatar="sm" lines={1} />
           }
           fallback={(_error, retry) => (
             <div role="alert" className="flex flex-col items-start gap-2 px-2" data-testid="conversation-nav-error">

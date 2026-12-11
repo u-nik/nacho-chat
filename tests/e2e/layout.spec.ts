@@ -1,10 +1,17 @@
 import type { Locator } from "@playwright/test";
 import { openProfile, openSpaceMenu } from "./support/app.ts";
-import { conversationLink, openDirect, ownMemberId, spaceWithTwo } from "./support/chat.ts";
+import {
+  conversationLink,
+  openDirect,
+  openMessageMenu,
+  ownMemberId,
+  sendMessage,
+  spaceWithTwo,
+} from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { presence } from "./support/interaction.ts";
 
-// The layout of docs/specification.md 3.16 (since v0.39): the shell, the floating panels and the sidebar.
+// The layout of docs/specification.md 3.16 (since v0.39): the shell, the floating panels, the sidebar and the composer.
 
 /** What between a panel and the Space's columns cuts off the panel's shadow. */
 function clipping(panel: Locator): Promise<string[]> {
@@ -87,4 +94,27 @@ test("the Space menu holds the administration; the current entry floats; a direc
   await expect(avatar.getByTestId("avatar")).toHaveAttribute("data-tone", /^[1-6]$/);
   await expect(avatar.getByTestId("avatar")).toHaveText(ben.name.charAt(0));
   await expect(presence(avatar, bensId)).toHaveAttribute("data-status", "online");
+});
+
+test("the composer is one box with the focus ring around it, Send stands out once a message can go, and the menu stays a dropdown", async ({
+  page,
+  newSession,
+}) => {
+  await spaceWithTwo(page, newSession);
+  const box = page.getByTestId("composer-box");
+  const input = page.getByTestId("composer-input");
+  const send = page.getByTestId("composer-send");
+  await expect(send).toHaveCSS("background-image", "none");
+
+  // The ring goes around the whole box, not around the field inside it.
+  await input.focus();
+  await expect(box).toHaveCSS("outline-style", "solid");
+  await expect(input).toHaveCSS("outline-style", "none");
+  await input.fill("Hallo");
+  await expect(send).toHaveCSS("background-image", /linear-gradient/);
+
+  // Side by side a message's menu opens at the message, not as a sheet from the bottom.
+  const message = await sendMessage(page, "Hallo");
+  await openMessageMenu(page, message);
+  await expect(page.getByTestId("message-menu-content")).toHaveAttribute("data-slot", "dropdown-menu-content");
 });

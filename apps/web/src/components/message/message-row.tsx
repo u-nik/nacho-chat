@@ -51,17 +51,22 @@ interface MessageRowProps {
   handlers: MessageActionHandlers;
 }
 
-// On a phone (a finger in a narrow window) only the menu button stays next to the text: reacting and replying are in the
-// menu.
+// On a phone (a finger in a narrow window) only the menu button stays, at the row's top right: reacting and replying are
+// in the menu.
 const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 
+// With a mouse, a pill floating at the row's top right, half above it. Without a mouse the buttons sit next to the text.
 const ACTIONS = cn(
   "flex shrink-0 gap-1 self-start",
-  "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-3 pointer-fine:right-6 pointer-fine:opacity-0",
+  "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:rounded-surface pointer-fine:border pointer-fine:border-border pointer-fine:bg-surface pointer-fine:p-1 pointer-fine:opacity-0 pointer-fine:shadow-raised",
   "pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100",
   "pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100",
   "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:opacity-100",
+  "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1",
 );
+
+// The buttons of the toolbar draw no surface of their own: the pill is it.
+const ACTION = "text-muted hover:text-foreground";
 
 // A message in the history or in a thread. Memoized because the history re-renders on every scroll: a row changes only
 // with its props.
@@ -153,7 +158,7 @@ export const MessageRow = memo(function MessageRow({
   return (
     <div
       ref={rowRef}
-      className="group relative flex gap-3 px-4 py-1 hover:bg-surface-raised data-[highlighted=true]:bg-surface-raised md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:bg-surface-raised md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
       {...longPress}
       data-testid="message"
       data-message-id={message.id}
@@ -174,11 +179,11 @@ export const MessageRow = memo(function MessageRow({
       ) : (
         <Avatar id={message.author.id} name={message.author.name} src={message.author.avatarUrl} />
       )}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 max-w-3xl flex-1 flex-col">
         {pin !== null && <PinnedMark pin={pin} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
-            <span className="truncate text-label" data-testid="message-author">
+            <span className="truncate text-label font-semibold" data-testid="message-author">
               {author}
             </span>
             <BotBadge kind={message.author.kind} />
@@ -245,7 +250,7 @@ export const MessageRow = memo(function MessageRow({
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}
-              variant="secondary"
+              variant="ghost"
               className={IN_MENU_ON_PHONE}
               open={reacting}
               onOpenChange={setReacting}
@@ -257,11 +262,11 @@ export const MessageRow = memo(function MessageRow({
           )}
           {openThread !== null && !archived && (
             <Button
-              variant="secondary"
+              variant="ghost"
               size="icon"
               aria-label={messages.thread.reply}
               title={messages.thread.reply}
-              className={IN_MENU_ON_PHONE}
+              className={cn(ACTION, IN_MENU_ON_PHONE)}
               onClick={() => openThread(message)}
               data-testid="message-thread"
             >
@@ -281,6 +286,7 @@ export const MessageRow = memo(function MessageRow({
             onOpenChange={setMenuOpen}
             onReact={!wide && !archived ? () => setReacting(true) : null}
             canCopyText={coarse}
+            sheet={!wide}
           />
         </div>
       )}

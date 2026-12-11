@@ -4,7 +4,7 @@ import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
 const CHIP =
-  "flex h-8 items-center gap-1 rounded-full pointer-coarse:h-touch border border-border bg-surface px-2 text-label hover:bg-surface-raised disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
+  "flex h-8 items-center gap-1 rounded-full pointer-coarse:h-touch border border-border bg-surface px-2 text-label transition-colors hover:bg-surface-raised disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
 
 interface MessageReactionsProps {
   message: Message;
@@ -39,7 +39,7 @@ export function MessageReactions({ message, canReact, onToggle }: MessageReactio
               data-reacted={reacted}
             >
               <span aria-hidden="true">{reaction.emoji}</span>
-              <span aria-hidden="true" className="text-caption text-muted">
+              <span aria-hidden="true" className="text-caption font-semibold">
                 {reaction.count}
               </span>
               {reacted && <Check aria-hidden="true" className="size-4" data-testid="reaction-own" />}

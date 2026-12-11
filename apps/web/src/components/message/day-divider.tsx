@@ -5,12 +5,12 @@ import { useLocale } from "@/messages";
 export function DayDivider({ date }: { date: string }) {
   const locale = useLocale();
   return (
-    <div className="flex items-center gap-3 px-4 md:px-6 py-2" data-testid="day-divider">
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      <time dateTime={date} className="text-caption text-muted">
+    <div className="flex items-center gap-3 px-4 pt-4 pb-2 md:px-6" data-testid="day-divider">
+      <span aria-hidden="true" className="h-px flex-1 line-fade-in" />
+      <time dateTime={date} className="text-caption font-semibold text-muted">
         {formatDay(locale, date, new Date())}
       </time>
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <span aria-hidden="true" className="h-px flex-1 line-fade-out" />
     </div>
   );
 }

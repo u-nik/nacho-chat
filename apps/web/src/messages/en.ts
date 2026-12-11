@@ -482,7 +482,7 @@ export const en: Messages = {
     loadingNewer: "Loading newer messages …",
     loadFailed: "The history could not be loaded any further.",
     threadMarksFailed: "New replies in threads you follow could not be marked.",
-    newMessages: "New messages",
+    newMessages: (count) => (plural.select(count) === "one" ? `${count} new message` : `${count} new messages`),
     jumpToLatest: "Jump to latest",
     unreadDivider: "New",
     announce: (author, text) => `${author}: ${text}`,
