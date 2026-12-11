@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { listCounts, spaceCounts, unreadBadge, waitingIn } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { unreadQueries } from "@/lib/queries/unread";
@@ -8,9 +9,9 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
 
-// A Space in the Space rail; the active one carries a mark at the edge, a deleted one an icon, unread messages a
-// counter that names the mentions when there are any. Unread messages and followed threads with new replies are
-// counted.
+// A Space in the Space rail; the active one carries a mark at the edge, a border and a shadow, a deleted one an icon,
+// unread messages a counter that names the mentions, on the accent's gradient, when there are any. Unread messages and
+// followed threads with new replies are counted.
 export function SpaceRailItem({ space }: { space: Space }) {
   const messages = useMessages();
   const deleted = space.deletion != null;
@@ -36,7 +37,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
       params={{ slug: space.slug }}
       aria-label={label}
       title={label}
-      className="group relative flex items-center justify-center rounded-control pointer-coarse:min-h-touch pointer-coarse:min-w-touch"
+      className="group relative flex items-center justify-center rounded-surface pointer-coarse:min-h-touch pointer-coarse:min-w-touch"
       data-testid="space-rail-item"
       data-slug={space.slug}
       data-icon={space.icon}
@@ -54,7 +55,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
         name={space.name}
         icon={space.icon}
         src={space.iconUrl}
-        className="transition-colors group-hover:border-control group-hover:bg-surface-raised group-aria-[current=page]:border-foreground group-data-[deleted=true]:opacity-50"
+        className="group-hover:shadow-raised group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50"
       />
       {deleted && (
         <span
@@ -65,14 +66,15 @@ export function SpaceRailItem({ space }: { space: Space }) {
         </span>
       )}
       {total > 0 && (
-        <span
+        <Badge
           aria-hidden="true"
-          className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
+          variant={mentions > 0 ? "mention" : "count"}
+          className="absolute -top-2 -right-2"
           data-testid="space-unread"
         >
           {/* With mentions, the counter names them: they are addressed to the person. */}
           {mentions > 0 ? `@${unreadBadge(mentions)}` : unreadBadge(total)}
-        </span>
+        </Badge>
       )}
     </Link>
   );

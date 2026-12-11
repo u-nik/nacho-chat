@@ -118,9 +118,26 @@ export function conversationUrl(slug: string, conversationId = "[0-9a-f-]{36}"):
   return new RegExp(`/s/${slug}/c/${conversationId}$`);
 }
 
-/** Switches to one of the views of the space through its sidebar. */
-export async function openView(page: Page, view: SpaceView): Promise<void> {
+// The views behind the Space's name at the top of the sidebar; the others are entries of the sidebar itself.
+const MENU_VIEWS: ReadonlySet<SpaceView> = new Set(["members", "groups", "invitations", "integrations", "settings"]);
+
+/** Opens the Space menu at the top of the sidebar. */
+export async function openSpaceMenu(page: Page): Promise<void> {
+  await page.getByTestId("space-menu").click();
+  await expect(page.getByTestId("space-menu-content")).toBeVisible();
+}
+
+/** Chooses a view of the space, through the Space menu or the sidebar, without waiting for it. */
+export async function chooseView(page: Page, view: SpaceView): Promise<void> {
+  if (MENU_VIEWS.has(view)) {
+    await openSpaceMenu(page);
+  }
   await page.getByTestId(`nav-${view}`).click();
+}
+
+/** Switches to one of the views of the space through its sidebar or its Space menu. */
+export async function openView(page: Page, view: SpaceView): Promise<void> {
+  await chooseView(page, view);
   await expect(page.getByTestId(view)).toBeVisible();
 }
 

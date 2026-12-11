@@ -79,7 +79,7 @@ export function ThreadPanel({ ref, ...props }: ThreadPanelProps) {
       ref={ref}
       tabIndex={-1}
       aria-label={texts.title}
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+      className="panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-testid="thread"
       data-root-id={rootId}
     >

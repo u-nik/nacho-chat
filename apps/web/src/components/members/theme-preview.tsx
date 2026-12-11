@@ -19,32 +19,36 @@ export function ThemePreview({ colors }: { colors: ThemeColors }) {
   return (
     <figure className="flex flex-col gap-2">
       <figcaption className="text-label">{texts.preview}</figcaption>
+      {/* Like the app: rail and sidebar on the shell, the content as a panel floating on it. */}
       <div
         aria-hidden="true"
         style={style}
-        className="flex h-36 overflow-hidden rounded-surface border border-border bg-background text-foreground"
+        data-tokens
+        className="shell flex h-36 overflow-hidden rounded-surface border border-border text-foreground"
         data-testid="custom-colors-preview"
       >
         <div className="nav-scope flex shrink-0">
-          <div className="flex w-10 flex-col items-center gap-2 border-r border-border bg-sunken py-2">
-            <span className="flex size-6 items-center justify-center rounded-control border border-foreground bg-surface text-caption">
+          <div className="flex w-10 flex-col items-center gap-2 py-2">
+            <span className="flex size-6 items-center justify-center rounded-control border-2 border-foreground bg-surface text-caption shadow-raised">
               {texts.previewSpace.charAt(0)}
             </span>
           </div>
-          <div className="flex w-28 flex-col gap-1 bg-background p-2">
+          <div className="flex w-28 flex-col gap-1 py-2 pr-1">
             <span className="truncate px-2 text-label">{texts.previewSpace}</span>
             <span className="truncate nav-current rounded-control px-2 text-caption"># {texts.previewChannel}</span>
             <span className="truncate px-2 text-caption text-muted"># {texts.previewOther}</span>
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 border-l border-border p-2">
-          <div className="flex flex-col rounded-control border border-border bg-surface p-2">
-            <span className="text-label">{texts.previewAuthor}</span>
-            <span className="truncate text-caption text-muted">{texts.previewMessage}</span>
+        <div className="flex min-w-0 flex-1 py-2 pr-2">
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 rounded-control border border-border bg-surface p-2 shadow-raised">
+            <div className="flex flex-col">
+              <span className="text-label">{texts.previewAuthor}</span>
+              <span className="truncate text-caption text-muted">{texts.previewMessage}</span>
+            </div>
+            <span className="self-end rounded-control bg-accent px-3 text-label text-accent-foreground">
+              {texts.previewAction}
+            </span>
           </div>
-          <span className="self-end rounded-control bg-accent px-3 text-label text-accent-foreground">
-            {texts.previewAction}
-          </span>
         </div>
       </div>
     </figure>

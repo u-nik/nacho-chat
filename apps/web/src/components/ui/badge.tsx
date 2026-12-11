@@ -12,6 +12,10 @@ export const badgeVariants = cva(
         muted: "border-border text-muted",
         warning: "border-warning bg-warning/10 text-foreground",
         danger: "border-danger bg-danger/10 text-foreground",
+        // Counters (DESIGN.md, Counters): unread messages on the surface, mentions on gradient-primary.
+        count: "h-5 min-w-5 justify-center border-border bg-surface px-1 font-semibold text-foreground tabular-nums",
+        mention:
+          "h-5 min-w-5 justify-center border-transparent px-1 font-semibold text-accent-foreground tabular-nums gradient-primary",
       },
     },
     defaultVariants: {

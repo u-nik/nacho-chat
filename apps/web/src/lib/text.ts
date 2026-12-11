@@ -32,13 +32,13 @@ function firstLetter(word: string): string {
   return "";
 }
 
-// Initials of the first and last word; empty if the name contains no letter.
-export function initials(name: string): string {
+// Initials of the first and last word, or of the first only; empty if the name contains no letter.
+export function initials(name: string, count: 1 | 2 = 2): string {
   const words = name.split(/\s+/).filter((word) => LETTER_OR_DIGIT.test(word));
   const first = words[0];
   if (first === undefined) {
     return "";
   }
-  const last = words.length > 1 ? words[words.length - 1] : undefined;
+  const last = words.length > 1 && count === 2 ? words[words.length - 1] : undefined;
   return (firstLetter(first) + (last === undefined ? "" : firstLetter(last))).toLocaleUpperCase();
 }

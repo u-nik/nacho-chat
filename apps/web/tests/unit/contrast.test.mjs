@@ -19,8 +19,10 @@ import {
 const css = readFileSync(new URL("../../src/globals.css", import.meta.url), "utf8");
 const TOKEN =
   /^\s*--([a-z0-9-]+): light-dark\(oklch\(([\d.]+) ([\d.]+) ([\d.]+)\), oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)\);$/gm;
-// A token that takes another one's value, such as the navigation's in Nacho's own theme.
+// A token that takes another one's value, such as the navigation's in Nacho's own theme. Only those of :root: the
+// utilities reassign tokens for their own elements (nav-scope, nav-current).
 const ALIAS = /^\s*--([a-z0-9-]+): var\(--([a-z0-9-]+)\);$/gm;
+const root = css.match(/^:root \{$([\s\S]*?)^\}$/m)?.[1] ?? "";
 
 const tokens = { light: {}, dark: {} };
 for (const [, name, ...values] of css.matchAll(TOKEN)) {
@@ -28,7 +30,7 @@ for (const [, name, ...values] of css.matchAll(TOKEN)) {
   tokens.light[name] = oklchToRgb([l1, c1, h1]);
   tokens.dark[name] = oklchToRgb([l2, c2, h2]);
 }
-for (const [, name, target] of css.matchAll(ALIAS)) {
+for (const [, name, target] of root.matchAll(ALIAS)) {
   for (const values of Object.values(tokens)) {
     if (values[target] !== undefined) {
       values[name] = values[target];
@@ -111,14 +113,17 @@ test("text on surface-glass reads over both ends of the shell", () => {
 
 test("the initials read on both ends of every avatar tone, in the content and in the navigation", () => {
   assert.equal(AVATAR_TONES.length, 6);
-  // The gradient that toneEnd computes: from the tone to the tone mixed with the surface, with the text in foreground.
+  // The gradient that toneEnd computes: from the tone to the tone mixed with the surface, with the text in foreground;
+  // the navigation sets both for itself, its current entry leaves them alone.
   const tone = css.match(/@utility avatar-tone \{\s*background-image: ([^;]+);[\s\S]*?\n {2}color: ([^;]+);/);
   assert.ok(tone, "@utility avatar-tone is missing in globals.css");
   assert.equal(
     tone[1].replace(/\s+/g, " "),
-    "linear-gradient( 150deg, var(--tone), color-mix(in oklch, var(--tone) var(--opacity-tone), var(--surface)) )",
+    "linear-gradient( 150deg, var(--tone), color-mix(in oklch, var(--tone) var(--opacity-tone), var(--avatar-under)) )",
   );
-  assert.equal(tone[2], "var(--foreground)");
+  assert.equal(tone[2], "var(--avatar-text)");
+  assert.equal(declared("avatar-under"), "var(--surface)");
+  assert.equal(declared("avatar-text"), "var(--foreground)");
   for (const [scheme, values] of Object.entries(tokens)) {
     for (const rule of TONE_RULES) {
       const tone = values[rule.tone];
@@ -148,7 +153,8 @@ test("in Nacho's own theme the navigation has the colors of the content", () => 
     "nav-sunken": "sunken",
     "nav-surface": "surface",
     "nav-raised": "surface-raised",
-    "nav-selected": "surface-raised",
+    // The current entry floats on the navigation as a surface of its own.
+    "nav-selected": "surface",
     "nav-selected-foreground": "foreground",
     "nav-selected-muted": "muted",
     "nav-selected-danger": "danger",
@@ -196,10 +202,15 @@ test("inside the navigation the ordinary tokens take its colors, and inside its 
     "--success": "var(--nav-success)",
     "--warning": "var(--nav-warning)",
     ...Object.fromEntries(AVATAR_TONES.map((tone) => [`--${tone}`, `var(--nav-${tone})`])),
+    // The current entry leaves these alone: the initials on an avatar's tone stay readable there.
+    "--avatar-text": "var(--nav-foreground)",
+    "--avatar-under": "var(--nav-surface)",
   });
   assert.deepEqual(utility("nav-current"), {
     "background-color": "var(--nav-selected)",
     color: "var(--nav-selected-foreground)",
+    "box-shadow": "var(--shadow-raised)",
+    "--surface": "var(--nav-selected)",
     "--surface-raised": "var(--nav-selected)",
     "--foreground": "var(--nav-selected-foreground)",
     "--muted": "var(--nav-selected-muted)",
