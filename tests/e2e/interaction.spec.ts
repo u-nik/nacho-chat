@@ -291,6 +291,7 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await sendMessage(page, "Wann treffen wir uns?");
   await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+  await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "400");
 
   // Ben replies in the thread. The history does not show the reply, only the reply count on the root message.
   await openThread(bensPage, messageAt(bensPage, 1));
@@ -306,6 +307,9 @@ test("replies appear in the thread, count for those who follow it, and drop when
   // itself does not count replies.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await expect(page.getByTestId("threads-unread")).toHaveText("1");
+  // Like a conversation, "Threads" is in bold while it reports something unread; its counter keeps its own weight.
+  await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "700");
+  await expect(page.getByTestId("threads-unread")).toHaveCSS("font-weight", "400");
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
   // The Space rail counts it too: otherwise it would show nothing although something is waiting in the Space.
   await expect(rail).toHaveAttribute("data-threads", "1");
@@ -321,8 +325,9 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expectConversation(page, main.name);
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Um zehn");
   await expect(thread(page).getByTestId("thread-follow")).toHaveAttribute("data-following", "true");
-  // Read: the counter drops.
+  // Read: the counter drops, and the entry is in normal weight again.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+  await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "400");
   await expect(rail).toHaveAttribute("data-threads", "0");
   await expect(railUnread(rail)).toHaveCount(0);
 

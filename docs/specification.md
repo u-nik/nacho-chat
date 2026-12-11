@@ -2,11 +2,17 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.34, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-10
+Status: v0.35, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as is the chart for existing clusters; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-10
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.35** (bold marks what is unread in the sidebar). The rules come from the request; the details marked as proposed were decided during implementation, without checking back.
+
+- In the sidebar of the web client, a channel or direct message shows its name in bold exactly while it reports unread messages, next to the color and the counter that already marked it; otherwise its name is in normal weight. Until now every entry had the same weight. The weight follows the read state: "Mark as unread" makes the name bold, reading makes it normal again, in every tab and on every device. Archived channels, direct messages without an active counterpart and the open conversation follow the same rule (3.13).
+- A muted conversation reports nothing unread and therefore stays in normal weight, also with a mention, which shows only in its counter (3.14).
+- Proposed: the other entries of the sidebar (Browse channels, Search, Scheduled, Members, Groups, Invitations, Settings, the button of the quick switcher) are in normal weight too, so that a read conversation does not look lighter than the navigation around it; "Threads" is bold while a followed thread has something unread, like a conversation. Bold is 700. The weights are set with `font-normal` and `font-bold` on top of the role `text-label` instead of a role of their own (`apps/web/DESIGN.md`, Typography).
 
 **v0.34** (bots and the public API). The rules come from the request and from the maintainer's answers on it; the details marked as proposed were decided during implementation, without checking back.
 
@@ -737,6 +743,7 @@ In the web client (proposed, implemented this way in M2):
 - Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing, and neither does a history that something covers: a thread lying over the conversation in a narrow window, a dialog, a sheet or the navigation drawer (since v0.27). The client reports the read state with a short delay and never backwards.
 - "Mark as unread" sets the read state before the chosen message. It stays there until the person scrolls on in the conversation, sends, or opens it again.
 - Consecutive messages of the same person within five minutes appear as a group under one name.
+- In the sidebar, a conversation with something unread shows its name in bold along with its counter; otherwise the name is in normal weight, as are the other entries of the sidebar. "Threads" is bold while a followed thread has something unread (since v0.34).
 
 ### 3.14 Notifications
 
@@ -776,7 +783,7 @@ In the web client (proposed, implemented this way in M4):
 - A click on a notification asks all open windows of the application at once whether they can open the message. Every page answers immediately with yes or no; a window that does not answer within half a second (not signed in, still loading) counts as no. The worker asks the first one that can, the focused window first, and brings it to the front; if none can, it opens a new one at the message's permalink. The timeout stays below the second that browsers give the worker for this after a click.
 - With the sign-out, the browser forgets what it knew about the account: the worker deletes what it has remembered and closes what it is still showing, and the browser unsubscribes from its push service. If someone else signs in on the browser without the previous account having signed out (its session expired), the worker does the same as soon as the page tells it the new account.
 - With permission and switch, the browser subscribes with its push service and gives the server the address; if either goes away, it unsubscribes. The address belongs to the session: it ends with the sign-out, and after every sign-in the browser gives it anew. If the server's key changes, the browser subscribes anew at the next opening. If the subscription fails, the profile says why: the browser's push service, which refuses or does not answer within 15 seconds, or the server, then with the reference of its response. The person can try again there; if the server just does not answer at the moment, the browser tries twice on its own. The browser is unsubscribed as soon as its push service knows: if the server learns nothing of it, it forgets the address with the next push.
-- A muted conversation carries a mark in the sidebar and never stands out as unread; its name stays as legible as any other. In the quick switcher, its number carries the mention mark: mentions are all it reports.
+- A muted conversation carries a mark in the sidebar and never stands out as unread, not in bold either; its name stays as legible as any other. In the quick switcher, its number carries the mention mark: mentions are all it reports.
 - On iPhone and iPad (from iOS and iPadOS 16.4), only the app on the Home Screen gets notifications and Web Push; Safari's tab knows neither (proposed, v0.26). No page can put the app there, only the share menu ("Add to Home Screen"): as long as the page runs in a tab there, the profile says so next to the notifications of this browser. The app on the Home Screen then asks for permission like any other browser (3.16).
 
 ### 3.15 Space administration

@@ -304,6 +304,11 @@ export function conversationLink(page: Page, name: string): Locator {
   return page.locator(`[data-testid="conversation-link"][data-name=${JSON.stringify(name)}]`);
 }
 
+/** The name of a conversation in the sidebar: in bold while the conversation reports something unread. */
+export function conversationName(page: Page, name: string): Locator {
+  return conversationLink(page, name).getByTestId("conversation-link-name");
+}
+
 /** The history of the open conversation. */
 export function history(page: Page): Locator {
   return page.getByTestId("message-history");

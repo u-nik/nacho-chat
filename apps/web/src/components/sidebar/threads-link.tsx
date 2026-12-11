@@ -9,7 +9,8 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SIDEBAR_LINK } from "./sidebar-link";
 
-// The way to the threads the person follows; the counter says how many of them have new replies.
+// The way to the threads the person follows; the counter says how many of them have new replies. Like a conversation,
+// it is in bold while something is unread.
 export function ThreadsLink({ space }: { space: Space }) {
   const texts = useMessages().threads;
   const { data: counts } = useQuery(unreadQueries.counts());
@@ -18,7 +19,7 @@ export function ThreadsLink({ space }: { space: Space }) {
     <Link
       to="/s/$slug/threads"
       params={{ slug: space.slug }}
-      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && "text-foreground")}
+      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && "font-bold text-foreground")}
       data-testid="nav-threads"
       data-unread={unread}
     >

@@ -97,6 +97,12 @@ The roles are defined in two places: as tokens in `src/globals.css` and as the l
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
 sync.
 
+The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Bold marks
+what is unread: a conversation's name and "Threads" are `font-bold` exactly while they report something unread, next to
+the color and the counter, so that the weight is never the only sign. A muted conversation reports nothing unread and
+stays in normal weight. In Tailwind 4, `font-normal` and `font-bold` replace the role's weight, and `cn` keeps them next
+to the role, because `TEXT_ROLES` sit in the font-size group, not in the font-weight group.
+
 On a touch screen (`pointer-coarse:`), text fields, selects and the composer use `text-entry`: Safari on iOS zooms into
 any field whose text is smaller than 16 px and does not zoom back out.
 

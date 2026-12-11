@@ -22,6 +22,7 @@ import {
   channelRow,
   conversationExists,
   conversationLink,
+  conversationName,
   createChannel,
   createChannelInDialog,
   expectConversation,
@@ -33,8 +34,10 @@ import {
   openChannelMenu,
   openChannelSettings,
   openConversation,
+  openDirect,
   openMessageMenu,
   ownMemberId,
+  postMessages,
   removeFromChannel,
   saveChannelSettings,
   sendMessage,
@@ -1418,4 +1421,48 @@ test('"Browse channels" pages, says when nothing matches, and shows an error in 
   failing = false;
   await page.getByTestId("channels").getByTestId("error-panel").getByRole("button").click();
   await expect(page.getByTestId("channel-row")).toHaveCount(2);
+});
+
+test("a channel and a direct message are in bold exactly while they report something unread", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  const channel = conversationLink(bensPage, main.name);
+  const dm = conversationLink(bensPage, anna.name);
+
+  // Ben looks elsewhere. What he has read is in normal weight, like the rest of the sidebar.
+  await openView(bensPage, "members");
+  await expect(channel).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, main.name)).toHaveCSS("font-weight", "400");
+  for (const entry of ["nav-channels", "nav-members", "nav-threads", "nav-scheduled", "nav-search", "switcher-open"]) {
+    await expect(bensPage.getByTestId(entry)).toHaveCSS("font-weight", "400");
+  }
+
+  // Anna writes in both: both names turn bold, next to their counter.
+  await postMessages(page, main, ["Im Kanal"]);
+  await postMessages(page, direct, ["Unter vier Augen"]);
+  for (const link of [channel, dm]) {
+    await expect(link).toHaveAttribute("data-unread", "1");
+    await expect(link.getByTestId("unread-count")).toHaveText("1");
+    await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "700");
+  }
+
+  // Read, each is in normal weight again; the other stays bold until it is read too.
+  await openConversation(bensPage, main.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Im Kanal");
+  await expect(channel).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, main.name)).toHaveCSS("font-weight", "400");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "700");
+  await openConversation(bensPage, anna.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Unter vier Augen");
+  await expect(dm).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "400");
+
+  // "Mark as unread" makes the name bold again.
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(dm).toHaveAttribute("data-unread", "1");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "700");
 });
