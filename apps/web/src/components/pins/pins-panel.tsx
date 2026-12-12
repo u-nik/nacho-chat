@@ -4,8 +4,10 @@ import { useConversation } from "@/components/conversation/use-conversation";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
+import { useColumnEntrance } from "@/components/layout/use-column-entrance";
 import { HistoryPending } from "@/components/message/history-pending";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { PinList } from "./pin-list";
@@ -33,6 +35,7 @@ function Loaded({ space, conversationId, wide }: Pick<PinsPanelProps, "space" | 
 
 // The pinned messages in the column where a thread opens otherwise; it fails on its own, the history stays.
 export function PinsPanel({ space, conversationId, wide, onClose, regionRef, takeFocus }: PinsPanelProps) {
+  const entrance = useColumnEntrance();
   const texts = useMessages().pins;
   const titleId = useId();
   useEffect(() => {
@@ -45,7 +48,7 @@ export function PinsPanel({ space, conversationId, wide, onClose, regionRef, tak
       ref={regionRef}
       tabIndex={-1}
       aria-labelledby={titleId}
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+      className={cn("panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", entrance)}
       data-testid="pins"
       data-conversation-id={conversationId}
     >

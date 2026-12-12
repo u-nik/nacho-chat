@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router"
 import { Fragment, useEffect } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
+import { NO_PANEL_FRAME, PANEL_FRAME } from "@/components/layout/frame";
 import { usePanelLayout } from "@/components/layout/use-panel-layout";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { useConversationHotkeys } from "@/components/sidebar/use-conversation-hotkeys";
@@ -10,14 +11,23 @@ import { SpaceNotFound } from "@/components/space/space-not-found";
 import { SpaceSidebar } from "@/components/space/space-sidebar";
 import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { spaceQueries } from "@/lib/queries/spaces";
+import { channelGroupQueries } from "@/lib/queries/channel-groups";
+import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { writeAccountValue } from "@/lib/storage";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
 // Frame of all views of a Space: its sidebar and the content next to it.
 export const Route = createFileRoute("/_app/s/$slug")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(spaceQueries.list()),
+  loader: async ({ context, params }) => {
+    const space = await loadSpaceBySlug(context.queryClient, params.slug);
+    if (space !== null && space.deletion == null) {
+      // The sidebar waits for the person's channel groups along with the channels: they load with the view, not after
+      // it. Not awaited: the sidebar shows their loading and error states itself.
+      void context.queryClient.prefetchQuery(channelGroupQueries.list(space.id, space.membership.memberId));
+    }
+  },
   component: SpaceLayout,
 });
 
@@ -33,31 +43,41 @@ function SpaceColumns({ space }: { space: Space }) {
   const layout = usePanelLayout("space", wide ? COLUMNS : CONTENT_ONLY);
   useConversationHotkeys(space);
   return (
-    <ResizablePanelGroup
-      id="space-columns"
-      defaultLayout={layout.defaultLayout}
-      onLayoutChanged={layout.onLayoutChanged}
-    >
-      {wide && (
+    // The sidebar lies on the shell up to the window's edge.
+    <div className={cn("flex min-h-0 min-w-0 flex-1", wide && NO_PANEL_FRAME)}>
+      <ResizablePanelGroup
+        id="space-columns"
+        defaultLayout={layout.defaultLayout}
+        onLayoutChanged={layout.onLayoutChanged}
+      >
+        {wide && (
+          <ResizablePanel
+            id="sidebar-column"
+            defaultSize={256}
+            minSize={208}
+            maxSize={416}
+            groupResizeBehavior="preserve-pixel-size"
+            // On the shell, also for what shows in place of the sidebar when it fails.
+            className="nav-scope flex min-w-0 flex-col"
+            style={{ overflow: "hidden" }}
+          >
+            <Area>
+              <SpaceSidebar space={space} />
+            </Area>
+          </ResizablePanel>
+        )}
+        {wide && <ResizableHandle aria-label={messages.sidebar.resize} data-testid="sidebar-resize" />}
+        {/* A panel clips its own content; the column leaves its shadow visible. */}
         <ResizablePanel
-          id="sidebar-column"
-          defaultSize={256}
-          minSize={208}
-          maxSize={416}
-          groupResizeBehavior="preserve-pixel-size"
-          className="flex min-w-0 flex-col"
-          style={{ overflow: "hidden" }}
+          id="content-column"
+          minSize="40%"
+          className={cn("flex min-w-0", wide && PANEL_FRAME)}
+          style={{ overflow: wide ? "visible" : "hidden" }}
         >
-          <Area>
-            <SpaceSidebar space={space} />
-          </Area>
+          <Outlet />
         </ResizablePanel>
-      )}
-      {wide && <ResizableHandle aria-label={messages.sidebar.resize} data-testid="sidebar-resize" />}
-      <ResizablePanel id="content-column" minSize="40%" className="flex min-w-0" style={{ overflow: "hidden" }}>
-        <Outlet />
-      </ResizablePanel>
-    </ResizablePanelGroup>
+      </ResizablePanelGroup>
+    </div>
   );
 }
 

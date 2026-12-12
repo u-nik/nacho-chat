@@ -192,7 +192,7 @@ function ConversationRoute() {
     <CoveredContext value={layered}>
       <main
         ref={covered}
-        className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+        className="panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         // Under the thread the conversation stays as it is (position, draft, an edit in progress), out of reach.
         inert={layered}
         data-testid="conversation"
@@ -228,6 +228,8 @@ function ConversationRoute() {
         defaultLayout={layout.defaultLayout}
         onLayoutChanged={layout.onLayoutChanged}
         className={wide ? undefined : LAYERED}
+        // Side by side the columns hold floating panels, which clip their own content: their shadows stay visible.
+        style={wide ? { overflow: "visible" } : undefined}
       >
         <ResizablePanel
           id="conversation-column"
@@ -235,7 +237,7 @@ function ConversationRoute() {
           minSize={wide ? "30%" : "100%"}
           disabled={!wide}
           className="flex min-w-0"
-          style={{ overflow: "hidden" }}
+          style={{ overflow: wide ? "visible" : "hidden" }}
         >
           {conversation}
         </ResizablePanel>
@@ -256,7 +258,7 @@ function ConversationRoute() {
               disabled={!wide}
               groupResizeBehavior="preserve-pixel-size"
               className="flex min-w-0"
-              style={{ overflow: "hidden" }}
+              style={{ overflow: wide ? "visible" : "hidden" }}
               data-layer={layered || undefined}
             >
               {side === "thread" && thread !== undefined ? (

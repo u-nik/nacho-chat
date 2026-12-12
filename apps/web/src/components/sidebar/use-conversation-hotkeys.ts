@@ -3,15 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { HOTKEYS } from "@/constants/hotkeys";
+import { groupChannels, sidebarOrder } from "@/lib/channel-groups";
 import { requestComposerFocus } from "@/lib/composer-focus";
 import { conversationSections, neighbourConversation } from "@/lib/conversations";
+import { channelGroupQueries } from "@/lib/queries/channel-groups";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { focusSearchField } from "@/lib/search-focus";
 import { useLocale } from "@/messages";
 import type { Space } from "@/types";
 
-// The keyboard shortcuts that move through the sidebar: to the previous and next conversation in its order, optionally
-// only to those with unread messages, to the threads and to the search. Bound by the Space's frame, not by the sidebar:
+// The keyboard shortcuts that move through the sidebar: to the previous and next conversation as it is shown, past the
+// channels of a collapsed group, optionally only to those with unread messages, which reaches into collapsed groups as
+// well (specification 3.24), to the threads and to the search. Bound by the Space's frame, not by the sidebar:
 // in a narrow window the sidebar is mounted only while the drawer is open. Without the list, the conversations stay
 // where they are; the sidebar shows its error.
 export function useConversationHotkeys(space: Space): void {
@@ -19,10 +22,12 @@ export function useConversationHotkeys(space: Space): void {
   const nameOf = useConversationName(space);
   const { data } = useQuery(conversationQueries.list(space.id));
   const sections = conversationSections(data?.items ?? [], nameOf, locale);
-  const ordered = [...sections.channels, ...sections.directs];
+  const groups = useQuery(channelGroupQueries.list(space.id, space.membership.memberId)).data?.items ?? [];
+  const grouped = groupChannels(groups, sections.channels);
   const navigate = useNavigate();
   const currentId = useParams({ strict: false, select: (params) => params.conversationId ?? null });
   const go = (step: 1 | -1, unreadOnly: boolean) => {
+    const ordered = sidebarOrder(grouped, sections.directs, currentId, unreadOnly);
     const target = neighbourConversation(ordered, currentId, step, unreadOnly);
     if (target !== null) {
       requestComposerFocus(target.id);

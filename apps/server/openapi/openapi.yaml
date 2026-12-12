@@ -128,6 +128,8 @@ x-limits:
   # A group with more active members than this is a broadcast: mentioning it in a channel needs the permission for
   # `@channel`.
   groupMentionFreeMembers: 50
+  channelGroupsPerMember: 50
+  channelGroupNameLength: 80
   webhooksPerChannel: 10
   webhookBurst: 10
   webhookIdempotencyKeyLength: 255
@@ -3313,6 +3315,190 @@ paths:
                 $ref: "#/components/schemas/Member"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+    get:
+      operationId: listChannelGroups
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: The member's channel groups
+      description: |
+        The groups the member sorts their channels into in the sidebar (specification 3.24), in the member's order,
+        each with its channels in their order. They belong to the membership: only the member themselves reads them
+        (otherwise `forbidden`). A group names only channels the member belongs to and that are not deleted. At most
+        `channelGroupsPerMember` groups, so the list has no pages.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: All of the member's groups in the Space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelGroupList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createChannelGroup
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Create a channel group
+      description: |
+        A new group goes after the member's other groups and starts expanded. With `conversationId`, the channel
+        goes into it at once, out of any group it was in ("New group …" in the channel's menu). Only the member
+        themselves (otherwise `forbidden`), and only an active one. A member has at most `channelGroupsPerMember`
+        groups in a Space (`limit_reached`). The name is 1 to `channelGroupNameLength` characters without the
+        whitespace at its ends (`required`, `too_long` on the field); names may repeat. A channel the member does
+        not belong to is `not_found`, a direct message `invalid_request`. The member's tabs learn of it through
+        `channel-groups.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelGroupCreate"
+      responses:
+        "201":
+          description: The new group
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+      - $ref: "#/components/parameters/ChannelGroupId"
+    get:
+      operationId: getChannelGroup
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: A channel group
+      description: One of the member's groups, as `listChannelGroups` names it. Only the member themselves.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateChannelGroup
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Rename, collapse or move a channel group
+      description: |
+        Changes what the body names: the name (as for `createChannelGroup`), whether the sidebar shows the group
+        collapsed, on every device, and its place among the member's groups. Only the member themselves, and only an
+        active one. The last change wins; the member's tabs learn of it through `channel-groups.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelGroupUpdate"
+      responses:
+        "200":
+          description: The group as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteChannelGroup
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Delete a channel group
+      description: |
+        Its channels go back among the channels in no group; the member stays in them. Only the member themselves,
+        and only an active one. The member's tabs learn of it through `channel-groups.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The group is gone
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+      - $ref: "#/components/parameters/ChannelGroupId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putChannelGroupChannel
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Put a channel into a channel group
+      description: |
+        The channel goes into the group at `position`, or at its end, and out of any other group of the member: a
+        channel is in at most one. Within its own group it moves. Only channels the member belongs to (`not_found`);
+        a direct message is `invalid_request`. Only the member themselves, and only an active one. The member's tabs
+        learn of it through `channel-groups.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelGroupEntry"
+      responses:
+        "200":
+          description: The group with the channel in it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteChannelGroupChannel
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Take a channel out of a channel group
+      description: |
+        The channel goes back among the channels in no group; the member stays in it. A channel that is not in the
+        group changes nothing and tells nobody. Leaving the channel takes it out as well. Only the member themselves,
+        and only an active one.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The channel is in no group
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -3720,6 +3906,13 @@ components:
         format: uuid
     MemberId:
       name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ChannelGroupId:
+      name: channelGroupId
       in: path
       required: true
       schema:
@@ -4498,7 +4691,7 @@ components:
           format: date-time
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, avatar, away, colors, joinedAt]
+      required: [memberId, role, displayName, avatar, away, colors, channelGroups, joinedAt]
       properties:
         memberId:
           type: string
@@ -4520,6 +4713,11 @@ components:
             - $ref: "#/components/schemas/ThemeColors"
           nullable: true
           description: The colors of one's own in the Space; empty without.
+        channelGroups:
+          type: array
+          description: The groups the account sorts its channels into in the Space, in its order.
+          items:
+            $ref: "#/components/schemas/ChannelGroup"
         joinedAt:
           type: string
           format: date-time
@@ -5608,6 +5806,70 @@ components:
           description: As on `Member`.
         status:
           $ref: "#/components/schemas/MemberStatus"
+    ChannelGroup:
+      type: object
+      description: |
+        A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
+        membership: nobody else sees it.
+      required: [id, name, collapsed, conversationIds]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: 1 to `channelGroupNameLength` characters; an emoji is simply part of the name.
+        collapsed:
+          type: boolean
+          description: Whether the sidebar shows the group collapsed, on every device of the member.
+        conversationIds:
+          type: array
+          description: |
+            The channels in the group, in the member's order: only channels the member belongs to, and none that
+            is deleted. Leaving a channel takes it out.
+          items:
+            type: string
+            format: uuid
+    ChannelGroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`.
+          items:
+            $ref: "#/components/schemas/ChannelGroup"
+    ChannelGroupCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        conversationId:
+          type: string
+          format: uuid
+          description: A channel to put into the new group at once, out of any group it was in.
+    ChannelGroupUpdate:
+      type: object
+      description: Only what is named changes.
+      properties:
+        name:
+          type: string
+        collapsed:
+          type: boolean
+        position:
+          type: integer
+          minimum: 0
+          description: The group's place among the member's groups, counted from 0; beyond the end, it goes last.
+    ChannelGroupEntry:
+      type: object
+      properties:
+        position:
+          type: integer
+          minimum: 0
+          description: |
+            The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
+            it goes last.
     ConversationKind:
       type: string
       enum: [public, private, dm, group_dm]
@@ -6881,6 +7143,21 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/NotificationKind"
+    ChannelGroupsChangedEvent:
+      type: object
+      description: |
+        The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
+        or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+        Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
+        the client reloads the groups with `conversations.changed` as well.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [channel-groups.changed]
+        spaceId:
+          type: string
+          format: uuid
     ScheduledChangedEvent:
       type: object
       description: |

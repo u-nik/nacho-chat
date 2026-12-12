@@ -2,7 +2,9 @@ import type { Ref } from "react";
 import { useConversation } from "@/components/conversation/use-conversation";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { useColumnEntrance } from "@/components/layout/use-column-entrance";
 import { HistoryPending } from "@/components/message/history-pending";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ThreadContent } from "./thread-content";
@@ -74,12 +76,13 @@ function Opened({ space, conversation, rootId, anchorId, onClose }: OpenedProps)
 export function ThreadPanel({ ref, ...props }: ThreadPanelProps) {
   const texts = useMessages().thread;
   const { rootId, anchorId, onClose } = props;
+  const entrance = useColumnEntrance();
   return (
     <aside
       ref={ref}
       tabIndex={-1}
       aria-label={texts.title}
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+      className={cn("panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", entrance)}
       data-testid="thread"
       data-root-id={rootId}
     >

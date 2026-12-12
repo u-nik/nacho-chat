@@ -170,6 +170,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"groupDescriptionLength":      spaces.MaxGroupDescriptionLength,
 		"groupMentionsPerMessage":     chat.MaxGroupMentionsPerMessage,
 		"groupMentionFreeMembers":     chat.GroupMentionFreeMembers,
+		"channelGroupsPerMember":      chat.MaxChannelGroupsPerMember,
+		"channelGroupNameLength":      chat.MaxChannelGroupNameLength,
 		"botsPerSpace":                spaces.MaxBotsPerSpace,
 		"botNameLength":               validate.MaxNameLength,
 		"botDescriptionLength":        spaces.MaxBotDescriptionLength,

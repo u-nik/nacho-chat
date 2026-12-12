@@ -6,6 +6,8 @@ import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account
 import { reloadStart } from "@/lib/queries/bootstrap";
 import { reloadBadgeSoon } from "@/lib/queries/notifications";
 import { forgetSession } from "@/lib/queries/session";
+import { ownMemberIdIn } from "@/lib/queries/spaces";
+import { arrivedLive } from "./arrivals";
 import { recheckBlocked, tellBlocked } from "./blocked-file";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
@@ -92,6 +94,10 @@ export function useRealtime(): void {
         if (event.type === "message.created") {
           const { message } = event;
           useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
+          // Before the cache has it, so that its row rises. One's own message shows at once as it is sent.
+          if (message.author.id !== ownMemberIdIn(queryClient, event.spaceId)) {
+            arrivedLive(message.id);
+          }
         }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);

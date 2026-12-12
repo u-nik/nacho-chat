@@ -1946,6 +1946,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The member's channel groups
+         * @description The groups the member sorts their channels into in the sidebar (specification 3.24), in the member's order,
+         *     each with its channels in their order. They belong to the membership: only the member themselves reads them
+         *     (otherwise `forbidden`). A group names only channels the member belongs to and that are not deleted. At most
+         *     `channelGroupsPerMember` groups, so the list has no pages.
+         */
+        get: operations["listChannelGroups"];
+        put?: never;
+        /**
+         * Create a channel group
+         * @description A new group goes after the member's other groups and starts expanded. With `conversationId`, the channel
+         *     goes into it at once, out of any group it was in ("New group …" in the channel's menu). Only the member
+         *     themselves (otherwise `forbidden`), and only an active one. A member has at most `channelGroupsPerMember`
+         *     groups in a Space (`limit_reached`). The name is 1 to `channelGroupNameLength` characters without the
+         *     whitespace at its ends (`required`, `too_long` on the field); names may repeat. A channel the member does
+         *     not belong to is `not_found`, a direct message `invalid_request`. The member's tabs learn of it through
+         *     `channel-groups.changed`.
+         */
+        post: operations["createChannelGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A channel group
+         * @description One of the member's groups, as `listChannelGroups` names it. Only the member themselves.
+         */
+        get: operations["getChannelGroup"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a channel group
+         * @description Its channels go back among the channels in no group; the member stays in them. Only the member themselves,
+         *     and only an active one. The member's tabs learn of it through `channel-groups.changed`.
+         */
+        delete: operations["deleteChannelGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename, collapse or move a channel group
+         * @description Changes what the body names: the name (as for `createChannelGroup`), whether the sidebar shows the group
+         *     collapsed, on every device, and its place among the member's groups. Only the member themselves, and only an
+         *     active one. The last change wins; the member's tabs learn of it through `channel-groups.changed`.
+         */
+        patch: operations["updateChannelGroup"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a channel into a channel group
+         * @description The channel goes into the group at `position`, or at its end, and out of any other group of the member: a
+         *     channel is in at most one. Within its own group it moves. Only channels the member belongs to (`not_found`);
+         *     a direct message is `invalid_request`. Only the member themselves, and only an active one. The member's tabs
+         *     learn of it through `channel-groups.changed`.
+         */
+        put: operations["putChannelGroupChannel"];
+        post?: never;
+        /**
+         * Take a channel out of a channel group
+         * @description The channel goes back among the channels in no group; the member stays in it. A channel that is not in the
+         *     group changes nothing and tells nobody. Leaving the channel takes it out as well. Only the member themselves,
+         *     and only an active one.
+         */
+        delete: operations["deleteChannelGroupChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/commands": {
         parameters: {
             query?: never;
@@ -2599,6 +2704,8 @@ export interface components {
             away: boolean;
             /** @description The colors of one's own in the Space; empty without. */
             colors: components["schemas"]["ThemeColors"] | null;
+            /** @description The groups the account sorts its channels into in the Space, in its order. */
+            channelGroups: components["schemas"]["ChannelGroup"][];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -3253,6 +3360,49 @@ export interface components {
             /** @description As on `Member`. */
             avatarUrl: string | null;
             status: components["schemas"]["MemberStatus"];
+        };
+        /**
+         * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
+         *     membership: nobody else sees it.
+         */
+        ChannelGroup: {
+            /** Format: uuid */
+            id: string;
+            /** @description 1 to `channelGroupNameLength` characters; an emoji is simply part of the name. */
+            name: string;
+            /** @description Whether the sidebar shows the group collapsed, on every device of the member. */
+            collapsed: boolean;
+            /**
+             * @description The channels in the group, in the member's order: only channels the member belongs to, and none that
+             *     is deleted. Leaving a channel takes it out.
+             */
+            conversationIds: string[];
+        };
+        ChannelGroupList: {
+            /** @description All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`. */
+            items: components["schemas"]["ChannelGroup"][];
+        };
+        ChannelGroupCreate: {
+            name: string;
+            /**
+             * Format: uuid
+             * @description A channel to put into the new group at once, out of any group it was in.
+             */
+            conversationId?: string;
+        };
+        /** @description Only what is named changes. */
+        ChannelGroupUpdate: {
+            name?: string;
+            collapsed?: boolean;
+            /** @description The group's place among the member's groups, counted from 0; beyond the end, it goes last. */
+            position?: number;
+        };
+        ChannelGroupEntry: {
+            /**
+             * @description The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
+             *     it goes last.
+             */
+            position?: number;
         };
         /**
          * @description Public or private channel, direct message between two or as a group.
@@ -4076,6 +4226,18 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
         };
         /**
+         * @description The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
+         *     or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+         *     Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
+         *     the client reloads the groups with `conversations.changed` as well.
+         */
+        ChannelGroupsChangedEvent: {
+            /** @enum {string} */
+            type: "channel-groups.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
          * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
          *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
          *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
@@ -4327,6 +4489,7 @@ export interface components {
     parameters: {
         SpaceId: string;
         MemberId: string;
+        ChannelGroupId: string;
         InvitationId: string;
         /** @description The member ID of the bot. */
         BotId: string;
@@ -7320,6 +7483,190 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Member"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannelGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All of the member's groups in the Space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroupList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description The new group */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description The group as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putChannelGroupChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelGroupEntry"];
+            };
+        };
+        responses: {
+            /** @description The group with the channel in it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteChannelGroupChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                channelGroupId: components["parameters"]["ChannelGroupId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The channel is in no group */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

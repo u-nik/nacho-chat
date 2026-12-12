@@ -1,16 +1,18 @@
 // The maximum time focus waits for an element that is disabled because the confirmed action is running.
 const FOCUS_WAIT_MS = 10_000;
 
-// Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu.
+// Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu. A
+// dropdown menu names that button with `aria-labelledby`, a menu that rises as a sheet with `data-menu-of`: the sheet
+// is gone by the time the dialog closes.
 export function focusOrigin(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement) || active === document.body) {
     return null;
   }
-  const menu = active.closest('[role="menu"]');
+  const menu = active.closest('[role="menu"], [data-menu-of]');
   if (menu === null) {
     return active;
   }
-  const triggerId = menu.getAttribute("aria-labelledby");
+  const triggerId = menu.getAttribute("data-menu-of") ?? menu.getAttribute("aria-labelledby");
   return triggerId === null ? null : document.getElementById(triggerId);
 }
 
@@ -75,6 +77,35 @@ export function focusFirstIn(container: HTMLElement | null): void {
     if (document.activeElement === candidate) {
       return;
     }
+  }
+}
+
+// With reduced motion, the row a permalink leads to does not flash: it takes focus, once, when the view opens there
+// (DESIGN.md, Focus and motion), and shows the ring also when a click led there (`data-permalink-focus`). Once focus
+// leaves it, it is an ordinary row again: it is not focusable by itself. A row that cannot take focus (in a column
+// behind another one) is one at once.
+export function focusPermalink(row: HTMLElement): void {
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  const release = () => {
+    row.removeEventListener("blur", onBlur);
+    row.removeAttribute("tabindex");
+    delete row.dataset.permalinkFocus;
+  };
+  // When the window loses focus, the row keeps it and gets it back with the window.
+  const onBlur = () => {
+    if (document.hasFocus()) {
+      release();
+    }
+  };
+  row.tabIndex = -1;
+  row.dataset.permalinkFocus = "";
+  row.focus({ preventScroll: true });
+  if (document.activeElement === row) {
+    row.addEventListener("blur", onBlur);
+  } else {
+    release();
   }
 }
 
