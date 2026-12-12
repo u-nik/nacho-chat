@@ -99,6 +99,28 @@ export function fitToGamut(color: Oklch): Oklch {
   return [lightness, low, color[2]];
 }
 
+// Below this chroma a color counts as gray: its hue is powerless and takes no part in a mix (CSS Color 4).
+const GRAY_CHROMA = 1e-3;
+
+// As CSS mixes two opaque colors in OKLCH: the hue the shorter way round, a gray taking the other's hue.
+export function mixOklch(first: Oklch, second: Oklch, share: number): Oklch {
+  const rest = 1 - share;
+  const firstGray = first[1] < GRAY_CHROMA;
+  const secondGray = second[1] < GRAY_CHROMA;
+  let hue = firstGray ? second[2] : first[2];
+  if (!firstGray && !secondGray) {
+    const turn = ((((second[2] - first[2]) % 360) + 540) % 360) - 180;
+    hue = (((first[2] + turn * rest) % 360) + 360) % 360;
+  }
+  return [first[0] * share + second[0] * rest, first[1] * share + second[1] * rest, hue];
+}
+
+// A translucent color over an opaque one, as the browser composites them: channel by channel, gamma-encoded.
+export function over(top: Rgb, alpha: number, under: Rgb): Rgb {
+  const blend = (channel: 0 | 1 | 2) => top[channel] * alpha + under[channel] * (1 - alpha);
+  return [blend(0), blend(1), blend(2)];
+}
+
 // Relative luminance (WCAG 2): 0 for black, 1 for white.
 export function luminance(color: Rgb): number {
   const [red, green, blue] = eachChannel(color, decode);

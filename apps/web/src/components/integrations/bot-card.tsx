@@ -34,7 +34,7 @@ export function BotCard({ space, bot, actions }: BotCardProps) {
       data-name={bot.name}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <Avatar name={bot.name} src={bot.avatarUrl} />
+        <Avatar id={bot.id} name={bot.name} src={bot.avatarUrl} />
         <div className="flex min-w-0 flex-1 flex-col">
           <p className="flex items-center gap-2">
             <span className="truncate text-label" data-testid="bot-name">

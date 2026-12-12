@@ -58,7 +58,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           >
             {(control) => (
               <div className="flex items-center gap-2">
-                <SpaceIcon name={form.draft.name} icon={previewIcon} />
+                <SpaceIcon id={spaceId} name={form.draft.name} icon={previewIcon} />
                 <Input
                   {...control}
                   value={form.draft.icon}
