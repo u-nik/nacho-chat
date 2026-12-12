@@ -216,8 +216,13 @@ spec:
             - name: NACHO_LINK_PREVIEWS
               value: "false"
             {{- end }}
-            {{- if and (eq $role "worker") $.Values.linkPreviews.enabled }}
-            # How worker calls the pages of links (internal/outbound).
+            {{- if and (eq $role "api") (not $.Values.outboundIntegrations.enabled) }}
+            # Custom slash commands are switched off for the installation (docs/specification.md 3.10).
+            - name: NACHO_OUTBOUND_INTEGRATIONS
+              value: "false"
+            {{- end }}
+            {{- if or (and (eq $role "worker") $.Values.linkPreviews.enabled) (and (eq $role "api") $.Values.outboundIntegrations.enabled) }}
+            # How worker calls the pages of links and api the addresses of custom slash commands (internal/outbound).
             {{- with $.Values.outbound.allowHosts }}
             - name: NACHO_OUTBOUND_ALLOW_HOSTS
               value: {{ join "," . | quote }}

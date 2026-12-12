@@ -41,6 +41,21 @@ info:
     characters names the message: the same key again returns the message the first call posted, instead of posting
     it again.
 
+    A custom slash command of a Space (tag `commands`) calls the address it names: `POST` with a JSON body as
+    `CustomCommandCall`, signed with the command's secret. The header `X-Nacho-Signature` is `v1=` and the hex
+    HMAC-SHA256, keyed with the secret, of `v1:`, the value of the header `X-Nacho-Timestamp` (seconds since 1970),
+    `:` and the body as sent; `X-Nacho-Request-Id` repeats `requestId`. The receiver checks the signature and that
+    the timestamp is no older than five minutes. It answers within `commandTimeoutSeconds` with a status from 200 to
+    299 and `CustomCommandAnswer`, or an empty body for nothing visible; the server follows no redirect. Later
+    answers go to `responseUrl` of the call: `POST /hooks/commands/{responseId}/{secret}` with a JSON body as
+    `CustomCommandFollowUp`, outside `/api/v1` like an incoming webhook. Each such address posts as the command's
+    bot into the conversation and the thread the command ran in, with the permissions of the member who ran it, for
+    `commandResponseMinutes` and at most `commandResponseUses` times. It answers `200` with `IncomingWebhookPosted`,
+    or an error in the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
+    and one whose command, bot or member is gone; `invalid_request` for a body that is no such object or is larger
+    than 64 KiB, with `fields` for `text` and `responseType`; and the errors of sending a message as that member
+    (`forbidden`, `conversation_archived`).
+
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
 
@@ -131,6 +146,18 @@ x-limits:
   webhooksPerChannel: 10
   webhookBurst: 10
   webhookIdempotencyKeyLength: 255
+  customCommandsPerSpace: 100
+  customCommandNameLength: 32
+  customCommandDescriptionLength: 200
+  customCommandUsageLength: 100
+  customCommandUrlLength: 2000
+  # How long the server waits for the answer of a custom command, and how many of them run in a Space at the same
+  # time, per pod of api.
+  commandTimeoutSeconds: 3
+  commandsAtOncePerSpace: 10
+  # How long the answer address of a call (responseUrl) is valid, and for how many messages.
+  commandResponseMinutes: 30
+  commandResponseUses: 5
 security:
   - session: []
   - bot: []
@@ -3325,8 +3352,10 @@ paths:
       summary: The slash commands of the Space
       description: |
         What is offered for selection in the composer after a `/`, with invocation and description in the
-        language of the account. The list comes from the server so that a Space can later get commands of its
-        own without the client changing. It is short and does not page.
+        language of the account: the built-in commands, then the Space's own (`source: custom`) by name. A
+        custom command that is disabled (`CustomCommand.disabledReason`) is missing, and so are all of them
+        where the installation switched outbound integrations off. It is short and does not page; the Space
+        hears `commands.changed` when it changes.
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -3335,6 +3364,151 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommandList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/custom-commands:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listCustomCommands
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [commands]
+      summary: The Space's own slash commands
+      description: |
+        Only for those who may manage bots: owners and admins, and members where the Space allows it
+        (`membersMayManageBots`). All of them by name, at most `customCommandsPerSpace`, the disabled ones
+        included with the reason; the secret of a command is never shown again.
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The commands, by name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCommandList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createCustomCommand
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [commands]
+      summary: Create a slash command of the Space
+      description: |
+        For those who may manage bots. The command answers as an existing bot of the Space or as one created
+        with it, which joins no conversation. Its name is not that of a built-in command (`invalid_request`,
+        `reserved` on `name`) or of another command of the Space (`command_name_taken`). The address must be one
+        the guard of the installation may call (`not_allowed` on `url`). A Space has at most
+        `customCommandsPerSpace` commands (`limit_reached`). The response is the only time the secret is shown.
+        The Space hears `commands.changed`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - command_name_taken
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomCommandCreate"
+      responses:
+        "201":
+          description: The command and its secret
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedCustomCommand"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/custom-commands/{commandId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/CommandId"
+    get:
+      operationId: getCustomCommand
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [commands]
+      summary: A slash command of the Space
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The command, without its secret
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCommand"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateCustomCommand
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [commands]
+      summary: Change a slash command of the Space
+      description: |
+        Name, description, usage, address and `mentions`, with the rules of creating; the bot and the secret stay.
+        The Space hears `commands.changed`.
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - command_name_taken
+        - precondition_required
+        - precondition_failed
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomCommandUpdate"
+      responses:
+        "200":
+          description: The changed command
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCommand"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteCustomCommand
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [commands]
+      summary: Remove a slash command of the Space
+      description: |
+        The answer addresses of its calls stop at once; its bot and what it posted stay. The Space hears
+        `commands.changed`.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The command is removed.
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands:
@@ -3363,6 +3537,14 @@ paths:
         the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
         the client opens the search for (`search`). If the command sends a message, `clientId` applies as when
         sending: the same call a second time does not create a second one.
+
+        A custom command of the Space (`source: custom` in the list) needs the right to write in the
+        conversation: `forbidden` without it, `conversation_archived` in an archived channel. It calls its address
+        and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
+        posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
+        answer in time, an address the guard refuses, a status other than 2xx, an answer that is not
+        `CustomCommandAnswer`) is `command_failed`; nothing is repeated. More than `commandsAtOncePerSpace` calls
+        of a Space at the same time are `rate_limited`.
       x-error-codes:
         - unauthenticated
         - origin_rejected
@@ -3370,6 +3552,7 @@ paths:
         - forbidden
         - invalid_request
         - unknown_command
+        - command_failed
         - conversation_archived
         - channel_name_taken
         - default_channel
@@ -3742,6 +3925,13 @@ components:
         format: uuid
     TokenId:
       name: tokenId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CommandId:
+      name: commandId
       in: path
       required: true
       schema:
@@ -4874,6 +5064,9 @@ components:
         - webhook.created
         - webhook.reissued
         - webhook.revoked
+        - command.created
+        - command.updated
+        - command.removed
     AuditObjectType:
       type: string
       enum: [space, member, invitation, conversation, message, file, group, token]
@@ -4956,6 +5149,9 @@ components:
               valid tokens went with it.
             - `token.created`, `token.revoked`: the target is the token, by its name; `bot`, its bot;
               `token.created` also `scopes`. No entry holds the secret of a token.
+            - `command.created`, `command.updated`, `command.removed`: the target is the bot the command answers
+              as; `command`, its ID, and `name`, its name at the time. `command.updated`: `changed`, the fields
+              (`name`, `usageHint`, `description`, `url`, `mentions`). No entry holds the address or the secret.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -6489,11 +6685,21 @@ components:
           $ref: "#/components/schemas/UploadTarget"
     Command:
       type: object
-      required: [name, usage, description, mentions]
+      required: [name, usage, description, mentions, source]
       properties:
         name:
           type: string
           description: The name without the slash, for example `topic`.
+        source:
+          type: string
+          enum: [builtin, custom]
+          description: |
+            Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
+            (`bot` then names the bot it answers as). A client of the previous release does not send it.
+        bot:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          description: For a custom command, the bot it answers as.
         usage:
           type: string
           description: The invocation with its arguments in the language of the account, for example `/topic [text]`.
@@ -6584,6 +6790,215 @@ components:
           description: What the client opens the search of the Space for (`/search`).
           minLength: 1
           maxLength: 200
+    CustomCommand:
+      type: object
+      description: |
+        A slash command of the Space that calls one of its systems, without its secret: that is shown once.
+      required: [id, etag, name, usage, usageHint, description, url, mentions, bot, createdBy, createdAt, disabledReason]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          type: string
+          description: The version for `If-Match` when changing it.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Lower case letters, digits, `-` and `_`, starting with a letter or a digit; without the slash.
+        usage:
+          type: string
+          description: The invocation as the composer shows it, `/name` and the usage hint.
+        usageHint:
+          type: string
+          maxLength: 100
+          description: What follows the name in the invocation, for example `environment`; may be empty.
+        description:
+          type: string
+          maxLength: 200
+        url:
+          type: string
+          maxLength: 2000
+          description: The address the command calls, `http` or `https`.
+        mentions:
+          type: boolean
+          description: |
+            Whether the arguments name members and channels: then the call carries the text with identifiers
+            (`<@id>`, `<#id>`), otherwise as it was typed.
+        bot:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          description: The bot the command answers as; `status` is `removed` once the bot is gone.
+        createdBy:
+          $ref: "#/components/schemas/MemberRef"
+        createdAt:
+          type: string
+          format: date-time
+        disabledReason:
+          type: string
+          nullable: true
+          enum: [builtin_name, bot_removed, integrations_off]
+          description: |
+            Why the command is neither offered nor run, `null` if it is: a built-in command of a later release
+            took its name (built-in names win), its bot was removed, or the installation switched outbound
+            integrations off.
+    CustomCommandList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/CustomCommand"
+    CustomCommandCreate:
+      type: object
+      description: Exactly one of `botId` and `bot`.
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Taken in any case, stored in lower case.
+        usageHint:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 200
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        mentions:
+          type: boolean
+          default: false
+        botId:
+          type: string
+          format: uuid
+          description: An existing bot of the Space.
+        bot:
+          allOf:
+            - $ref: "#/components/schemas/BotCreate"
+          description: A bot created with the command, an ordinary bot of the Space from then on.
+    CustomCommandUpdate:
+      type: object
+      description: What is missing stays as it is.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+        usageHint:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 200
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        mentions:
+          type: boolean
+    CreatedCustomCommand:
+      type: object
+      required: [command, secret]
+      properties:
+        command:
+          $ref: "#/components/schemas/CustomCommand"
+        secret:
+          type: string
+          description: |
+            The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
+            loses it removes the command and creates it again.
+    CustomCommandCall:
+      type: object
+      description: |
+        The body of the call of a custom command, `POST` to its address, signed as the introduction describes.
+        Fields may be added; a receiver ignores those it does not know.
+      required: [requestId, spaceId, conversationId, threadRootId, member, command, text, responseUrl, responseUrlExpiresAt]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+          description: Names this call; also in the header `X-Nacho-Request-Id`.
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+          description: The conversation whose composer the command was typed in.
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The root message if it was typed in the composer of a thread.
+        member:
+          type: object
+          description: Who ran the command, without an email address.
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              description: The name under which the member appears in the Space.
+        command:
+          type: string
+          description: The name of the command, without the slash, in lower case.
+        text:
+          type: string
+          description: |
+            What followed the name, without white space at either end; with identifiers if the command has
+            `mentions`, as it was typed otherwise.
+        responseUrl:
+          type: string
+          description: Where later answers go (`CustomCommandFollowUp`).
+        responseUrlExpiresAt:
+          type: string
+          format: date-time
+    CustomCommandAnswer:
+      type: object
+      description: |
+        What the receiver of a call answers. An empty body means `none`. Other fields are ignored.
+      required: [responseType]
+      properties:
+        responseType:
+          type: string
+          enum: [none, ephemeral, in_channel]
+          description: |
+            Nothing visible; a reply only the person who ran the command sees, which nobody stores; or a message in
+            the conversation (in the thread if it ran there), posted as the command's bot.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: |
+            Required for `ephemeral` and `in_channel`: text in the Markdown of messages, with mentions as tokens
+            (`<@member-ID>`). For `in_channel` the checks of a message apply as if the person who ran the command
+            wrote it, `<@channel>` and `<@here>` included.
+    CustomCommandFollowUp:
+      type: object
+      description: |
+        The body of `POST /hooks/commands/{responseId}/{secret}`, the `responseUrl` of a call, outside `/api/v1`.
+        Other fields are ignored.
+      required: [text]
+      properties:
+        responseType:
+          type: string
+          enum: [in_channel]
+          description: |
+            Only a message: a later reply that only one person sees is not possible. Missing is `in_channel`.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: As in `CustomCommandAnswer`.
     Thread:
       type: object
       description: A thread as the requesting member sees it.
@@ -6944,7 +7359,8 @@ components:
       description: |
         Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
         members, their roles, their status or their display names in the Space (`members.changed`), or its
-        groups or who belongs to them (`groups.changed`). The client reloads what it shows of it; with
+        groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
+        changed or removed, or the name of the bot they answer as). The client reloads what it shows of it; with
         `members.changed` also the list of its conversations, because with a member of the Space, members of its
         channels come and go as well, and direct messages show the names and status of their participants, and
         the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
@@ -6955,7 +7371,7 @@ components:
       properties:
         type:
           type: string
-          enum: [space.changed, members.changed, groups.changed]
+          enum: [space.changed, members.changed, groups.changed, commands.changed]
         spaceId:
           type: string
           format: uuid

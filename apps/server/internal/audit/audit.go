@@ -64,6 +64,11 @@ const (
 	WebhookCreated  = "webhook.created"
 	WebhookReissued = "webhook.reissued"
 	WebhookRevoked  = "webhook.revoked"
+	// Custom slash commands (docs/specification.md 3.10). The target is the bot a command answers as; data names the
+	// command by its ID and its name at the time, never its address or secret.
+	CommandCreated = "command.created"
+	CommandUpdated = "command.updated"
+	CommandRemoved = "command.removed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -78,6 +83,7 @@ var Actions = []string{
 	FileBlocked,
 	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
 	WebhookCreated, WebhookReissued, WebhookRevoked,
+	CommandCreated, CommandUpdated, CommandRemoved,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.

@@ -142,6 +142,20 @@ func (p *Public) Hook(webhookID, secret string) string {
 	return p.Absolute(HooksPrefix + url.PathEscape(webhookID) + "/" + url.PathEscape(secret))
 }
 
+// CommandResponsePattern is the route of the address a custom command's service answers through later (responseUrl,
+// docs/specification.md 3.10), under HooksPrefix like an incoming webhook, with the path values CommandResponseID
+// and HookSecret.
+const (
+	CommandResponsePattern = "POST " + HooksPrefix + "commands/{" + CommandResponseID + "}/{" + HookSecret + "}"
+	CommandResponseID      = "responseId"
+)
+
+// CommandResponse is the answer address of one call of a custom command. It goes to the command's service in the
+// call and into no log.
+func (p *Public) CommandResponse(responseID, secret string) string {
+	return p.Absolute(HooksPrefix + "commands/" + url.PathEscape(responseID) + "/" + url.PathEscape(secret))
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {

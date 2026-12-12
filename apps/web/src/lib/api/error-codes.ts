@@ -2,6 +2,8 @@
 export const ERROR_CODES = [
   "channel_has_members",
   "channel_name_taken",
+  "command_failed",
+  "command_name_taken",
   "conversation_archived",
   "default_channel",
   "file_not_released",

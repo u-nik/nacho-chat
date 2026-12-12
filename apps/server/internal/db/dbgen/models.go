@@ -69,6 +69,19 @@ type Bot struct {
 	CreatedAt   time.Time
 }
 
+type CommandResponse struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	CommandID      uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	MemberID       uuid.UUID
+	AccountID      uuid.UUID
+	SecretHash     []byte
+	UsesLeft       int32
+	ExpiresAt      time.Time
+}
+
 type Conversation struct {
 	SpaceID     uuid.UUID
 	ID          uuid.UUID
@@ -96,6 +109,21 @@ type ConversationMember struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+}
+
+type CustomCommand struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Name        string
+	Description string
+	UsageHint   string
+	Url         string
+	Mentions    bool
+	MemberID    uuid.UUID
+	Secret      []byte
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	Version     int32
 }
 
 type File struct {

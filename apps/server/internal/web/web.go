@@ -69,6 +69,15 @@ type PublicConfig struct {
 	// LinkPreviews says whether the installation offers link previews; without, the settings of a Space
 	// leave out the switch for them.
 	LinkPreviews bool `json:"linkPreviews"`
+	// OutboundIntegrations says whether the installation calls the systems of a Space; without, it runs no custom
+	// command, and the client says so where they are managed.
+	OutboundIntegrations bool `json:"outboundIntegrations"`
+}
+
+// Features are what an installation can switch off and the client needs to know about.
+type Features struct {
+	LinkPreviews         bool
+	OutboundIntegrations bool
 }
 
 type Site struct {
@@ -97,9 +106,9 @@ type Site struct {
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
 // reach it: the client uploads files there and shows images from there (docs/specification.md 5.10). appName
-// is the name under which browsers install the app; empty keeps the product name of the build. linkPreviews says
-// whether the installation offers link previews. assets answer for files of other builds; nil leaves them 404.
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, linkPreviews bool, assets *Assets) (*Site, error) {
+// is the name under which browsers install the app; empty keeps the product name of the build. features say what the
+// installation offers of what it can switch off. assets answer for files of other builds; nil leaves them 404.
+func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, features Features, assets *Assets) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -118,11 +127,12 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
 	config, err := json.Marshal(PublicConfig{
-		Build:             buildinfo.Build,
-		AccountConsoleURL: accountConsoleURL,
-		Registration:      registration.Offered(),
-		AppName:           name,
-		LinkPreviews:      linkPreviews,
+		Build:                buildinfo.Build,
+		AccountConsoleURL:    accountConsoleURL,
+		Registration:         registration.Offered(),
+		AppName:              name,
+		LinkPreviews:         features.LinkPreviews,
+		OutboundIntegrations: features.OutboundIntegrations,
 	})
 	if err != nil {
 		return nil, err

@@ -135,13 +135,14 @@ type Server struct {
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
-// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks under /hooks/. Paths
-// there that no operation claims answer in the uniform error format instead of falling through to the web client.
-// tokens finds the bots behind tokens; limits brakes the frequent actions, nil leaves them free.
-func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) {
+// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks and the answers of
+// custom commands under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
+// falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
+// leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
+func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller) {
 	server := &Server{
 		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
-		commands: commands.NewService(accountService, spaceService, chatService),
+		commands: commands.NewService(accountService, spaceService, chatService, caller),
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},

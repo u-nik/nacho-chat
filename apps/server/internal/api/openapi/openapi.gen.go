@@ -73,6 +73,9 @@ const (
 	AuditActionChannelMemberAdded   AuditAction = "channel.member_added"
 	AuditActionChannelMemberRemoved AuditAction = "channel.member_removed"
 	AuditActionChannelUpdated       AuditAction = "channel.updated"
+	AuditActionCommandCreated       AuditAction = "command.created"
+	AuditActionCommandRemoved       AuditAction = "command.removed"
+	AuditActionCommandUpdated       AuditAction = "command.updated"
 	AuditActionFileBlocked          AuditAction = "file.blocked"
 	AuditActionGroupCreated         AuditAction = "group.created"
 	AuditActionGroupDeleted         AuditAction = "group.deleted"
@@ -120,6 +123,12 @@ func (e AuditAction) Valid() bool {
 	case AuditActionChannelMemberRemoved:
 		return true
 	case AuditActionChannelUpdated:
+		return true
+	case AuditActionCommandCreated:
+		return true
+	case AuditActionCommandRemoved:
+		return true
+	case AuditActionCommandUpdated:
 		return true
 	case AuditActionFileBlocked:
 		return true
@@ -237,6 +246,24 @@ func (e ColorScheme) Valid() bool {
 	}
 }
 
+// Defines values for CommandSource.
+const (
+	Builtin CommandSource = "builtin"
+	Custom  CommandSource = "custom"
+)
+
+// Valid indicates whether the value is a known member of the CommandSource enum.
+func (e CommandSource) Valid() bool {
+	switch e {
+	case Builtin:
+		return true
+	case Custom:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationChangedEventType.
 const (
 	ConversationChanged ConversationChangedEventType = "conversation.changed"
@@ -285,6 +312,63 @@ const (
 func (e ConversationsChangedEventType) Valid() bool {
 	switch e {
 	case ConversationsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CustomCommandDisabledReason.
+const (
+	CustomCommandDisabledReasonBotRemoved      CustomCommandDisabledReason = "bot_removed"
+	CustomCommandDisabledReasonBuiltinName     CustomCommandDisabledReason = "builtin_name"
+	CustomCommandDisabledReasonIntegrationsOff CustomCommandDisabledReason = "integrations_off"
+)
+
+// Valid indicates whether the value is a known member of the CustomCommandDisabledReason enum.
+func (e CustomCommandDisabledReason) Valid() bool {
+	switch e {
+	case CustomCommandDisabledReasonBotRemoved:
+		return true
+	case CustomCommandDisabledReasonBuiltinName:
+		return true
+	case CustomCommandDisabledReasonIntegrationsOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CustomCommandAnswerResponseType.
+const (
+	CustomCommandAnswerResponseTypeEphemeral CustomCommandAnswerResponseType = "ephemeral"
+	CustomCommandAnswerResponseTypeInChannel CustomCommandAnswerResponseType = "in_channel"
+	CustomCommandAnswerResponseTypeNone      CustomCommandAnswerResponseType = "none"
+)
+
+// Valid indicates whether the value is a known member of the CustomCommandAnswerResponseType enum.
+func (e CustomCommandAnswerResponseType) Valid() bool {
+	switch e {
+	case CustomCommandAnswerResponseTypeEphemeral:
+		return true
+	case CustomCommandAnswerResponseTypeInChannel:
+		return true
+	case CustomCommandAnswerResponseTypeNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CustomCommandFollowUpResponseType.
+const (
+	CustomCommandFollowUpResponseTypeInChannel CustomCommandFollowUpResponseType = "in_channel"
+)
+
+// Valid indicates whether the value is a known member of the CustomCommandFollowUpResponseType enum.
+func (e CustomCommandFollowUpResponseType) Valid() bool {
+	switch e {
+	case CustomCommandFollowUpResponseTypeInChannel:
 		return true
 	default:
 		return false
@@ -893,14 +977,17 @@ func (e SearchLanguage) Valid() bool {
 
 // Defines values for SpaceChangedEventType.
 const (
-	GroupsChanged  SpaceChangedEventType = "groups.changed"
-	MembersChanged SpaceChangedEventType = "members.changed"
-	SpaceChanged   SpaceChangedEventType = "space.changed"
+	CommandsChanged SpaceChangedEventType = "commands.changed"
+	GroupsChanged   SpaceChangedEventType = "groups.changed"
+	MembersChanged  SpaceChangedEventType = "members.changed"
+	SpaceChanged    SpaceChangedEventType = "space.changed"
 )
 
 // Valid indicates whether the value is a known member of the SpaceChangedEventType enum.
 func (e SpaceChangedEventType) Valid() bool {
 	switch e {
+	case CommandsChanged:
+		return true
 	case GroupsChanged:
 		return true
 	case MembersChanged:
@@ -1201,6 +1288,9 @@ type AuditEvent struct {
 	//   valid tokens went with it.
 	// - `token.created`, `token.revoked`: the target is the token, by its name; `bot`, its bot;
 	//   `token.created` also `scopes`. No entry holds the secret of a token.
+	// - `command.created`, `command.updated`, `command.removed`: the target is the bot the command answers
+	//   as; `command`, its ID, and `name`, its name at the time. `command.updated`: `changed`, the fields
+	//   (`name`, `usageHint`, `description`, `url`, `mentions`). No entry holds the address or the secret.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -1330,6 +1420,9 @@ type ColorScheme string
 
 // Command defines model for Command.
 type Command struct {
+	// Bot For a custom command, the bot it answers as.
+	Bot *MemberRef `json:"bot,omitempty"`
+
 	// Description What the command does, in the language of the account.
 	Description string `json:"description"`
 
@@ -1341,9 +1434,17 @@ type Command struct {
 	// Name The name without the slash, for example `topic`.
 	Name string `json:"name"`
 
+	// Source Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
+	// (`bot` then names the bot it answers as). A client of the previous release does not send it.
+	Source CommandSource `json:"source"`
+
 	// Usage The invocation with its arguments in the language of the account, for example `/topic [text]`.
 	Usage string `json:"usage"`
 }
+
+// CommandSource Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
+// (`bot` then names the bot it answers as). A client of the previous release does not send it.
+type CommandSource string
 
 // CommandList defines model for CommandList.
 type CommandList struct {
@@ -1556,6 +1657,16 @@ type CreatedBotToken struct {
 	Token  BotToken `json:"token"`
 }
 
+// CreatedCustomCommand defines model for CreatedCustomCommand.
+type CreatedCustomCommand struct {
+	// Command A slash command of the Space that calls one of its systems, without its secret: that is shown once.
+	Command CustomCommand `json:"command"`
+
+	// Secret The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
+	// loses it removes the command and creates it again.
+	Secret string `json:"secret"`
+}
+
 // CreatedIncomingWebhook defines model for CreatedIncomingWebhook.
 type CreatedIncomingWebhook struct {
 	// Url The address with its secret, `https://…/hooks/{webhookId}/{secret}`. Shown only in this response;
@@ -1565,6 +1676,139 @@ type CreatedIncomingWebhook struct {
 	// Webhook An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
 	// address itself: its secret is shown once.
 	Webhook IncomingWebhook `json:"webhook"`
+}
+
+// CustomCommand A slash command of the Space that calls one of its systems, without its secret: that is shown once.
+type CustomCommand struct {
+	// Bot The bot the command answers as; `status` is `removed` once the bot is gone.
+	Bot       MemberRef `json:"bot"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy   MemberRef `json:"createdBy"`
+	Description string    `json:"description"`
+
+	// DisabledReason Why the command is neither offered nor run, `null` if it is: a built-in command of a later release
+	// took its name (built-in names win), its bot was removed, or the installation switched outbound
+	// integrations off.
+	DisabledReason *CustomCommandDisabledReason `json:"disabledReason"`
+
+	// Etag The version for `If-Match` when changing it.
+	Etag string             `json:"etag"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// Mentions Whether the arguments name members and channels: then the call carries the text with identifiers
+	// (`<@id>`, `<#id>`), otherwise as it was typed.
+	Mentions bool `json:"mentions"`
+
+	// Name Lower case letters, digits, `-` and `_`, starting with a letter or a digit; without the slash.
+	Name string `json:"name"`
+
+	// Url The address the command calls, `http` or `https`.
+	Url string `json:"url"`
+
+	// Usage The invocation as the composer shows it, `/name` and the usage hint.
+	Usage string `json:"usage"`
+
+	// UsageHint What follows the name in the invocation, for example `environment`; may be empty.
+	UsageHint string `json:"usageHint"`
+}
+
+// CustomCommandDisabledReason Why the command is neither offered nor run, `null` if it is: a built-in command of a later release
+// took its name (built-in names win), its bot was removed, or the installation switched outbound
+// integrations off.
+type CustomCommandDisabledReason string
+
+// CustomCommandAnswer What the receiver of a call answers. An empty body means `none`. Other fields are ignored.
+type CustomCommandAnswer struct {
+	// ResponseType Nothing visible; a reply only the person who ran the command sees, which nobody stores; or a message in
+	// the conversation (in the thread if it ran there), posted as the command's bot.
+	ResponseType CustomCommandAnswerResponseType `json:"responseType"`
+
+	// Text Required for `ephemeral` and `in_channel`: text in the Markdown of messages, with mentions as tokens
+	// (`<@member-ID>`). For `in_channel` the checks of a message apply as if the person who ran the command
+	// wrote it, `<@channel>` and `<@here>` included.
+	Text *string `json:"text,omitempty"`
+}
+
+// CustomCommandAnswerResponseType Nothing visible; a reply only the person who ran the command sees, which nobody stores; or a message in
+// the conversation (in the thread if it ran there), posted as the command's bot.
+type CustomCommandAnswerResponseType string
+
+// CustomCommandCall The body of the call of a custom command, `POST` to its address, signed as the introduction describes.
+// Fields may be added; a receiver ignores those it does not know.
+type CustomCommandCall struct {
+	// Command The name of the command, without the slash, in lower case.
+	Command string `json:"command"`
+
+	// ConversationId The conversation whose composer the command was typed in.
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// Member Who ran the command, without an email address.
+	Member struct {
+		Id openapi_types.UUID `json:"id"`
+
+		// Name The name under which the member appears in the Space.
+		Name string `json:"name"`
+	} `json:"member"`
+
+	// RequestId Names this call; also in the header `X-Nacho-Request-Id`.
+	RequestId openapi_types.UUID `json:"requestId"`
+
+	// ResponseUrl Where later answers go (`CustomCommandFollowUp`).
+	ResponseUrl          string             `json:"responseUrl"`
+	ResponseUrlExpiresAt time.Time          `json:"responseUrlExpiresAt"`
+	SpaceId              openapi_types.UUID `json:"spaceId"`
+
+	// Text What followed the name, without white space at either end; with identifiers if the command has
+	// `mentions`, as it was typed otherwise.
+	Text string `json:"text"`
+
+	// ThreadRootId The root message if it was typed in the composer of a thread.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// CustomCommandCreate Exactly one of `botId` and `bot`.
+type CustomCommandCreate struct {
+	// Bot A bot created with the command, an ordinary bot of the Space from then on.
+	Bot *BotCreate `json:"bot,omitempty"`
+
+	// BotId An existing bot of the Space.
+	BotId       *openapi_types.UUID `json:"botId,omitempty"`
+	Description *string             `json:"description,omitempty"`
+	Mentions    *bool               `json:"mentions,omitempty"`
+
+	// Name Taken in any case, stored in lower case.
+	Name      string  `json:"name"`
+	Url       string  `json:"url"`
+	UsageHint *string `json:"usageHint,omitempty"`
+}
+
+// CustomCommandFollowUp The body of `POST /hooks/commands/{responseId}/{secret}`, the `responseUrl` of a call, outside `/api/v1`.
+// Other fields are ignored.
+type CustomCommandFollowUp struct {
+	// ResponseType Only a message: a later reply that only one person sees is not possible. Missing is `in_channel`.
+	ResponseType *CustomCommandFollowUpResponseType `json:"responseType,omitempty"`
+
+	// Text As in `CustomCommandAnswer`.
+	Text string `json:"text"`
+}
+
+// CustomCommandFollowUpResponseType Only a message: a later reply that only one person sees is not possible. Missing is `in_channel`.
+type CustomCommandFollowUpResponseType string
+
+// CustomCommandList defines model for CustomCommandList.
+type CustomCommandList struct {
+	Items []CustomCommand `json:"items"`
+}
+
+// CustomCommandUpdate What is missing stays as it is.
+type CustomCommandUpdate struct {
+	Description *string `json:"description,omitempty"`
+	Mentions    *bool   `json:"mentions,omitempty"`
+	Name        *string `json:"name,omitempty"`
+	Url         *string `json:"url,omitempty"`
+	UsageHint   *string `json:"usageHint,omitempty"`
 }
 
 // DirectConversationOpen defines model for DirectConversationOpen.
@@ -2911,7 +3155,8 @@ type Space struct {
 
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
 // members, their roles, their status or their display names in the Space (`members.changed`), or its
-// groups or who belongs to them (`groups.changed`). The client reloads what it shows of it; with
+// groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
+// changed or removed, or the name of the bot they answer as). The client reloads what it shows of it; with
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
 // channels come and go as well, and direct messages show the names and status of their participants, and
 // the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
@@ -3203,6 +3448,9 @@ type Version struct {
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID
 
+// CommandId defines model for CommandId.
+type CommandId = openapi_types.UUID
+
 // ConversationId defines model for ConversationId.
 type ConversationId = openapi_types.UUID
 
@@ -3458,6 +3706,13 @@ type ListPinsParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// UpdateCustomCommandParams defines parameters for UpdateCustomCommand.
+type UpdateCustomCommandParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
 // GetFileContentParams defines parameters for GetFileContent.
 type GetFileContentParams struct {
 	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
@@ -3659,6 +3914,12 @@ type CreateScheduledMessageJSONRequestBody = ScheduledMessageCreate
 
 // CreateIncomingWebhookJSONRequestBody defines body for CreateIncomingWebhook for application/json ContentType.
 type CreateIncomingWebhookJSONRequestBody = IncomingWebhookCreate
+
+// CreateCustomCommandJSONRequestBody defines body for CreateCustomCommand for application/json ContentType.
+type CreateCustomCommandJSONRequestBody = CustomCommandCreate
+
+// UpdateCustomCommandJSONRequestBody defines body for UpdateCustomCommand for application/json ContentType.
+type UpdateCustomCommandJSONRequestBody = CustomCommandUpdate
 
 // PutSpaceDeletionJSONRequestBody defines body for PutSpaceDeletion for application/json ContentType.
 type PutSpaceDeletionJSONRequestBody = SpaceDeletionRequest
@@ -3914,6 +4175,21 @@ type ServerInterface interface {
 	// PutIncomingWebhookRevocation Revoke an incoming webhook
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
 	PutIncomingWebhookRevocation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId)
+	// ListCustomCommands The Space's own slash commands
+	// (GET /api/v1/spaces/{spaceId}/custom-commands)
+	ListCustomCommands(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// CreateCustomCommand Create a slash command of the Space
+	// (POST /api/v1/spaces/{spaceId}/custom-commands)
+	CreateCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteCustomCommand Remove a slash command of the Space
+	// (DELETE /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	DeleteCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId)
+	// GetCustomCommand A slash command of the Space
+	// (GET /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	GetCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId)
+	// UpdateCustomCommand Change a slash command of the Space
+	// (PATCH /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	UpdateCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId, params UpdateCustomCommandParams)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -7144,6 +7420,187 @@ func (siw *ServerInterfaceWrapper) PutIncomingWebhookRevocation(w http.ResponseW
 	handler.ServeHTTP(w, r)
 }
 
+// ListCustomCommands operation middleware
+func (siw *ServerInterfaceWrapper) ListCustomCommands(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCustomCommands(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCustomCommand operation middleware
+func (siw *ServerInterfaceWrapper) CreateCustomCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCustomCommand(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCustomCommand operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCustomCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "commandId" -------------
+	var commandId CommandId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "commandId", r.PathValue("commandId"), &commandId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commandId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCustomCommand(w, r, spaceId, commandId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCustomCommand operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "commandId" -------------
+	var commandId CommandId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "commandId", r.PathValue("commandId"), &commandId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commandId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomCommand(w, r, spaceId, commandId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateCustomCommand operation middleware
+func (siw *ServerInterfaceWrapper) UpdateCustomCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "commandId" -------------
+	var commandId CommandId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "commandId", r.PathValue("commandId"), &commandId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "commandId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateCustomCommandParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateCustomCommand(w, r, spaceId, commandId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSpaceDeletion operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSpaceDeletion(w http.ResponseWriter, r *http.Request) {
 
@@ -9146,6 +9603,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.GetMemberAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.PutMemberAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.ListCustomCommands)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.CreateCustomCommand)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands/{commandId}", wrapper.DeleteCustomCommand)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands/{commandId}", wrapper.GetCustomCommand)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands/{commandId}", wrapper.UpdateCustomCommand)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/messages", wrapper.SearchMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages", wrapper.CreateScheduledMessage)
@@ -12690,6 +13152,243 @@ func (response PutIncomingWebhookRevocationdefaultJSONResponse) VisitPutIncoming
 	return err
 }
 
+type ListCustomCommandsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListCustomCommandsResponseObject interface {
+	VisitListCustomCommandsResponse(w http.ResponseWriter) error
+}
+
+type ListCustomCommands200JSONResponse CustomCommandList
+
+func (response ListCustomCommands200JSONResponse) VisitListCustomCommandsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCustomCommandsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCustomCommandsdefaultJSONResponse) VisitListCustomCommandsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCustomCommandRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateCustomCommandJSONRequestBody
+}
+
+type CreateCustomCommandResponseObject interface {
+	VisitCreateCustomCommandResponse(w http.ResponseWriter) error
+}
+
+type CreateCustomCommand201ResponseHeaders struct {
+	Location string
+}
+
+type CreateCustomCommand201JSONResponse struct {
+	Body    CreatedCustomCommand
+	Headers CreateCustomCommand201ResponseHeaders
+}
+
+func (response CreateCustomCommand201JSONResponse) VisitCreateCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCustomCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateCustomCommanddefaultJSONResponse) VisitCreateCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCustomCommandRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	CommandId CommandId `json:"commandId"`
+}
+
+type DeleteCustomCommandResponseObject interface {
+	VisitDeleteCustomCommandResponse(w http.ResponseWriter) error
+}
+
+type DeleteCustomCommand204Response struct {
+}
+
+func (response DeleteCustomCommand204Response) VisitDeleteCustomCommandResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCustomCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteCustomCommanddefaultJSONResponse) VisitDeleteCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomCommandRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	CommandId CommandId `json:"commandId"`
+}
+
+type GetCustomCommandResponseObject interface {
+	VisitGetCustomCommandResponse(w http.ResponseWriter) error
+}
+
+type GetCustomCommand200ResponseHeaders struct {
+	ETag string
+}
+
+type GetCustomCommand200JSONResponse struct {
+	Body    CustomCommand
+	Headers GetCustomCommand200ResponseHeaders
+}
+
+func (response GetCustomCommand200JSONResponse) VisitGetCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomCommanddefaultJSONResponse) VisitGetCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateCustomCommandRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	CommandId CommandId `json:"commandId"`
+	Params    UpdateCustomCommandParams
+	Body      *UpdateCustomCommandJSONRequestBody
+}
+
+type UpdateCustomCommandResponseObject interface {
+	VisitUpdateCustomCommandResponse(w http.ResponseWriter) error
+}
+
+type UpdateCustomCommand200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateCustomCommand200JSONResponse struct {
+	Body    CustomCommand
+	Headers UpdateCustomCommand200ResponseHeaders
+}
+
+func (response UpdateCustomCommand200JSONResponse) VisitUpdateCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateCustomCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateCustomCommanddefaultJSONResponse) VisitUpdateCustomCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSpaceDeletionRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -14810,6 +15509,21 @@ type StrictServerInterface interface {
 	// PutIncomingWebhookRevocation Revoke an incoming webhook
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
 	PutIncomingWebhookRevocation(ctx context.Context, request PutIncomingWebhookRevocationRequestObject) (PutIncomingWebhookRevocationResponseObject, error)
+	// ListCustomCommands The Space's own slash commands
+	// (GET /api/v1/spaces/{spaceId}/custom-commands)
+	ListCustomCommands(ctx context.Context, request ListCustomCommandsRequestObject) (ListCustomCommandsResponseObject, error)
+	// CreateCustomCommand Create a slash command of the Space
+	// (POST /api/v1/spaces/{spaceId}/custom-commands)
+	CreateCustomCommand(ctx context.Context, request CreateCustomCommandRequestObject) (CreateCustomCommandResponseObject, error)
+	// DeleteCustomCommand Remove a slash command of the Space
+	// (DELETE /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	DeleteCustomCommand(ctx context.Context, request DeleteCustomCommandRequestObject) (DeleteCustomCommandResponseObject, error)
+	// GetCustomCommand A slash command of the Space
+	// (GET /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	GetCustomCommand(ctx context.Context, request GetCustomCommandRequestObject) (GetCustomCommandResponseObject, error)
+	// UpdateCustomCommand Change a slash command of the Space
+	// (PATCH /api/v1/spaces/{spaceId}/custom-commands/{commandId})
+	UpdateCustomCommand(ctx context.Context, request UpdateCustomCommandRequestObject) (UpdateCustomCommandResponseObject, error)
 	// DeleteSpaceDeletion Undo the deletion
 	// (DELETE /api/v1/spaces/{spaceId}/deletion)
 	DeleteSpaceDeletion(ctx context.Context, request DeleteSpaceDeletionRequestObject) (DeleteSpaceDeletionResponseObject, error)
@@ -17189,6 +17903,154 @@ func (sh *strictHandler) PutIncomingWebhookRevocation(w http.ResponseWriter, r *
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutIncomingWebhookRevocationResponseObject); ok {
 		if err := validResponse.VisitPutIncomingWebhookRevocationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCustomCommands operation middleware
+func (sh *strictHandler) ListCustomCommands(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListCustomCommandsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCustomCommands(ctx, request.(ListCustomCommandsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCustomCommands")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCustomCommandsResponseObject); ok {
+		if err := validResponse.VisitListCustomCommandsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCustomCommand operation middleware
+func (sh *strictHandler) CreateCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateCustomCommandRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateCustomCommandJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateCustomCommand(ctx, request.(CreateCustomCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCustomCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCustomCommandResponseObject); ok {
+		if err := validResponse.VisitCreateCustomCommandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCustomCommand operation middleware
+func (sh *strictHandler) DeleteCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId) {
+	var request DeleteCustomCommandRequestObject
+
+	request.SpaceId = spaceId
+	request.CommandId = commandId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCustomCommand(ctx, request.(DeleteCustomCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCustomCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCustomCommandResponseObject); ok {
+		if err := validResponse.VisitDeleteCustomCommandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomCommand operation middleware
+func (sh *strictHandler) GetCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId) {
+	var request GetCustomCommandRequestObject
+
+	request.SpaceId = spaceId
+	request.CommandId = commandId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomCommand(ctx, request.(GetCustomCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomCommandResponseObject); ok {
+		if err := validResponse.VisitGetCustomCommandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateCustomCommand operation middleware
+func (sh *strictHandler) UpdateCustomCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, commandId CommandId, params UpdateCustomCommandParams) {
+	var request UpdateCustomCommandRequestObject
+
+	request.SpaceId = spaceId
+	request.CommandId = commandId
+	request.Params = params
+
+	var body UpdateCustomCommandJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateCustomCommand(ctx, request.(UpdateCustomCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateCustomCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateCustomCommandResponseObject); ok {
+		if err := validResponse.VisitUpdateCustomCommandResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -19,6 +19,9 @@ interface ErrorPolicy {
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   channel_has_members: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
+  // The system behind a custom command did not answer in time or not usably; running it again is the person's choice.
+  command_failed: { tone: "warning", retryable: false },
+  command_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
