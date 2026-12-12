@@ -16,13 +16,26 @@ import (
 
 // CheckWritable is not_found unless the acting member sees the conversation, forbidden unless they belong to it,
 // and conversation_archived for an archived channel: whoever may not write there runs no custom command there.
-func CheckWritable(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) error {
+// With threadRootID, the thread must take answers too, as sending checks: a message of the conversation that is no
+// answer itself, and not deleted unless it has answers already. The system behind the command is called only once
+// all of this holds.
+func CheckWritable(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, threadRootID *uuid.UUID) error {
 	conversation, err := readable(ctx, scope, conversationID)
 	if err != nil {
 		return err
 	}
 	if conversation.ArchivedAt != nil {
 		return apierror.ConversationArchived()
+	}
+	if threadRootID == nil {
+		return nil
+	}
+	root, err := rootOf(ctx, scope, conversationID, *threadRootID)
+	if err != nil {
+		return err
+	}
+	if root.DeletedAt != nil && root.ReplyCount == 0 {
+		return apierror.NotFound()
 	}
 	return nil
 }
@@ -31,13 +44,16 @@ func CheckWritable(ctx context.Context, scope *tenant.Scope, conversationID uuid
 // command. The checks of sending are that member's: they must be able to write in the conversation, and
 // addressing everybody at once needs their right, as if they had written the text. The author is the bot, which
 // need not belong to the conversation: it posts only because somebody who may write there ran the command. A post
-// with a client ID the bot already used there returns that message.
-func (s *Service) SendForCommand(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID, post Post) (openapi.Message, error) {
+// with a client ID the bot already used there returns that message. The answer to the call counts as read by the
+// member, who is in the conversation that moment, as their own message would; a later answer (later) does not: it
+// stays unread for them, like anybody else's message.
+func (s *Service) SendForCommand(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID, post Post, later bool) (openapi.Message, error) {
 	ready, err := preparePost(post)
 	if err != nil {
 		return openapi.Message{}, err
 	}
 	ready.author = botID
+	ready.unread = later
 	message, _, err := s.send(ctx, scope, conversationID, ready)
 	return message, err
 }

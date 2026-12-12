@@ -75,7 +75,8 @@ export function commandUrlProblem(url: string): "required" | "too_long" | "inval
   }
   const scheme = address.protocol === "http:" || address.protocol === "https:";
   const credentials = address.username !== "" || address.password !== "";
-  return scheme && address.hostname !== "" && !credentials && !url.includes("#") ? null : "invalid";
+  // An empty fragment ("…/#") is none, for the server as here.
+  return scheme && address.hostname !== "" && !credentials && address.hash === "" ? null : "invalid";
 }
 
 export function commandBotProblem(draft: Pick<CommandDraft, "botId" | "botName">): "required" | "too_long" | null {

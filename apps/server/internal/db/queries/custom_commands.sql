@@ -68,6 +68,15 @@ where c.space_id = @space_id
   and c.name = @name
   and m.status = 'active';
 
+-- name: CustomCommandBot :one
+-- The bot a command answers as, if the command and its bot are still there: the answer to a call is posted only then.
+select c.member_id
+from custom_commands c
+join memberships m on m.space_id = c.space_id and m.id = c.member_id
+where c.space_id = @space_id
+  and c.id = @id
+  and m.status = 'active';
+
 -- name: CountCustomCommandsOfBot :one
 -- The commands that answer as a bot: whoever lists commands shows the bot's name with them.
 select count(*)

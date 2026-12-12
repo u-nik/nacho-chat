@@ -52,6 +52,8 @@ test("a command calls an absolute http or https address without credentials or f
   assert.equal(commandUrlProblem("ftp://ci.example.com/deploy"), "invalid");
   assert.equal(commandUrlProblem("https://user:secret@ci.example.com/"), "invalid");
   assert.equal(commandUrlProblem("https://ci.example.com/#part"), "invalid");
+  // An empty fragment is none: the server takes it as well.
+  assert.equal(commandUrlProblem("https://ci.example.com/#"), null);
   const long = `https://ci.example.com/${"a".repeat(LIMITS.customCommandUrlLength)}`;
   assert.equal(commandUrlProblem(long), "too_long");
 });

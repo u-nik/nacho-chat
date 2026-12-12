@@ -503,10 +503,22 @@ func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, err
 	return openapi.CommandResult{Reply: &reply}, nil
 }
 
-func runHelp(_ context.Context, _ *Service, c call) (openapi.CommandResult, error) {
+func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	var body strings.Builder
 	for _, known := range builtin {
 		body.WriteString("- `" + known.usage[c.language] + "` – " + known.description[c.language] + "\n")
+	}
+	// Then the space's own commands that run, as the list of commands has them (docs/specification.md 3.10).
+	customs, err := s.customs(ctx, c.actor, c.spaceID)
+	if err != nil {
+		return openapi.CommandResult{}, err
+	}
+	for _, command := range customs {
+		line := "- `" + command.Usage + "`"
+		if command.Description != "" {
+			line += " – " + command.Description
+		}
+		body.WriteString(line + "\n")
 	}
 	body.WriteString("\n" + helpHint(c.language))
 	return openapi.CommandResult{Reply: &openapi.CommandReply{Body: body.String(), Mentions: []openapi.MemberRef{}}}, nil

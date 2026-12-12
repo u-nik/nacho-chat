@@ -374,8 +374,8 @@ outboundIntegrations:
   minutes and 5 messages. It lies under `/hooks/` and so under the Ingress's limit per IP address; what is said above
   about access logs applies to it as well.
 - The secret of a command is sealed with the first of the session keys (`NACHO_SECRET_KEYS`) at the time it was
-  created, and stays so: dropping that key makes the secret unreadable, and the command fails until it is created anew
-  (below, under the rotation of secrets).
+  created, and stays so: dropping that key makes the secret unreadable, and the command fails with `command_failed`
+  until it is created anew (below, under the rotation of secrets).
 
 ## Sizing
 

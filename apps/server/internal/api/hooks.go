@@ -35,7 +35,7 @@ type Hooks interface {
 	VerifyHook(ctx context.Context, webhookID, secret string) (spaces.Hook, error)
 	PostThroughHook(ctx context.Context, hook spaces.Hook, post spaces.HookPost) (openapi.IncomingWebhookPosted, error)
 	VerifyCommandResponse(ctx context.Context, responseID, secret string) (spaces.CommandResponse, error)
-	PostCommandFollowUp(ctx context.Context, response spaces.CommandResponse, body openapi.CustomCommandFollowUp) (openapi.IncomingWebhookPosted, error)
+	PostCommandFollowUp(ctx context.Context, response spaces.CommandResponse, body openapi.CustomCommandFollowUp) (openapi.CustomCommandFollowUpPosted, error)
 }
 
 // registerHooks mounts the routes of incoming webhooks and of the answers of custom commands on mux. Whatever else lies under /hooks/ answers not_found in
