@@ -427,6 +427,19 @@ func TestTheResponseUrlPostsLaterAnswers(t *testing.T) {
 	if after := a.conversation(t, mia, acme, general.Id).Membership; after.LastReadSeq != before.LastReadSeq || after.UnreadCount != before.UnreadCount+1 {
 		t.Errorf("the read state of the caller: before %+v, after %+v", before, after)
 	}
+	// One who follows the thread already and read all of it keeps what they read: the later answer is still to read.
+	a.ran(t, mia, acme, general.Id, "/build", object{"threadRootId": root.Id})
+	threadLater := system.last(t).call.ResponseUrl
+	seen := a.replies(t, mia, acme, general.Id, root.Id, "")
+	a.call(t, mia, http.MethodPut, threadPath(acme, general.Id, root.Id, "/read-state"), object{"lastReadSeq": seen[len(seen)-1].Seq})
+	read := a.thread(t, mia, acme, general.Id, root.Id)
+	if !read.Following || read.UnreadCount != 0 {
+		t.Fatalf("the thread before the later answer: %+v", read)
+	}
+	into[openapi.CustomCommandFollowUpPosted](t, a.followUp(t, threadLater, object{"text": "Build done"}), http.StatusOK)
+	if got := a.thread(t, mia, acme, general.Id, root.Id); !got.Following || got.LastReadSeq != read.LastReadSeq || got.UnreadCount != 1 {
+		t.Errorf("the thread for a caller who followed: last read %d (was %d), unread %d", got.LastReadSeq, read.LastReadSeq, got.UnreadCount)
+	}
 	// Removing the command ends its addresses.
 	if got := a.call(t, ada, http.MethodDelete, customCommandPath(acme, created.Command.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %q", got.status, got.body)

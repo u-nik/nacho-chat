@@ -139,3 +139,15 @@ func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
 		t.Errorf("who = %q", got)
 	}
 }
+
+func TestAUsageWithBackticksStaysOneCodeSpan(t *testing.T) {
+	for usage, want := range map[string]string{
+		"/deploy [service]":       "`/deploy [service]`",
+		"/deploy `--dry-run`":     "`` /deploy `--dry-run` ``",
+		"/run ``code`` and ` one": "``` /run ``code`` and ` one ```",
+	} {
+		if got := codeSpan(usage); got != want {
+			t.Errorf("codeSpan(%q) = %q, want %q", usage, got, want)
+		}
+	}
+}

@@ -2065,12 +2065,14 @@ export interface paths {
          *     sending: the same call a second time does not create a second one.
          *
          *     A custom command of the Space (`source: custom` in the list) needs the right to write in the
-         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel. It calls its address
+         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
+         *     `threadRootId` that takes no answers; all of that before its system is called. It calls its address
          *     and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
          *     posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
          *     answer in time, an address the guard refuses, a status other than 2xx, an answer that is not
-         *     `CustomCommandAnswer`) is `command_failed`; nothing is repeated. More than `commandsAtOncePerSpace` calls
-         *     of a Space at the same time are `rate_limited`.
+         *     `CustomCommandAnswer`, an answer the checks of sending refuse, a command removed during its call, a
+         *     secret the server can no longer read) is `command_failed`; nothing is repeated. More than
+         *     `commandsAtOncePerSpace` calls of a Space at the same time are `rate_limited`.
          */
         post: operations["runCommand"];
         delete?: never;

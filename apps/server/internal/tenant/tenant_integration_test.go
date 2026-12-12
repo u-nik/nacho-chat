@@ -1568,6 +1568,7 @@ func TestACommandResponseIsFoundWhileItMayPost(t *testing.T) {
 	if err := w.database.Pool.QueryRow(ctx, "select count(*) from command_responses").Scan(&visible); err != nil || visible != 0 {
 		t.Errorf("a transaction bound to nothing sees %d answer addresses (%v)", visible, err)
 	}
+	// Removing the command takes its answer addresses with it (foreign key); the lookup must find none either way.
 	for name, change := range map[string]string{
 		"expired":            "update command_responses set expires_at = now() - interval '1 second'",
 		"used up":            "update command_responses set uses_left = 0",

@@ -67,6 +67,12 @@ export function commandUrlProblem(url: string): "required" | "too_long" | "inval
   if (lengthOf(url) > LIMITS.customCommandUrlLength) {
     return "too_long";
   }
+  // As the server reads it: "https:host" and a backslash in the host are no address there, though the browser makes
+  // one of them.
+  const host = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1];
+  if (host === undefined || host.includes("\\")) {
+    return "invalid";
+  }
   let address: URL;
   try {
     address = new URL(url);
