@@ -11,7 +11,8 @@ import { SpaceNotFound } from "@/components/space/space-not-found";
 import { SpaceSidebar } from "@/components/space/space-sidebar";
 import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { spaceQueries } from "@/lib/queries/spaces";
+import { channelGroupQueries } from "@/lib/queries/channel-groups";
+import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { writeAccountValue } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -19,7 +20,14 @@ import type { Space } from "@/types";
 
 // Frame of all views of a Space: its sidebar and the content next to it.
 export const Route = createFileRoute("/_app/s/$slug")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(spaceQueries.list()),
+  loader: async ({ context, params }) => {
+    const space = await loadSpaceBySlug(context.queryClient, params.slug);
+    if (space !== null && space.deletion == null) {
+      // The sidebar waits for the person's channel groups along with the channels: they load with the view, not after
+      // it. Not awaited: the sidebar shows their loading and error states itself.
+      void context.queryClient.prefetchQuery(channelGroupQueries.list(space.id, space.membership.memberId));
+    }
+  },
   component: SpaceLayout,
 });
 

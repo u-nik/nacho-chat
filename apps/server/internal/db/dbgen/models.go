@@ -69,6 +69,23 @@ type Bot struct {
 	CreatedAt   time.Time
 }
 
+type ChannelGroup struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	MemberID  uuid.UUID
+	Name      string
+	Position  int32
+	Collapsed bool
+}
+
+type ChannelGroupEntry struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	GroupID        uuid.UUID
+	Position       int32
+}
+
 type Conversation struct {
 	SpaceID     uuid.UUID
 	ID          uuid.UUID

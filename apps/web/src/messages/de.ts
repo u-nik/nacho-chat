@@ -327,6 +327,29 @@ export const de = {
     browseChannels: "Channels durchstöbern",
     newDirect: "Neue Direktnachricht",
     resize: "Breite der Seitenleiste",
+    newGroup: "Neue Channel-Gruppe",
+    groups: {
+      name: "Name der Gruppe",
+      create: "Erstellen",
+      save: "Speichern",
+      cancel: "Abbrechen",
+      empty: "Ziehe Channels hierher oder wähle „In Gruppe verschieben“ im Menü eines Channels.",
+      allGrouped:
+        "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus der Gruppe nehmen“ in seinem Menü.",
+      actions: (name: string) => `Aktionen für die Gruppe ${name}`,
+      rename: "Umbenennen",
+      moveUp: "Nach oben",
+      moveDown: "Nach unten",
+      delete: "Gruppe löschen",
+      deleteConfirm: {
+        title: (name: string) => `Gruppe ${name} löschen?`,
+        text: "Ihre Channels stehen danach wieder unter „Channels“. Du bleibst in ihnen.",
+        confirm: "Löschen",
+      },
+      failed: "Die Gruppe ließ sich nicht ändern",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      loadFailed: "Deine Channel-Gruppen konnten nicht geladen werden.",
+    },
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -410,6 +433,12 @@ export const de = {
       delete: "Channel löschen",
       deleteDefault: "Ein Standard-Channel lässt sich nicht löschen. Nimm ihm zuerst diese Eigenschaft.",
       deleteMain: "Der Haupt-Channel lässt sich nicht löschen. Mach zuerst einen anderen zum Haupt-Channel.",
+      moveToGroup: "In Gruppe verschieben",
+      newGroup: "Neue Gruppe …",
+      removeFromGroup: "Aus der Gruppe nehmen",
+      newGroupTitle: "Neue Gruppe",
+      newGroupText: (name: string) =>
+        `Der Channel #${name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen.`,
     },
     settings: {
       title: (name: string) => `#${name}`,
