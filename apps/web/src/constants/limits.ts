@@ -40,6 +40,8 @@ export const LIMITS = {
   tokenNameLength: 80,
   connectionsPerToken: 5,
   webhooksPerChannel: 10,
+  channelGroupsPerMember: 50,
+  channelGroupNameLength: 80,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.

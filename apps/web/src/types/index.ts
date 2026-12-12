@@ -9,6 +9,7 @@ export type {
 } from "./account";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
 export type { Bot, BotToken, CreatedBotToken, CreatedIncomingWebhook, IncomingWebhook } from "./bot";
+export type { ChannelGroup, ChannelGroupList } from "./channel-group";
 export type {
   ChannelCreateDraft,
   ChannelDraft,

@@ -1,0 +1,506 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+)
+
+// Channel groups of one's own (docs/specification.md 3.24): a member sorts the channels they belong to into groups
+// in the sidebar. A group belongs to the membership: only the member reads and changes it, nobody else hears of it.
+// Positions are kept as 0 to n-1 and rewritten whole on every change: a member has few groups, and a group few
+// channels. Leaving a channel takes it out of its group through the schema and can leave a gap; the order is what
+// counts, and the next change of the group closes it.
+
+// Limits of channel groups. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step.
+const (
+	MaxChannelGroupsPerMember = 50
+	MaxChannelGroupNameLength = 80
+)
+
+// channelGroupsChanged tells the member's tabs that their groups in the space are different now; the event carries
+// nothing, the browser loads the list (docs/specification.md 5.8).
+func channelGroupsChanged(scope *tenant.Scope) {
+	scope.Emit(events.ToMember(scope.Space.ID, scope.Member.ID), openapi.ChannelGroupsChangedEvent{
+		Type: openapi.ChannelGroupsChanged, SpaceId: scope.Space.ID,
+	})
+}
+
+// ownGroups refuses whoever asks for the groups of another membership, an owner as well: they are nobody else's
+// business.
+func ownGroups(scope *tenant.Scope, memberID uuid.UUID) error {
+	if memberID != scope.Member.ID {
+		return apierror.Forbidden()
+	}
+	return nil
+}
+
+// lockOwnGroups puts every change to the member's groups behind the lock of their membership, so that two tabs take
+// turns: a change reads the order of the groups and their channels and writes it back whole. The member comes after
+// the channel that a change puts into a group (AGENTS.md), and with for no key update, which holds up nobody who
+// only refers to the member. Whoever left the space or was deactivated while waiting changes nothing, as with the
+// lock of the space (tenant.Scope.Lock).
+func lockOwnGroups(ctx context.Context, scope *tenant.Scope) error {
+	member, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})
+	if isNoRows(err) || (err == nil && member.Status != statusActive) {
+		return apierror.NotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("lock member: %w", err)
+	}
+	return nil
+}
+
+// ownGroup returns one of the member's groups; those of others are not there.
+func ownGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (dbgen.ChannelGroup, error) {
+	group, err := scope.Queries.GetChannelGroup(ctx, dbgen.GetChannelGroupParams{SpaceID: scope.Space.ID, ID: groupID, MemberID: scope.Member.ID})
+	if isNoRows(err) {
+		return group, apierror.NotFound()
+	}
+	if err != nil {
+		return group, fmt.Errorf("load channel group: %w", err)
+	}
+	return group, nil
+}
+
+// heldChannel returns a conversation the acting member sees, with their membership in it, and holds it until the
+// transaction ends (for key share, as a notification does): leaving or purging the channel locks it first, so the
+// membership that an entry refers to stays meanwhile. The conversation comes before the member (AGENTS.md).
+func heldChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (dbgen.Conversation, *dbgen.GetConversationMemberRow, error) {
+	if _, err := scope.Queries.HoldConversation(ctx, dbgen.HoldConversationParams{SpaceID: scope.Space.ID, ID: conversationID}); isNoRows(err) {
+		return dbgen.Conversation{}, nil, apierror.NotFound()
+	} else if err != nil {
+		return dbgen.Conversation{}, nil, fmt.Errorf("hold conversation: %w", err)
+	}
+	return find(ctx, scope, conversationID)
+}
+
+// groupable refuses what has no place in a group: a direct message, and a channel the member does not belong to.
+func groupable(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow) error {
+	if !isChannel(conversation) {
+		return apierror.InvalidRequest("only channels go into a channel group")
+	}
+	if own == nil {
+		return apierror.NotFound()
+	}
+	return nil
+}
+
+// leftMeanwhile reports whether err refuses an entry whose membership in the channel is gone. Holding the channel
+// (heldChannel) keeps that from happening; should a path ever miss it, the member learns that the channel is not
+// theirs instead of an internal error.
+func leftMeanwhile(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
+// placed returns ids with id at the place at, counted as ids are without it; without a place, or beyond the end, it
+// goes last. ids stays as it is.
+func placed(ids []uuid.UUID, id uuid.UUID, at *int) []uuid.UUID {
+	next := without(ids, []uuid.UUID{id})
+	index := len(next)
+	if at != nil && *at >= 0 && *at < index {
+		index = *at
+	}
+	return slices.Insert(next, index, id)
+}
+
+func channelGroupView(group dbgen.ChannelGroup, channels []uuid.UUID) openapi.ChannelGroup {
+	if channels == nil {
+		channels = []uuid.UUID{}
+	}
+	return openapi.ChannelGroup{Id: group.ID, Name: group.Name, Collapsed: group.Collapsed, ConversationIds: channels}
+}
+
+// channelsIn returns the channels of one of the member's groups in their order.
+func channelsIn(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) ([]uuid.UUID, error) {
+	channels, err := scope.Queries.ListChannelGroupEntries(ctx, dbgen.ListChannelGroupEntriesParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, GroupID: groupID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list channels of group: %w", err)
+	}
+	return channels, nil
+}
+
+func showChannelGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (openapi.ChannelGroup, error) {
+	group, err := ownGroup(ctx, scope, groupID)
+	if err != nil {
+		return openapi.ChannelGroup{}, err
+	}
+	channels, err := channelsIn(ctx, scope, groupID)
+	if err != nil {
+		return openapi.ChannelGroup{}, err
+	}
+	return channelGroupView(group, channels), nil
+}
+
+// OwnChannelGroups returns the acting member's groups in their order, each with its channels in theirs: for the
+// list and for the information an account is owed (docs/specification.md 4.3).
+func OwnChannelGroups(ctx context.Context, scope *tenant.Scope) ([]openapi.ChannelGroup, error) {
+	groups, err := scope.Queries.ListChannelGroupsOfMember(ctx, dbgen.ListChannelGroupsOfMemberParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list channel groups: %w", err)
+	}
+	entries, err := scope.Queries.ListChannelGroupEntriesOfMember(ctx, dbgen.ListChannelGroupEntriesOfMemberParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list channels of groups: %w", err)
+	}
+	channels := map[uuid.UUID][]uuid.UUID{}
+	for _, entry := range entries {
+		channels[entry.GroupID] = append(channels[entry.GroupID], entry.ConversationID)
+	}
+	views := make([]openapi.ChannelGroup, 0, len(groups))
+	for _, group := range groups {
+		views = append(views, channelGroupView(group, channels[group.ID]))
+	}
+	return views, nil
+}
+
+// orderGroups numbers the member's groups in the order of ids.
+func orderGroups(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) error {
+	err := scope.Queries.OrderChannelGroups(ctx, dbgen.OrderChannelGroupsParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID, Ids: ids})
+	if err != nil {
+		return fmt.Errorf("order channel groups: %w", err)
+	}
+	return nil
+}
+
+// orderChannels numbers the channels of one of the member's groups in the order of channels.
+func orderChannels(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID, channels []uuid.UUID) error {
+	err := scope.Queries.OrderChannelGroupEntries(ctx, dbgen.OrderChannelGroupEntriesParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, GroupID: groupID, ConversationIds: channels,
+	})
+	if err != nil {
+		return fmt.Errorf("order channels of group: %w", err)
+	}
+	return nil
+}
+
+// putChannel puts a channel into one of the member's groups at the place at, out of any other group of theirs, and
+// reports whether that changed anything. The caller has checked and holds the channel (heldChannel, groupable), and
+// holds the member (lockOwnGroups).
+func putChannel(ctx context.Context, scope *tenant.Scope, groupID, conversationID uuid.UUID, at *int) (bool, error) {
+	spaceID, memberID := scope.Space.ID, scope.Member.ID
+	from, err := scope.Queries.GetChannelGroupEntry(ctx, dbgen.GetChannelGroupEntryParams{SpaceID: spaceID, MemberID: memberID, ConversationID: conversationID})
+	grouped := err == nil
+	if err != nil && !isNoRows(err) {
+		return false, fmt.Errorf("load entry of channel: %w", err)
+	}
+	moving := grouped && from != groupID
+	channels, err := channelsIn(ctx, scope, groupID)
+	if err != nil {
+		return false, err
+	}
+	next := placed(channels, conversationID, at)
+	if grouped && !moving && slices.Equal(next, channels) {
+		return false, nil
+	}
+	var left []uuid.UUID
+	if moving {
+		if left, err = channelsIn(ctx, scope, from); err != nil {
+			return false, err
+		}
+	}
+	err = scope.Queries.PutChannelGroupEntry(ctx, dbgen.PutChannelGroupEntryParams{
+		SpaceID: spaceID, MemberID: memberID, ConversationID: conversationID, GroupID: groupID,
+		Position: int32(slices.Index(next, conversationID)),
+	})
+	if leftMeanwhile(err) {
+		return false, apierror.NotFound()
+	}
+	if err != nil {
+		return false, fmt.Errorf("put channel into group: %w", err)
+	}
+	if err := orderChannels(ctx, scope, groupID, next); err != nil {
+		return false, err
+	}
+	if moving {
+		return true, orderChannels(ctx, scope, from, without(left, []uuid.UUID{conversationID}))
+	}
+	return true, nil
+}
+
+// ListChannelGroups returns the member's groups in their order. At most MaxChannelGroupsPerMember: no pages.
+func (s *Service) ListChannelGroups(ctx context.Context, accountID, spaceID, memberID uuid.UUID) (openapi.ChannelGroupList, error) {
+	list := openapi.ChannelGroupList{Items: []openapi.ChannelGroup{}}
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		groups, err := OwnChannelGroups(ctx, scope)
+		list.Items = groups
+		return err
+	})
+	return list, err
+}
+
+// GetChannelGroup returns one of the member's groups.
+func (s *Service) GetChannelGroup(ctx context.Context, accountID, spaceID, memberID, groupID uuid.UUID) (openapi.ChannelGroup, error) {
+	var view openapi.ChannelGroup
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		var err error
+		view, err = showChannelGroup(ctx, scope, groupID)
+		return err
+	})
+	return view, err
+}
+
+// CreateChannelGroup makes a group after the member's others, expanded; with conversationId, the channel goes into
+// it at once, out of any group it was in.
+func (s *Service) CreateChannelGroup(ctx context.Context, accountID, spaceID, memberID uuid.UUID, body openapi.ChannelGroupCreate) (openapi.ChannelGroup, error) {
+	fields := &validate.Fields{}
+	name := fields.Line("name", body.Name, 1, MaxChannelGroupNameLength)
+	if err := fields.Err(); err != nil {
+		return openapi.ChannelGroup{}, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return openapi.ChannelGroup{}, err
+	}
+	var view openapi.ChannelGroup
+	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if body.ConversationId != nil {
+			conversation, own, err := heldChannel(ctx, scope, *body.ConversationId)
+			if err != nil {
+				return err
+			}
+			if err := groupable(conversation, own); err != nil {
+				return err
+			}
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		// Behind the lock the count cannot change underneath.
+		groups, err := scope.Queries.ListChannelGroupsOfMember(ctx, dbgen.ListChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("list channel groups: %w", err)
+		}
+		if len(groups) >= MaxChannelGroupsPerMember {
+			return apierror.LimitReached(fmt.Sprintf("a member has at most %d channel groups in a space", MaxChannelGroupsPerMember))
+		}
+		position := int32(0)
+		if len(groups) > 0 {
+			position = groups[len(groups)-1].Position + 1
+		}
+		_, err = scope.Queries.CreateChannelGroup(ctx, dbgen.CreateChannelGroupParams{
+			SpaceID: spaceID, ID: id, MemberID: scope.Member.ID, Name: name, Position: position,
+		})
+		if err != nil {
+			return fmt.Errorf("create channel group: %w", err)
+		}
+		if body.ConversationId != nil {
+			if _, err := putChannel(ctx, scope, id, *body.ConversationId, nil); err != nil {
+				return err
+			}
+		}
+		channelGroupsChanged(scope)
+		view, err = showChannelGroup(ctx, scope, id)
+		return err
+	})
+	return view, err
+}
+
+// UpdateChannelGroup renames, collapses or expands a group, or moves it among the member's groups; what the body
+// does not name stays. Nothing different is no change, and nobody hears of it.
+func (s *Service) UpdateChannelGroup(ctx context.Context, accountID, spaceID, memberID, groupID uuid.UUID, body openapi.ChannelGroupUpdate) (openapi.ChannelGroup, error) {
+	fields := &validate.Fields{}
+	var name string
+	if body.Name != nil {
+		name = fields.Line("name", *body.Name, 1, MaxChannelGroupNameLength)
+	}
+	if body.Position != nil && *body.Position < 0 {
+		fields.Add("position", apierror.FieldInvalid)
+	}
+	if err := fields.Err(); err != nil {
+		return openapi.ChannelGroup{}, err
+	}
+	var view openapi.ChannelGroup
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		group, err := ownGroup(ctx, scope, groupID)
+		if err != nil {
+			return err
+		}
+		next := dbgen.UpdateChannelGroupParams{
+			SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID, Name: group.Name, Collapsed: group.Collapsed,
+		}
+		if body.Name != nil {
+			next.Name = name
+		}
+		if body.Collapsed != nil {
+			next.Collapsed = *body.Collapsed
+		}
+		changed := next.Name != group.Name || next.Collapsed != group.Collapsed
+		if changed {
+			if err := scope.Queries.UpdateChannelGroup(ctx, next); err != nil {
+				return fmt.Errorf("update channel group: %w", err)
+			}
+		}
+		if body.Position != nil {
+			groups, err := scope.Queries.ListChannelGroupsOfMember(ctx, dbgen.ListChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: scope.Member.ID})
+			if err != nil {
+				return fmt.Errorf("list channel groups: %w", err)
+			}
+			ids := make([]uuid.UUID, 0, len(groups))
+			for _, other := range groups {
+				ids = append(ids, other.ID)
+			}
+			if order := placed(ids, groupID, body.Position); !slices.Equal(order, ids) {
+				if err := orderGroups(ctx, scope, order); err != nil {
+					return err
+				}
+				changed = true
+			}
+		}
+		if changed {
+			channelGroupsChanged(scope)
+		}
+		view, err = showChannelGroup(ctx, scope, groupID)
+		return err
+	})
+	return view, err
+}
+
+// DeleteChannelGroup deletes one of the member's groups; its channels are in no group then, and the member stays in
+// them.
+func (s *Service) DeleteChannelGroup(ctx context.Context, accountID, spaceID, memberID, groupID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		deleted, err := scope.Queries.DeleteChannelGroup(ctx, dbgen.DeleteChannelGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("delete channel group: %w", err)
+		}
+		if deleted == 0 {
+			return apierror.NotFound()
+		}
+		groups, err := scope.Queries.ListChannelGroupsOfMember(ctx, dbgen.ListChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: scope.Member.ID})
+		if err != nil {
+			return fmt.Errorf("list channel groups: %w", err)
+		}
+		ids := make([]uuid.UUID, 0, len(groups))
+		for _, group := range groups {
+			ids = append(ids, group.ID)
+		}
+		if err := orderGroups(ctx, scope, ids); err != nil {
+			return err
+		}
+		channelGroupsChanged(scope)
+		return nil
+	})
+}
+
+// PutChannelGroupChannel puts a channel the member belongs to into one of their groups, at position or at its end,
+// and out of any other group of theirs; within its own group it moves. The conversation is looked at before the
+// membership of the route: one the member does not see is not there for them, whoever's groups they name.
+func (s *Service) PutChannelGroupChannel(ctx context.Context, accountID, spaceID, memberID, groupID, conversationID uuid.UUID, body openapi.ChannelGroupEntry) (openapi.ChannelGroup, error) {
+	if body.Position != nil && *body.Position < 0 {
+		return openapi.ChannelGroup{}, invalidField("position", apierror.FieldInvalid)
+	}
+	var view openapi.ChannelGroup
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		conversation, own, err := heldChannel(ctx, scope, conversationID)
+		if err != nil {
+			return err
+		}
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if err := groupable(conversation, own); err != nil {
+			return err
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		if _, err := ownGroup(ctx, scope, groupID); err != nil {
+			return err
+		}
+		changed, err := putChannel(ctx, scope, groupID, conversationID, body.Position)
+		if err != nil {
+			return err
+		}
+		if changed {
+			channelGroupsChanged(scope)
+		}
+		view, err = showChannelGroup(ctx, scope, groupID)
+		return err
+	})
+	return view, err
+}
+
+// DeleteChannelGroupChannel takes a channel out of one of the member's groups; they stay in the channel. A channel
+// that is not in the group changes nothing, and nobody hears of it. The conversation comes first, as for
+// PutChannelGroupChannel.
+func (s *Service) DeleteChannelGroupChannel(ctx context.Context, accountID, spaceID, memberID, groupID, conversationID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if _, _, err := find(ctx, scope, conversationID); err != nil {
+			return err
+		}
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		if _, err := ownGroup(ctx, scope, groupID); err != nil {
+			return err
+		}
+		removed, err := scope.Queries.DeleteChannelGroupEntry(ctx, dbgen.DeleteChannelGroupEntryParams{
+			SpaceID: spaceID, MemberID: scope.Member.ID, GroupID: groupID, ConversationID: conversationID,
+		})
+		if err != nil {
+			return fmt.Errorf("take channel out of group: %w", err)
+		}
+		if removed == 0 {
+			return nil
+		}
+		channels, err := channelsIn(ctx, scope, groupID)
+		if err != nil {
+			return err
+		}
+		if err := orderChannels(ctx, scope, groupID, channels); err != nil {
+			return err
+		}
+		channelGroupsChanged(scope)
+		return nil
+	})
+}
+
+// forgetChannelGroups deletes the groups of a member who leaves the space, with their entries: they belong to the
+// membership, like its colors, and a new membership starts without them. Deactivating keeps them.
+func forgetChannelGroups(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID) error {
+	if err := queries.DeleteChannelGroupsOfMember(ctx, dbgen.DeleteChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {
+		return fmt.Errorf("delete channel groups of member: %w", err)
+	}
+	return nil
+}

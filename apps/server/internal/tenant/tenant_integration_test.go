@@ -29,10 +29,11 @@ import (
 //
 //	acme:   ada (owner), bob (member), cy (deactivated), one open link invitation, one audit entry;
 //	        the channel general with all three and two messages of ada that bob has not read, and the
-//	        private channel secret with ada alone and one message
+//	        private channel secret with ada alone and one message; a channel group of ada with general
 //	globex: eve (owner), ada (member), one open e-mail invitation to bob, one audit entry;
 //	        the channel general with both and one message of eve that ada has not read, and a direct
-//	        conversation of the two with one message of eve that ada has not read
+//	        conversation of the two with one message of eve that ada has not read; a channel group of ada
+//	        with general
 //
 // dan has an account and nothing else: no membership, no invitation.
 type world struct {
@@ -182,6 +183,13 @@ func newWorld(t *testing.T) *world {
 	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
 	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
 	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
+	// Ada sorts the general channel of each space into a channel group of her own (3.24).
+	for spaceID, own := range map[uuid.UUID][2]uuid.UUID{w.acme: {w.adaInAcme, w.acmeGeneral}, w.globex: {w.adaInGlobex, w.globexGeneral}} {
+		groupID := id(t)
+		exec("insert into channel_groups (space_id, id, member_id, name, position) values ($1, $2, $3, 'Release', 0)", spaceID, groupID, own[0])
+		exec(`insert into channel_group_entries (space_id, member_id, conversation_id, group_id, position)
+		      values ($1, $2, $3, $4, 0)`, spaceID, own[0], own[1], groupID)
+	}
 
 	// A bot is a member without an account (docs/specification.md 3.22), with its picture and a token.
 	w.botInAcme, w.botToken = id(t), []byte("token-hash-of-the-acme-bot-00001")
@@ -342,7 +350,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
-			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1,
+			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -376,6 +384,10 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update link_preview_images_removed set removed_at = now() where space_id = $1",
 			"delete from link_preview_images_removed where space_id = $1",
 			"delete from mentions where space_id = $1",
+			"update channel_groups set name = 'taken over' where space_id = $1",
+			"update channel_group_entries set position = 99 where space_id = $1",
+			"delete from channel_group_entries where space_id = $1",
+			"delete from channel_groups where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",

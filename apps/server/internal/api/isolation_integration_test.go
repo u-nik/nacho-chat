@@ -46,6 +46,8 @@ type world struct {
 	webhook uuid.UUID
 	// group has the member in it.
 	group openapi.Group
+	// channelGroup is a channel group of the member with the main channel in it.
+	channelGroup uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -72,12 +74,13 @@ func (a *app) world(t *testing.T) world {
 	a.addTo(t, ada, acme, channel.Id, bot.Id)
 	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
 	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
+	channelGroup := a.channelGroup(t, mia, acme, member.Id, object{"name": "Mine", "conversationId": channel.Id})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
-		webhook: webhook.Webhook.Id,
+		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id,
 	}
 }
 
@@ -129,6 +132,11 @@ func (w world) bodies() map[string]struct {
 		"createBotToken": {body: object{"name": "planted", "scopes": []string{"messages:write"}}},
 
 		"createIncomingWebhook": {body: object{"botId": w.bot.Id}},
+
+		// The member's channel groups are theirs alone; the bodies are what they could send.
+		"createChannelGroup":     {body: object{"name": "Planted"}},
+		"updateChannelGroup":     {body: object{"name": "Taken over"}},
+		"putChannelGroupChannel": {body: object{}},
 	}
 }
 
@@ -151,6 +159,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{botId}", w.bot.Id.String(),
 		"{tokenId}", w.botToken.String(),
 		"{webhookId}", w.webhook.String(),
+		"{channelGroupId}", w.channelGroup.String(),
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -216,6 +225,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'notification ' || t::text from notifications t
 			union all select 'group ' || t::text from user_groups t
 			union all select 'group member ' || t::text from user_group_members t
+			union all select 'channel group ' || t::text from channel_groups t
+			union all select 'channel group entry ' || t::text from channel_group_entries t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars

@@ -216,6 +216,21 @@ func (e AuditObjectType) Valid() bool {
 	}
 }
 
+// Defines values for ChannelGroupsChangedEventType.
+const (
+	ChannelGroupsChanged ChannelGroupsChangedEventType = "channel-groups.changed"
+)
+
+// Valid indicates whether the value is a known member of the ChannelGroupsChangedEventType enum.
+func (e ChannelGroupsChangedEventType) Valid() bool {
+	switch e {
+	case ChannelGroupsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ColorScheme.
 const (
 	ColorSchemeDark   ColorScheme = "dark"
@@ -1325,6 +1340,62 @@ type ChannelCreate struct {
 	Topic   *string `json:"topic,omitempty"`
 }
 
+// ChannelGroup A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
+// membership: nobody else sees it.
+type ChannelGroup struct {
+	// Collapsed Whether the sidebar shows the group collapsed, on every device of the member.
+	Collapsed bool `json:"collapsed"`
+
+	// ConversationIds The channels in the group, in the member's order: only channels the member belongs to, and none that
+	// is deleted. Leaving a channel takes it out.
+	ConversationIds []openapi_types.UUID `json:"conversationIds"`
+	Id              openapi_types.UUID   `json:"id"`
+
+	// Name 1 to `channelGroupNameLength` characters; an emoji is simply part of the name.
+	Name string `json:"name"`
+}
+
+// ChannelGroupCreate defines model for ChannelGroupCreate.
+type ChannelGroupCreate struct {
+	// ConversationId A channel to put into the new group at once, out of any group it was in.
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
+	Name           string              `json:"name"`
+}
+
+// ChannelGroupEntry defines model for ChannelGroupEntry.
+type ChannelGroupEntry struct {
+	// Position The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
+	// it goes last.
+	Position *int `json:"position,omitempty"`
+}
+
+// ChannelGroupList defines model for ChannelGroupList.
+type ChannelGroupList struct {
+	// Items All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`.
+	Items []ChannelGroup `json:"items"`
+}
+
+// ChannelGroupUpdate Only what is named changes.
+type ChannelGroupUpdate struct {
+	Collapsed *bool   `json:"collapsed,omitempty"`
+	Name      *string `json:"name,omitempty"`
+
+	// Position The group's place among the member's groups, counted from 0; beyond the end, it goes last.
+	Position *int `json:"position,omitempty"`
+}
+
+// ChannelGroupsChangedEvent The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
+// or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+// Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
+// the client reloads the groups with `conversations.changed` as well.
+type ChannelGroupsChangedEvent struct {
+	SpaceId openapi_types.UUID            `json:"spaceId"`
+	Type    ChannelGroupsChangedEventType `json:"type"`
+}
+
+// ChannelGroupsChangedEventType defines model for ChannelGroupsChangedEvent.Type.
+type ChannelGroupsChangedEventType string
+
 // ColorScheme Light or dark; `system` follows the setting of the browser.
 type ColorScheme string
 
@@ -1719,6 +1790,9 @@ type ExportedMembership struct {
 	// Avatar The picture of one's own in the Space; empty if the avatar of the account applies there.
 	Avatar *ExportedPicture `json:"avatar"`
 	Away   bool             `json:"away"`
+
+	// ChannelGroups The groups the account sorts its channels into in the Space, in its order.
+	ChannelGroups []ChannelGroup `json:"channelGroups"`
 
 	// Colors The colors of one's own in the Space; empty without.
 	Colors      *ThemeColors `json:"colors"`
@@ -3203,6 +3277,9 @@ type Version struct {
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID
 
+// ChannelGroupId defines model for ChannelGroupId.
+type ChannelGroupId = openapi_types.UUID
+
 // ConversationId defines model for ConversationId.
 type ConversationId = openapi_types.UUID
 
@@ -3678,6 +3755,15 @@ type CreateInvitationJSONRequestBody = InvitationCreate
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = MemberUpdate
 
+// CreateChannelGroupJSONRequestBody defines body for CreateChannelGroup for application/json ContentType.
+type CreateChannelGroupJSONRequestBody = ChannelGroupCreate
+
+// UpdateChannelGroupJSONRequestBody defines body for UpdateChannelGroup for application/json ContentType.
+type UpdateChannelGroupJSONRequestBody = ChannelGroupUpdate
+
+// PutChannelGroupChannelJSONRequestBody defines body for PutChannelGroupChannel for application/json ContentType.
+type PutChannelGroupChannelJSONRequestBody = ChannelGroupEntry
+
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
 
@@ -4010,6 +4096,27 @@ type ServerInterface interface {
 	// PutMemberAvatar Set a picture of one's own in the Space
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
 	PutMemberAvatar(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	// ListChannelGroups The member's channel groups
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups)
+	ListChannelGroups(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	// CreateChannelGroup Create a channel group
+	// (POST /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups)
+	CreateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	// DeleteChannelGroup Delete a channel group
+	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	DeleteChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId)
+	// GetChannelGroup A channel group
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	GetChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId)
+	// UpdateChannelGroup Rename, collapse or move a channel group
+	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	UpdateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId)
+	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
+	DeleteChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
+	// PutChannelGroupChannel Put a channel into a channel group
+	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
+	PutChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
@@ -8392,6 +8499,314 @@ func (siw *ServerInterfaceWrapper) PutMemberAvatar(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListChannelGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelGroups(w, r, spaceId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateChannelGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateChannelGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateChannelGroup(w, r, spaceId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteChannelGroup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteChannelGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channelGroupId" -------------
+	var channelGroupId ChannelGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelGroupId", r.PathValue("channelGroupId"), &channelGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelGroupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteChannelGroup(w, r, spaceId, memberId, channelGroupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChannelGroup operation middleware
+func (siw *ServerInterfaceWrapper) GetChannelGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channelGroupId" -------------
+	var channelGroupId ChannelGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelGroupId", r.PathValue("channelGroupId"), &channelGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelGroupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChannelGroup(w, r, spaceId, memberId, channelGroupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateChannelGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateChannelGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channelGroupId" -------------
+	var channelGroupId ChannelGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelGroupId", r.PathValue("channelGroupId"), &channelGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelGroupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateChannelGroup(w, r, spaceId, memberId, channelGroupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteChannelGroupChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteChannelGroupChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channelGroupId" -------------
+	var channelGroupId ChannelGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelGroupId", r.PathValue("channelGroupId"), &channelGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelGroupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteChannelGroupChannel(w, r, spaceId, memberId, channelGroupId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutChannelGroupChannel operation middleware
+func (siw *ServerInterfaceWrapper) PutChannelGroupChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "channelGroupId" -------------
+	var channelGroupId ChannelGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "channelGroupId", r.PathValue("channelGroupId"), &channelGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channelGroupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutChannelGroupChannel(w, r, spaceId, memberId, channelGroupId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchMessages operation middleware
 func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -9145,6 +9560,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.DeleteMemberAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.GetMemberAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.PutMemberAvatar)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups", wrapper.ListChannelGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups", wrapper.CreateChannelGroup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}", wrapper.DeleteChannelGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}", wrapper.GetChannelGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}", wrapper.UpdateChannelGroup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.DeleteChannelGroupChannel)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.PutChannelGroupChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/commands", wrapper.RunCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/messages", wrapper.SearchMessages)
@@ -14161,6 +14583,298 @@ func (response PutMemberAvatardefaultJSONResponse) VisitPutMemberAvatarResponse(
 	return err
 }
 
+type ListChannelGroupsRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	MemberId MemberId `json:"memberId"`
+}
+
+type ListChannelGroupsResponseObject interface {
+	VisitListChannelGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListChannelGroups200JSONResponse ChannelGroupList
+
+func (response ListChannelGroups200JSONResponse) VisitListChannelGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListChannelGroupsdefaultJSONResponse) VisitListChannelGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelGroupRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	MemberId MemberId `json:"memberId"`
+	Body     *CreateChannelGroupJSONRequestBody
+}
+
+type CreateChannelGroupResponseObject interface {
+	VisitCreateChannelGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateChannelGroup201ResponseHeaders struct {
+	Location string
+}
+
+type CreateChannelGroup201JSONResponse struct {
+	Body    ChannelGroup
+	Headers CreateChannelGroup201ResponseHeaders
+}
+
+func (response CreateChannelGroup201JSONResponse) VisitCreateChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateChannelGroupdefaultJSONResponse) VisitCreateChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteChannelGroupRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	MemberId       MemberId       `json:"memberId"`
+	ChannelGroupId ChannelGroupId `json:"channelGroupId"`
+}
+
+type DeleteChannelGroupResponseObject interface {
+	VisitDeleteChannelGroupResponse(w http.ResponseWriter) error
+}
+
+type DeleteChannelGroup204Response struct {
+}
+
+func (response DeleteChannelGroup204Response) VisitDeleteChannelGroupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteChannelGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteChannelGroupdefaultJSONResponse) VisitDeleteChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelGroupRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	MemberId       MemberId       `json:"memberId"`
+	ChannelGroupId ChannelGroupId `json:"channelGroupId"`
+}
+
+type GetChannelGroupResponseObject interface {
+	VisitGetChannelGroupResponse(w http.ResponseWriter) error
+}
+
+type GetChannelGroup200JSONResponse ChannelGroup
+
+func (response GetChannelGroup200JSONResponse) VisitGetChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetChannelGroupdefaultJSONResponse) VisitGetChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateChannelGroupRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	MemberId       MemberId       `json:"memberId"`
+	ChannelGroupId ChannelGroupId `json:"channelGroupId"`
+	Body           *UpdateChannelGroupJSONRequestBody
+}
+
+type UpdateChannelGroupResponseObject interface {
+	VisitUpdateChannelGroupResponse(w http.ResponseWriter) error
+}
+
+type UpdateChannelGroup200JSONResponse ChannelGroup
+
+func (response UpdateChannelGroup200JSONResponse) VisitUpdateChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateChannelGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateChannelGroupdefaultJSONResponse) VisitUpdateChannelGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteChannelGroupChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	MemberId       MemberId       `json:"memberId"`
+	ChannelGroupId ChannelGroupId `json:"channelGroupId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type DeleteChannelGroupChannelResponseObject interface {
+	VisitDeleteChannelGroupChannelResponse(w http.ResponseWriter) error
+}
+
+type DeleteChannelGroupChannel204Response struct {
+}
+
+func (response DeleteChannelGroupChannel204Response) VisitDeleteChannelGroupChannelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteChannelGroupChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteChannelGroupChanneldefaultJSONResponse) VisitDeleteChannelGroupChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutChannelGroupChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	MemberId       MemberId       `json:"memberId"`
+	ChannelGroupId ChannelGroupId `json:"channelGroupId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *PutChannelGroupChannelJSONRequestBody
+}
+
+type PutChannelGroupChannelResponseObject interface {
+	VisitPutChannelGroupChannelResponse(w http.ResponseWriter) error
+}
+
+type PutChannelGroupChannel200JSONResponse ChannelGroup
+
+func (response PutChannelGroupChannel200JSONResponse) VisitPutChannelGroupChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutChannelGroupChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutChannelGroupChanneldefaultJSONResponse) VisitPutChannelGroupChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  SearchMessagesParams
@@ -14906,6 +15620,27 @@ type StrictServerInterface interface {
 	// PutMemberAvatar Set a picture of one's own in the Space
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/avatar)
 	PutMemberAvatar(ctx context.Context, request PutMemberAvatarRequestObject) (PutMemberAvatarResponseObject, error)
+	// ListChannelGroups The member's channel groups
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups)
+	ListChannelGroups(ctx context.Context, request ListChannelGroupsRequestObject) (ListChannelGroupsResponseObject, error)
+	// CreateChannelGroup Create a channel group
+	// (POST /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups)
+	CreateChannelGroup(ctx context.Context, request CreateChannelGroupRequestObject) (CreateChannelGroupResponseObject, error)
+	// DeleteChannelGroup Delete a channel group
+	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	DeleteChannelGroup(ctx context.Context, request DeleteChannelGroupRequestObject) (DeleteChannelGroupResponseObject, error)
+	// GetChannelGroup A channel group
+	// (GET /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	GetChannelGroup(ctx context.Context, request GetChannelGroupRequestObject) (GetChannelGroupResponseObject, error)
+	// UpdateChannelGroup Rename, collapse or move a channel group
+	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
+	UpdateChannelGroup(ctx context.Context, request UpdateChannelGroupRequestObject) (UpdateChannelGroupResponseObject, error)
+	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
+	DeleteChannelGroupChannel(ctx context.Context, request DeleteChannelGroupChannelRequestObject) (DeleteChannelGroupChannelResponseObject, error)
+	// PutChannelGroupChannel Put a channel into a channel group
+	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
+	PutChannelGroupChannel(ctx context.Context, request PutChannelGroupChannelRequestObject) (PutChannelGroupChannelResponseObject, error)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
@@ -18096,6 +18831,223 @@ func (sh *strictHandler) PutMemberAvatar(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutMemberAvatarResponseObject); ok {
 		if err := validResponse.VisitPutMemberAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChannelGroups operation middleware
+func (sh *strictHandler) ListChannelGroups(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId) {
+	var request ListChannelGroupsRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListChannelGroups(ctx, request.(ListChannelGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChannelGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChannelGroupsResponseObject); ok {
+		if err := validResponse.VisitListChannelGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateChannelGroup operation middleware
+func (sh *strictHandler) CreateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId) {
+	var request CreateChannelGroupRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+
+	var body CreateChannelGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateChannelGroup(ctx, request.(CreateChannelGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateChannelGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateChannelGroupResponseObject); ok {
+		if err := validResponse.VisitCreateChannelGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteChannelGroup operation middleware
+func (sh *strictHandler) DeleteChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId) {
+	var request DeleteChannelGroupRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.ChannelGroupId = channelGroupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteChannelGroup(ctx, request.(DeleteChannelGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteChannelGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteChannelGroupResponseObject); ok {
+		if err := validResponse.VisitDeleteChannelGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetChannelGroup operation middleware
+func (sh *strictHandler) GetChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId) {
+	var request GetChannelGroupRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.ChannelGroupId = channelGroupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetChannelGroup(ctx, request.(GetChannelGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChannelGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChannelGroupResponseObject); ok {
+		if err := validResponse.VisitGetChannelGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateChannelGroup operation middleware
+func (sh *strictHandler) UpdateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId) {
+	var request UpdateChannelGroupRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.ChannelGroupId = channelGroupId
+
+	var body UpdateChannelGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateChannelGroup(ctx, request.(UpdateChannelGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateChannelGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateChannelGroupResponseObject); ok {
+		if err := validResponse.VisitUpdateChannelGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteChannelGroupChannel operation middleware
+func (sh *strictHandler) DeleteChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId) {
+	var request DeleteChannelGroupChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.ChannelGroupId = channelGroupId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteChannelGroupChannel(ctx, request.(DeleteChannelGroupChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteChannelGroupChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteChannelGroupChannelResponseObject); ok {
+		if err := validResponse.VisitDeleteChannelGroupChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutChannelGroupChannel operation middleware
+func (sh *strictHandler) PutChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId) {
+	var request PutChannelGroupChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.ChannelGroupId = channelGroupId
+	request.ConversationId = conversationId
+
+	var body PutChannelGroupChannelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutChannelGroupChannel(ctx, request.(PutChannelGroupChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutChannelGroupChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutChannelGroupChannelResponseObject); ok {
+		if err := validResponse.VisitPutChannelGroupChannelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
