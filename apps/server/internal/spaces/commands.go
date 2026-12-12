@@ -582,10 +582,15 @@ func (s *Service) PrepareCommandCall(ctx context.Context, actor Actor, spaceID, 
 		if err != nil {
 			return fmt.Errorf("find command: %w", err)
 		}
-		if err := chat.CheckWritable(ctx, scope, conversationID); err != nil {
+		if err := chat.CheckWritable(ctx, scope, conversationID, threadRootID); err != nil {
 			return err
 		}
 		opened, err := s.box.Open(commandSecretPurpose, row.Secret)
+		if errors.Is(err, secret.ErrInvalid) {
+			// Sealed with a key the installation dropped since (docs/operations.md): only creating the command anew
+			// helps, and whoever ran it should hear that it failed, not that the server did.
+			return apierror.CommandFailed("the secret of the command can no longer be read; it has to be created again")
+		}
 		if err != nil {
 			return fmt.Errorf("open secret of command: %w", err)
 		}
@@ -623,14 +628,21 @@ func commandClientID(call CommandCall, clientID uuid.UUID) uuid.UUID {
 }
 
 // PostCommandAnswer posts what a command's service answered at once as a message, as the command's bot, with the
-// checks of sending as the member who ran it (chat.SendForCommand).
+// checks of sending as the member who ran it (chat.SendForCommand). A command removed, or whose bot was removed,
+// while its system answered posts nothing (not_found).
 func (s *Service) PostCommandAnswer(ctx context.Context, actor Actor, call CommandCall, clientID uuid.UUID, text string) (openapi.Message, error) {
 	var message openapi.Message
 	err := s.tenants.InSpace(ctx, actor.Principal(), call.spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		var err error
+		botID, err := scope.Queries.CustomCommandBot(ctx, dbgen.CustomCommandBotParams{SpaceID: call.spaceID, ID: call.ID})
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && botID != call.botID) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("find command again: %w", err)
+		}
 		message, err = s.channels.SendForCommand(ctx, scope, call.conversationID, call.botID, chat.Post{
 			ClientID: commandClientID(call, clientID), Body: text, ThreadRootID: call.threadRootID,
-		})
+		}, false)
 		return err
 	})
 	return message, err
@@ -684,20 +696,20 @@ func (s *Service) VerifyCommandResponse(ctx context.Context, responseID, present
 // PostCommandFollowUp posts a later answer of a command's service through a verified answer address: as the
 // command's bot, into the conversation and thread the command ran in, with the checks of sending as the member who
 // ran it, as of now. It takes one use of the address in the same transaction, so a post that is refused costs none.
-func (s *Service) PostCommandFollowUp(ctx context.Context, response CommandResponse, body openapi.CustomCommandFollowUp) (openapi.IncomingWebhookPosted, error) {
+func (s *Service) PostCommandFollowUp(ctx context.Context, response CommandResponse, body openapi.CustomCommandFollowUp) (openapi.CustomCommandFollowUpPosted, error) {
 	fields := &validate.Fields{}
 	text := fields.Text("text", body.Text, 1, chat.MaxMessageLength)
 	if body.ResponseType != nil && *body.ResponseType != openapi.CustomCommandFollowUpResponseTypeInChannel {
 		fields.Add("responseType", apierror.FieldInvalid)
 	}
 	if err := fields.Err(); err != nil {
-		return openapi.IncomingWebhookPosted{}, err
+		return openapi.CustomCommandFollowUpPosted{}, err
 	}
 	clientID, err := uuid.NewV7()
 	if err != nil {
-		return openapi.IncomingWebhookPosted{}, err
+		return openapi.CustomCommandFollowUpPosted{}, err
 	}
-	var posted openapi.IncomingWebhookPosted
+	var posted openapi.CustomCommandFollowUpPosted
 	err = s.tenants.InSpace(ctx, tenant.Person(response.accountID), response.spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		target, err := scope.Queries.UseCommandResponse(ctx, dbgen.UseCommandResponseParams{SpaceID: scope.Space.ID, ID: response.id})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -712,11 +724,11 @@ func (s *Service) PostCommandFollowUp(ctx context.Context, response CommandRespo
 		}
 		message, err := s.channels.SendForCommand(ctx, scope, target.ConversationID, target.BotID, chat.Post{
 			ClientID: clientID, Body: text, ThreadRootID: target.ThreadRootID,
-		})
+		}, true)
 		if err != nil {
 			return hookRefusal(err)
 		}
-		posted = openapi.IncomingWebhookPosted{Id: message.Id, Permalink: message.Permalink}
+		posted = openapi.CustomCommandFollowUpPosted{Id: message.Id, Permalink: message.Permalink}
 		return nil
 	})
 	return posted, err

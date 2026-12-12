@@ -162,6 +162,10 @@ func TestACustomCommandCallsItsSystemAndAnswersAsItsBot(t *testing.T) {
 	if list.Items[0].Source != openapi.Builtin || list.Items[0].Bot != nil {
 		t.Errorf("first command listed = %+v, want a built-in one", list.Items[0])
 	}
+	// /help names it too, after the built-in ones.
+	if help := a.ran(t, mia, acme, general.Id, "/help"); help.Reply == nil || !strings.Contains(help.Reply.Body, "`/deploy [service]`") {
+		t.Errorf("/help = %+v, want the command of the space in it", help.Reply)
+	}
 
 	// none: nothing visible, nothing stored.
 	setReply("")
@@ -297,6 +301,26 @@ func TestAFailingSystemIsCommandFailed(t *testing.T) {
 	if got := a.run(t, ada, acme, general.Id, "/inside"); !got.failed(t, http.StatusBadGateway, "command_failed") || !strings.Contains(string(got.body), "may not be called") {
 		t.Errorf("an address into a private range: status %d, body %q", got.status, got.body)
 	}
+	// A command removed while its system answers posts nothing.
+	var vanished openapi.CreatedCustomCommand
+	vanishing := a.commandReceiver(t, func(w http.ResponseWriter, _ openapi.CustomCommandCall) {
+		if got := a.call(t, ada, http.MethodDelete, customCommandPath(acme, vanished.Command.Id), nil); got.status != http.StatusNoContent {
+			t.Errorf("remove during the call: status %d, body %q", got.status, got.body)
+		}
+		_, _ = w.Write([]byte(`{"responseType":"in_channel","text":"too late"}`))
+	})
+	vanished = a.customCommand(t, ada, acme, object{"name": "vanish", "url": vanishing.url, "botId": bot.Id})
+	if got := a.run(t, ada, acme, general.Id, "/vanish"); !got.failed(t, http.StatusBadGateway, "command_failed") {
+		t.Errorf("removed during the call: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from messages where body = 'too late'"); n != 0 {
+		t.Error("a command removed during its call posted its answer")
+	}
+	// A secret sealed with a key the installation dropped since fails the command, not the server.
+	a.sql(t, "update custom_commands set secret = 'sealed with a dropped key'::bytea where id = $1", refused.Command.Id)
+	if got := a.run(t, ada, acme, general.Id, "/inside"); !got.failed(t, http.StatusBadGateway, "command_failed") || !strings.Contains(string(got.body), "secret") {
+		t.Errorf("an unreadable secret: status %d, body %q", got.status, got.body)
+	}
 	// What the system answers is checked as if the caller had written it: @channel needs their right.
 	a.spaceSettings(t, ada, acme, object{"membersMayMentionChannel": false})
 	mia := a.person(t, "mia")
@@ -335,10 +359,14 @@ func TestTheResponseUrlPostsLaterAnswers(t *testing.T) {
 		t.Error("the database keeps the secret of the answer address")
 	}
 
-	first := into[openapi.IncomingWebhookPosted](t, a.followUp(t, address, object{"text": "Build started"}), http.StatusOK)
+	first := into[openapi.CustomCommandFollowUpPosted](t, a.followUp(t, address, object{"text": "Build started"}), http.StatusOK)
 	replies := a.replies(t, mia, acme, general.Id, root.Id, "")
 	if len(replies) != 1 || replies[0].Id != first.Id || replies[0].Author.Id != bot || replies[0].Body != "Build started" {
 		t.Fatalf("replies = %+v, want the later answer by the bot in the thread", replies)
+	}
+	// A later answer is news to whoever ran the command: they follow the thread with it still to read.
+	if got := a.thread(t, mia, acme, general.Id, root.Id); !got.Following || got.UnreadCount != 1 {
+		t.Errorf("the thread for the caller: following %v, unread %d", got.Following, got.UnreadCount)
 	}
 	if got := a.followUp(t, address, object{"responseType": "ephemeral", "text": "only you"}); !got.failed(t, http.StatusBadRequest, "invalid_request") {
 		t.Errorf("ephemeral later: status %d, body %q", got.status, got.body)
@@ -392,6 +420,12 @@ func TestTheResponseUrlPostsLaterAnswers(t *testing.T) {
 	}
 	if got := a.followUp(t, inTeam, object{"text": "too late"}); got.status != http.StatusConflict {
 		t.Errorf("into an archived channel: status %d, body %q", got.status, got.body)
+	}
+	// Outside a thread too, a later answer stays unread for the caller, unlike a message of their own.
+	before := a.conversation(t, mia, acme, general.Id).Membership
+	into[openapi.CustomCommandFollowUpPosted](t, a.followUp(t, generalLater, object{"text": "Deployed"}), http.StatusOK)
+	if after := a.conversation(t, mia, acme, general.Id).Membership; after.LastReadSeq != before.LastReadSeq || after.UnreadCount != before.UnreadCount+1 {
+		t.Errorf("the read state of the caller: before %+v, after %+v", before, after)
 	}
 	// Removing the command ends its addresses.
 	if got := a.call(t, ada, http.MethodDelete, customCommandPath(acme, created.Command.Id), nil); got.status != http.StatusNoContent {
@@ -616,6 +650,16 @@ func TestACustomCommandRunsOnlyWhereTheCallerMayWrite(t *testing.T) {
 	if got := a.run(t, ada, acme, archived.Id, "/deploy"); !got.failed(t, http.StatusConflict, "conversation_archived") {
 		t.Errorf("an archived channel: status %d, body %q", got.status, got.body)
 	}
+	// In a thread, the thread must take answers: no answer of an answer, no message of another conversation.
+	general := a.mainChannel(t, ada, acme)
+	root := a.say(t, ada, acme, general.Id, "release?")
+	answer := a.reply(t, ada, acme, general.Id, root.Id, "soon")
+	elsewhere := a.say(t, ada, acme, public.Id, "elsewhere")
+	for name, rootID := range map[string]uuid.UUID{"an answer": answer.Id, "another conversation": elsewhere.Id, "nothing": uuid.New()} {
+		if got := a.run(t, ada, acme, general.Id, "/deploy", object{"threadRootId": rootID}); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("in the thread of %s: status %d, body %q", name, got.status, got.body)
+		}
+	}
 	if n := len(system.received()); n != 0 {
 		t.Errorf("the system got %d calls from where nobody may write", n)
 	}
@@ -663,6 +707,10 @@ func TestASpaceRunsOnlySoManyCommandsAtOnce(t *testing.T) {
 	got := a.run(t, ada, acme, general.Id, "/slow")
 	if !got.failed(t, http.StatusTooManyRequests, "rate_limited") || got.header.Get("Retry-After") != "1" {
 		t.Errorf("one more at once: status %d, Retry-After %q, body %q", got.status, got.header.Get("Retry-After"), got.body)
+	}
+	// A name no command has takes no place: it stays unknown.
+	if got := a.run(t, ada, acme, general.Id, "/slwo"); !got.failed(t, http.StatusBadRequest, "unknown_command") {
+		t.Errorf("a mistyped name while the space is busy: status %d, body %q", got.status, got.body)
 	}
 	// Another space does not wait for this one.
 	a.ran(t, ada, globex, elsewhere.Id, "/quick")

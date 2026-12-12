@@ -149,6 +149,28 @@ func (q *Queries) CreateCustomCommand(ctx context.Context, arg CreateCustomComma
 	return err
 }
 
+const customCommandBot = `-- name: CustomCommandBot :one
+select c.member_id
+from custom_commands c
+join memberships m on m.space_id = c.space_id and m.id = c.member_id
+where c.space_id = $1
+  and c.id = $2
+  and m.status = 'active'
+`
+
+type CustomCommandBotParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The bot a command answers as, if the command and its bot are still there: the answer to a call is posted only then.
+func (q *Queries) CustomCommandBot(ctx context.Context, arg CustomCommandBotParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, customCommandBot, arg.SpaceID, arg.ID)
+	var member_id uuid.UUID
+	err := row.Scan(&member_id)
+	return member_id, err
+}
+
 const customCommandByName = `-- name: CustomCommandByName :one
 select c.id, c.name, c.url, c.mentions, c.member_id, c.secret
 from custom_commands c

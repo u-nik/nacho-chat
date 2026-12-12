@@ -50,8 +50,9 @@ info:
     answers go to `responseUrl` of the call: `POST /hooks/commands/{responseId}/{secret}` with a JSON body as
     `CustomCommandFollowUp`, outside `/api/v1` like an incoming webhook. Each such address posts as the command's
     bot into the conversation and the thread the command ran in, with the permissions of the member who ran it, for
-    `commandResponseMinutes` and at most `commandResponseUses` times. It answers `200` with `IncomingWebhookPosted`,
-    or an error in the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
+    `commandResponseMinutes` and at most `commandResponseUses` times; a repeated request posts again and takes
+    another use, there is no `Idempotency-Key`. It answers `200` with `CustomCommandFollowUpPosted`, or an error in
+    the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
     and one whose command, bot or member is gone; `invalid_request` for a body that is no such object or is larger
     than 64 KiB, with `fields` for `text` and `responseType`; and the errors of sending a message as that member
     (`forbidden`, `conversation_archived`).
@@ -6695,7 +6696,7 @@ components:
           enum: [builtin, custom]
           description: |
             Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
-            (`bot` then names the bot it answers as). A client of the previous release does not send it.
+            (`bot` then names the bot it answers as). A server of the previous release does not send it.
         bot:
           allOf:
             - $ref: "#/components/schemas/MemberRef"
@@ -6999,6 +7000,18 @@ components:
           minLength: 1
           maxLength: 10000
           description: As in `CustomCommandAnswer`.
+    CustomCommandFollowUpPosted:
+      type: object
+      description: The answer of `POST /hooks/commands/{responseId}/{secret}`.
+      required: [id, permalink]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The message.
+        permalink:
+          type: string
+          description: Address of the message in the web client.
     Thread:
       type: object
       description: A thread as the requesting member sees it.

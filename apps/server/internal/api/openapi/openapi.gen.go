@@ -1435,7 +1435,7 @@ type Command struct {
 	Name string `json:"name"`
 
 	// Source Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
-	// (`bot` then names the bot it answers as). A client of the previous release does not send it.
+	// (`bot` then names the bot it answers as). A server of the previous release does not send it.
 	Source CommandSource `json:"source"`
 
 	// Usage The invocation with its arguments in the language of the account, for example `/topic [text]`.
@@ -1443,7 +1443,7 @@ type Command struct {
 }
 
 // CommandSource Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
-// (`bot` then names the bot it answers as). A client of the previous release does not send it.
+// (`bot` then names the bot it answers as). A server of the previous release does not send it.
 type CommandSource string
 
 // CommandList defines model for CommandList.
@@ -1796,6 +1796,15 @@ type CustomCommandFollowUp struct {
 
 // CustomCommandFollowUpResponseType Only a message: a later reply that only one person sees is not possible. Missing is `in_channel`.
 type CustomCommandFollowUpResponseType string
+
+// CustomCommandFollowUpPosted The answer of `POST /hooks/commands/{responseId}/{secret}`.
+type CustomCommandFollowUpPosted struct {
+	// Id The message.
+	Id openapi_types.UUID `json:"id"`
+
+	// Permalink Address of the message in the web client.
+	Permalink string `json:"permalink"`
+}
 
 // CustomCommandList defines model for CustomCommandList.
 type CustomCommandList struct {

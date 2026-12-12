@@ -61,6 +61,9 @@ type world struct {
 	botToken  []byte
 	// webhookInAcme posts into the general channel of acme as botInAcme.
 	webhookInAcme uuid.UUID
+	// responseInAcme is the answer address of a call of acme's custom command, which answers as botInAcme; ada ran it
+	// in the general channel.
+	responseInAcme uuid.UUID
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -194,6 +197,14 @@ func newWorld(t *testing.T) *world {
 	w.webhookInAcme = id(t)
 	exec(`insert into incoming_webhooks (space_id, id, conversation_id, member_id, secret_hash, created_by)
 	      values ($1, $2, $3, $4, 'secret-hash-of-the-acme-hook-001'::bytea, $5)`, w.acme, w.webhookInAcme, w.acmeGeneral, w.botInAcme, w.adaInAcme)
+	// A custom command that answers as the bot, and the answer address of a call of it (3.10).
+	command := id(t)
+	exec(`insert into custom_commands (space_id, id, name, url, member_id, secret, created_by)
+	      values ($1, $2, 'deploy', 'https://hooks.example.com/deploy', $3, '\x00'::bytea, $4)`, w.acme, command, w.botInAcme, w.adaInAcme)
+	w.responseInAcme = id(t)
+	exec(`insert into command_responses (space_id, id, command_id, conversation_id, member_id, account_id, secret_hash, uses_left, expires_at)
+	      values ($1, $2, $3, $4, $5, $6, 'secret-hash-of-the-acme-answer01'::bytea, 5, now() + interval '30 minutes')`,
+		w.acme, w.responseInAcme, command, w.acmeGeneral, w.adaInAcme, w.ada)
 	return w
 }
 
@@ -342,7 +353,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
-			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1,
+			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "custom_commands": 1, "command_responses": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -1530,5 +1541,70 @@ func TestAWebhookIsFoundWhileItPosts(t *testing.T) {
 	})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("an unknown webhook: %v", err)
+	}
+}
+
+// The answer address of a custom command's call is found without a space, and only while it may post: valid, with
+// uses left, its command there, its bot not removed, who ran the command still an active member with the same account,
+// the conversation and the space not deleted. Bound to nothing, a transaction sees no answer address.
+func TestACommandResponseIsFoundWhileItMayPost(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	lookup := func() (dbgen.CommandResponseOfRow, error) {
+		var row dbgen.CommandResponseOfRow
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			row, err = queries.CommandResponseOf(ctx, w.responseInAcme)
+			return err
+		})
+		return row, err
+	}
+	row, err := lookup()
+	if err != nil || row.SpaceID != w.acme || row.ConversationID != w.acmeGeneral || row.AccountID != w.ada ||
+		string(row.SecretHash) != "secret-hash-of-the-acme-answer01" {
+		t.Fatalf("lookup = %+v, %v", row, err)
+	}
+	var visible int
+	if err := w.database.Pool.QueryRow(ctx, "select count(*) from command_responses").Scan(&visible); err != nil || visible != 0 {
+		t.Errorf("a transaction bound to nothing sees %d answer addresses (%v)", visible, err)
+	}
+	for name, change := range map[string]string{
+		"expired":            "update command_responses set expires_at = now() - interval '1 second'",
+		"used up":            "update command_responses set uses_left = 0",
+		"command removed":    "delete from custom_commands",
+		"bot removed":        "update memberships set status = 'removed' where kind = 'bot'",
+		"caller left":        "update memberships set status = 'removed' where id = (select member_id from command_responses)",
+		"caller deactivated": "update memberships set status = 'deactivated' where id = (select member_id from command_responses)",
+		"channel deleted": `update conversations set is_main = false, is_default = false, deleted_at = now()
+		                    where id = (select conversation_id from command_responses)`,
+		"space deleted": "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where slug = 'acme'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := w.owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, change); err != nil {
+				t.Fatal(err)
+			}
+			var found int
+			if err := tx.QueryRow(ctx, "select count(*) from nacho_command_response($1)", w.responseInAcme).Scan(&found); err != nil {
+				t.Fatal(err)
+			}
+			if found != 0 {
+				t.Errorf("an answer address that may not post is found")
+			}
+		})
+	}
+	if _, err := lookup(); err != nil {
+		t.Errorf("the answer address no longer counts after the changes were rolled back: %v", err)
+	}
+	err = w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		_, err := queries.CommandResponseOf(ctx, id(t))
+		return err
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("an unknown answer address: %v", err)
 	}
 }

@@ -123,14 +123,20 @@ func (s *Service) runCustom(ctx context.Context, actor spaces.Actor, spaceID uui
 	if s.caller == nil {
 		return openapi.CommandResult{}, apierror.UnknownCommand()
 	}
-	if !s.running.take(spaceID) {
-		return openapi.CommandResult{}, apierror.RateLimited(time.Second)
+	// The client ID names the message an answer may post, as for /me: without one, a repeated run would find the
+	// first answer instead of posting the new one.
+	if body.ClientId == uuid.Nil {
+		return openapi.CommandResult{}, invalidField("clientId", apierror.FieldRequired)
 	}
-	defer s.running.give(spaceID)
 	call, err := s.spaces.PrepareCommandCall(ctx, actor, spaceID, conversation.Id, body.ThreadRootId, name)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
+	// Only a command that exists takes a place among those running: a mistyped name stays unknown_command.
+	if !s.running.take(spaceID) {
+		return openapi.CommandResult{}, apierror.RateLimited(time.Second)
+	}
+	defer s.running.give(spaceID)
 	// As with a built-in command, mentions decides which of the two texts the command reads.
 	text := args
 	if !call.Mentions && body.PlainText != nil {

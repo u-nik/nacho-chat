@@ -3873,7 +3873,7 @@ export interface components {
             name: string;
             /**
              * @description Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
-             *     (`bot` then names the bot it answers as). A client of the previous release does not send it.
+             *     (`bot` then names the bot it answers as). A server of the previous release does not send it.
              * @enum {string}
              */
             source: "builtin" | "custom";
@@ -4080,6 +4080,16 @@ export interface components {
             responseType?: "in_channel";
             /** @description As in `CustomCommandAnswer`. */
             text: string;
+        };
+        /** @description The answer of `POST /hooks/commands/{responseId}/{secret}`. */
+        CustomCommandFollowUpPosted: {
+            /**
+             * Format: uuid
+             * @description The message.
+             */
+            id: string;
+            /** @description Address of the message in the web client. */
+            permalink: string;
         };
         /** @description A thread as the requesting member sees it. */
         Thread: {
