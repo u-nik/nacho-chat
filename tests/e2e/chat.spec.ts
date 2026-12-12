@@ -521,7 +521,8 @@ test("whoever keeps scrolling in the history after marking reads again", async (
   await bensPage.getByTestId("history-scroller").hover();
   await bensPage.mouse.wheel(0, -600);
   await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
-  await expect(bensPage.getByTestId("new-messages")).toBeVisible();
+  // The button says how many are new.
+  await expect(bensPage.getByTestId("new-messages")).toContainText("3");
   await expect(link).toHaveAttribute("data-unread", "3");
 
   // Back at the end, what is there counts as read.
@@ -926,6 +927,11 @@ test("Enter sends, Shift+Enter starts a new line", async ({ page }) => {
   await input.fill("a".repeat(10_001));
   await expect(counter).toHaveAttribute("data-remaining", "-1");
   await expect(input).toHaveAttribute("aria-invalid", "true");
+  // The box around the field turns red like the counter.
+  const danger = await counter.evaluate((element) => getComputedStyle(element).color);
+  expect(await page.getByTestId("composer-box").evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(
+    danger,
+  );
   await expect(send).toBeDisabled();
   await input.press("Enter");
   await expect(input).toHaveValue("a".repeat(10_001));
@@ -1193,7 +1199,9 @@ test("scrolling back through thousands of messages and forward again, the page k
   page,
   newSession,
 }) => {
-  test.setTimeout(300_000);
+  // With the higher rows of the new layout, the way back to the first of 3000 messages and forward again takes some
+  // 1400 turns of the wheel.
+  test.setTimeout(480_000);
   const total = 3000;
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   // Nobody shows the conversation while it fills.

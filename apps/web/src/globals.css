@@ -257,6 +257,18 @@
   }
 }
 
+/* A box around a field that shows the focus ring as a whole: the composer. The field inside draws none of its own. */
+@utility focus-box {
+  &:has(:is(textarea, input):focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  & :is(textarea, input):focus-visible {
+    outline: none;
+  }
+}
+
 /* Inside the navigation, the ordinary tokens take its colors; popovers and dialogs from it are rendered outside. */
 @utility nav-scope {
   color: var(--foreground);
@@ -346,6 +358,27 @@
 @utility gradient-primary {
   background-image: var(--gradient-primary);
   background-origin: border-box;
+}
+
+/* The lines of the dividers fade: in from transparent towards their text, and out after it (DESIGN.md, Spacing and
+   sizes). */
+@utility line-fade-in {
+  background-image: linear-gradient(90deg, transparent, var(--border));
+}
+
+@utility line-fade-out {
+  background-image: linear-gradient(90deg, var(--border), transparent);
+}
+
+/* The line of the "New" divider, in the accent. */
+@utility line-fade-accent {
+  background-image: linear-gradient(90deg, transparent, var(--accent));
+}
+
+/* A stand-in for content that is loading (DESIGN.md, Spacing and sizes). */
+@utility skeleton {
+  border-radius: var(--radius-full);
+  background-color: var(--surface-raised);
 }
 
 /* A layer at the bottom edge of the visible area, above the on-screen keyboard: a sheet from the bottom. */

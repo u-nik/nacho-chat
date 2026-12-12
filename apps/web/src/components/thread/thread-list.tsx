@@ -4,6 +4,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,11 +31,7 @@ export function ThreadList({ space }: { space: Space }) {
   const nameOf = useConversationName(space);
 
   if (query.isPending) {
-    return (
-      <p role="status" className="text-muted" data-testid="threads-pending">
-        {messages.loading}
-      </p>
-    );
+    return <LoadingLines label={messages.loading} testId="threads-pending" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
@@ -91,7 +88,7 @@ export function ThreadList({ space }: { space: Space }) {
                     </>
                   )}
                   {thread.unreadCount > 0 && (
-                    <Badge variant="accent" className="ml-auto" data-testid="thread-unread">
+                    <Badge variant="new" className="ml-auto" data-testid="thread-unread">
                       {texts.unread(thread.unreadCount)}
                     </Badge>
                   )}

@@ -117,10 +117,11 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
 
   return (
     <>
-      <ThreadHeader context={name} onClose={onClose}>
+      <ThreadHeader context={{ name, kind: conversation.kind }} onClose={onClose}>
         <Button
           variant="secondary"
           size="sm"
+          className="aria-pressed:border-control aria-pressed:bg-surface-raised"
           aria-pressed={thread.following}
           title={texts.followHint}
           disabled={thread.changingFollow}
@@ -152,8 +153,10 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             data-testid="thread-replies-count"
             data-count={replyCount}
           >
-            <span className="text-caption text-muted">{replyCount === 0 ? texts.none : texts.replies(replyCount)}</span>
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
+            <span className="text-caption font-semibold text-muted">
+              {replyCount === 0 ? texts.none : texts.replies(replyCount)}
+            </span>
+            <span aria-hidden="true" className="h-px flex-1 line-fade-out" />
           </div>
           {thread.hasOlder && (
             <div className="flex justify-center px-4 md:px-6 py-2">

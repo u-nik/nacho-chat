@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { searchQueries } from "@/lib/queries/search";
@@ -38,11 +39,7 @@ export function SearchResults({ space }: { space: Space }) {
       </div>
     );
   }
-  const pending = (
-    <p role="status" className="text-muted" data-testid="search-pending">
-      {texts.pending}
-    </p>
-  );
+  const pending = <LoadingLines label={texts.pending} testId="search-pending" />;
   if (list.isPending) {
     return pending;
   }
