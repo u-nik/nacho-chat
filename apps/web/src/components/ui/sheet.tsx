@@ -14,11 +14,13 @@ export function Sheet(props: ComponentProps<typeof Dialog>) {
   return <Dialog {...props} />;
 }
 
-// Both sides stay inside the visible area (`--app-*`) and keep their content out of the device's frame.
+// Both sides stay inside the visible area (`--app-*`). The bottom one keeps its content out of the device's frame; the
+// left one, the navigation drawer, leaves that to its content, whose shell reaches into the frame as the app's does.
+// The left one slides in, the bottom one rises (DESIGN.md, Focus and motion).
 const SIDES = {
-  left: "top-(--app-top) left-0 h-(--app-height) w-80 max-w-[calc(100%-3rem)] border-r pt-safe pb-safe pl-safe",
+  left: "top-(--app-top) left-0 h-(--app-height) w-80 max-w-[calc(100%-3rem)] border-r data-[state=open]:animate-drawer",
   bottom:
-    "bottom-viewport left-0 max-h-[calc(var(--app-height)*0.85)] w-full rounded-t-surface border-t pr-safe pb-safe pl-safe",
+    "bottom-viewport left-0 max-h-[calc(var(--app-height)*0.85)] w-full rounded-t-surface border-t pr-safe pb-safe pl-safe data-[state=open]:animate-sheet",
 } as const;
 
 interface SheetContentProps extends ComponentProps<typeof DialogPrimitive.Content> {
@@ -31,7 +33,10 @@ export function SheetContent({ side, closeLabel, className, children, onCloseAut
   const origin = useDialogOrigin();
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay data-slot="sheet-overlay" className="fixed inset-0 z-50 bg-overlay" />
+      <DialogPrimitive.Overlay
+        data-slot="sheet-overlay"
+        className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-dim"
+      />
       <DialogPrimitive.Content
         data-slot="sheet-content"
         data-side={side}

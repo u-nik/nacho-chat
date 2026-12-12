@@ -40,6 +40,10 @@ export const READ_STATE_DELAY_MS = 400;
 // This is how long the message stays highlighted at which a permalink opens the history.
 export const MESSAGE_HIGHLIGHT_MS = 3000;
 
+// How long after its event a message still counts as just arrived (src/lib/live-messages.ts): its row renders in that
+// time.
+export const LIVE_MS = 1000;
+
 // This close to the bottom end, the history counts as "at the bottom" and follows new messages.
 export const HISTORY_END_THRESHOLD_PX = 48;
 

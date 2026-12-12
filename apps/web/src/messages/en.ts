@@ -271,8 +271,8 @@ export const en: Messages = {
       limitReached: (perAccount) =>
         `There is no room to restore it: an account can be in at most ${perAccount} spaces. Leave another space, then try again.`,
     },
+    menu: (name) => `${name}, Space menu`,
     nav: {
-      manage: "Administration",
       colors: "Your colors in this space",
       members: "Members",
       groups: "Groups",
@@ -482,7 +482,7 @@ export const en: Messages = {
     loadingNewer: "Loading newer messages …",
     loadFailed: "The history could not be loaded any further.",
     threadMarksFailed: "New replies in threads you follow could not be marked.",
-    newMessages: "New messages",
+    newMessages: (count) => (plural.select(count) === "one" ? `${count} new message` : `${count} new messages`),
     jumpToLatest: "Jump to latest",
     unreadDivider: "New",
     announce: (author, text) => `${author}: ${text}`,
@@ -858,8 +858,7 @@ export const en: Messages = {
       offline: "Offline",
     },
     own: {
-      label: (status) => `Your status in this space: ${status}`,
-      title: "Your status in this space",
+      toggle: (status, next) => `Your status in this space: ${status}. Switch to ${next}`,
       active: "Active",
       activeHint: "Online for as long as you are doing something here",
       away: "Away",

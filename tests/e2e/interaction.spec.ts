@@ -307,9 +307,9 @@ test("replies appear in the thread, count for those who follow it, and drop when
   // itself does not count replies.
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "1");
   await expect(page.getByTestId("threads-unread")).toHaveText("1");
-  // Like a conversation, "Threads" is in bold while it reports something unread; its counter keeps its own weight.
-  await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "700");
-  await expect(page.getByTestId("threads-unread")).toHaveCSS("font-weight", "400");
+  // Like a conversation, "Threads" is semibold while it reports something unread; counters are always semibold.
+  await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "600");
+  await expect(page.getByTestId("threads-unread")).toHaveCSS("font-weight", "600");
   await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
   // The Space rail counts it too: otherwise it would show nothing although something is waiting in the Space.
   await expect(rail).toHaveAttribute("data-threads", "1");
@@ -1942,6 +1942,8 @@ test("whoever types is shown to the other below the history until they send or c
   await input.pressSequentially("Ich schreibe");
   await expect(notice).toHaveAttribute("data-typing", "true");
   await expect(notice).toContainText(anna.name);
+  // The dots only decorate: the text says it.
+  await expect(notice.getByTestId("typing-dots")).toHaveAttribute("aria-hidden", "true");
   // Whoever types does not see this about themselves.
   await expect(page.getByTestId("typing-notice")).toHaveAttribute("data-typing", "false");
 
@@ -1968,12 +1970,12 @@ test("presence shows on members and direct messages and follows what the person 
 
   // Ben sets himself to "away" and back: Anna sees both without reloading.
   await bensPage.getByTestId("own-status").click();
-  await bensPage.getByTestId("own-status-away").click();
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "true");
+  await expect(bensPage.getByTestId("own-status")).toContainText("Abwesend");
   await expect(listed).toHaveAttribute("data-status", "away");
   await bensPage.getByTestId("own-status").click();
-  await bensPage.getByTestId("own-status-active").click();
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "false");
+  await expect(bensPage.getByTestId("own-status")).toContainText("Anwesend");
   await expect(listed).toHaveAttribute("data-status", "online");
 
   // The direct message with him shows it in the sidebar and in the header.

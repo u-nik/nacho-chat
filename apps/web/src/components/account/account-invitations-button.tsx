@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Mail, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Area } from "@/components/layout/area";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { usePop } from "@/components/ui/use-pop";
 import { accountQueries } from "@/lib/queries/account";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -28,6 +30,7 @@ export function AccountInvitationsButton() {
   const more = data?.pages.at(-1)?.nextCursor != null;
   const count = more ? `${loaded}+` : String(loaded);
   const state = failed ? "error" : loaded === null ? "pending" : "loaded";
+  const pop = usePop(count, loaded !== null);
   const label = failed
     ? messages.shell.invitationsFailed
     : loaded !== null && loaded > 0
@@ -38,19 +41,21 @@ export function AccountInvitationsButton() {
       <DialogTrigger
         aria-label={label}
         title={failed ? messages.shell.invitationsFailed : messages.shell.invitations}
-        className={cn(buttonVariants({ variant: "ghost", size: "iconLg" }), "relative text-muted")}
+        className={cn(buttonVariants({ variant: "ghost", size: "iconLg" }), "relative rounded-surface text-muted")}
         data-testid="account-invitations-button"
         data-state={state}
         data-count={loaded ?? undefined}
       >
         <Mail aria-hidden="true" />
         {loaded !== null && loaded > 0 && (
-          <span
+          <Badge
+            key={pop}
             aria-hidden="true"
-            className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
+            variant="count"
+            className={cn("absolute -top-2 -right-2", pop > 0 && "animate-pop")}
           >
             {count}
-          </span>
+          </Badge>
         )}
         {failed && (
           <span

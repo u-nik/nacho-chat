@@ -38,7 +38,8 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-50 w-72 rounded-surface border border-border bg-surface p-4 text-foreground shadow-raised",
+          // It opens from its trigger and closes at once (DESIGN.md, Focus and motion).
+          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-surface border border-border bg-surface p-4 text-foreground shadow-raised data-[state=open]:animate-open",
           className,
         )}
         {...props}

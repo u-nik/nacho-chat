@@ -6,6 +6,7 @@ import {
   expectLayersClosed,
   expectShell,
   openProfile,
+  openSpaceMenu,
   openView,
   ownMemberRow,
   railItem,
@@ -81,16 +82,20 @@ function savedColors(page: Page): Promise<unknown> {
   );
 }
 
+/** The shell under the rail and the sidebar: its color below the glow is the navigation's. */
+function shell(page: Page): Locator {
+  return page.getByTestId("app-shell");
+}
+
 async function expectColors(page: Page, navigation: string): Promise<void> {
   await expect.poll(() => navToken(page)).toBe(navigation);
-  await expectBackground(page.getByTestId("space-sidebar"), navigation);
-  await expect.poll(() => distanceOf(page.getByTestId("space-rail"), NACHO_LIGHT)).toBeGreaterThan(2);
+  await expectBackground(shell(page), navigation);
   expect(await themeColors(page)).toEqual([navigation, navigation]);
 }
 
 async function expectNachoColors(page: Page): Promise<void> {
   await expect.poll(() => navToken(page)).toBe("");
-  await expectBackground(page.getByTestId("space-sidebar"), NACHO_LIGHT);
+  await expectBackground(shell(page), NACHO_LIGHT);
   await expect(page.locator("html")).not.toHaveAttribute("data-nav-theme", /.+/);
   expect(await themeColors(page)).toEqual([NACHO_LIGHT, NACHO_DARK]);
 }
@@ -134,7 +139,8 @@ test("a preset colors its Space only, also after reloading", async ({ page }) =>
   await expectInSpace(page, space);
   await expectColors(page, PLUM.navigation);
 
-  // The Space's header leads to the colors as well, with focus on the tile in use; "Nacho" takes them away again.
+  // The Space menu leads to the colors as well, with focus on the tile in use; "Nacho" takes them away again.
+  await openSpaceMenu(page);
   await page.getByTestId("space-colors-link").click();
   await expect(page.getByTestId("display-name-dialog")).toBeVisible();
   await expect(tile(page, "plum")).toBeFocused();
@@ -144,7 +150,8 @@ test("a preset colors its Space only, also after reloading", async ({ page }) =>
   await expectNachoColors(page);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();
-  await expect(page.getByTestId("space-colors-link")).toBeFocused();
+  // Focus goes back to the Space menu's button: the entry went with its menu.
+  await expect(page.getByTestId("space-menu")).toBeFocused();
   // The address kept no trace of the dialog: back leads to the view the person came from.
   await expectLayersClosed(page);
   await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/members$`));
@@ -188,6 +195,8 @@ test("custom colors: a pasted share code applies, and the dialog works with the 
   await page.keyboard.press("Enter");
   const dialog = page.getByTestId("custom-colors-dialog");
   await expect(dialog).toBeVisible();
+  // Escape reaches it, not the profile below, once it has taken focus: then it is the topmost layer.
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   // It starts from Nacho's own colors while the Space has none, and says that text stays readable.
   await expect(page.getByTestId("custom-color-navigation")).toHaveValue(NACHO_LIGHT);
   await expect(page.getByTestId("custom-colors-readable")).toBeVisible();
@@ -276,7 +285,7 @@ test("Dark in the profile applies outside a Space, on every page", async ({ page
   // A Space without colors of its own takes the account's scheme as well.
   await createSpace(page);
   await expect(html).toHaveAttribute("data-theme", "dark");
-  await expectBackground(page.getByTestId("space-sidebar"), NACHO_DARK);
+  await expectBackground(shell(page), NACHO_DARK);
 
   await openProfile(page);
   await scheme("system").click();
@@ -300,6 +309,7 @@ test("leaving the signed-in pages takes the colors away, and the way to them say
     (url) => own.test(url.pathname),
     (route) => (route.request().method() === "GET" ? route.fulfill(apiError(403, "forbidden")) : route.fallback()),
   );
+  await openSpaceMenu(page);
   await page.getByTestId("space-colors-link").click();
   await expect(page.getByTestId("own-member-error")).toBeVisible();
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();

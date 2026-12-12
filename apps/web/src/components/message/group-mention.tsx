@@ -109,7 +109,7 @@ export function GroupMention({ spaceId, group, className }: GroupMentionProps) {
                   data-member-id={member.id}
                   data-name={name}
                 >
-                  <Avatar name={member.name} src={member.avatarUrl} size="xs" />
+                  <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
                   <span className="truncate">{name}</span>
                   <BotBadge kind={member.kind} />
                   {member.status !== "active" && (

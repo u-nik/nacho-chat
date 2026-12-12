@@ -25,7 +25,7 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
     case "member":
       return (
         <>
-          <Avatar name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
+          <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
           <span className="truncate">{suggestion.name}</span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
         </>
@@ -113,6 +113,8 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
             <CommandItem
               key={key}
               value={key}
+              // Above the keyboard the rows are 48 px; the selected one also carries a bar, with any pointer.
+              className="pointer-coarse:min-h-12 data-[selected=true]:before:absolute data-[selected=true]:before:inset-y-2 data-[selected=true]:before:left-1 data-[selected=true]:before:w-1 data-[selected=true]:before:rounded-full data-[selected=true]:before:bg-foreground"
               onSelect={() => onPick(suggestion)}
               data-testid="suggestion"
               data-kind={suggestion.kind}

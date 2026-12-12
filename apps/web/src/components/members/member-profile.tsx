@@ -27,7 +27,7 @@ export function MemberProfile({ space, member, atColors }: MemberProfileProps) {
       <PictureField
         label={texts.picture}
         hint={texts.pictureHint}
-        preview={<Avatar name={member.name} src={member.avatarUrl} size="lg" />}
+        preview={<Avatar id={member.id} name={member.name} src={member.avatarUrl} size="lg" />}
         hasPicture={member.spaceAvatar}
         control={picture}
         disabled={name.busy}

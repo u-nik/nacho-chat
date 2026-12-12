@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   answerName,
+  cancelAlert,
   conversationUrl,
   createInvitationLink,
   createSpace,
@@ -41,6 +42,8 @@ async function expectConnected(page: Page, person: Person): Promise<void> {
   await expect(drawer.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  // Its step back in the history must not race the next address.
+  await expectLayersClosed(page);
 }
 
 /** Registers the person on the phone; afterwards they are on the start page, still without a Space. */
@@ -136,6 +139,17 @@ async function expectZoomable(target: Locator): Promise<void> {
 
 /** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
 async function expectTouchTargets(scope: Locator): Promise<void> {
+  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less. What
+  // moves for as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+  await scope.evaluate((root) =>
+    Promise.all(
+      root
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+        // One that is cancelled meanwhile (its element gave way to another) ends too, without finishing.
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
       .filter((element) => element.getClientRects().length > 0)
@@ -179,6 +193,12 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await mainInput(page).fill(":gesicht");
   const sheet = page.getByTestId("suggestion-sheet");
   await expect(sheet.getByTestId("suggestion")).toHaveCount(8);
+  // The rows are 48 px; the selected one carries a bar at its start, not only a color.
+  expect((await sheet.getByTestId("suggestion").first().boundingBox())?.height).toBe(48);
+  const bar = await sheet
+    .locator('[data-testid="suggestion"][data-selected="true"]')
+    .evaluate((row) => getComputedStyle(row, "::before").width);
+  expect(bar).toBe("4px");
   const column = await page.getByTestId("conversation").boundingBox();
   const sheetBox = await sheet.boundingBox();
   expect(sheetBox?.y).toBeGreaterThanOrEqual(column?.y ?? 0);
@@ -197,6 +217,17 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("message-menu")).toBeVisible();
   await expect(question.getByTestId("message-react")).toBeHidden();
   await expect(question.getByTestId("message-thread")).toBeHidden();
+  // The menu is a sheet from the bottom, a layer that the back button closes.
+  await question.getByTestId("message-menu").tap();
+  await expect(page.getByTestId("message-menu-content")).toHaveAttribute("data-slot", "sheet-content");
+  await expect(page.getByTestId("message-reply-in-thread")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  // A confirmation opened from the sheet returns focus to the menu's button, though the sheet is gone by then.
+  await question.getByTestId("message-menu").tap();
+  await page.getByTestId("message-delete").tap();
+  await cancelAlert(page);
+  await expect(question.getByTestId("message-menu")).toBeFocused();
 
   // The thread lies over the conversation, which stays in place beneath it with its draft.
   await mainInput(page).fill("Entwurf");
@@ -231,6 +262,8 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await page.getByTestId("message-react-item").tap();
   await pickEmoji(page, "daumen", "👍");
   await expect(reaction(question, "👍")).toHaveAttribute("data-count", "1");
+  // The picker opened from the sheet, which is gone: focus goes back to the menu's button.
+  await expect(question.getByTestId("message-menu")).toBeFocused();
 
   // In landscape the picker is a popover; on a touch screen it does not focus its search field either, whose keyboard
   // would cover the emoji.
@@ -295,8 +328,8 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await sendByButton(page, "Der Bericht ist fertig");
 
   // A second Space, created from the rail in the drawer. Turning the phone moves the rail out of the drawer and back;
-  // the dialog and what was typed stay.
-  const second = newSpace();
+  // the dialog and what was typed stay. Its name is one letter: the button of its Space menu still takes a finger.
+  const second = { ...newSpace(), name: "B" };
   const drawer = await openDrawer(page);
   await drawer.getByTestId("create-space").tap();
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
@@ -350,8 +383,8 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   const dialog = page.getByTestId("channel-settings-dialog");
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize();
-  const box = await dialog.boundingBox();
-  expect(box?.width).toBe(viewport?.width);
+  // Once it has opened: it grows from 97 % (DESIGN.md, Focus and motion).
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(viewport?.width);
   await expectLayerEntry(page);
   await page.goBack();
   await expect(dialog).toBeHidden();
@@ -438,7 +471,9 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await createSpaceOnPhone(page);
 
   const drawer = await openDrawer(page);
-  await drawer.getByTestId("nav-members").tap();
+  // The Space menu sits in the drawer too.
+  await drawer.getByTestId("space-menu").tap();
+  await page.getByTestId("nav-members").tap();
   await expect(drawer).toBeHidden();
   await expect(page.getByTestId("members")).toBeVisible();
   await page.locator('[data-testid="member-row"][data-self="true"]').getByTestId("member-menu").tap();
@@ -455,10 +490,10 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await page.goBack();
   await expect(dialog).toBeHidden();
 
-  // Plum's Navigation (apps/web/src/constants/themes.ts), on the sidebar in the drawer and on the browser's bar.
+  // Plum's Navigation (apps/web/src/constants/themes.ts), on the drawer's shell and on the browser's bar.
   const open = await openDrawer(page);
   await expect
-    .poll(() => open.getByTestId("space-sidebar").evaluate((node) => getComputedStyle(node).backgroundColor))
+    .poll(() => open.getByTestId("drawer-shell").evaluate((node) => getComputedStyle(node).backgroundColor))
     .toBe("rgb(59, 26, 62)");
   expect(
     await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? ""),

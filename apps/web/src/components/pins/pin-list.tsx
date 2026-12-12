@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
@@ -35,11 +36,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
 
   if (query.isPending) {
-    return (
-      <p role="status" className="px-6 py-3 text-muted" data-testid="pins-pending">
-        {messages.loading}
-      </p>
-    );
+    return <LoadingLines label={messages.loading} testId="pins-pending" className="px-6 py-3" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
