@@ -23,7 +23,7 @@ export function SpaceMenu({ space }: { space: Space }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={messages.space.menu(space.name)}
-        className="flex max-w-full min-w-0 items-center gap-1 self-start rounded-control text-left pointer-coarse:min-h-touch"
+        className="flex max-w-full min-w-0 items-center gap-1 self-start rounded-control text-left pointer-coarse:min-h-touch pointer-coarse:min-w-touch"
         data-testid="space-menu"
       >
         <span className="truncate text-heading" data-testid="space-name">

@@ -295,8 +295,8 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await sendByButton(page, "Der Bericht ist fertig");
 
   // A second Space, created from the rail in the drawer. Turning the phone moves the rail out of the drawer and back;
-  // the dialog and what was typed stay.
-  const second = newSpace();
+  // the dialog and what was typed stay. Its name is one letter: the button of its Space menu still takes a finger.
+  const second = { ...newSpace(), name: "B" };
   const drawer = await openDrawer(page);
   await drawer.getByTestId("create-space").tap();
   await expect(page.getByTestId("create-space-dialog")).toBeVisible();
