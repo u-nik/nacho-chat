@@ -195,8 +195,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   No i18n library as long as translations are maintained in the repository.
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
-  browser would otherwise report as a CSP violation. Biome forbids the direct import. `motion` only through the
-  components in `src/components/motion/`; respect `useReducedMotion`.
+  browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
+  keyframes and animations of `src/globals.css` with the tokens, and transitions (DESIGN.md, Focus and motion). That
+  is enough as long as nothing has to move when it leaves the page or be measured while it moves; only then `motion`,
+  through the components in `src/components/motion/` and with `useReducedMotion`.
 - `api` gives every HTML document a nonce and the Content-Security-Policy. The browser connects only to its own origin
   and the object store; a new destination is allowed in the server, not by loosening the policy. eval is forbidden.
   Large libraries that only one view needs are loaded on demand with `import()`.

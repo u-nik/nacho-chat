@@ -18,6 +18,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 - In the history the author is semibold, a group's first row has more room above it, and text is at most 768 px wide; a message's actions float as a pill at its top right. The dividers have lines that fade out, "New" sits on the accent's gradient, and "New messages" says how many. Three dots go with the typing indicator, and while they load, the history, the sidebar and the lists of members, channels, threads, scheduled messages, search and pins show lines in the shape of what comes, with the text for screen readers (3.13, 3.16).
 - The composer is one floating box, with the focus ring around the whole box; Send and "Send later" are on the accent's gradient once the message can go. The thread's header names the conversation with its icon (3.16).
 - In a narrow window a message's menu is a sheet from the bottom; on a touch screen suggestions are 48 px tall, and the selected one has a bar at its start with any pointer, not only a color (3.16).
+- Motion: a message that arrives live rises in, a counter pops when it changes (not those of the conversation being read, proposed), a message's toolbar fades in from its corner and out again, menus and popovers open from where they come from and dialogs from their center (proposed), and these close at once, pressed buttons give way, the column of a thread or the pins comes in from the right (over the conversation it rises), the drawer slides in, the dots of the typing indicator move, lines that stand for what is loading shimmer, and a permalink's message flashes. With reduced motion nothing moves, and the permalink's message is normal at once and takes focus instead (3.16, `DESIGN.md`).
 
 **v0.38** (incoming webhooks). The rules come from the request; the details marked as proposed were decided during implementation, without checking back.
 
@@ -846,6 +847,7 @@ In the web client (proposed, implemented this way in M4):
 - German and English from the start, texts kept in separate catalogs.
 - Light and dark color scheme, chosen per account, and colors of one's own per Space (since v0.37, below).
 - Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.
+- Motion (since v0.39) is short and says nothing of its own: only `transform` and opacity move, never a height. A message rises in only when it arrives live, never when loading or scrolling; one's own does not, it shows at once as it is sent (proposed). Whoever asks their system for reduced motion sees nothing move, only colors change softly; the message a permalink leads to then takes focus instead of flashing (`DESIGN.md`).
 - Supported are the current versions of Chrome, Firefox, Safari and Edge; on smartphones Safari on iOS and Chrome on Android (since v0.27). From a width of 320 px, nothing scrolls sideways.
 
 In the web client (proposed, implemented this way in M3):
@@ -1788,7 +1790,8 @@ The complete rules are in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 | Building block | Use in the chat |
 |---|---|
-| React 19, TypeScript strict, Tailwind 4, shadcn components, lucide, sonner, motion | Standard use |
+| React 19, TypeScript strict, Tailwind 4, shadcn components, lucide, sonner | Standard use |
+| CSS animations and transitions with the tokens of `globals.css` (since v0.39, proposed), motion | Motion (3.16) in CSS first; `motion` only for what moves as it leaves the page or is measured while it moves, through `src/components/motion/` |
 | TanStack Query | All server data; events from the WebSocket connection write into the same cache in one single place |
 | `openapi-typescript`, `openapi-fetch`, `openapi-react-query` | One API client, generated types, `api:check` in CI |
 | Error catalog `ERROR_POLICIES` with codes from the API description | Standard use |
