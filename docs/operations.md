@@ -305,8 +305,8 @@ happens only after a while or never: there, whoever installed it installs it ane
 ## Link previews
 
 For the first three links of a message, `worker` fetches the page and shows its title, description, site name and
-picture under the message (specification 3.20). These are the only calls of the installation to addresses that members
-write, and they go through one guard (`internal/outbound`): only `http` and `https` on ports 80 and 443, no credentials
+picture under the message (specification 3.20). These and the calls of custom slash commands (below) are the only calls
+of the installation to addresses that members write, and they go through one guard (`internal/outbound`): only `http` and `https` on ports 80 and 443, no credentials
 in the address, and never to an address inside the cluster or a private network, which the guard checks at the moment
 it connects. At most three redirects, five seconds, 1 MiB of a page and 5 MiB of a picture per call; at most 60 pages per
 Space and minute. `worker` already reaches the internet: its NetworkPolicy does not restrict outgoing traffic (7.1).
@@ -349,6 +349,33 @@ traces the route, never the path.
   switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
 - Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
   work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+
+## Custom slash commands
+
+A Space's own slash commands call an address of the team's systems when somebody runs one (specification 3.10). `api`
+makes these calls, through the same guard and with the same `outbound` values as the link previews above: only `http`
+and `https` on ports 80 and 443, never inside the cluster or a private network unless `internalHosts` names the host.
+A call is signed, follows no redirect and takes at most 3 seconds; a Space runs at most 10 at once per `api` pod. `api`
+already reaches the internet: its NetworkPolicy does not restrict outgoing traffic (7.1).
+
+```yaml
+outboundIntegrations:
+  enabled: true                 # false: no custom commands run in the whole installation
+```
+
+- A cluster without a way to the team's systems switches them off (`outboundIntegrations.enabled: false`) or names a
+  proxy (`outbound.proxy`). Switched off, Spaces keep their commands; "Integrations" lists them as not running, and
+  nobody can run them until the switch is on again. Link previews have their own switch.
+- A system inside the company network that commands should reach goes into `outbound.internalHosts`, exactly by its
+  name; that opens it to the link previews of the same installation too.
+- `nacho_outbound_requests_total` counts the calls with the purpose `custom_command`; the log names the host and the
+  status, never path or query, and a failed command answers the person with `command_failed` only.
+- The system answers later through the `responseUrl` of a call, `https://<app>/hooks/commands/<ID>/<secret>`, for 30
+  minutes and 5 messages. It lies under `/hooks/` and so under the Ingress's limit per IP address; what is said above
+  about access logs applies to it as well.
+- The secret of a command is sealed with the first of the session keys (`NACHO_SECRET_KEYS`) at the time it was
+  created, and stays so: dropping that key makes the secret unreadable, and the command fails until it is created anew
+  (below, under the rotation of secrets).
 
 ## Sizing
 
@@ -509,7 +536,10 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
 
 - `NACHO_SECRET_KEYS`: in three releases, because during a rollout pods of both versions run side by side (5.3). First
   add the new key at the end of the list, then move it to the front, and remove the old one only after 30 days; removing
-  it earlier signs out everyone whose token is still encrypted with it.
+  it earlier signs out everyone whose token is still encrypted with it. The secrets of custom slash commands are never
+  sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
+  whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
+  as such commands are in use.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the

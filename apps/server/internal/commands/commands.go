@@ -1,7 +1,8 @@
 // Package commands runs what somebody types after a slash in the input of a conversation
 // (docs/specification.md 3.10). A command is a second way to something a route does already: each one
 // calls the entry point of the package that owns the action, which checks the rights of the acting member
-// as it does for the route. Nothing here touches the database itself.
+// as it does for the route. Nothing here touches the database itself. The custom commands of a space are the
+// exception: they call a system of the space, outside of every transaction (custom.go).
 package commands
 
 import (
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -44,10 +46,15 @@ type Service struct {
 	accounts *accounts.Service
 	spaces   *spaces.Service
 	chat     *chat.Service
+	// caller calls the systems of custom commands; nil where the installation switched outbound integrations
+	// off, and then no custom command runs.
+	caller  Caller
+	running running
+	now     func() time.Time
 }
 
-func NewService(accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) *Service {
-	return &Service{accounts: accountService, spaces: spaceService, chat: chatService}
+func NewService(accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller Caller) *Service {
+	return &Service{accounts: accountService, spaces: spaceService, chat: chatService, caller: caller, now: time.Now}
 }
 
 // call is one command as somebody sent it.
@@ -138,7 +145,8 @@ func (s *Service) language(ctx context.Context, actor spaces.Actor) (string, err
 	return locale.Resolve(string(account.Locale), actor.Language), nil
 }
 
-// List returns the commands of a space as its input offers them, in the language of the account.
+// List returns the commands of a space as its input offers them, in the language of the account: the built-in ones,
+// then those of the space by name.
 func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUID) (openapi.CommandList, error) {
 	list := openapi.CommandList{Items: []openapi.Command{}}
 	// Commands belong to a space, so that a space can have its own later: only its members see them.
@@ -152,9 +160,14 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 	for _, known := range builtin {
 		list.Items = append(list.Items, openapi.Command{
 			Name: known.name, Usage: known.usage[language], Description: known.description[language],
-			Mentions: known.args == mentionArgs,
+			Mentions: known.args == mentionArgs, Source: openapi.Builtin,
 		})
 	}
+	customs, err := s.customs(ctx, actor, spaceID)
+	if err != nil {
+		return list, err
+	}
+	list.Items = append(list.Items, customs...)
 	return list, nil
 }
 
@@ -207,7 +220,7 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	}
 	known, ok := find(name)
 	if !ok {
-		return openapi.CommandResult{}, apierror.UnknownCommand()
+		return s.runCustom(ctx, actor, spaceID, conversation, name, args, body)
 	}
 	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed. A command that
 	// reads ids leaves plainText aside, also its length: a name can be longer than the id in its place.

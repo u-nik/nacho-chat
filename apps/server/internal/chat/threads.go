@@ -35,10 +35,10 @@ func rootOf(ctx context.Context, scope *tenant.Scope, conversationID, messageID 
 	return root, nil
 }
 
-// noteReply makes room for one more answer on a message: it returns the root with the sequence number of
-// the answer as its last. The caller holds the lock of the conversation. A deleted message starts no
+// noteReply makes room for one more answer on a message by author: it returns the root with the sequence number
+// of the answer as its last. The caller holds the lock of the conversation. A deleted message starts no
 // thread; one that has answers keeps taking them.
-func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversationID, rootID uuid.UUID) (*dbgen.Message, error) {
+func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversationID, rootID, author uuid.UUID) (*dbgen.Message, error) {
 	root, err := lockMessage(ctx, scope, conversationID, rootID)
 	if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversati
 	if root.ThreadRootID != nil || (root.DeletedAt != nil && root.ReplyCount == 0) {
 		return nil, apierror.NotFound()
 	}
-	root, err = scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: scope.Member.ID})
+	root, err = scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: author})
 	if err != nil {
 		return nil, fmt.Errorf("count answer: %w", err)
 	}

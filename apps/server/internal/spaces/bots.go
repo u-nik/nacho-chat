@@ -311,9 +311,13 @@ func (s *Service) UpdateBot(ctx context.Context, actor Actor, spaceID, botID uui
 			return err
 		}
 		membersChanged(scope.Outbox, spaceID)
-		// Whoever shows the bot next to its messages shows its new name (docs/specification.md 5.8).
+		// Whoever shows the bot next to its messages shows its new name (docs/specification.md 5.8), and so does
+		// the input next to the commands that answer as it.
 		if next.Name != current.Name {
 			memberUpdated(scope.Outbox, spaceID, botID)
+			if err := botCommandsChanged(ctx, scope, botID); err != nil {
+				return err
+			}
 		}
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		view = botView(spaceID, row)
@@ -383,7 +387,8 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if target.AvatarID != nil {
 			memberUpdated(scope.Outbox, spaceID, botID)
 		}
-		return nil
+		// The commands that answer as it no longer run (docs/specification.md 3.10).
+		return botCommandsChanged(ctx, scope, botID)
 	})
 }
 

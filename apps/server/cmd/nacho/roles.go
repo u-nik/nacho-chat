@@ -19,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -178,7 +179,7 @@ func runAPI(ctx context.Context) error {
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, cfg.LinkPreviews, assets)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations}, assets)
 	if err != nil {
 		return err
 	}
@@ -195,6 +196,17 @@ func runAPI(ctx context.Context) error {
 		chatService.LinkPreviews(nil)
 	}
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
+	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
+	// guard checks their addresses also where the installation switched the calls off.
+	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
+	registry.MustRegister(calls)
+	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
+	var caller commands.Caller
+	if cfg.OutboundIntegrations {
+		caller = calls
+	} else {
+		slog.Info("outbound integrations switched off")
+	}
 	// api only hands out the public key and checks addresses; worker sends.
 	pusher, err := pushSender(cfg.Push, public)
 	if err != nil {
@@ -211,7 +223,7 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -349,7 +361,7 @@ func runWorker(ctx context.Context) error {
 	store := objectStore(cfg.ObjectStore)
 	var previews chat.Fetcher
 	if cfg.LinkPreviews {
-		caller := outboundClient(cfg)
+		caller := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
 		registry.MustRegister(caller)
 		previews = caller
 	} else {
@@ -395,19 +407,20 @@ func runWorker(ctx context.Context) error {
 	return group.Wait()
 }
 
-// outboundClient is how worker calls addresses from users. The installation itself is never one of them:
-// neither the application nor its object storage nor its Keycloak (docs/specification.md 3.20).
-func outboundClient(cfg config.Worker) *outbound.Client {
-	own := []string{cfg.PublicURL.Hostname(), cfg.ObjectStore.PublicURL.Hostname()}
-	if issuer, err := url.Parse(cfg.OIDC.IssuerURL); err == nil && issuer.Hostname() != "" {
+// outboundClient is how a role calls addresses from users: worker the pages of links, api the custom commands of
+// a Space. The installation itself is never one of them: neither the application nor its object storage nor its
+// Keycloak (docs/specification.md 3.10, 3.20).
+func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL, issuerURL string) *outbound.Client {
+	own := []string{publicURL.Hostname(), filesURL.Hostname()}
+	if issuer, err := url.Parse(issuerURL); err == nil && issuer.Hostname() != "" {
 		own = append(own, issuer.Hostname())
 	}
 	return outbound.New(outbound.Config{
-		AllowHosts:    cfg.Outbound.AllowHosts,
-		DenyHosts:     append(slices.Clone(cfg.Outbound.DenyHosts), own...),
-		InternalHosts: cfg.Outbound.InternalHosts,
-		BlockedRanges: cfg.Outbound.BlockedRanges,
-		Proxy:         cfg.Outbound.Proxy,
+		AllowHosts:    cfg.AllowHosts,
+		DenyHosts:     append(slices.Clone(cfg.DenyHosts), own...),
+		InternalHosts: cfg.InternalHosts,
+		BlockedRanges: cfg.BlockedRanges,
+		Proxy:         cfg.Proxy,
 	})
 }
 

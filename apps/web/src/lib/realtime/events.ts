@@ -336,6 +336,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "space.changed":
     case "members.changed":
     case "groups.changed":
+    case "commands.changed":
     case "scheduled.changed":
     case "channel-groups.changed":
       return isId(spaceId) ? { type, spaceId } : null;

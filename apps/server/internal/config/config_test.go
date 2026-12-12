@@ -686,3 +686,38 @@ func TestLinkPreviewsAndOutboundCalls(t *testing.T) {
 		}
 	}
 }
+
+// Custom commands call out unless the installation switches outbound integrations off; api reads the same lists for
+// its calls as worker does for link previews.
+func TestOutboundIntegrations(t *testing.T) {
+	setAPIEnv(t, nil)
+	api, err := LoadAPI()
+	if err != nil || !api.OutboundIntegrations {
+		t.Fatalf("by default: %v, %v", api.OutboundIntegrations, err)
+	}
+	if o := api.Outbound; o.AllowHosts != nil || o.DenyHosts != nil || o.InternalHosts != nil || o.BlockedRanges != nil || o.Proxy != nil {
+		t.Fatalf("outbound by default: %+v", o)
+	}
+
+	setAPIEnv(t, map[string]string{
+		"NACHO_OUTBOUND_INTEGRATIONS": "false",
+		"NACHO_OUTBOUND_ALLOW_HOSTS":  "hooks.example.com",
+	})
+	api, err = LoadAPI()
+	if err != nil || api.OutboundIntegrations {
+		t.Fatalf("switched off: %v, %v", api.OutboundIntegrations, err)
+	}
+	if !slices.Equal(api.Outbound.AllowHosts, []string{"hooks.example.com"}) {
+		t.Errorf("hosts: %+v", api.Outbound)
+	}
+
+	for name, value := range map[string]string{
+		"NACHO_OUTBOUND_INTEGRATIONS": "no",
+		"NACHO_OUTBOUND_ALLOW_HOSTS":  "https://hooks.example.com",
+	} {
+		setAPIEnv(t, map[string]string{name: value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+}

@@ -16,7 +16,8 @@ export type Suggestion =
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
   | { kind: "emoji"; emoji: string; label: string }
-  | { kind: "command"; name: string; usage: string; description: string };
+  // A command of the Space (3.10) names the bot it answers as; a built-in one none.
+  | { kind: "command"; name: string; usage: string; description: string; bot: string | null };
 
 // What the list recognizes an entry by.
 export function suggestionKey(suggestion: Suggestion): string {
@@ -160,6 +161,7 @@ export function commandSuggestions(commands: readonly Schemas["Command"][], quer
       name: command.name,
       usage: command.usage,
       description: command.description,
+      bot: command.bot?.name ?? null,
     }));
 }
 

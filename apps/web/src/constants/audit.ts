@@ -27,6 +27,9 @@ export const AUDIT_GROUPS = {
     "webhook.created",
     "webhook.reissued",
     "webhook.revoked",
+    "command.created",
+    "command.updated",
+    "command.removed",
   ],
 } as const satisfies Record<string, readonly AuditAction[]>;
 

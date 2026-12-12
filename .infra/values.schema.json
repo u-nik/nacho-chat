@@ -966,6 +966,18 @@
         "enabled"
       ]
     },
+    "outboundIntegrations": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
     "outbound": {
       "type": "object",
       "properties": {
