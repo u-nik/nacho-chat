@@ -435,6 +435,11 @@ type prepared struct {
 	id    uuid.UUID
 	text  string
 	named mentioned
+	// author writes the message: the acting member, or the bot a custom command answers as (SendForCommand).
+	author uuid.UUID
+	// unread leaves the message unread for the acting member, who did not write it: the later answer of a custom
+	// command, which comes when they may have moved on (SendForCommand).
+	unread bool
 }
 
 func (p Post) labelName() *string {
@@ -519,6 +524,10 @@ func refusedAs(failure openapi.ScheduledMessageFailure, err error) error {
 // time, which is sent as if its author sent it then (ScheduledSendWorker).
 func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, post prepared) (openapi.Message, bool, error) {
 	spaceID := scope.Space.ID
+	author := scope.Member.ID
+	if post.author != uuid.Nil {
+		author = post.author
+	}
 	// The lock on the conversation puts its messages in a row: each gets the next sequence number, and the same
 	// message sent twice at once is stored once.
 	conversation, err := writable(ctx, scope, conversationID)
@@ -526,7 +535,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
 	}
 	sent, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
-		SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: post.ClientID,
+		SpaceID: spaceID, ConversationID: conversationID, AuthorID: author, ClientID: post.ClientID,
 	})
 	if err == nil {
 		result, err := s.show(ctx, scope, sent)
@@ -549,7 +558,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	var root *dbgen.Message
 	var seq int64
 	if post.ThreadRootID != nil {
-		if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID); err != nil {
+		if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID, author); err != nil {
 			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureThreadGone, err)
 		}
 		seq = root.LastReplySeq
@@ -561,7 +570,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		ID:             post.id,
 		ConversationID: conversationID,
 		Seq:            seq,
-		AuthorID:       scope.Member.ID,
+		AuthorID:       author,
 		ClientID:       post.ClientID,
 		Body:           post.text,
 		Kind:           string(post.Kind),
@@ -589,7 +598,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
 		return openapi.Message{}, false, fmt.Errorf("queue notifications: %w", err)
 	}
-	if root == nil {
+	if root == nil && !post.unread {
 		// Whoever says something has read what came before.
 		err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
 			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
@@ -597,8 +606,10 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		if err != nil {
 			return openapi.Message{}, false, fmt.Errorf("set read state: %w", err)
 		}
-	} else if err := s.followReply(ctx, scope, *root, message, post.named); err != nil {
-		return openapi.Message{}, false, err
+	} else if root != nil {
+		if err := s.followReply(ctx, scope, *root, message, post.named, post.unread); err != nil {
+			return openapi.Message{}, false, err
+		}
 	}
 	result, err := s.show(ctx, scope, message)
 	if err != nil {

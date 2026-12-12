@@ -174,6 +174,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
 		return nil, err
 	}
@@ -246,6 +249,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+			periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
 			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
 			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),

@@ -1,20 +1,21 @@
-// Package outbound is the only way a role calls an address that comes from users: today the links of
-// messages, later the custom commands and webhooks of a Space (docs/specification.md 3.10, 3.20). Web
-// Push keeps its own, stricter list of push services (internal/push).
+// Package outbound is the only way a role calls an address that comes from users: the links of messages and
+// the custom commands of a Space (docs/specification.md 3.10, 3.20). Web Push keeps its own, stricter list of
+// push services (internal/push).
 //
 // What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
 // installation allows. Which address a name stands for is checked when the connection is made, by the
 // Control function of the dialer: a DNS answer cannot change between the check and the use. Refused are
 // loopback, private, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to
-// the internet, for IPv4 and IPv6, and the ranges of the cluster the installation names. A redirect is
-// checked the same way, at most three of them. A call takes at most five seconds and reads at most as
-// much as the caller allows; it sends no cookies, no credentials and a fixed user agent.
+// the internet, for IPv4 and IPv6, and the ranges of the cluster the installation names. A redirect of Get is
+// checked the same way, at most three of them; Post follows none. A call takes at most five seconds and reads
+// at most as much as the caller allows; it sends no cookies, no credentials and a fixed user agent.
 //
 // Logs and errors name the host and the status, never the path or the query: both can carry what a member
 // wrote (docs/specification.md 4.3).
 package outbound
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -113,7 +114,9 @@ type Client struct {
 	ports    []string
 	proxied  bool
 	client   *http.Client
-	calls    *prometheus.CounterVec
+	// poster sends the calls of Post, over the same connections as client, and follows no redirect.
+	poster *http.Client
+	calls  *prometheus.CounterVec
 	// timeout is Timeout; tests wait less.
 	timeout time.Duration
 	// lookup resolves a name; tests answer in its place.
@@ -122,7 +125,8 @@ type Client struct {
 
 // Purposes of calls, the label of the metric.
 const (
-	PurposeLinkPreview = "link_preview"
+	PurposeLinkPreview   = "link_preview"
+	PurposeCustomCommand = "custom_command"
 )
 
 // New builds the client of a role.
@@ -144,8 +148,10 @@ func New(config Config) *Client {
 		},
 	}
 	// Every result from the start: a rate over a counter that appears late misses its first increase.
-	for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
-		c.calls.WithLabelValues(PurposeLinkPreview, result)
+	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand} {
+		for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
+			c.calls.WithLabelValues(purpose, result)
+		}
 	}
 	transport := &http.Transport{
 		// Only the proxy the installation names, never one from the environment of the process.
@@ -172,6 +178,12 @@ func New(config Config) *Client {
 			}
 			return c.check(request.URL)
 		},
+	}
+	c.poster = &http.Client{
+		Transport: transport,
+		// A signed body goes to the address it was signed for, and nowhere else: a redirect is an answer like any
+		// other that is not 2xx.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return c
 }
@@ -258,6 +270,23 @@ func (c *Client) check(address *url.URL) error {
 	return nil
 }
 
+// Allowed reports whether an address may be called at all, ErrRefused if not: what a call checks before it
+// connects, and an address written as a number in a refused range. Where a name leads is only known when a call
+// connects, so an address that passes here can still be refused then.
+func (c *Client) Allowed(address *url.URL) error {
+	if err := c.check(address); err != nil {
+		return ErrRefused
+	}
+	host := hostOf(address)
+	if slices.Contains(c.internal, host) {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && c.blocked(ip) {
+		return ErrRefused
+	}
+	return nil
+}
+
 // dial connects to an address of the form host:port. Each address the name stands for is checked by the
 // Control function of the dialer, at the moment of connecting.
 func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, error) {
@@ -307,6 +336,8 @@ func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, e
 type Answer struct {
 	// URL is where the answer came from, after redirects.
 	URL *url.URL
+	// Status is the status of the answer.
+	Status int
 	// MediaType is what the header says the body is, without parameters; Charset is its parameter.
 	MediaType string
 	Charset   string
@@ -370,13 +401,86 @@ func (c *Client) get(ctx context.Context, request Request) (Answer, int, error) 
 	if err != nil {
 		return Answer{}, response.StatusCode, err
 	}
-	answer := Answer{URL: response.Request.URL, Body: body}
+	answer := Answer{URL: response.Request.URL, Status: response.StatusCode, Body: body}
 	if int64(len(body)) > request.Limit {
 		if !request.Cut {
 			return Answer{}, response.StatusCode, ErrTooLarge
 		}
 		answer.Body = body[:request.Limit]
 	}
+	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {
+		answer.MediaType, answer.Charset = mediaType, params["charset"]
+	}
+	return answer, response.StatusCode, nil
+}
+
+// PostRequest names an address to send a body to, and how much to read of the answer.
+type PostRequest struct {
+	Purpose string
+	URL     *url.URL
+	// Header is sent besides the user agent: the type of the body, a signature.
+	Header http.Header
+	Body   []byte
+	// Limit is how many bytes of the answer's body are read at most; a longer one is ErrTooLarge.
+	Limit int64
+	// Timeout bounds the whole call if it is shorter than Timeout.
+	Timeout time.Duration
+}
+
+// Post sends a body to an address and reads the answer. It follows no redirect. Any status from 200 to 299 is an
+// answer, every other one a *StatusError; the other errors are those of Get, and none of them names the address.
+func (c *Client) Post(ctx context.Context, request PostRequest) (Answer, error) {
+	timeout := c.timeout
+	if request.Timeout > 0 && request.Timeout < timeout {
+		timeout = request.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	host := hostOf(request.URL)
+	answer, status, err := c.post(ctx, request)
+	result := classify(ctx, err)
+	if result != resultOK {
+		err = errorOf(result, status, err)
+	}
+	c.calls.WithLabelValues(request.Purpose, result).Inc()
+	// Host and status only: neither the path nor the body goes into the log.
+	slog.InfoContext(ctx, "outbound call", "purpose", request.Purpose, "host", host, "status", status, "result", result)
+	return answer, err
+}
+
+func (c *Client) post(ctx context.Context, request PostRequest) (Answer, int, error) {
+	if err := c.check(request.URL); err != nil {
+		return Answer{}, 0, err
+	}
+	call, err := http.NewRequestWithContext(ctx, http.MethodPost, request.URL.String(), bytes.NewReader(request.Body))
+	if err != nil {
+		return Answer{}, 0, fmt.Errorf("%w: request", ErrRefused)
+	}
+	for name, values := range request.Header {
+		for _, value := range values {
+			call.Header.Add(name, value)
+		}
+	}
+	call.Header.Set("User-Agent", UserAgent)
+	response, err := c.poster.Do(call)
+	if err != nil {
+		return Answer{}, 0, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return Answer{}, response.StatusCode, &StatusError{Status: response.StatusCode}
+	}
+	if response.ContentLength > request.Limit {
+		return Answer{}, response.StatusCode, ErrTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, request.Limit+1))
+	if err != nil {
+		return Answer{}, response.StatusCode, err
+	}
+	if int64(len(body)) > request.Limit {
+		return Answer{}, response.StatusCode, ErrTooLarge
+	}
+	answer := Answer{URL: request.URL, Status: response.StatusCode, Body: body}
 	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {
 		answer.MediaType, answer.Charset = mediaType, params["charset"]
 	}

@@ -40,6 +40,15 @@ export const LIMITS = {
   tokenNameLength: 80,
   connectionsPerToken: 5,
   webhooksPerChannel: 10,
+  customCommandsPerSpace: 100,
+  customCommandNameLength: 32,
+  customCommandDescriptionLength: 200,
+  customCommandUsageLength: 100,
+  customCommandUrlLength: 2000,
+  commandTimeoutSeconds: 3,
+  commandsAtOncePerSpace: 10,
+  commandResponseMinutes: 30,
+  commandResponseUses: 5,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -57,6 +66,10 @@ export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;
 export const GROUP_HANDLE_INPUT_MAX_LENGTH = LIMITS.groupHandleLength * 2;
+export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
+export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;
+export const COMMAND_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.customCommandDescriptionLength * 2;
+export const COMMAND_URL_INPUT_MAX_LENGTH = LIMITS.customCommandUrlLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

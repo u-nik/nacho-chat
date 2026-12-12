@@ -20,6 +20,8 @@ type Code string
 const (
 	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChannelNameTaken     Code = "channel_name_taken"
+	CodeCommandFailed        Code = "command_failed"
+	CodeCommandNameTaken     Code = "command_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
 	CodeFileNotReleased      Code = "file_not_released"
@@ -50,7 +52,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelHasMembers, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeChannelHasMembers, CodeChannelNameTaken, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
@@ -189,6 +191,18 @@ func LastOwner() *Error {
 // UnknownCommand answers a slash command that does not exist. It is never stored as a message.
 func UnknownCommand() *Error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeUnknownCommand, Message: "there is no such command"}
+}
+
+// CommandFailed answers a custom command whose call brought no answer the server understands: none in time, an
+// address the guard refuses, a status other than 2xx, or a body that is no answer. message names which, never the
+// address.
+func CommandFailed(message string) *Error {
+	return &Error{Status: http.StatusBadGateway, Code: CodeCommandFailed, Message: message}
+}
+
+// CommandNameTaken answers a custom command whose name another one of the space has.
+func CommandNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeCommandNameTaken, Message: "the space has a command of this name"}
 }
 
 func LimitReached(message string) *Error {

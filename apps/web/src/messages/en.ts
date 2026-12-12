@@ -112,6 +112,9 @@ export const en: Messages = {
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     group_handle_taken: "There is already a group with this handle.",
+    command_failed:
+      "The system behind this command gave no usable answer. Try again later or ask whoever set up the command.",
+    command_name_taken: "There is already a command with this name.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
@@ -838,6 +841,8 @@ export const en: Messages = {
         here: "Everyone who is here right now",
       },
       group: (name, count) => `Group ${name}, ${members(count)}`,
+      commandBot: (description, bot) =>
+        description === "" ? `Answers as ${bot}` : `${description} · answers as ${bot}`,
     },
     command: {
       onlyYou: "Only you can see this.",
@@ -1279,7 +1284,7 @@ export const en: Messages = {
         channels: "Channels",
         groups: "User groups",
         content: "Messages and files",
-        integrations: "Bots, tokens and webhooks",
+        integrations: "Bots, tokens, webhooks and commands",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -1288,7 +1293,7 @@ export const en: Messages = {
         channels: "Everything about channels",
         groups: "Everything about user groups",
         content: "Everything about messages and files",
-        integrations: "Everything about bots, tokens and webhooks",
+        integrations: "Everything about bots, tokens, webhooks and commands",
       },
       actions: {
         "space.created": "Space created",
@@ -1326,6 +1331,9 @@ export const en: Messages = {
         "webhook.created": "Webhook created",
         "webhook.reissued": "Webhook address replaced",
         "webhook.revoked": "Webhook revoked",
+        "command.created": "Command created",
+        "command.updated": "Command changed",
+        "command.removed": "Command removed",
       },
       actor: {
         label: "Done by",
@@ -1368,6 +1376,9 @@ export const en: Messages = {
       archived: "archiving",
       default: "default channel",
       main: "main channel",
+      usageHint: "arguments",
+      url: "address",
+      mentions: "mentions as IDs",
     },
     list: (items) => list.format(items),
     actions: {
@@ -1445,6 +1456,13 @@ export const en: Messages = {
       "webhook.reissued": ({ actor, target, bot }) =>
         `${actor} replaced the address of the webhook of ${bot} in ${target}`,
       "webhook.revoked": ({ actor, target, bot }) => `${actor} revoked the webhook of ${bot} in ${target}`,
+      "command.created": ({ actor, target, command }) =>
+        `${actor} created the command /${command}, which answers as ${target}`,
+      "command.updated": ({ actor, command, changed }) =>
+        changed === ""
+          ? `${actor} changed the command /${command}`
+          : `${actor} changed the command /${command}: ${changed}`,
+      "command.removed": ({ actor, command }) => `${actor} removed the command /${command}`,
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -1460,6 +1478,84 @@ export const en: Messages = {
         `A bot is a member without an account, with the role Member. It sees only the conversations somebody adds it to. A space has at most ${max} bots.`,
       create: "Create bot",
       empty: "This space has no bots yet.",
+    },
+    commands: {
+      title: "Commands",
+      text: (max) =>
+        `Slash commands of your own call a system of your team and answer as a bot: only for the person who runs them, or with a message in the conversation. A space has at most ${max} commands of its own.`,
+      add: "Create command",
+      empty: "This space has no commands of its own yet.",
+      list: "Commands of this space",
+      integrationsOff:
+        "This installation runs no commands of your own at the moment. You can still create and change them; they run as soon as the operators switch them on again.",
+      answersAs: (bot) => `Answers as ${bot}`,
+      createdBy: (name, date) => `Created by ${name} on ${date}`,
+      mentions: "Mentions as IDs",
+      state: { active: "Active", paused: "Not running" },
+      paused: {
+        builtin_name: "A built-in command has this name now. Rename this one so that it runs again.",
+        bot_removed: "Its bot was removed. Create the command again with another bot.",
+        integrations_off: "Does not run while the installation has switched commands of your own off.",
+        unknown: "Does not run at the moment.",
+      },
+      form: {
+        name: "Name",
+        nameHint: (max) =>
+          `Lower-case letters, digits, - and _, at most ${max} characters. Not the name of a built-in command.`,
+        usageHint: "Arguments",
+        usageHintHint: "What follows the name, for example [service]. The composer shows it.",
+        description: "Description",
+        descriptionHint: "What the command does. The composer shows it.",
+        url: "Address",
+        urlHint: "Nacho sends every call to this address with POST, signed with the command's secret.",
+        mentions: "Mentions as IDs",
+        mentionsHint:
+          "The system receives mentioned members and channels as IDs. Without this setting, it receives the text as it was typed.",
+        bot: "Bot",
+        newBot: "New bot",
+        botHint: "The command answers as this bot. It joins no conversation and cannot be changed later.",
+        botName: "Name of the new bot",
+        preview: "In the composer",
+        nameReserved: "A built-in command has this name.",
+        urlNotAllowed: "The installation may not call this address.",
+        tooLong: (max) => `At most ${max} characters.`,
+        create: "Create",
+        creating: "Creating …",
+        save: "Save",
+        saving: "Saving …",
+        limitReached: (max, bots) =>
+          `A space has at most ${max} commands of its own and ${bots} bots. Remove one first.`,
+      },
+      create: {
+        title: "Create command",
+        description: "Afterwards you get the secret once, with which the system behind the command checks the calls.",
+      },
+      edit: {
+        title: (name) => `Edit /${name}`,
+        description: "Name, arguments, description, address and mentions. The bot and the secret stay.",
+        button: "Edit",
+        saved: "Command saved",
+      },
+      remove: {
+        button: "Remove",
+        title: (name) => `Remove /${name}?`,
+        text: "Nobody can run it any more, and later answers of its system no longer arrive. Its bot and what it wrote stay.",
+        confirm: "Remove",
+        removed: (name) => `/${name} removed`,
+        failed: "The command was not removed",
+      },
+      created: {
+        title: (name) => `The secret of /${name}`,
+        warning:
+          "Store the secret in the system behind the command now. It cannot be shown again later; without it, only creating the command again helps.",
+        signature:
+          "Every call carries the headers X-Nacho-Timestamp and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off.",
+        label: "Secret",
+        copy: "Copy",
+        copied: "Secret copied",
+        copyFailed: "Copying was not possible. Select the secret and copy it by hand.",
+        done: "Done",
+      },
     },
     form: {
       name: "Name",

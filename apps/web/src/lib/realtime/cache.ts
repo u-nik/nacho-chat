@@ -3,7 +3,9 @@ import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
+import { commandQueries } from "@/lib/queries/commands";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
+import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
@@ -213,6 +215,15 @@ function groupsChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// A command of the Space came, changed or went, or the bot it answers as did (3.10). Every browser of the Space hears it at
+// the same moment: the composer's list reloads after its own delay if it is open, otherwise when it is shown next.
+function commandsChanged(queryClient: QueryClient, spaceId: string): void {
+  const list = { queryKey: commandQueries.list(spaceId).queryKey, exact: true };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  void queryClient.invalidateQueries({ queryKey: customCommandQueries.list(spaceId).queryKey, exact: true });
+  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -328,6 +339,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "groups.changed":
       groupsChanged(queryClient, event.spaceId);
+      return;
+    case "commands.changed":
+      commandsChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

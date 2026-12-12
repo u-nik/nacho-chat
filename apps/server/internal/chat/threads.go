@@ -35,10 +35,10 @@ func rootOf(ctx context.Context, scope *tenant.Scope, conversationID, messageID 
 	return root, nil
 }
 
-// noteReply makes room for one more answer on a message: it returns the root with the sequence number of
-// the answer as its last. The caller holds the lock of the conversation. A deleted message starts no
+// noteReply makes room for one more answer on a message by author: it returns the root with the sequence number
+// of the answer as its last. The caller holds the lock of the conversation. A deleted message starts no
 // thread; one that has answers keeps taking them.
-func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversationID, rootID uuid.UUID) (*dbgen.Message, error) {
+func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversationID, rootID, author uuid.UUID) (*dbgen.Message, error) {
 	root, err := lockMessage(ctx, scope, conversationID, rootID)
 	if err != nil {
 		return nil, err
@@ -46,24 +46,30 @@ func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversati
 	if root.ThreadRootID != nil || (root.DeletedAt != nil && root.ReplyCount == 0) {
 		return nil, apierror.NotFound()
 	}
-	root, err = scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: scope.Member.ID})
+	root, err = scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: author})
 	if err != nil {
 		return nil, fmt.Errorf("count answer: %w", err)
 	}
 	return &root, nil
 }
 
-// followReply makes those follow a thread whom an answer concerns: who wrote it, with everything read up
-// to it; whom it mentions; and with the first answer whoever wrote the message it answers.
-func (s *Service) followReply(ctx context.Context, scope *tenant.Scope, root, reply dbgen.Message, named mentioned) error {
+// followReply makes those follow a thread whom an answer concerns: who wrote it, or ran the command it answers,
+// with everything read up to it; whom it mentions; and with the first answer whoever wrote the message it answers.
+func (s *Service) followReply(ctx context.Context, scope *tenant.Scope, root, reply dbgen.Message, named mentioned, unread bool) error {
 	spaceID := scope.Space.ID
+	// A reply the acting member did not write (unread, the later answer of a custom command) makes them follow with
+	// the reply still to read, and leaves the read state of whoever follows already as it is.
+	readSeq := reply.Seq
+	if unread {
+		readSeq = reply.Seq - 1
+	}
 	rows, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
-		SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, ConversationID: root.ConversationID, LastReadSeq: reply.Seq,
+		SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, ConversationID: root.ConversationID, LastReadSeq: readSeq,
 	})
 	if err != nil {
 		return fmt.Errorf("follow thread: %w", err)
 	}
-	if rows == 0 {
+	if rows == 0 && !unread {
 		_, err := scope.Queries.SetThreadReadSeq(ctx, dbgen.SetThreadReadSeqParams{
 			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, LastReadSeq: reply.Seq,
 		})

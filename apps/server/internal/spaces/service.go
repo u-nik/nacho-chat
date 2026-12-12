@@ -58,7 +58,9 @@ type Service struct {
 	channels *chat.Service
 	// installation says who may create spaces.
 	installation installation.Settings
-	now          func() time.Time
+	// commands are what the installation decides about custom commands (CustomCommands).
+	commands commandSettings
+	now      func() time.Time
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {

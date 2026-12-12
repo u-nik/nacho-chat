@@ -7,6 +7,7 @@ import type { AuditParts } from "@/lib/audit";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
+import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
@@ -144,6 +145,9 @@ export const de = {
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    command_failed:
+      "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
+    command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
@@ -884,6 +888,9 @@ export const de = {
         here: "Alle, die gerade da sind",
       },
       group: (name: string, count: number) => `Gruppe ${name}, ${members(count)}`,
+      // A command of the Space: what it does, and the bot that answers.
+      commandBot: (description: string, bot: string) =>
+        description === "" ? `Antwortet als ${bot}` : `${description} · antwortet als ${bot}`,
     },
     command: {
       onlyYou: "Nur du siehst das.",
@@ -1330,7 +1337,7 @@ export const de = {
         channels: "Channels",
         groups: "Gruppen",
         content: "Nachrichten und Dateien",
-        integrations: "Bots, Tokens und Webhooks",
+        integrations: "Bots, Tokens, Webhooks und Commands",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1339,7 +1346,7 @@ export const de = {
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
-        integrations: "Alles zu Bots, Tokens und Webhooks",
+        integrations: "Alles zu Bots, Tokens, Webhooks und Commands",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1377,6 +1384,9 @@ export const de = {
         "webhook.created": "Webhook angelegt",
         "webhook.reissued": "Webhook-Adresse ersetzt",
         "webhook.revoked": "Webhook widerrufen",
+        "command.created": "Command angelegt",
+        "command.updated": "Command geändert",
+        "command.removed": "Command entfernt",
       } satisfies Record<AuditAction, string>,
       actor: {
         label: "Ausgeführt von",
@@ -1421,6 +1431,9 @@ export const de = {
       archived: "Archivierung",
       default: "Standard-Channel",
       main: "Haupt-Channel",
+      usageHint: "Argumente",
+      url: "Adresse",
+      mentions: "Erwähnungen als IDs",
     },
     list: (items: readonly string[]) => list.format(items),
     // Ein Satz je Aktion, aus dem, was der Eintrag nennt (AuditParts).
@@ -1513,6 +1526,13 @@ export const de = {
       "webhook.reissued": ({ actor, target, bot }) =>
         `${actor} hat die Adresse des Webhooks von ${bot} in ${target} ersetzt`,
       "webhook.revoked": ({ actor, target, bot }) => `${actor} hat den Webhook von ${bot} in ${target} widerrufen`,
+      "command.created": ({ actor, target, command }) =>
+        `${actor} hat den Command /${command} angelegt, der als ${target} antwortet`,
+      "command.updated": ({ actor, command, changed }) =>
+        changed === ""
+          ? `${actor} hat den Command /${command} geändert`
+          : `${actor} hat den Command /${command} geändert: ${changed}`,
+      "command.removed": ({ actor, command }) => `${actor} hat den Command /${command} entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -1529,6 +1549,85 @@ export const de = {
         `Ein Bot ist ein Mitglied ohne Konto mit der Rolle Mitglied. Er sieht nur die Unterhaltungen, denen ihn jemand hinzufügt. Ein Space hat höchstens ${max} Bots.`,
       create: "Bot anlegen",
       empty: "Dieser Space hat noch keine Bots.",
+    },
+    commands: {
+      title: "Commands",
+      text: (max: number) =>
+        `Eigene Slash-Commands rufen ein System eures Teams auf und antworten als Bot: nur für die Person, die sie ausführt, oder mit einer Nachricht in der Unterhaltung. Ein Space hat höchstens ${max} eigene Commands.`,
+      add: "Command anlegen",
+      empty: "Dieser Space hat noch keine eigenen Commands.",
+      list: "Eigene Commands dieses Space",
+      integrationsOff:
+        "Diese Installation führt gerade keine eigenen Commands aus. Du kannst sie trotzdem anlegen und ändern; sie laufen, sobald der Betrieb sie wieder einschaltet.",
+      answersAs: (bot: string) => `Antwortet als ${bot}`,
+      createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
+      mentions: "Erwähnungen als IDs",
+      state: { active: "Aktiv", paused: "Läuft nicht" },
+      paused: {
+        builtin_name: "Ein eingebauter Command trägt jetzt diesen Namen. Benenne diesen um, damit er wieder läuft.",
+        bot_removed: "Sein Bot wurde entfernt. Lege den Command mit einem anderen Bot neu an.",
+        integrations_off: "Läuft nicht, solange die Installation eigene Commands ausgeschaltet hat.",
+        unknown: "Läuft gerade nicht.",
+      } satisfies Record<CommandPause | "unknown", string>,
+      form: {
+        name: "Name",
+        nameHint: (max: number) =>
+          `Kleinbuchstaben, Ziffern, - und _, höchstens ${max} Zeichen. Nicht der Name eines eingebauten Commands.`,
+        usageHint: "Argumente",
+        usageHintHint: "Was hinter dem Namen steht, zum Beispiel [Dienst]. Das Eingabefeld zeigt es an.",
+        description: "Beschreibung",
+        descriptionHint: "Was der Command tut. Das Eingabefeld zeigt es an.",
+        url: "Adresse",
+        urlHint: "Nacho schickt jeden Aufruf per POST an diese Adresse, signiert mit dem Secret des Commands.",
+        mentions: "Erwähnungen als IDs",
+        mentionsHint:
+          "Das System bekommt erwähnte Mitglieder und Channels als IDs. Ohne diese Einstellung bekommt es den Text so, wie er getippt wurde.",
+        bot: "Bot",
+        newBot: "Neuer Bot",
+        botHint:
+          "Als dieser Bot antwortet der Command. Er tritt keiner Unterhaltung bei und lässt sich später nicht wechseln.",
+        botName: "Name des neuen Bots",
+        preview: "Im Eingabefeld",
+        nameReserved: "So heißt ein eingebauter Command.",
+        urlNotAllowed: "Diese Adresse darf die Installation nicht aufrufen.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        create: "Anlegen",
+        creating: "Wird angelegt …",
+        save: "Speichern",
+        saving: "Wird gespeichert …",
+        limitReached: (max: number, bots: number) =>
+          `Ein Space hat höchstens ${max} eigene Commands und ${bots} Bots. Entferne zuerst einen.`,
+      },
+      create: {
+        title: "Command anlegen",
+        description: "Danach bekommst du einmal das Secret, mit dem das System hinter dem Command die Aufrufe prüft.",
+      },
+      edit: {
+        title: (name: string) => `/${name} bearbeiten`,
+        description: "Name, Argumente, Beschreibung, Adresse und Erwähnungen. Bot und Secret bleiben.",
+        button: "Bearbeiten",
+        saved: "Command gespeichert",
+      },
+      remove: {
+        button: "Entfernen",
+        title: (name: string) => `/${name} entfernen?`,
+        text: "Niemand kann ihn mehr ausführen, und spätere Antworten seines Systems kommen nicht mehr an. Sein Bot und was er geschrieben hat bleiben.",
+        confirm: "Entfernen",
+        removed: (name: string) => `/${name} entfernt`,
+        failed: "Der Command wurde nicht entfernt",
+      },
+      created: {
+        title: (name: string) => `Das Secret von /${name}`,
+        warning:
+          "Hinterlege das Secret jetzt im System hinter dem Command. Später lässt es sich nicht mehr anzeigen; ohne es hilft nur, den Command neu anzulegen.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Weise Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
+      },
     },
     form: {
       name: "Name",
