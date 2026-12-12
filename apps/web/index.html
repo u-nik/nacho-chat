@@ -26,7 +26,7 @@
           }
           const tokens = theme.tokens && typeof theme.tokens === "object" ? theme.tokens : {};
           for (const [name, value] of Object.entries(tokens)) {
-            if (/^[a-z-]+$/.test(name) && /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(value)) {
+            if (/^[a-z][a-z0-9-]*$/.test(name) && /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(value)) {
               root.style.setProperty(`--${name}`, value);
             }
           }

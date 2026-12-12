@@ -34,6 +34,9 @@ const MEMBER_PICTURE_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+\/avatar$/
 // Where a new message and a new reply are sent.
 const SEND_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages(\/[^/]+\/replies)?$/;
 
+// One of the six tones initials take without a picture (DESIGN.md).
+const TONE = /^[1-6]$/;
+
 // Two pictures smaller than the side the server cuts them to: their width tells them apart in the browser.
 const PROFILE_SIDE = 64;
 const SPACE_SIDE = 128;
@@ -75,6 +78,7 @@ test("a picture in the profile shows next to one's own name, for others without 
   const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
   await sendMessage(page, "Hallo Ben");
   await expect(messageAt(bensPage, 1).getByTestId("avatar")).not.toHaveAttribute("data-picture");
+  await expect(messageAt(bensPage, 1).getByTestId("avatar")).toHaveAttribute("data-tone", TONE);
 
   await openProfile(page);
   const field = page.getByTestId("profile-picture");
@@ -96,8 +100,10 @@ test("a picture in the profile shows next to one's own name, for others without 
   await openConversation(page, main.name);
   await expectImageLoaded(messageAt(page, 1).getByTestId("avatar"));
 
-  // Ben sees it without reloading: at the message already on his screen, and among the members.
+  // Ben sees it without reloading: at the message already on his screen, and among the members. The picture takes
+  // the place of the tone.
   await expectImageLoaded(messageAt(bensPage, 1).getByTestId("avatar"));
+  await expect(messageAt(bensPage, 1).getByTestId("avatar")).not.toHaveAttribute("data-tone");
   await openView(bensPage, "members");
   await expectImageLoaded(memberRow(bensPage, anna).getByTestId("avatar"));
 
@@ -116,8 +122,32 @@ test("a picture in the profile shows next to one's own name, for others without 
   // The button the dialog returned focus to went with the picture: focus is now on choosing a new one.
   await expect(page.getByTestId("profile-picture-choose")).toBeFocused();
 
-  // Ben's list of members loses it just as well, without reloading.
+  // Ben's list of members loses it just as well, without reloading, and the initials have their tone again.
   await expect(memberRow(bensPage, anna).getByTestId("avatar")).not.toHaveAttribute("data-picture");
+  await expect(memberRow(bensPage, anna).getByTestId("avatar")).toHaveAttribute("data-tone", TONE);
+});
+
+test("without a picture, a member and a Space have the same tone wherever they show, for everyone", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Hallo Ben");
+
+  // The tone comes from the member's ID: the same in Anna's history and in Ben's, and in both lists of members.
+  const tone = await messageAt(page, 1).getByTestId("avatar").getAttribute("data-tone");
+  expect(tone).toMatch(TONE);
+  const annasTone = String(tone);
+  await expect(messageAt(bensPage, 1).getByTestId("avatar")).toHaveAttribute("data-tone", annasTone);
+  await openView(page, "members");
+  await expect(ownMemberRow(page).getByTestId("avatar")).toHaveAttribute("data-tone", annasTone);
+  await openView(bensPage, "members");
+  await expect(memberRow(bensPage, anna).getByTestId("avatar")).toHaveAttribute("data-tone", annasTone);
+
+  // The icon of the Space takes the Space's ID: the same color in both Space rails.
+  const icon = await railItem(page, space.slug).getByTestId("space-icon").getAttribute("data-tone");
+  expect(icon).toMatch(TONE);
+  await expect(railItem(bensPage, space.slug).getByTestId("space-icon")).toHaveAttribute("data-tone", String(icon));
 });
 
 test("all members see a picture as the Space icon immediately; an open settings form stays valid", async ({
@@ -127,6 +157,7 @@ test("all members see a picture as the Space icon immediately; an open settings 
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const bensIcon = railItem(bensPage, space.slug).getByTestId("space-icon");
   await expect(bensIcon).not.toHaveAttribute("data-picture");
+  await expect(bensIcon).toHaveAttribute("data-tone", TONE);
 
   await openView(page, "settings");
   // An input that is not saved yet.
@@ -139,6 +170,7 @@ test("all members see a picture as the Space icon immediately; an open settings 
   await expect(page.getByTestId("settings-picture")).toHaveAttribute("data-picture", "");
   await expectImageLoaded(railItem(page, space.slug).getByTestId("space-icon"));
   await expectImageLoaded(bensIcon);
+  await expect(bensIcon).not.toHaveAttribute("data-tone");
 
   // The picture does not change the version the inputs are based on: saving works without a conflict.
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed);
@@ -155,6 +187,7 @@ test("all members see a picture as the Space icon immediately; an open settings 
   await expect(page.getByTestId("settings-picture")).not.toHaveAttribute("data-picture");
   await expect(page.getByTestId("settings-picture-choose")).toBeFocused();
   await expect(bensIcon).not.toHaveAttribute("data-picture");
+  await expect(bensIcon).toHaveAttribute("data-tone", TONE);
 });
 
 test("whoever is invited sees the picture of the Space, among the open invitations and behind the link", async ({

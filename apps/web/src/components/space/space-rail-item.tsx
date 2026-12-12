@@ -50,10 +50,11 @@ export function SpaceRailItem({ space }: { space: Space }) {
         className="absolute top-1/2 -left-3 hidden h-6 w-1 -translate-y-1/2 rounded-full bg-foreground group-aria-[current=page]:block"
       />
       <SpaceIcon
+        id={space.id}
         name={space.name}
         icon={space.icon}
         src={space.iconUrl}
-        className="transition-colors group-hover:bg-surface-raised group-aria-[current=page]:border-foreground group-data-[deleted=true]:opacity-50"
+        className="transition-colors group-hover:border-control group-hover:bg-surface-raised group-aria-[current=page]:border-foreground group-data-[deleted=true]:opacity-50"
       />
       {deleted && (
         <span

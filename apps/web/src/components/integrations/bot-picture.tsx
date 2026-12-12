@@ -12,7 +12,7 @@ export function BotPicture({ space, bot }: { space: Space; bot: Bot }) {
     <PictureField
       label={texts.picture}
       hint={texts.pictureHint}
-      preview={<Avatar name={bot.name} src={bot.avatarUrl} size="lg" />}
+      preview={<Avatar id={bot.id} name={bot.name} src={bot.avatarUrl} size="lg" />}
       hasPicture={bot.avatarUrl !== null}
       control={control}
       testId="bot-picture"

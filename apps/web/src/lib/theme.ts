@@ -6,8 +6,10 @@ import {
   formatHex,
   isHexColor,
   luminance,
+  mixOklch,
   type Oklch,
   oklchToRgb,
+  over,
   parseHex,
   type Rgb,
   rgbToOklch,
@@ -20,6 +22,19 @@ export type LightOrDark = "light" | "dark";
 
 // The order of the share code and of the dialog.
 export const THEME_COLOR_KEYS = ["navigation", "selected", "accent", "background"] as const;
+
+// The tones of initials avatars and Space icons (avatarTone), and the navigation's own, on which its text reads.
+export const AVATAR_TONES = ["avatar-1", "avatar-2", "avatar-3", "avatar-4", "avatar-5", "avatar-6"] as const;
+export const NAV_AVATAR_TONES = [
+  "nav-avatar-1",
+  "nav-avatar-2",
+  "nav-avatar-3",
+  "nav-avatar-4",
+  "nav-avatar-5",
+  "nav-avatar-6",
+] as const;
+
+type AvatarToneToken = (typeof AVATAR_TONES)[number];
 
 // The tokens of globals.css that a theme of one's own sets; everything else there refers to these.
 export const THEME_TOKENS = [
@@ -41,6 +56,8 @@ export const THEME_TOKENS = [
   "success",
   "warning",
   "focus",
+  "tint-amber",
+  ...AVATAR_TONES,
   "code-token-keyword",
   "code-token-string",
   "code-token-string-expression",
@@ -67,6 +84,7 @@ export const THEME_TOKENS = [
   "nav-danger",
   "nav-success",
   "nav-warning",
+  ...NAV_AVATAR_TONES,
 ] as const;
 
 export type ThemeToken = (typeof THEME_TOKENS)[number];
@@ -83,7 +101,8 @@ export interface ContrastRule {
 }
 
 const SURFACES = ["background", "surface", "surface-raised", "sunken"] as const;
-const NAV_SURFACES = ["nav", "nav-sunken", "nav-surface", "nav-raised"] as const;
+// The shell's glow (`tint-amber`) lies behind the navigation: its text reads there, its status icons as on `nav-sunken`.
+const NAV_SURFACES = ["nav", "nav-sunken", "nav-surface", "nav-raised", "tint-amber"] as const;
 const STATUS = ["danger", "success", "warning"] as const;
 const CODE = [
   "code-token-keyword",
@@ -122,13 +141,56 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
       "nav-selected-warning",
     ] as const
   ).map((token): ContrastRule => ({ text: token, on: ["nav-selected"], minimum: TEXT })),
-  { text: "nav-control", on: ["nav", "nav-surface", "nav-raised"], minimum: BOUNDARY },
+  { text: "nav-control", on: ["nav", "nav-surface", "nav-raised", "tint-amber"], minimum: BOUNDARY },
   { text: "nav-focus", on: NAV_SURFACES, minimum: BOUNDARY },
   ...(["nav-danger", "nav-success", "nav-warning"] as const).flatMap((status): ContrastRule[] => [
     { text: status, on: ["nav", "nav-surface", "nav-raised"], minimum: TEXT },
-    { text: status, on: ["nav-sunken"], minimum: BOUNDARY },
+    { text: status, on: ["nav-sunken", "tint-amber"], minimum: BOUNDARY },
   ]),
 ];
+
+// `surface-glass` is the surface at this share over whatever lies below (globals.css, `--opacity-glass`).
+export const GLASS_SHARE = 0.6;
+// The far end of an avatar's gradient mixes this share of its tone with the surface (globals.css, `--opacity-tone`).
+export const TONE_SHARE = 0.55;
+
+export interface GlassRule {
+  text: ThemeToken;
+  glass: ThemeToken;
+  over: readonly ThemeToken[];
+  minimum: number;
+}
+
+// Text on `surface-glass` (the switcher field, the hover of an entry) over both ends of the shell.
+export const GLASS_RULES: readonly GlassRule[] = [
+  { text: "nav-foreground", glass: "nav-surface", over: ["tint-amber", "nav"], minimum: TEXT },
+  { text: "nav-muted", glass: "nav-surface", over: ["tint-amber", "nav"], minimum: TEXT },
+];
+
+export interface ToneRule {
+  tone: ThemeToken;
+  // Nacho's own tone it starts from, in the scheme of the content or of the navigation.
+  start: AvatarToneToken;
+  navigation: boolean;
+  text: ThemeToken;
+  surface: ThemeToken;
+}
+
+// The initials read on both ends of an avatar's gradient; here the tone moves until they do, not the text.
+export const TONE_RULES: readonly ToneRule[] = AVATAR_TONES.flatMap((start): ToneRule[] => [
+  { tone: start, start, navigation: false, text: "foreground", surface: "surface" },
+  { tone: `nav-${start}`, start, navigation: true, text: "nav-foreground", surface: "nav-surface" },
+]);
+
+// What the screen shows of `surface-glass` over a surface.
+export function glassOver(glass: Rgb, under: Rgb): Rgb {
+  return over(glass, GLASS_SHARE, under);
+}
+
+// The far end of an avatar's gradient.
+export function toneEnd(tone: Rgb, surface: Rgb): Rgb {
+  return oklchToRgb(mixOklch(rgbToOklch(tone), rgbToOklch(surface), TONE_SHARE));
+}
 
 // The line between surfaces stays quieter than the boundary of an input field.
 export const QUIETER_LINES = [
@@ -143,6 +205,7 @@ type BaseToken = "foreground" | "muted" | "control" | "focus" | (typeof STATUS)[
 
 interface BaseSet {
   colors: Readonly<Record<BaseToken, Oklch>>;
+  avatars: Readonly<Record<AvatarToneToken, Oklch>>;
   overlay: { color: Oklch; alpha: number };
   // In Nacho's own theme also the navigation's, and so the color of the browser's frame.
   background: Oklch;
@@ -168,6 +231,14 @@ export const NACHO: Readonly<Record<LightOrDark, BaseSet>> = {
       "code-token-deleted": [0.5, 0.19, 27],
       "code-token-changed": [0.48, 0.16, 255],
     },
+    avatars: {
+      "avatar-1": [0.9, 0.06, 80],
+      "avatar-2": [0.89, 0.05, 40],
+      "avatar-3": [0.9, 0.05, 145],
+      "avatar-4": [0.9, 0.04, 200],
+      "avatar-5": [0.9, 0.04, 255],
+      "avatar-6": [0.9, 0.04, 320],
+    },
     overlay: { color: [0.24, 0.02, 60], alpha: 0.45 },
     background: [0.985, 0.006, 85],
   },
@@ -189,6 +260,14 @@ export const NACHO: Readonly<Record<LightOrDark, BaseSet>> = {
       "code-token-deleted": [0.78, 0.14, 25],
       "code-token-changed": [0.8, 0.1, 245],
     },
+    avatars: {
+      "avatar-1": [0.42, 0.07, 75],
+      "avatar-2": [0.42, 0.07, 40],
+      "avatar-3": [0.42, 0.06, 150],
+      "avatar-4": [0.42, 0.05, 200],
+      "avatar-5": [0.42, 0.06, 260],
+      "avatar-6": [0.42, 0.06, 320],
+    },
     overlay: { color: [0.1, 0.005, 75], alpha: 0.7 },
     background: [0.185, 0.008, 75],
   },
@@ -202,9 +281,16 @@ export const SURFACE_STEPS: Steps<"background" | "surface-raised" | "sunken" | "
   dark: { background: -0.04, "surface-raised": 0.045, sunken: -0.07, border: 0.115 },
 };
 
-export const NAV_STEPS: Steps<"nav-sunken" | "nav-surface" | "nav-raised" | "nav-border"> = {
-  light: { "nav-sunken": -0.035, "nav-surface": 0.015, "nav-raised": -0.02, "nav-border": -0.095 },
-  dark: { "nav-sunken": -0.03, "nav-surface": 0.04, "nav-raised": 0.085, "nav-border": 0.155 },
+// `tint-amber`, the glow of the shell, belongs to the navigation: it follows from Navigation like its surfaces.
+export const NAV_STEPS: Steps<"nav-sunken" | "nav-surface" | "nav-raised" | "nav-border" | "tint-amber"> = {
+  light: {
+    "nav-sunken": -0.035,
+    "nav-surface": 0.015,
+    "nav-raised": -0.02,
+    "nav-border": -0.095,
+    "tint-amber": -0.045,
+  },
+  dark: { "nav-sunken": -0.03, "nav-surface": 0.04, "nav-raised": 0.085, "nav-border": 0.155, "tint-amber": 0.085 },
 };
 
 // How far the hover of a filled button moves from its fill.
@@ -302,6 +388,13 @@ function hovered(fill: Rgb, text: Rgb, scheme: LightOrDark): Rgb {
   return fill;
 }
 
+// Lighter under dark text, darker under light text: at white or black the text reads, as it does on the surface.
+function toned(start: Oklch, text: Rgb, surface: Rgb, scheme: LightOrDark): Rgb {
+  const direction = scheme === "light" ? 1 : -1;
+  const done = (tone: Rgb) => contrast(text, tone) >= TEXT && contrast(text, toneEnd(tone, surface)) >= TEXT;
+  return moved(start, direction, done) ?? drawn([direction > 0 ? 1 : 0, 0, 0]);
+}
+
 // Selected too close to Navigation moves away from it, first in the direction it already lies in.
 function distinct(selected: Rgb, navigation: Rgb): Rgb {
   const done = (color: Rgb) => contrast(color, navigation) >= SELECTED_DISTINCT;
@@ -335,10 +428,14 @@ export function deriveTheme(colors: ThemeColors): DerivedTheme {
     }
     return value;
   };
-  const targets = (token: ThemeToken) =>
-    CONTRAST_RULES.filter((rule) => rule.text === token).flatMap((rule) =>
+  const targets = (token: ThemeToken) => [
+    ...CONTRAST_RULES.filter((rule) => rule.text === token).flatMap((rule) =>
       rule.on.map((surface) => [derived(surface), rule.minimum] as const),
-    );
+    ),
+    ...GLASS_RULES.filter((rule) => rule.text === token).flatMap((rule) =>
+      rule.over.map((under) => [glassOver(derived(rule.glass), derived(under)), rule.minimum] as const),
+    ),
+  ];
 
   for (const [token, step] of Object.entries(SURFACE_STEPS[scheme])) {
     values[token as ThemeToken] = stepped(background, step, scheme);
@@ -364,6 +461,16 @@ export function deriveTheme(colors: ThemeColors): DerivedTheme {
   for (const token of ["foreground", "muted", ...STATUS] as const) {
     const selectedToken = `nav-selected-${token}` as const;
     values[selectedToken] = readable(selectedBase[token], targets(selectedToken), selectedScheme);
+  }
+
+  for (const rule of TONE_RULES) {
+    const toneScheme = rule.navigation ? navScheme : scheme;
+    values[rule.tone] = toned(
+      NACHO[toneScheme].avatars[rule.start],
+      derived(rule.text),
+      derived(rule.surface),
+      toneScheme,
+    );
   }
 
   const accentForeground = onFill(accent);

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo } from "react";
-import { appliedTheme, applyTheme, decodeThemeCache, encodeThemeCache } from "@/lib/appearance";
+import { appliedTheme, applyTheme, encodeThemeCache, storedColorScheme } from "@/lib/appearance";
 import { accountQueries } from "@/lib/queries/account";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { spaceBySlug } from "@/lib/spaces";
@@ -41,8 +41,8 @@ export function useAppearance(account: Account): void {
       if (event.key !== key) {
         return;
       }
-      const stored = decodeThemeCache(event.newValue);
-      if (stored !== null && stored.colorScheme !== scheme) {
+      const stored = storedColorScheme(event.newValue);
+      if (stored !== null && stored !== scheme) {
         void queryClient.invalidateQueries({ queryKey: accountQueries.current().queryKey, exact: true });
       }
     };

@@ -9,6 +9,7 @@ import {
   decodeThemeCache,
   encodeThemeCache,
   NACHO_THEME_COLOR,
+  storedColorScheme,
 } from "../../src/lib/appearance.ts";
 import { deriveTheme, THEME_TOKENS } from "../../src/lib/theme.ts";
 
@@ -149,6 +150,17 @@ test("a broken value on the device counts as nothing", () => {
   ];
   for (const stored of broken) {
     assert.equal(decodeThemeCache(stored), null, String(stored));
+  }
+});
+
+test("another tab's scheme reads also from a record of another release, with other tokens", () => {
+  const good = JSON.parse(encodeThemeCache({ colorScheme: "dark", applied: appliedTheme("dark", plum) }));
+  const { "avatar-1": _tone, ...older } = good.tokens;
+  const stored = JSON.stringify({ ...good, tokens: older });
+  assert.equal(decodeThemeCache(stored), null);
+  assert.equal(storedColorScheme(stored), "dark");
+  for (const broken of [null, "", "{", "null", JSON.stringify({ ...good, colorScheme: "custom" })]) {
+    assert.equal(storedColorScheme(broken), null, String(broken));
   }
 });
 

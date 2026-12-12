@@ -56,7 +56,12 @@ export function AccountInvitationList({ onAccepted }: AccountInvitationListProps
               data-testid="account-invitation"
               data-space-name={invitation.space.name}
             >
-              <SpaceIcon name={invitation.space.name} icon={invitation.space.icon} src={invitation.space.iconUrl} />
+              <SpaceIcon
+                id={null}
+                name={invitation.space.name}
+                icon={invitation.space.icon}
+                src={invitation.space.iconUrl}
+              />
               <div className="flex min-w-0 flex-1 flex-col">
                 <p className="truncate text-label">{invitation.space.name}</p>
                 <p className="truncate text-caption text-muted">

@@ -35,7 +35,7 @@ export function AccountMenu() {
         data-testid="account-menu"
         data-email={account.email}
       >
-        <Avatar name={account.name} src={account.avatarUrl} />
+        <Avatar id={account.id} name={account.name} src={account.avatarUrl} />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" className="w-64" data-testid="account-menu-content">
         <DropdownMenuLabel className="flex flex-col">

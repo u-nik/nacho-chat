@@ -4,10 +4,13 @@ import test from "node:test";
 import { NACHO_COLORS, THEME_PRESETS } from "../../src/constants/themes.ts";
 import { contrast, formatHex, isHexColor, oklchToRgb, parseHex } from "../../src/lib/color.ts";
 import {
+  AVATAR_TONES,
   asShown,
   CONTRAST_RULES,
   deriveTheme,
   formatShareCode,
+  GLASS_RULES,
+  glassOver,
   NACHO,
   NAV_STEPS,
   parseShareCode,
@@ -16,6 +19,8 @@ import {
   SURFACE_STEPS,
   sameColors,
   THEME_TOKENS,
+  TONE_RULES,
+  toneEnd,
 } from "../../src/lib/theme.ts";
 
 const css = readFileSync(new URL("../../src/globals.css", import.meta.url), "utf8");
@@ -74,6 +79,18 @@ function assertReadable(colors) {
       assert.ok(ratio >= rule.minimum, `${rule.text} on ${surface}: ${ratio.toFixed(2)} < ${rule.minimum} (${label})`);
     }
   }
+  for (const rule of GLASS_RULES) {
+    for (const under of rule.over) {
+      const ratio = contrast(color(rule.text), glassOver(color(rule.glass), color(under)));
+      assert.ok(ratio >= rule.minimum, `${rule.text} on glass over ${under}: ${ratio.toFixed(2)} (${label})`);
+    }
+  }
+  for (const rule of TONE_RULES) {
+    for (const end of [color(rule.tone), toneEnd(color(rule.tone), color(rule.surface))]) {
+      const ratio = contrast(color(rule.text), end);
+      assert.ok(ratio >= 4.5, `${rule.text} on ${rule.tone}: ${ratio.toFixed(2)} (${label})`);
+    }
+  }
   for (const { line, field, on } of QUIETER_LINES) {
     assert.ok(contrast(color(line), color(on)) < contrast(color(field), color(on)), `${line} (${label})`);
   }
@@ -92,6 +109,9 @@ test("the starting values are Nacho's own from globals.css", () => {
     for (const [token, value] of Object.entries(NACHO[scheme].colors)) {
       assert.deepEqual(value, nacho(token)[scheme].slice(0, 3), `${token} (${scheme})`);
     }
+    for (const tone of AVATAR_TONES) {
+      assert.deepEqual(NACHO[scheme].avatars[tone], nacho(tone)[scheme].slice(0, 3), `${tone} (${scheme})`);
+    }
     const overlay = nacho("overlay")[scheme];
     assert.deepEqual(NACHO[scheme].overlay, { color: overlay.slice(0, 3), alpha: overlay[3] });
     assert.deepEqual(NACHO[scheme].background, nacho("background")[scheme].slice(0, 3));
@@ -99,8 +119,8 @@ test("the starting values are Nacho's own from globals.css", () => {
 });
 
 test("a theme of one's own sets every color of globals.css that does not refer to another one", () => {
-  const own = [...css.matchAll(/^\s*--([a-z-]+): light-dark\(/gm)].map((match) => match[1]);
-  const navigation = [...css.matchAll(/^\s*--(nav[a-z-]*): var\(/gm)].map((match) => match[1]);
+  const own = [...css.matchAll(/^\s*--([a-z0-9-]+): light-dark\(/gm)].map((match) => match[1]);
+  const navigation = [...css.matchAll(/^\s*--(nav[a-z0-9-]*): var\(/gm)].map((match) => match[1]);
   assert.deepEqual([...THEME_TOKENS].sort(), [...own, ...navigation].sort());
 });
 
@@ -117,6 +137,7 @@ test("the surfaces are spaced like Nacho's own tokens", () => {
       "nav-surface": "surface",
       "nav-raised": "surface-raised",
       "nav-border": "border",
+      "tint-amber": "tint-amber",
     };
     for (const [token, step] of Object.entries(NAV_STEPS[scheme])) {
       const expected = lightness(content[token], scheme) - lightness("background", scheme);

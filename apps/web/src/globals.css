@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The unit tests and DESIGN.md name forbidden classes as examples (check-design.mjs): they do not belong in the CSS. */
+@source not "../tests";
+@source not "../DESIGN.md";
 
 /*
  * Nacho's theme. Description of all tokens and roles: DESIGN.md.
@@ -27,6 +30,30 @@
   --success: light-dark(oklch(0.5 0.13 150), oklch(0.75 0.15 150));
   --warning: light-dark(oklch(0.55 0.13 70), oklch(0.8 0.13 80));
   --focus: light-dark(oklch(0.5 0.17 255), oklch(0.75 0.13 250));
+  /* The glow of the shell at its top left: a background only, never text or status. It belongs to the navigation. */
+  --tint-amber: light-dark(oklch(0.94 0.06 82), oklch(0.27 0.045 75));
+  /* The tones of initials avatars and Space icons (avatarTone): a gradient from the tone to a mix with the surface. */
+  --avatar-1: light-dark(oklch(0.9 0.06 80), oklch(0.42 0.07 75));
+  --avatar-2: light-dark(oklch(0.89 0.05 40), oklch(0.42 0.07 40));
+  --avatar-3: light-dark(oklch(0.9 0.05 145), oklch(0.42 0.06 150));
+  --avatar-4: light-dark(oklch(0.9 0.04 200), oklch(0.42 0.05 200));
+  --avatar-5: light-dark(oklch(0.9 0.04 255), oklch(0.42 0.06 260));
+  --avatar-6: light-dark(oklch(0.9 0.04 320), oklch(0.42 0.06 320));
+
+  /* The only levels at which one color shows through another (DESIGN.md, Colors); the status tints are /10. */
+  --opacity-flash: 24%;
+  --opacity-tone: 55%;
+  --opacity-glass: 60%;
+
+  /* The shell lies behind the rail, the sidebar and the drawer; the conversation and the thread float on it. */
+  --gradient-shell: radial-gradient(80% 55% at 0% 0%, var(--tint-amber), transparent), var(--nav);
+  /* Only for Send, the mention counters, the "New" divider and "n new". */
+  --gradient-primary: linear-gradient(135deg, var(--accent), var(--accent-hover));
+
+  /* Motion (DESIGN.md): short and soft, and only transform and opacity move. */
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 240ms;
 
   /* Colors of the syntax highlighting in code blocks (shiki, theme with CSS variables). Read on surface-raised. */
   --code-foreground: var(--foreground);
@@ -63,6 +90,12 @@
   --nav-danger: var(--danger);
   --nav-success: var(--success);
   --nav-warning: var(--warning);
+  --nav-avatar-1: var(--avatar-1);
+  --nav-avatar-2: var(--avatar-2);
+  --nav-avatar-3: var(--avatar-3);
+  --nav-avatar-4: var(--avatar-4);
+  --nav-avatar-5: var(--avatar-5);
+  --nav-avatar-6: var(--avatar-6);
 
   /* The part of the window that is visible (use-visual-viewport.ts sets these): on a phone, the on-screen keyboard and
      the browser's bars take the rest. Without JavaScript, the dynamic viewport. */
@@ -108,6 +141,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-focus: var(--focus);
+  /* The surface with the shell shining through: resolved where it is used, so that the navigation's surface applies. */
+  --color-surface-glass: color-mix(in oklch, var(--surface) var(--opacity-glass), transparent);
 
   --font-*: initial;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -150,6 +185,10 @@
 
   --shadow-*: initial;
   --shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08);
+
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* The smallest target for a finger (WCAG 2.5.5): every control on a touch device (pointer-coarse) is this large. */
   --spacing-touch: 2.75rem;
@@ -205,6 +244,12 @@
   --danger: var(--nav-danger);
   --success: var(--nav-success);
   --warning: var(--nav-warning);
+  --avatar-1: var(--nav-avatar-1);
+  --avatar-2: var(--nav-avatar-2);
+  --avatar-3: var(--nav-avatar-3);
+  --avatar-4: var(--nav-avatar-4);
+  --avatar-5: var(--nav-avatar-5);
+  --avatar-6: var(--nav-avatar-6);
 
   /* Colors of one's own can make the navigation dark next to a light page or the other way round: its scroll bars and
      native controls follow (appearance.ts sets the attribute). */
@@ -227,6 +272,42 @@
   --danger: var(--nav-selected-danger);
   --success: var(--nav-selected-success);
   --warning: var(--nav-selected-warning);
+}
+
+/* An initials avatar or a Space icon on its tone (data-tone from avatarTone): the text reads on both ends. */
+@utility avatar-tone {
+  background-image: linear-gradient(
+    150deg,
+    var(--tone),
+    color-mix(in oklch, var(--tone) var(--opacity-tone), var(--surface))
+  );
+  /* Under the transparent border too: otherwise the gradient repeats there as a rim of its other end. */
+  background-origin: border-box;
+  color: var(--foreground);
+
+  &[data-tone="1"] {
+    --tone: var(--avatar-1);
+  }
+
+  &[data-tone="2"] {
+    --tone: var(--avatar-2);
+  }
+
+  &[data-tone="3"] {
+    --tone: var(--avatar-3);
+  }
+
+  &[data-tone="4"] {
+    --tone: var(--avatar-4);
+  }
+
+  &[data-tone="5"] {
+    --tone: var(--avatar-5);
+  }
+
+  &[data-tone="6"] {
+    --tone: var(--avatar-6);
+  }
 }
 
 /* A layer at the bottom edge of the visible area, above the on-screen keyboard: a sheet from the bottom. */

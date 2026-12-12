@@ -137,7 +137,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
                 data-self={self}
                 data-status={member.status}
               >
-                <Avatar name={member.name} src={member.avatarUrl} size="sm" />
+                <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
                 <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
                   <span className="truncate">{name}</span>
                   {self && <Badge variant="accent">{messages.members.you}</Badge>}

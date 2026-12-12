@@ -50,7 +50,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
     case "member":
       return (
         <>
-          <Avatar name={item.name} src={item.avatarUrl} size="sm" />
+          <Avatar id={item.id} name={item.name} src={item.avatarUrl} size="sm" />
           <span className="truncate">{item.name}</span>
           <BotBadge kind={item.bot ? "bot" : "person"} />
         </>
@@ -58,7 +58,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
     case "space":
       return (
         <>
-          <SpaceIcon name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
+          <SpaceIcon id={item.id} name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
           <span className="truncate">{item.name}</span>
         </>
       );

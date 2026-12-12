@@ -27,9 +27,6 @@ const REPEATED = [
   "avatar-1",
   "avatar-2",
 ];
-// Tokens of the new look that globals.css does not have yet. The theme carries the design's values until then; as soon
-// as globals.css has one, it is compared like every other.
-const NOT_YET_IN_GLOBALS = new Set(["tint-amber", "avatar-1", "avatar-2"]);
 
 const colors = { light: {}, dark: {} };
 for (const [, name, light, dark] of globals.matchAll(
@@ -77,7 +74,7 @@ test("the light values are those of globals.css", () => {
     } else if (name in plain) {
       assert.equal(value, plain[name], `--nacho-${name}`);
     } else {
-      assert.ok(NOT_YET_IN_GLOBALS.has(name), `--${name} is not in globals.css`);
+      assert.fail(`--${name} is not in globals.css`);
     }
   }
 });
@@ -87,7 +84,7 @@ test("the dark values are those of globals.css", () => {
     if (name in colors.dark) {
       assert.equal(value, colors.dark[name], `--nacho-${name} (dark)`);
     } else {
-      assert.ok(NOT_YET_IN_GLOBALS.has(name), `--${name} is not in globals.css`);
+      assert.fail(`--${name} is not in globals.css`);
     }
   }
 });
