@@ -98,7 +98,7 @@ test("a muted conversation does not report unread messages, but does report ment
   await openView(bensPage, "members");
   await postMessages(page, main, ["wieder laut"]);
   await expect(link).toHaveAttribute("data-unread", "1");
-  await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "700");
+  await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "600");
   await expect(rail).toHaveAttribute("data-unread", "1");
 });
 

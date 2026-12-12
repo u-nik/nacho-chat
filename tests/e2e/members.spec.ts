@@ -10,12 +10,13 @@ import {
   holdReads,
   memberRow,
   muteEvents,
+  openSpaceMenu,
   openView,
   ownMemberRow,
   railItem,
   roleOption,
-  type SpaceSeed,
   signUp,
+  type SpaceSeed,
 } from "./support/app.ts";
 import { addToChannel, createChannel, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -55,9 +56,11 @@ test("roles: once appointed Admin, a member sees the settings", async ({ page, n
 
   // As a plain member: no settings, no invitations, no actions on others.
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
+  await openSpaceMenu(bensPage);
   await expect(bensPage.getByTestId("nav-members")).toBeVisible();
   await expect(bensPage.getByTestId("nav-settings")).toHaveCount(0);
   await expect(bensPage.getByTestId("nav-invitations")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
   // Anna's row is complete before the test checks what is missing from it.
   await expect(memberRow(bensPage, anna).getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);

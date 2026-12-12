@@ -9,7 +9,7 @@ export function ErrorView({ error, onRetry }: { error: unknown; onRetry: () => v
   const messages = useMessages();
   usePageTitle(describeError(error, messages.errors).title);
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-surface">
+    <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
       <NavigationBar />
       <ErrorPanel error={error} onRetry={onRetry} />
     </main>

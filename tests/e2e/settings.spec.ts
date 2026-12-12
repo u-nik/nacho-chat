@@ -3,11 +3,12 @@ import {
   addMember,
   apiError,
   cancelAlert,
+  chooseView,
   confirmAlert,
   createSpace,
   deleteSpace,
-  expectInSpace,
   errorToast,
+  expectInSpace,
   holdReads,
   invitationRow,
   inviteByEmail,
@@ -235,13 +236,13 @@ test("unsaved settings: switching the view asks for confirmation", async ({ page
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
 
   // "Cancel" stays in the view; the input is still there.
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await cancelAlert(page);
   await expect(page.getByTestId("settings")).toBeVisible();
   await expect(page.getByTestId("settings-name")).toHaveValue(draft);
 
   // Once confirmed, the switch goes ahead; nothing was saved.
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await confirmAlert(page);
   await expect(page.getByTestId("members")).toBeVisible();
   await expect(page.getByTestId("space-name")).toHaveText(space.name);

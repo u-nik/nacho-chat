@@ -36,7 +36,7 @@ export function ScheduledLink({ space }: { space: Space }) {
               {counts.failed}
             </Badge>
           )}
-          <Badge variant="neutral" aria-hidden="true" data-testid="scheduled-count">
+          <Badge aria-hidden="true" variant="count" data-testid="scheduled-count">
             {counts.total}
           </Badge>
         </span>

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page, request as playwrightRequest } from "@playwright/test";
-import { confirmAlert, createSpace, memberRow, muteEvents, openView, signUp } from "./support/app.ts";
+import { confirmAlert, createSpace, memberRow, muteEvents, openSpaceMenu, openView, signUp } from "./support/app.ts";
 import {
   addToChannel,
   channelMemberRow,
@@ -48,8 +48,10 @@ test("a bot posts into its channel with a token, marked as a bot, until its toke
 }) => {
   const { space, bensPage, ben, main } = await spaceWithTwo(page, newSession);
   // Ben is a member: administration of bots is not his.
+  await openSpaceMenu(bensPage);
   await expect(bensPage.getByTestId("nav-members")).toBeVisible();
   await expect(bensPage.getByTestId("nav-integrations")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
 
   await openView(page, "integrations");
   await expect(page.getByTestId("bots-empty")).toBeVisible();
@@ -145,8 +147,10 @@ test("members manage bots only where the space allows it", async ({ page, newSes
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
   // The member learns of it through the event and gets the page.
+  await openSpaceMenu(bensPage);
   await expect(bensPage.getByTestId("nav-integrations")).toBeVisible();
-  await openView(bensPage, "integrations");
+  await bensPage.getByTestId("nav-integrations").click();
+  await expect(bensPage.getByTestId("integrations")).toBeVisible();
   await createBot(bensPage, "Bens Helfer", "");
 });
 

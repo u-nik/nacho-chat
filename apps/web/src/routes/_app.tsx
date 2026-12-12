@@ -7,6 +7,7 @@ import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
 import { Area } from "@/components/layout/area";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
+import { PANEL_FRAME } from "@/components/layout/frame";
 import { NavigationContext } from "@/components/layout/navigation";
 import { NavigationDrawer } from "@/components/layout/navigation-drawer";
 import { useAppearance } from "@/components/layout/use-appearance";
@@ -28,6 +29,7 @@ import { spaceQueries } from "@/lib/queries/spaces";
 import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { readAccountValue, readDeviceAccount, writeDeviceAccount } from "@/lib/storage";
+import { cn } from "@/lib/utils";
 
 // Before the first response, only the device knows which Space the URL shows: it remembers, per account, the ID for
 // each slug and the last opened Space.
@@ -104,10 +106,10 @@ function AppLayout() {
     <AccountHotkeys>
       <NavigationContext value={!wide}>
         {/* The shell fills the visible part of the window inside the device's frame: on a phone the on-screen keyboard
-            takes the rest. In a narrow window the Space rail is in the navigation drawer; the content keeps its place
-            in the tree either way. */}
+            takes the rest. Its glow lies behind the Space rail and the sidebar; the panels float on it. In a narrow
+            window the Space rail is in the navigation drawer; the content keeps its place in the tree either way. */}
         <div
-          className="fixed inset-x-0 top-(--app-top) flex h-(--app-height) min-w-0 pt-safe pr-safe pb-safe pl-safe"
+          className="shell fixed inset-x-0 top-(--app-top) flex h-(--app-height) min-w-0 pt-safe pr-safe pb-safe pl-safe"
           data-testid="app-shell"
           data-layout={wide ? "wide" : "narrow"}
         >
@@ -115,7 +117,7 @@ function AppLayout() {
           <div className="flex min-w-0 flex-1 flex-col">
             <ConnectionBanner />
             <NotificationPrompt next={content} />
-            <div ref={content} className="flex min-h-0 flex-1">
+            <div ref={content} className={cn("flex min-h-0 flex-1", wide && PANEL_FRAME)}>
               <Outlet />
             </div>
           </div>

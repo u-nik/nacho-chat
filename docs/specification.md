@@ -12,6 +12,9 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 - Initials avatars and Space icons have a tone of their own, one of six, which the ID decides (a hash of the ID modulo 6, proposed): a member has the same tone wherever their Space shows them, a Space the same icon color everywhere; the account's own avatar takes the account's ID, because Nacho links a person's members in different Spaces nowhere. A picture or an emoji is shown as before (3.1, 3.2).
 - With colors of one's own, the glow of the shell follows from Navigation and the tones from Background and Navigation, so that the initials read on them (3.16, `DESIGN.md`).
+- The rail and the sidebar lie on the shell; on the desktop the conversation, the thread or the pins and the other views float on it as panels. Space icons are 40 px with counters at their corner, the mention counter on the accent's gradient (3.2, 3.16).
+- The administration moves from the end of the sidebar into the Space menu behind the Space's name, with the colors of one's own as its last entry (proposed); one's status becomes a toggle next to the role (3.13, 3.16).
+- Sidebar entries are 36 px (44 px on a touch screen), the current one floats as a surface of its own; unread is semibold instead of bold, as are the counters. A direct message shows its counterpart's avatar with the presence at its corner, a group two small avatars; a counterpart who is no longer active is gray (3.13, 3.16).
 
 **v0.38** (incoming webhooks). The rules come from the request; the details marked as proposed were decided during implementation, without checking back.
 
@@ -775,7 +778,7 @@ In the web client (proposed, implemented this way in M2):
 - Read is what was visible at the bottom end while the window is visible and in the foreground. A tab in the background reads nothing, and neither does a history that something covers: a thread lying over the conversation in a narrow window, a dialog, a sheet or the navigation drawer (since v0.27). The client reports the read state with a short delay and never backwards.
 - "Mark as unread" sets the read state before the chosen message. It stays there until the person scrolls on in the conversation, sends, or opens it again.
 - Consecutive messages of the same person within five minutes appear as a group under one name.
-- In the sidebar, a conversation with something unread shows its name in bold along with its counter; otherwise the name is in normal weight, as are the other entries of the sidebar. "Threads" is bold while a followed thread has something unread (since v0.35).
+- In the sidebar, a conversation with something unread shows its name in bold (since v0.39 semibold) along with its counter; otherwise the name is in normal weight, as are the other entries of the sidebar. "Threads" is bold while a followed thread has something unread (since v0.35; since v0.39 semibold).
 
 ### 3.14 Notifications
 
@@ -835,7 +838,8 @@ In the web client (proposed, implemented this way in M4):
 
 ### 3.16 User interface
 
-- Layout: Space rail on the far left, next to it the sidebar with channels and direct messages, in the middle the history with the composer, on the right a thread, the pinned messages (3.18) or details when needed. The column widths are adjustable.
+- Layout: Space rail on the far left, next to it the sidebar with channels and direct messages, in the middle the history with the composer, on the right a thread, the pinned messages (3.18) or details when needed. The column widths are adjustable. Since v0.39 the rail and the sidebar lie on a shell with a warm glow from the top left, and on the desktop the history, the column on the right and every other view of a Space float on it as panels.
+- The Space's administration is in the Space menu, behind the Space's name at the top of the sidebar (since v0.39; before, a section "Administration" at the end of the sidebar): Members, Groups, and with the matching permission Invitations, Integrations and Settings, then one's own colors (proposed). Below the name come the role and one's own status.
 - German and English from the start, texts kept in separate catalogs.
 - Light and dark color scheme, chosen per account, and colors of one's own per Space (since v0.37, below).
 - Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.
@@ -848,7 +852,7 @@ In the web client (proposed, implemented this way in M3):
 - A thread opens at the linked reply, however far back it is: the column loads the page of replies around it, not the end of the thread (proposed, v0.17). Without a link it loads the newest page and opens at the "New" divider if that page holds the first unread reply, otherwise at its end (9). From where it opened, the column loads in both directions on demand: older replies through "Load older replies", newer ones when the end of what is loaded comes into view; they are added below, and the reading position stays. "Jump to latest" leads to the end of the thread whenever that is not in view, and whoever sends a reply reads on there. Only at the end of the thread does the view follow new replies, and only there does the thread count as read.
 - Default keyboard shortcuts: quick switcher `Mod+K`; previous and next conversation in the sidebar `Alt+↑` and `Alt+↓`, with Shift only to those with something unread; "Threads" view `Mod+Shift+Y`; "Search" view `Mod+Shift+F` (since M4); the pinned messages of the open conversation `Mod+Shift+L`, opening and closing (since v0.28; `Mod+Shift+P` is Firefox's for a private window); keyboard shortcuts dialog `Mod+/`; in the emoji picker, the skin tones of the emoji that has focus `Alt+Enter` (proposed, v0.21). `Mod` is Ctrl, on the Mac the Command key. Those of the page also work from within the composer. In the keyboard shortcuts dialog, each one can be reassigned or removed; the dialog does not accept a combination that is already taken, nor a key without Ctrl or Command (function keys excepted): it would trigger while writing. Alt is enough only with a key that writes nothing (arrows, Enter, Tab): with a letter, Alt on the Mac writes a character or starts an accent, and so does AltGr on Windows. Even the default comes back on reset only as long as no other shortcut takes it. A custom binding is a single combination, not a sequence, and is kept in the browser per account instead of in the database: it depends on the device's keyboard.
 - The quick switcher shows one's own conversations in the Space and, for a query, also members (the direct message with them opens or is created), public channels one does not belong to, and the other Spaces. While the search on the server is running, it says so instead of reporting "no results"; if the search fails, the error appears above what the switcher shows without it. Whoever switches to a conversation by keyboard keeps writing there: its composer has focus afterwards.
-- The status indicator at the top of the sidebar shows one's own setting (active or away), not the status the server makes of it after ten minutes without activity.
+- The status indicator at the top of the sidebar (since v0.39 a toggle between active and away next to the role, before a menu) shows one's own setting (active or away), not the status the server makes of it after ten minutes without activity.
 
 The installable app (proposed, v0.26):
 
@@ -869,7 +873,7 @@ Appearance (since v0.37; proposed where marked):
 - A share code is the four colors in the order above, separated by commas, for example `#1a0f2d,#1c1c1c,#6b16ed,#0a0a0a`. The person copies their own or pastes someone else's into its field; reading accepts upper and lower case and spaces around the commas, writing produces lower case without spaces.
 - Leaving the Space or being removed takes the colors away, as it does the picture; deactivating keeps them (proposed, 3.1). The access request carries them with each membership; the export of a Space does not, because they say nothing about the Space (proposed, 3.15).
 - Whoever reopens the app sees no default colors first: the device keeps the colors it applied last and applies them before the first paint (5.12). A link into another Space shows these until the client knows the Space of the address.
-- The Space's header in the sidebar leads there too: a button opens "Your profile in this space" with focus on the colors in use (proposed; `?profile=colors` on the member list).
+- The Space's header in the sidebar leads there too: a button, since v0.39 an entry of the Space menu, opens "Your profile in this space" with focus on the colors in use (proposed; `?profile=colors` on the member list).
 - Not included: themes for a whole installation (colors, logo and font for everyone, Keycloak's pages and the emails), fonts, radii and density, colors that other people see.
 
 Narrow windows and touch screens (since v0.27):

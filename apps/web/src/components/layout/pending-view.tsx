@@ -8,7 +8,7 @@ export function PendingView() {
   // As long as nothing is shown, the window carries only the application's name, not the title of the previous view.
   usePageTitle();
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
+    <main className="panel flex min-w-0 flex-1 flex-col overflow-hidden">
       <NavigationBar />
       <div className="flex flex-1 items-center justify-center p-6">
         <p role="status" className="text-muted" data-testid="pending">

@@ -12,11 +12,11 @@ interface CenteredPageProps {
   children: ReactNode;
 }
 
-// Frame of the pages outside a Space: a card in the middle.
+// Frame of the pages outside a Space: a card in the middle of a panel.
 export function CenteredPage({ title, windowTitle, testId, media, children }: CenteredPageProps) {
   usePageTitle(windowTitle ?? title);
   return (
-    <main className="flex min-w-0 flex-1 flex-col overflow-y-auto" data-testid={testId}>
+    <main className="panel flex min-w-0 flex-1 flex-col overflow-y-auto" data-testid={testId}>
       <NavigationBar />
       <div className="flex flex-1 p-4 sm:p-6">
         {/* m-auto instead of items-center: if the card is taller than the window, its start stays reachable. */}

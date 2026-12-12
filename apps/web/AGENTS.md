@@ -366,8 +366,8 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
   and only `useAppearance` puts them on `<html>`, through the CSSOM with `applyTheme` (`src/lib/appearance.ts`); the
   script in `index.html` does the same before the first paint and changes with it. Raw colors outside `globals.css` are
   the presets in `src/constants/themes.ts` and what a person picks, shown as it is (`ColorSwatch`, the color fields).
-- The Space rail, the sidebar and the drawer carry `nav-scope`: inside, the ordinary tokens take the navigation's colors
-  (DESIGN.md). A component there uses the ordinary tokens; the current entry carries `nav-current`.
+- The Space rail, the sidebar and the drawer carry `nav-scope`, as does whatever else lies on the shell: inside, the
+  ordinary tokens take the navigation's colors (DESIGN.md). A component there uses the ordinary tokens; the current entry carries `nav-current`.
 - `npm run lint` checks this with `scripts/check-design.mjs`; exceptions only as `ALLOW` in the script.
 
 ## Verification

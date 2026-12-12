@@ -42,7 +42,7 @@ function Section({ space, title, empty, conversations, nameOf, testId, action, c
           {empty}
         </p>
       ) : (
-        <ul className="flex flex-col gap-1" data-testid={testId}>
+        <ul className="flex flex-col" data-testid={testId}>
           {conversations.map((conversation) => (
             <li key={conversation.id} className="min-w-0">
               <ConversationLink space={space} conversation={conversation} name={nameOf(conversation)} />

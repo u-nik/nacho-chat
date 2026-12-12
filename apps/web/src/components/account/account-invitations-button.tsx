@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Mail, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Area } from "@/components/layout/area";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,19 +39,16 @@ export function AccountInvitationsButton() {
       <DialogTrigger
         aria-label={label}
         title={failed ? messages.shell.invitationsFailed : messages.shell.invitations}
-        className={cn(buttonVariants({ variant: "ghost", size: "iconLg" }), "relative text-muted")}
+        className={cn(buttonVariants({ variant: "ghost", size: "iconLg" }), "relative rounded-surface text-muted")}
         data-testid="account-invitations-button"
         data-state={state}
         data-count={loaded ?? undefined}
       >
         <Mail aria-hidden="true" />
         {loaded !== null && loaded > 0 && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-caption text-accent-foreground"
-          >
+          <Badge aria-hidden="true" variant="count" className="absolute -top-2 -right-2">
             {count}
-          </span>
+          </Badge>
         )}
         {failed && (
           <span
