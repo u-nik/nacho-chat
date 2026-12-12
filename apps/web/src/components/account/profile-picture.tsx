@@ -13,7 +13,7 @@ export function ProfilePicture() {
     <PictureField
       label={texts.picture}
       hint={texts.pictureHint}
-      preview={<Avatar name={account.name} src={account.avatarUrl} size="lg" />}
+      preview={<Avatar id={account.id} name={account.name} src={account.avatarUrl} size="lg" />}
       hasPicture={account.avatarUrl !== null}
       control={control}
       testId="profile-picture"

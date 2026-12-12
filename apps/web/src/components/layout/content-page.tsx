@@ -17,7 +17,7 @@ export function ContentPage({ title, description, testId, context, children }: C
   return (
     // `relative`: whatever is positioned absolutely in the content (such as text only for screen readers) refers to the
     // view and scrolls with it. Without it, it would enlarge the document beyond the window.
-    <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface" data-testid={testId}>
+    <main className="panel relative flex min-w-0 flex-1 flex-col overflow-y-auto" data-testid={testId}>
       <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4 py-3 md:px-6">
         <DrawerButton />
         <div className="flex min-w-0 flex-col justify-center">

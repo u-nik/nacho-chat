@@ -12,14 +12,17 @@ export function SwitcherButton() {
   return (
     <button
       type="button"
-      className={cn(SIDEBAR_LINK, "w-full shrink-0 border border-border")}
+      className={cn(SIDEBAR_LINK, "mb-2 w-full shrink-0 border border-border bg-surface-glass hover:bg-surface")}
       onClick={() => showOverlay("switcher")}
       data-testid="switcher-open"
     >
       <Search aria-hidden="true" />
       <span className="truncate">{texts.open}</span>
       {keys !== null && (
-        <kbd className="ml-auto hidden font-mono text-code text-muted md:inline" data-testid="switcher-keys">
+        <kbd
+          className="ml-auto hidden rounded-control border border-border px-1 text-caption text-muted md:inline"
+          data-testid="switcher-keys"
+        >
           {keys}
         </kbd>
       )}

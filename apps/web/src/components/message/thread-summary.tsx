@@ -31,7 +31,7 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
   return (
     <button
       type="button"
-      className="flex min-h-8 w-fit max-w-full pointer-coarse:min-h-touch flex-wrap items-center gap-x-2 rounded-control text-label hover:underline"
+      className="flex min-h-8 w-fit max-w-full pointer-coarse:min-h-touch flex-wrap items-center gap-x-2 rounded-control pr-2 pl-1 text-muted transition-colors hover:bg-surface hover:inset-ring hover:inset-ring-border"
       onClick={() => onOpen(message)}
       data-testid="thread-summary"
       data-replies={thread.replyCount}
@@ -43,20 +43,18 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
         // are.
         <span className="flex shrink-0 gap-1" title={names} data-testid="thread-participants" data-names={names}>
           {thread.participants.map((member) => (
-            <Avatar key={member.id} name={member.name} src={member.avatarUrl} size="xs" />
+            <Avatar key={member.id} id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
           ))}
           <span className="sr-only">{texts.participants(names)}</span>
         </span>
       )}
-      {texts.replies(thread.replyCount)}
+      <span className="text-label font-semibold text-foreground">{texts.replies(thread.replyCount)}</span>
       {unread > 0 && (
-        <Badge variant="accent" data-testid="thread-summary-unread">
+        <Badge variant="new" data-testid="thread-summary-unread">
           {texts.unread(unread)}
         </Badge>
       )}
-      <span className="text-caption text-muted">
-        {texts.lastReply(formatRecent(locale, thread.lastReplyAt, new Date()))}
-      </span>
+      <span className="text-caption">{texts.lastReply(formatRecent(locale, thread.lastReplyAt, new Date()))}</span>
     </button>
   );
 }

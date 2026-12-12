@@ -10,15 +10,16 @@ import { canCreateSpaces } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import { SpaceRailList } from "./space-rail-list";
 
-// The Space rail on the far left: all of the account's Spaces, creating (where the account may), open invitations and the
-// account. Its dialog for a new Space is a shell overlay: turning the phone moves the rail, not the dialog.
+// The Space rail on the far left, on the shell: all of the account's Spaces, creating (where the account may), open
+// invitations and the account. Its dialog for a new Space is a shell overlay: turning the phone moves the rail, not the
+// dialog.
 export function SpaceRail() {
   const messages = useMessages();
   const account = useSignedInAccount();
   return (
     <nav
       aria-label={messages.shell.spaces}
-      className="nav-scope flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
+      className="nav-scope flex w-16 shrink-0 flex-col items-center gap-4 pt-3 pb-3"
       data-space-rail=""
       data-testid="space-rail"
     >
@@ -45,7 +46,7 @@ export function SpaceRail() {
           size="iconLg"
           aria-label={messages.shell.createSpace}
           title={messages.shell.createSpace}
-          className="text-muted"
+          className="rounded-surface border border-dashed border-control text-muted"
           onClick={() => showOverlay("create-space")}
           data-testid="create-space"
         >

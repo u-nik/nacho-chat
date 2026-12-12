@@ -18,6 +18,7 @@ import { RefusedFiles } from "./refused-files";
 import { ScheduleDialog } from "./schedule-dialog";
 import { ScheduledNotice } from "./scheduled-notice";
 import { SendLaterMenu } from "./send-later-menu";
+import { sendLook } from "./send-look";
 import { SuggestionPopover } from "./suggestion-popover";
 import { TypingNotice } from "./typing-notice";
 import { useComposer } from "./use-composer";
@@ -64,7 +65,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   return (
     <>
       <form
-        className="relative flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-1 pb-3 data-[dragging=true]:bg-surface-raised md:px-6"
+        className="relative flex shrink-0 flex-col gap-1 px-4 pt-1 pb-4 data-[dragging=true]:bg-surface-raised md:px-6 md:pb-6"
         onSubmit={(event) => {
           event.preventDefault();
           composer.submit();
@@ -133,7 +134,11 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           side="top"
           sheet={sheet}
         >
-          <div className="flex items-end gap-2">
+          {/* One floating box: focus in the field rings it; a too-long text marks it (the field has no border). */}
+          <div
+            className="focus-box flex items-end gap-1 rounded-surface border border-control bg-surface p-1 shadow-raised has-aria-invalid:border-danger has-[textarea:read-only]:bg-surface-raised"
+            data-testid="composer-box"
+          >
             <AttachButton disabled={locked} onFiles={attachments.add} />
             <label htmlFor={id} className="sr-only">
               {label}
@@ -151,7 +156,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
                 aria-invalid={tooLong ? true : undefined}
                 {...composer.fieldProps}
-                className="max-h-60 min-h-10 flex-1 resize-none pointer-coarse:min-h-touch"
+                className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
                 onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
                 onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
@@ -197,6 +202,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 title={texts.send}
                 disabled={!composer.canSend}
                 join="start"
+                className={sendLook(composer.canSend)}
                 data-testid="composer-send"
               >
                 <SendHorizontal aria-hidden="true" />
