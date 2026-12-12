@@ -503,6 +503,25 @@ func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, err
 	return openapi.CommandResult{Reply: &reply}, nil
 }
 
+// codeSpan writes text as inline code in Markdown: between more backticks than the text has in a row, so that a usage
+// hint with backticks stays one span.
+func codeSpan(text string) string {
+	longest, run := 0, 0
+	for _, r := range text {
+		if r != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest == 0 {
+		return fence + text + fence
+	}
+	return fence + " " + text + " " + fence
+}
+
 func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	var body strings.Builder
 	for _, known := range builtin {
@@ -514,7 +533,7 @@ func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 		return openapi.CommandResult{}, err
 	}
 	for _, command := range customs {
-		line := "- `" + command.Usage + "`"
+		line := "- " + codeSpan(command.Usage)
 		if command.Description != "" {
 			line += " – " + command.Description
 		}

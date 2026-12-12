@@ -54,6 +54,10 @@ test("a command calls an absolute http or https address without credentials or f
   assert.equal(commandUrlProblem("https://ci.example.com/#part"), "invalid");
   // An empty fragment is none: the server takes it as well.
   assert.equal(commandUrlProblem("https://ci.example.com/#"), null);
+  // What the browser repairs but the server does not take.
+  assert.equal(commandUrlProblem("https:ci.example.com/x"), "invalid");
+  assert.equal(commandUrlProblem("https://ci.example.com\\x"), "invalid");
+  assert.equal(commandUrlProblem("HTTPS://ci.example.com/x"), null);
   const long = `https://ci.example.com/${"a".repeat(LIMITS.customCommandUrlLength)}`;
   assert.equal(commandUrlProblem(long), "too_long");
 });
