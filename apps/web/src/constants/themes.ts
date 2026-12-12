@@ -23,7 +23,9 @@ export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
 export const EXAMPLE_COLORS: ThemeColors = THEME_PRESETS[0].colors;
 
 // Nacho's own light theme as four colors (globals.css: background, surface-raised, accent, surface): the tile "Nacho"
-// shows them, and the dialog for custom colors starts from them while the Space has none.
+// shows them, and the dialog for custom colors starts from them while the Space has none. Selected is surface-raised,
+// not the surface on which the current entry floats in Nacho's own theme, so that it differs from Background in the
+// tile; like surface it is closer than 1.3:1 to Navigation, and asShown moves it away.
 export const NACHO_COLORS: ThemeColors = {
   navigation: "#fcfaf6",
   selected: "#f6f3ed",

@@ -43,7 +43,7 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
         // are.
         <span className="flex shrink-0 gap-1" title={names} data-testid="thread-participants" data-names={names}>
           {thread.participants.map((member) => (
-            <Avatar key={member.id} name={member.name} src={member.avatarUrl} size="xs" />
+            <Avatar key={member.id} id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
           ))}
           <span className="sr-only">{texts.participants(names)}</span>
         </span>

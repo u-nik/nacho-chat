@@ -2,15 +2,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { contrast, oklchToRgb } from "../../src/lib/color.ts";
-import { CONTRAST_RULES, QUIETER_LINES } from "../../src/lib/theme.ts";
+import {
+  AVATAR_TONES,
+  CONTRAST_RULES,
+  GLASS_RULES,
+  GLASS_SHARE,
+  glassOver,
+  QUIETER_LINES,
+  TONE_RULES,
+  TONE_SHARE,
+  toneEnd,
+} from "../../src/lib/theme.ts";
 
 // The contrasts that DESIGN.md promises, computed from the values in globals.css with the same functions as the colors
 // of one's own (src/lib/color.ts): OKLCH → sRGB → luminance (WCAG 2).
 const css = readFileSync(new URL("../../src/globals.css", import.meta.url), "utf8");
 const TOKEN =
-  /^\s*--([a-z-]+): light-dark\(oklch\(([\d.]+) ([\d.]+) ([\d.]+)\), oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)\);$/gm;
-// A token that takes another one's value, such as the navigation's in Nacho's own theme.
-const ALIAS = /^\s*--([a-z-]+): var\(--([a-z-]+)\);$/gm;
+  /^\s*--([a-z0-9-]+): light-dark\(oklch\(([\d.]+) ([\d.]+) ([\d.]+)\), oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)\);$/gm;
+// A token that takes another one's value, such as the navigation's in Nacho's own theme. Only those of :root: the
+// utilities reassign tokens for their own elements (nav-scope, nav-current).
+const ALIAS = /^\s*--([a-z0-9-]+): var\(--([a-z0-9-]+)\);$/gm;
+const root = css.match(/^:root \{$([\s\S]*?)^\}$/m)?.[1] ?? "";
 
 const tokens = { light: {}, dark: {} };
 for (const [, name, ...values] of css.matchAll(TOKEN)) {
@@ -18,7 +30,7 @@ for (const [, name, ...values] of css.matchAll(TOKEN)) {
   tokens.light[name] = oklchToRgb([l1, c1, h1]);
   tokens.dark[name] = oklchToRgb([l2, c2, h2]);
 }
-for (const [, name, target] of css.matchAll(ALIAS)) {
+for (const [, name, target] of root.matchAll(ALIAS)) {
   for (const values of Object.values(tokens)) {
     if (values[target] !== undefined) {
       values[name] = values[target];
@@ -56,6 +68,77 @@ test("the sign-in pages: an error as text on the card, the primary button's text
   assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
 });
 
+// The value of a plain declaration in globals.css, such as a gradient or a level of opacity.
+function declared(name) {
+  const match = css.match(new RegExp(`^\\s*--${name}: (.+);$`, "m"));
+  assert.ok(match, `--${name} is missing in globals.css`);
+  return match[1];
+}
+
+test("the shell glows from tint-amber into the navigation's background, and its text reads on both ends", () => {
+  assert.equal(
+    declared("gradient-shell"),
+    "radial-gradient(80% 55% at 0% 0%, var(--tint-amber), transparent), var(--nav)",
+  );
+  for (const text of ["nav-foreground", "nav-muted"]) {
+    assertContrast(text, ["tint-amber", "nav"], 4.5);
+  }
+});
+
+test("the text on the primary gradient reads at both of its ends (4.5:1)", () => {
+  assert.equal(declared("gradient-primary"), "linear-gradient(135deg, var(--accent), var(--accent-hover))");
+  assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
+});
+
+test("the levels of opacity are tokens, and theme.ts computes with the same ones", () => {
+  assert.equal(declared("opacity-glass"), `${Math.round(GLASS_SHARE * 100)}%`);
+  assert.equal(declared("opacity-tone"), `${Math.round(TONE_SHARE * 100)}%`);
+  assert.equal(declared("opacity-flash"), "24%");
+  assert.equal(
+    declared("color-surface-glass"),
+    "color-mix(in oklch, var(--surface) var(--opacity-glass), transparent)",
+  );
+});
+
+test("text on surface-glass reads over both ends of the shell", () => {
+  for (const [scheme, values] of Object.entries(tokens)) {
+    for (const rule of GLASS_RULES) {
+      for (const under of rule.over) {
+        const ratio = contrast(values[rule.text], glassOver(values[rule.glass], values[under]));
+        assert.ok(ratio >= rule.minimum, `${rule.text} on glass over ${under} (${scheme}): ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test("the initials read on both ends of every avatar tone, in the content and in the navigation", () => {
+  assert.equal(AVATAR_TONES.length, 6);
+  // The gradient that toneEnd computes: from the tone to the tone mixed with the surface, with the text in foreground;
+  // the navigation sets both for itself, its current entry leaves them alone.
+  const tone = css.match(/@utility avatar-tone \{\s*background-image: ([^;]+);[\s\S]*?\n {2}color: ([^;]+);/);
+  assert.ok(tone, "@utility avatar-tone is missing in globals.css");
+  assert.equal(
+    tone[1].replace(/\s+/g, " "),
+    "linear-gradient( 150deg, var(--tone), color-mix(in oklch, var(--tone) var(--opacity-tone), var(--avatar-under)) )",
+  );
+  assert.equal(tone[2], "var(--avatar-text)");
+  assert.equal(declared("avatar-under"), "var(--surface)");
+  assert.equal(declared("avatar-text"), "var(--foreground)");
+  for (const [scheme, values] of Object.entries(tokens)) {
+    for (const rule of TONE_RULES) {
+      const tone = values[rule.tone];
+      assert.ok(tone, `${rule.tone} is missing in globals.css`);
+      for (const [end, color] of [
+        ["tone", tone],
+        ["mix", toneEnd(tone, values[rule.surface])],
+      ]) {
+        const ratio = contrast(values[rule.text], color);
+        assert.ok(ratio >= 4.5, `${rule.text} on ${rule.tone} (${end}, ${scheme}): ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+});
+
 test("the line between surfaces is deliberately quieter than the border of an input field", () => {
   for (const values of Object.values(tokens)) {
     for (const { line, field, on } of QUIETER_LINES) {
@@ -70,7 +153,8 @@ test("in Nacho's own theme the navigation has the colors of the content", () => 
     "nav-sunken": "sunken",
     "nav-surface": "surface",
     "nav-raised": "surface-raised",
-    "nav-selected": "surface-raised",
+    // The current entry floats on the navigation as a surface of its own.
+    "nav-selected": "surface",
     "nav-selected-foreground": "foreground",
     "nav-selected-muted": "muted",
     "nav-selected-danger": "danger",
@@ -84,6 +168,7 @@ test("in Nacho's own theme the navigation has the colors of the content", () => 
     "nav-danger": "danger",
     "nav-success": "success",
     "nav-warning": "warning",
+    ...Object.fromEntries(AVATAR_TONES.map((tone) => [`nav-${tone}`, tone])),
   };
   for (const values of Object.values(tokens)) {
     for (const [token, content] of Object.entries(navigation)) {
@@ -97,7 +182,7 @@ function utility(name) {
   const block = css.match(new RegExp(`@utility ${name} \\{([^{}]*)`));
   assert.ok(block, `@utility ${name} is missing in globals.css`);
   return Object.fromEntries(
-    [...block[1].matchAll(/^\s*([a-z-]+): ([^;]+);$/gm)].map(([, property, value]) => [property, value]),
+    [...block[1].matchAll(/^\s*([a-z0-9-]+): ([^;]+);$/gm)].map(([, property, value]) => [property, value]),
   );
 }
 
@@ -116,10 +201,16 @@ test("inside the navigation the ordinary tokens take its colors, and inside its 
     "--danger": "var(--nav-danger)",
     "--success": "var(--nav-success)",
     "--warning": "var(--nav-warning)",
+    ...Object.fromEntries(AVATAR_TONES.map((tone) => [`--${tone}`, `var(--nav-${tone})`])),
+    // The current entry leaves these alone: the initials on an avatar's tone stay readable there.
+    "--avatar-text": "var(--nav-foreground)",
+    "--avatar-under": "var(--nav-surface)",
   });
   assert.deepEqual(utility("nav-current"), {
     "background-color": "var(--nav-selected)",
     color: "var(--nav-selected-foreground)",
+    "box-shadow": "var(--shadow-raised)",
+    "--surface": "var(--nav-selected)",
     "--surface-raised": "var(--nav-selected)",
     "--foreground": "var(--nav-selected-foreground)",
     "--muted": "var(--nav-selected-muted)",

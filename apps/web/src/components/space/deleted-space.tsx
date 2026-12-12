@@ -28,7 +28,7 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
       testId="deleted-space"
       media={
         <div className="flex items-center gap-3">
-          <SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />
+          <SpaceIcon id={space.id} name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />
           <Badge variant="danger">{messages.space.deleted.badge}</Badge>
         </div>
       }

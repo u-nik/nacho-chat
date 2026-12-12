@@ -56,6 +56,21 @@ function lightOrDark(value: unknown): LightOrDark | null | undefined {
   return value === "light" || value === "dark" || value === null ? value : undefined;
 }
 
+// Only the account's scheme from what another tab stored: a tab of another release writes other tokens, and its change
+// of scheme must still reach this one.
+export function storedColorScheme(stored: string | null): ColorScheme | null {
+  if (stored === null) {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(stored);
+    const scheme = typeof value === "object" && value !== null ? (value as Record<string, unknown>).colorScheme : null;
+    return SCHEMES.find((entry) => entry === scheme) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // Nobody has checked what is stored on the device: anything that is not what encodeThemeCache writes counts as
 // nothing.
 export function decodeThemeCache(stored: string | null): ThemeCache | null {

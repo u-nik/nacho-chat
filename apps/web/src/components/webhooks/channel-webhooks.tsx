@@ -148,7 +148,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
                 data-state={state}
                 data-bot={bot}
               >
-                <Avatar name={webhook.bot.name} src={webhook.bot.avatarUrl} size="sm" />
+                <Avatar id={webhook.bot.id} name={webhook.bot.name} src={webhook.bot.avatarUrl} size="sm" />
                 <div className="flex min-w-40 flex-1 flex-col gap-1">
                   <p className="flex flex-wrap items-center gap-2 text-label">
                     <span className="truncate">{bot}</span>

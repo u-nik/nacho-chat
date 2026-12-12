@@ -14,9 +14,10 @@ export function Sheet(props: ComponentProps<typeof Dialog>) {
   return <Dialog {...props} />;
 }
 
-// Both sides stay inside the visible area (`--app-*`) and keep their content out of the device's frame.
+// Both sides stay inside the visible area (`--app-*`). The bottom one keeps its content out of the device's frame; the
+// left one, the navigation drawer, leaves that to its content, whose shell reaches into the frame as the app's does.
 const SIDES = {
-  left: "top-(--app-top) left-0 h-(--app-height) w-80 max-w-[calc(100%-3rem)] border-r pt-safe pb-safe pl-safe",
+  left: "top-(--app-top) left-0 h-(--app-height) w-80 max-w-[calc(100%-3rem)] border-r",
   bottom:
     "bottom-viewport left-0 max-h-[calc(var(--app-height)*0.85)] w-full rounded-t-surface border-t pr-safe pb-safe pl-safe",
 } as const;
