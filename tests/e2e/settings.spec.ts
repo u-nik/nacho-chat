@@ -159,8 +159,9 @@ test("once members may no longer create channels, the button disappears for them
   await bensPage.keyboard.press("Escape");
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeHidden();
-  // Focus goes to what Tab reaches in the sidebar instead of the button, not to the start of the document.
-  await expect(bensPage.getByTestId("channel-list").locator(":focus")).toHaveCount(1);
+  // Focus goes to what Tab reaches first in the sidebar's conversations instead of the button, not to the start of the
+  // document: "New channel group" next to it.
+  await expect(bensPage.getByTestId("create-channel-group")).toBeFocused();
   // The Owner can still create channels.
   await expect(page.getByTestId("create-channel")).toBeVisible();
 

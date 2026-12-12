@@ -3,6 +3,7 @@ import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
+import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
@@ -99,6 +100,8 @@ function spread(reload: () => void): void {
 function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = { queryKey: listKey, exact: true };
+  // Leaving a channel takes it out of its group, without an event of its own (specification 3.24).
+  void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(spaceId), exact: true });
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // A thread counts only while one belongs to its conversation.
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
@@ -338,6 +341,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);
+      return;
+    case "channel-groups.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(event.spaceId), exact: true });
+      }
       return;
   }
 }

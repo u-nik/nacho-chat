@@ -282,6 +282,11 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   (`nav-current`). A direct message shows its counterpart's avatar (24 px, one letter) with the presence at its corner,
   a group two avatars of 16 px, one over the other; a counterpart who is no longer active is gray (`grayscale`) and
   dimmed like the name.
+- A channel group of one's own (`channel-group-section.tsx`) has a header like a section's heading in `caption` and
+  `muted`: a chevron that points down while it is open, the name, and when collapsed the sum of its channels as
+  counters. Its menu ("…") shows on hover or focus, and always with `pointer-coarse`. Dragging a channel over a group or
+  "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between two
+  entries or before the text of an empty group.
 
 The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
 on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
@@ -358,20 +363,21 @@ Tailwind's other radii and shadows are disabled.
   Tailwind's own only `animate-spin` stays, for what is loading). No other duration, delay or curve is written (`check-design.mjs`); a transition without its own
   takes `dur-1` and `ease-out`.
 
-| What                                      | How                                                                        | Time                   |
-| ----------------------------------------- | -------------------------------------------------------------------------- | ---------------------- |
-| A message that arrives live               | rises 8 px and fades in (`animate-rise`), never when loading or scrolling  | `dur-3`, `ease-out`    |
-| A counter                                 | pops and springs back when what it shows changes (`usePop`), not at first  | `dur-3`, `ease-spring` |
-| A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back      | `dur-2`, `ease-out`    |
-| Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once  | `dur-2`, `ease-out`    |
-| Dialogs                                   | open the same way from their center; close at once                         | `dur-2`, `ease-out`    |
-| Pressing a button, reaction or Space icon | gives way to 0.96; a hovered Space icon rises 2 px; the Space icon springs | `dur-1`, `ease-out`    |
-| Thread or pins column                     | comes in 16 px from the right (`animate-column`)                           | `dur-3`, `ease-out`    |
-| Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in               | `dur-3`, `ease-out`    |
-| Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                              | `dur-3`, `ease-out`    |
-| Typing indicator                          | three dots rise one after another (`typing-dots`)                          | a loop of 1.2 s        |
-| Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color  | a loop of 1.4 s        |
-| Permalink                                 | the row flashes in `accent` at 24 % over `surface` and fades back          | 2 s                    |
+| What                                      | How                                                                               | Time                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
+| A message that arrives live               | rises 8 px and fades in (`animate-rise`), never when loading or scrolling         | `dur-3`, `ease-out`    |
+| A counter                                 | pops and springs back when what it shows changes (`usePop`), not at first         | `dur-3`, `ease-spring` |
+| A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back             | `dur-2`, `ease-out`    |
+| Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once         | `dur-2`, `ease-out`    |
+| Dialogs                                   | open the same way from their center; close at once                                | `dur-2`, `ease-out`    |
+| Pressing a button, reaction or Space icon | gives way to 0.96; a hovered Space icon rises 2 px; the Space icon springs        | `dur-1`, `ease-out`    |
+| Thread or pins column                     | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
+| Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in                      | `dur-3`, `ease-out`    |
+| Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
+| A channel group collapsing                | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
+| Typing indicator                          | three dots rise one after another (`typing-dots`)                                 | a loop of 1.2 s        |
+| Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color         | a loop of 1.4 s        |
+| Permalink                                 | the row flashes in `accent` at 24 % over `surface` and fades back                 | 2 s                    |
 
 - Whether a message arrived live, the history knows from the realtime event (`src/lib/live-messages.ts`), not from the
   DOM; one's own message does not rise, it shows at once as it is sent. A row that renders again later stays put.
