@@ -20,6 +20,10 @@ const PREFIX = "e2e-";
 const LEFTOVER_AGE_MS = 60 * 60 * 1000;
 // The token of Keycloak for the admin API is valid for one minute; after half of that, the next call fetches a new one.
 const TOKEN_MAX_AGE_MS = 30_000;
+// A link that expires: valid for one second. Keycloak counts whole seconds and holds a link valid through its last one;
+// three seconds after the call, it has expired for sure.
+const SHORT_LINK_LIFESPAN_S = 1;
+const SHORT_LINK_EXPIRED_AFTER_MS = 3_000;
 
 const username = process.env.NACHO_E2E_KEYCLOAK_ADMIN_USERNAME ?? "";
 const password = process.env.NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD ?? "";
@@ -41,7 +45,7 @@ export interface Provider {
   linkOnly: string;
 }
 
-type Method = "GET" | "POST" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 let token: { value: string; fetchedAt: number } | undefined;
 
@@ -251,6 +255,42 @@ export async function createProviderAccount(
   });
 }
 
+/** Creates an account for the person in the realm of Nacho, with a confirmed address and without a password. */
+export async function createAccount(person: Person): Promise<void> {
+  await create(`/realms/${REALM}/users`, {
+    username: person.email,
+    email: person.email,
+    enabled: true,
+    emailVerified: true,
+  });
+}
+
+/**
+ * Has Keycloak send the person an email with a link to set a password that is valid for one second, the way an admin
+ * sends one, and returns once its time has run out: a link from an email that has expired, without waiting the realm's
+ * 30 minutes.
+ */
+export async function sendExpiringLink(person: Person): Promise<void> {
+  const path = `/realms/${REALM}/users/${await accountId(person)}/execute-actions-email`;
+  const response = await admin("PUT", `${path}?lifespan=${SHORT_LINK_LIFESPAN_S}`, ["UPDATE_PASSWORD"]);
+  if (!response.ok) {
+    throw new Error(`Keycloak admin API: PUT ${path} responds with ${response.status}`);
+  }
+  await new Promise((resolve) => setTimeout(resolve, SHORT_LINK_EXPIRED_AFTER_MS));
+}
+
+/** The ID of the person's account in the realm of Nacho. */
+async function accountId(person: Person): Promise<string> {
+  const users = await list<{ id: string }>(
+    `/realms/${REALM}/users?${new URLSearchParams({ email: person.email, exact: "true" })}`,
+  );
+  const [user] = users;
+  if (user === undefined) {
+    throw new Error("Keycloak does not know the person");
+  }
+  return user.id;
+}
+
 /** Whether the realm of Nacho has an account for the address of the person. */
 export async function accountExists(person: Person): Promise<boolean> {
   const users = await list<{ id: string }>(
@@ -271,15 +311,8 @@ export async function realmEvents(): Promise<{ eventsEnabled: boolean; eventsLis
 
 /** The errors of the failed sign-ins that Keycloak has stored for the person. */
 export async function signInErrors(person: Person): Promise<string[]> {
-  const users = await list<{ id: string }>(
-    `/realms/${REALM}/users?${new URLSearchParams({ email: person.email, exact: "true" })}`,
-  );
-  const [user] = users;
-  if (user === undefined) {
-    throw new Error("Keycloak does not know the person");
-  }
   const events = await list<{ error?: string }>(
-    `/realms/${REALM}/events?${new URLSearchParams({ type: "LOGIN_ERROR", user: user.id })}`,
+    `/realms/${REALM}/events?${new URLSearchParams({ type: "LOGIN_ERROR", user: await accountId(person) })}`,
   );
   return events.map((event) => event.error ?? "");
 }

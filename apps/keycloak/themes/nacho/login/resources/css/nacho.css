@@ -254,7 +254,8 @@ html.login-pf {
   --pf-v5-c-form--GridGap: 16px;
 }
 
-/* What keycloak.v2 puts above the form (the address on the one-time code page) keeps its distance on a phone too. */
+/* What keycloak.v2 puts above the form once it knows who signs in (the address with a button that restarts the
+   sign-in) keeps its distance on a phone too. */
 .pf-v5-c-login__main-body > .pf-v5-u-mb-md-on-md {
   margin-bottom: 16px !important;
 }
@@ -374,6 +375,11 @@ html.login-pf {
   line-height: 1.125rem;
 }
 
+/* A line above a form (login-otp.ftl): what the page asks for, as on "Passwort vergessen?". */
+.pf-v5-c-form > .nacho-form-help {
+  color: var(--nacho-muted);
+}
+
 /* A note under a field (register.ftl): as close to it as its label. */
 .pf-v5-c-form > .nacho-field-help {
   margin: -8px 0 0;
@@ -470,7 +476,7 @@ html.login-pf {
   content: none;
 }
 
-/* The hint on the button that restarts the sign-in (one-time code page): below the button, without fading in. */
+/* The hint on the button that restarts the sign-in, next to the address: below the button, without fading in. */
 .kc-login-tooltip .kc-tooltip-text {
   top: calc(100% + 4px);
   right: 0;
@@ -509,6 +515,12 @@ html.login-pf {
   line-height: 1.75rem;
   letter-spacing: 0.4em;
   text-align: center;
+}
+
+/* The one-time code page (login-otp.ftl) asks only for the code: the address above it goes, and the way back at the
+   foot of the card restarts the sign-in as the address's button did. */
+[data-page-id="login-login-otp"] .pf-v5-c-login__main-body > :has(#kc-attempted-username) {
+  display: none;
 }
 
 /* A checkbox as in the app. */
@@ -733,6 +745,17 @@ html.login-pf {
   display: none;
 }
 
+/* Its two buttons, one above the other, are as far apart as the parts of a card. */
+[data-page-id="login-login-idp-link-confirm"] .pf-v5-c-form__actions {
+  gap: 16px;
+}
+
+/* Confirm the address: the page's text asks for it. Keycloak's notice above it (verifyEmailMessage, a warning) would
+   say the same again; an error, such as having to wait before sending the email again, stays. */
+[data-page-id="login-login-verify-email"] .pf-v5-c-alert.pf-m-warning {
+  display: none;
+}
+
 /* --- The footer of the card --------------------------------------------------------------------------------------- */
 
 /* "No account yet? Register", "« Back to sign in", "« Back to Nacho": a band on surface-raised at the bottom edge. */
@@ -879,12 +902,12 @@ html.login-pf {
 [data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
   content: "";
   position: absolute;
-  top: 36px;
-  inset-inline-start: 44px;
-  width: 24px;
-  height: 24px;
+  top: 40px;
+  inset-inline-start: 48px;
+  width: 16px;
+  height: 16px;
   background-color: var(--nacho-foreground);
-  mask: url("../img/icons/mail.svg") center / 24px no-repeat;
+  mask: url("../img/icons/mail.svg") center / 16px no-repeat;
 }
 
 [data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
@@ -979,10 +1002,6 @@ html.login-pf {
   opacity: 1;
 }
 
-.nacho-captcha .altcha-footer a {
-  font-weight: 400;
-}
-
 /* --- Below 640 px: larger targets, 16 px text in fields (iOS zooms into smaller), the top safe area free ---------- */
 
 @media (width < 640px) {
@@ -1068,7 +1087,7 @@ html.login-pf {
   [data-page-id="login-login-verify-email"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
   [data-page-id="login-logout-confirm"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after,
   [data-page-id="login-error"] .pf-v5-c-login__main > .pf-v5-c-login__main-body::after {
-    inset-inline-start: 36px;
+    inset-inline-start: 40px;
   }
 }
 

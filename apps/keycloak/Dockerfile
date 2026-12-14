@@ -30,10 +30,10 @@ COPY --chown=1000:0 --chmod=0644 vendor/${ALTCHA_WIDGET} /opt/keycloak/themes/na
 RUN echo "${ALTCHA_EXTENSION_SHA256}  /opt/keycloak/providers/keycloak-altcha.jar" | sha256sum -c - \
     && echo "${ALTCHA_WIDGET_SHA256}  /opt/keycloak/themes/nacho/login/resources/js/altcha.min.js" | sha256sum -c -
 
-# The theme ships its own register.ftl: the Keycloak template with three changes (its header comment names
-# them). The copy comes from exactly this JAR. With a new Keycloak version the JAR changes, and the build fails
-# here until someone has compared the new template with the copy, looked at the sign-in pages (nacho.css relies
-# on keycloak.v2's markup) and updated the checksum (vendor/README.md).
+# The theme ships its own register.ftl and login-otp.ftl: Keycloak's templates with three changes each (their header
+# comments name them). The copies come from exactly this JAR. With a new Keycloak version the JAR changes, and the
+# build fails here until someone has compared the new templates with the copies, looked at the sign-in pages
+# (nacho.css relies on keycloak.v2's markup) and updated the checksum (vendor/README.md).
 ARG KEYCLOAK_THEMES_JAR=org.keycloak.keycloak-themes-26.8.2.jar
 ARG KEYCLOAK_THEMES_SHA256=aac68019d43417fbc23d822e440b470bdcf90565db6c7adfd44cba79bdb0dbe9
 RUN echo "${KEYCLOAK_THEMES_SHA256}  /opt/keycloak/lib/lib/main/${KEYCLOAK_THEMES_JAR}" | sha256sum -c -

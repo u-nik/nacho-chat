@@ -1,14 +1,20 @@
 import { apiError, expectShell, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
+  expectAddressLabel,
+  expectConfirmationAskedOnce,
+  expectErrorPage,
+  expectRegistrationPage,
   expectSignedOutAtKeycloak,
   expectSignInPage,
   expectSignInRefused,
   newPerson,
+  openLinkFromKeycloak,
   signIn,
   signOutAtKeycloak,
+  submitRegistration,
 } from "./support/keycloak.ts";
-import { adminAccess, realmEvents, signInErrors } from "./support/keycloak-admin.ts";
+import { adminAccess, createAccount, realmEvents, sendExpiringLink, signInErrors } from "./support/keycloak-admin.ts";
 
 test("registration with a confirmed email address leads into the application", { tag: ["@stores", "@keycloak"] }, async ({
   page,
@@ -25,6 +31,37 @@ test("without a session, the application leads to sign-in", async ({ page, guard
   guard.allowSignedOut();
   await page.goto("/");
   await expectSignInPage(page);
+});
+
+test("the sign-in and the registration call the address field E-Mail-Adresse", async ({ page, guard }) => {
+  guard.allowSignedOut();
+  await page.goto("/");
+  await expectSignInPage(page);
+  await expectAddressLabel(page, "E-Mail-Adresse");
+
+  // The registration's field takes its label from the realm's user profile, the sign-in's from the theme's texts.
+  await page.goto("/auth/register");
+  await expectRegistrationPage(page);
+  await expectAddressLabel(page, "E-Mail-Adresse");
+});
+
+test("the page that asks to confirm the address says so once", async ({ page }) => {
+  const person = newPerson();
+  await page.goto("/auth/register");
+  await submitRegistration(page, person);
+
+  await expectConfirmationAskedOnce(page, person);
+});
+
+test("a link from an email whose time has run out shows the theme's text", async ({ page }) => {
+  test.skip(!adminAccess, "no access to the Keycloak Admin API");
+  const person = newPerson();
+  await createAccount(person);
+  await sendExpiringLink(person);
+
+  // This browser has no sign-in under way at Keycloak.
+  await openLinkFromKeycloak(page, person);
+  await expectErrorPage(page, "Dieser Link gilt nicht mehr. Melde dich an, um fortzufahren.");
 });
 
 test("signing out ends the session in every tab and at Keycloak", { tag: "@keycloak" }, async ({

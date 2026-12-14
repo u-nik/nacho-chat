@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 // Keycloak serves the sign-in pages and cannot load globals.css, so their theme repeats the tokens as fixed values
@@ -92,4 +92,61 @@ test("the dark values are those of globals.css", () => {
 test("the logo above the card is the app's", () => {
   const favicon = readFileSync(new URL("../../public/favicon.svg", import.meta.url));
   assert.deepEqual(readFileSync(new URL("img/logo.svg", themeDir)), favicon);
+});
+
+// The theme's texts: one key=value per line, comments start with #.
+const loginDir = new URL("../../../keycloak/themes/nacho/login/", import.meta.url);
+function bundle(language) {
+  const entries = {};
+  for (const line of readFileSync(new URL(`messages/messages_${language}.properties`, loginDir), "utf8").split("\n")) {
+    if (line === "" || line.startsWith("#")) {
+      continue;
+    }
+    assert.ok(!line.endsWith("\\"), `messages_${language}: a value continued on the next line is not read here`);
+    const at = line.indexOf("=");
+    entries[line.slice(0, at)] = line.slice(at + 1);
+  }
+  return entries;
+}
+const de = bundle("de");
+const en = bundle("en");
+
+test("the address field is called E-Mail-Adresse, also where the registration takes it from the user profile", () => {
+  assert.equal(de.email, "E-Mail-Adresse");
+  assert.equal(en.email, "Email address");
+  // The sign-in and the forgotten password use the key email; the registration the displayName of the attribute.
+  const realm = readFileSync(new URL("../../../../.infra/templates/keycloak-realm.yaml", import.meta.url), "utf8");
+  assert.match(realm, /- name: email\n\s+displayName: \$\{email\}\n/);
+});
+
+test("an expired link opened without a sign-in under way says what expiredActionMessage says", () => {
+  assert.equal(de.expiredActionTokenNoSessionMessage, de.expiredActionMessage);
+  assert.ok(en.expiredActionTokenNoSessionMessage, "messages_en sets expiredActionTokenNoSessionMessage");
+});
+
+test("every copied template names the Keycloak it comes from, its checksum and its place in the specification", () => {
+  const keycloak = new URL("../../../keycloak/", import.meta.url);
+  const dockerfile = readFileSync(new URL("Dockerfile", keycloak), "utf8");
+  const version = /^ARG KEYCLOAK_THEMES_JAR=org\.keycloak\.keycloak-themes-(\d+)\.(\d+)\.(\d+)\.jar$/m.exec(dockerfile);
+  assert.ok(version, "the Dockerfile names the themes JAR");
+  const [, major, minor, patch] = version;
+  const readme = readFileSync(new URL("vendor/README.md", keycloak), "utf8");
+  const specification = readFileSync(new URL("../../../../docs/specification.md", import.meta.url), "utf8");
+  const identity = specification.slice(specification.indexOf("\n### 5.3 "), specification.indexOf("\n### 5.4 "));
+
+  const copies = readdirSync(loginDir).filter((name) => name.endsWith(".ftl"));
+  assert.ok(copies.includes("register.ftl") && copies.includes("login-otp.ftl"), "the theme's login folder is read");
+  assert.match(readme, new RegExp(`themes JAR of Keycloak ${major}\\.${minor}\\.${patch}`));
+  for (const name of copies) {
+    const template = readFileSync(new URL(name, loginDir), "utf8");
+    assert.ok(
+      template.includes(`The Keycloak ${major}.${minor} template (theme/keycloak.v2/login/${name})`),
+      `${name} names the template and the Keycloak version it is a copy of`,
+    );
+    assert.match(
+      readme,
+      new RegExp(`\`theme/keycloak\\.v2/login/${name.replace(".", "\\.")}\`\\s*\\| \`[0-9a-f]{64}\``),
+    );
+    assert.ok(identity.includes(`\`${name}\``), `section 5.3 of the specification names ${name}`);
+  }
 });

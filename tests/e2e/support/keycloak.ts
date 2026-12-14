@@ -43,7 +43,30 @@ export async function completeRegistration(
   person: Person,
   { prefilled = false }: { prefilled?: boolean } = {},
 ): Promise<void> {
+  await submitRegistration(page, person, { prefilled });
+  await confirmAddress(page, person);
+
+  // The password comes only after the confirmation: nobody can set one for someone else's address.
+  await page.locator("#password-new").fill(person.password);
+  await page.locator("#password-confirm").fill(person.password);
+  await page.locator("#kc-submit").click();
+}
+
+/** Waits until the registration of Keycloak is visible. */
+export async function expectRegistrationPage(page: Page): Promise<void> {
   await expect(page.locator("#kc-register-form")).toBeVisible();
+}
+
+/**
+ * Fills in and submits the registration of Keycloak that the page is already on, as `completeRegistration` does; then
+ * Keycloak asks to confirm the address.
+ */
+export async function submitRegistration(
+  page: Page,
+  person: Person,
+  { prefilled = false }: { prefilled?: boolean } = {},
+): Promise<void> {
+  await expectRegistrationPage(page);
   if (prefilled) {
     await expect(page.locator("#email")).toHaveValue(person.email);
   } else {
@@ -53,20 +76,44 @@ export async function completeRegistration(
   // solution only afterwards. Without a solution Keycloak rejects the registration.
   await expect(page.locator('#kc-register-form input[name="altcha"]')).toHaveValue(/.+/, { timeout: 30_000 });
   await page.locator("#kc-register-form input[type=submit]").click();
-  await confirmAddress(page, person);
-
-  // The password comes only after the confirmation: nobody can set one for someone else's address.
-  await page.locator("#password-new").fill(person.password);
-  await page.locator("#password-confirm").fill(person.password);
-  await page.locator("#kc-submit").click();
 }
 
 /** Keycloak requires the confirmation of the address: opens the link from the email it sends for that. */
 export async function confirmAddress(page: Page, person: Person): Promise<void> {
   await expect(page).toHaveURL(/execution=VERIFY_EMAIL/);
   // The mailbox may already hold another email to the address, such as the invitation.
+  await openLinkFromKeycloak(page, person);
+}
+
+/** Opens the link of Keycloak in the newest email to the person that has one. */
+export async function openLinkFromKeycloak(page: Page, person: Person): Promise<void> {
   const mail = await mailWithLinkTo(person.email, KEYCLOAK_LINK);
   await page.goto(linkIn(mail, KEYCLOAK_LINK));
+}
+
+/**
+ * Waits for the page on which Keycloak asks to confirm the address, and checks that it asks once: its text names the
+ * address, and Keycloak's notice above the text, which asks the same, is there but hidden.
+ */
+export async function expectConfirmationAskedOnce(page: Page, person: Person): Promise<void> {
+  await expect(page).toHaveURL(/execution=VERIFY_EMAIL/);
+  await expect(page.locator("#kc-page-title")).toBeVisible();
+  await expect(page.getByText(person.email)).toBeVisible();
+  // The notice has no ID; keycloak.v2 gives the text of every notice this class.
+  const notice = page.locator(".kc-feedback-text");
+  await expect(notice).toBeAttached();
+  await expect(notice).toBeHidden();
+}
+
+/** Waits until the field for the address on the open page of Keycloak, sign-in or registration, has this label. */
+export async function expectAddressLabel(page: Page, label: string): Promise<void> {
+  // The sign-in calls the field username, the registration email.
+  await expect(page.locator("#username, #email")).toHaveAccessibleName(label);
+}
+
+/** Waits until Keycloak shows its error page with this text. */
+export async function expectErrorPage(page: Page, text: string): Promise<void> {
+  await expect(page.locator("#kc-error-message")).toContainText(text);
 }
 
 /** Fills in the sign-in page of Keycloak that the page is already on. */
