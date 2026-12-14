@@ -142,9 +142,10 @@ findings:
   locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
   for it. An event subscription comes after its bot: managing it locks the Space, the bot, then the subscription with
-  `for no key update`. Whatever queues its calls at the commit of a change holds it with `for key share`, after the
-  conversation, and a pause there passes over one that somebody holds (`skip locked`) instead of waiting; the job of a
-  call holds the subscription before it writes the call, as removing it locks it before its calls.
+  `for no key update`, and so does whatever else writes it or its calls (the job of a call, before the call's row):
+  they take turns. Whatever queues its calls at the commit of a change holds it with `for key share`, after the
+  conversation, and never waits for such a lock: a pause there passes over a subscription locked that way (`skip
+  locked`) and queues the calls after all.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services

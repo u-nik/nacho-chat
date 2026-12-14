@@ -26,9 +26,10 @@ where space_id = @space_id
 order by created_at, id;
 
 -- name: LockEventSubscription :one
--- A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
--- transaction that queues a call of it holds it for key share and does not wait for this lock (only the removal waits
--- for it, at its delete), and a pause there passes over a subscription locked like this (PauseEventSubscription).
+-- A subscription that is about to be changed, enabled or removed, with what calling it needs. Whatever writes a
+-- subscription or its calls locks it like this first, so they take turns. A transaction that queues calls of it holds
+-- it for key share and does not wait for this lock (only a removal waits, at its delete, for such a transaction), and
+-- a pause there passes over a subscription locked like this (PauseEventSubscription).
 select id, url, secret, version, failing_since, disabled_at
 from event_subscriptions
 where space_id = @space_id
@@ -107,8 +108,9 @@ from (select 1
 
 -- name: PauseEventSubscription :one
 -- Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
--- the transaction of a change, which holds the subscription for key share: one that somebody is changing or removing
--- at the moment is passed over instead of waited for, as that removal would wait for this transaction in turn.
+-- the transaction of a change, which holds the subscription for key share: one that is locked for a change at the
+-- moment (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction
+-- in turn. No row then: the caller queues the calls after all.
 update event_subscriptions s
 set paused_until = @paused_until
 from (select f.id as free_id
@@ -141,14 +143,14 @@ where s.space_id = @space_id
   and s.id = @subscription_id
   and d.id = @delivery_id;
 
--- name: HoldEventSubscription :one
--- The subscription of a call, held for key share before the call's row is written: whoever removes the subscription
--- locks it before its calls too, so the two never wait for each other.
+-- name: LockEventSubscriptionOfCall :one
+-- The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
+-- the job of a call, a change and a removal take turns, and each takes the subscription before its calls.
 select id
 from event_subscriptions
 where space_id = @space_id
   and id = @id
-for key share;
+for no key update;
 
 -- name: RecordDeliveryAttempt :execrows
 -- The outcome of one attempt, for a call that is still pending: one that disabling the subscription finished meanwhile

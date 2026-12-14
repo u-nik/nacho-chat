@@ -385,28 +385,6 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 	return i, err
 }
 
-const holdEventSubscription = `-- name: HoldEventSubscription :one
-select id
-from event_subscriptions
-where space_id = $1
-  and id = $2
-for key share
-`
-
-type HoldEventSubscriptionParams struct {
-	SpaceID uuid.UUID
-	ID      uuid.UUID
-}
-
-// The subscription of a call, held for key share before the call's row is written: whoever removes the subscription
-// locks it before its calls too, so the two never wait for each other.
-func (q *Queries) HoldEventSubscription(ctx context.Context, arg HoldEventSubscriptionParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, holdEventSubscription, arg.SpaceID, arg.ID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const insertEventDeliveries = `-- name: InsertEventDeliveries :exec
 insert into event_deliveries (space_id, id, subscription_id, event_type)
 select $1, unnest($2::uuid[]), unnest($3::uuid[]),
@@ -654,9 +632,10 @@ type LockEventSubscriptionRow struct {
 	DisabledAt   *time.Time
 }
 
-// A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
-// transaction that queues a call of it holds it for key share and does not wait for this lock (only the removal waits
-// for it, at its delete), and a pause there passes over a subscription locked like this (PauseEventSubscription).
+// A subscription that is about to be changed, enabled or removed, with what calling it needs. Whatever writes a
+// subscription or its calls locks it like this first, so they take turns. A transaction that queues calls of it holds
+// it for key share and does not wait for this lock (only a removal waits, at its delete, for such a transaction), and
+// a pause there passes over a subscription locked like this (PauseEventSubscription).
 func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscriptionParams) (LockEventSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscription, arg.SpaceID, arg.MemberID, arg.ID)
 	var i LockEventSubscriptionRow
@@ -669,6 +648,28 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const lockEventSubscriptionOfCall = `-- name: LockEventSubscriptionOfCall :one
+select id
+from event_subscriptions
+where space_id = $1
+  and id = $2
+for no key update
+`
+
+type LockEventSubscriptionOfCallParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
+// the job of a call, a change and a removal take turns, and each takes the subscription before its calls.
+func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockEventSubscriptionOfCall, arg.SpaceID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const matchEventSubscriptions = `-- name: MatchEventSubscriptions :many
@@ -783,8 +784,9 @@ type PauseEventSubscriptionParams struct {
 }
 
 // Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
-// the transaction of a change, which holds the subscription for key share: one that somebody is changing or removing
-// at the moment is passed over instead of waited for, as that removal would wait for this transaction in turn.
+// the transaction of a change, which holds the subscription for key share: one that is locked for a change at the
+// moment (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction
+// in turn. No row then: the caller queues the calls after all.
 func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (bool, error) {
 	row := q.db.QueryRow(ctx, pauseEventSubscription, arg.PausedUntil, arg.SpaceID, arg.ID)
 	var paused bool

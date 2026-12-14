@@ -392,6 +392,36 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	receiver.mu.Unlock()
 	receiver.answer(http.StatusOK)
 
+	// The job noting a call and a removal of its subscription take turns instead of waiting for each other.
+	slow := a.eventReceiver(t)
+	slow.answer(http.StatusServiceUnavailable)
+	slow.arrived, slow.hold = make(chan openapi.EventCall, 1), make(chan struct{})
+	doomed := a.subscribe(t, ada, acme, bot.Id, object{"url": slow.url, "eventTypes": []string{"message.created"}})
+	a.say(t, ada, acme, general.Id, "while it is removed")
+	noting := <-slow.arrived
+	removing := a.database.Owner(t)
+	removed, err := removing.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := removed.Exec(context.Background(), "select 1 from event_subscriptions where id = $1 for no key update", doomed.Subscription.Id); err != nil {
+		t.Fatal(err)
+	}
+	close(slow.hold)
+	// The job is noting the failed call now, or waits to.
+	time.Sleep(500 * time.Millisecond)
+	if _, err := removed.Exec(context.Background(), "delete from event_subscriptions where id = $1", doomed.Subscription.Id); err != nil {
+		t.Fatalf("remove the subscription while its call is noted: %v", err)
+	}
+	if err := removed.Commit(context.Background()); err != nil {
+		t.Fatalf("commit the removal: %v", err)
+	}
+	// On its first attempt: a deadlock would have aborted the job, and River would have tried again.
+	eventually(t, "the job of the removed subscription's call ended", func() bool {
+		return a.count(t, `select count(*) from river.river_job where kind = 'event_delivery' and state = 'completed'
+			and attempt = 1 and args->>'deliveryId' = $1`, noting.DeliveryId.String()) == 1
+	})
+
 	// A subscription removed while a change queues its calls is left out, and the change goes through: the removal
 	// commits while the message waits for it.
 	other := a.eventReceiver(t)
@@ -740,14 +770,44 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	a.sql(t, `insert into event_deliveries (space_id, id, subscription_id, event_type)
 		select $1, gen_random_uuid(), $2, 'message.created' from generate_series(1, 1000)`, acme.Id, subscription.Id)
 
+	// Locked for a change at that moment, the subscription is not paused, and the message does not wait for it: its
+	// call is queued after all.
+	changer := a.database.Owner(t)
+	change, err := changer.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := change.Exec(context.Background(), "select 1 from event_subscriptions where id = $1 for no key update", subscription.Id); err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan answer, 1)
+	go func() {
+		sent <- a.request(t, ada.client, http.MethodPost, conversationPath(acme, general.Id, "/messages"), a.writing(),
+			strings.NewReader(`{"clientId":"`+uuid.NewString()+`","body":"while it is locked"}`))
+	}()
+	select {
+	case got := <-sent:
+		if got.status != http.StatusCreated {
+			t.Errorf("a message while the subscription is locked: status %d, body %q", got.status, got.body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the message waited for the lock of the subscription")
+	}
+	if err := change.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 1001 {
+		t.Errorf("%d calls of messages wait, want the thousand and the one queued while it was locked", n)
+	}
+
 	a.say(t, ada, acme, general.Id, "one too many")
 	paused := a.subscription(t, ada, acme, bot.Id, subscription.Id)
 	if paused.State != openapi.EventSubscriptionStatePaused || paused.PausedUntil == nil || time.Until(*paused.PausedUntil) > time.Minute || time.Until(*paused.PausedUntil) < 50*time.Second {
 		t.Errorf("after the thousand-and-first: %+v", paused)
 	}
 	a.say(t, ada, acme, general.Id, "while paused")
-	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 1000 {
-		t.Errorf("%d calls of messages wait, want only the thousand from before", n)
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 1001 {
+		t.Errorf("%d calls of messages wait, want only those from before the pause", n)
 	}
 	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and args->>'type' = 'resync' and scheduled_at > now() + interval '50 seconds'"); n != 1 {
 		t.Errorf("%d resyncs after the pause, want 1", n)
