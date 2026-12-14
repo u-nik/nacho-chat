@@ -305,8 +305,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).
 - A list of the sidebar that does not load shows a note with a border in `danger` on `danger/10`, in `caption` with the
-  warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button: `secondary` with its border
-  in `control`, as are the emoji button of the group form and "Create channel" in an empty "Channels".
+  warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button (`outline`, a border in
+  `control`), here on `surface`, as is "Create channel" in an empty "Channels". The emoji button of the group form is
+  `outline` too.
 
 The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
 on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,

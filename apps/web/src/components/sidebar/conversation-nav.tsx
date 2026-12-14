@@ -226,9 +226,10 @@ export function ConversationNav({ space }: { space: Space }) {
               <Empty text={messages.sidebar.noChannels} testId="channel-list-empty">
                 {mayCreateChannel && (
                   <Button
-                    variant="secondary"
+                    // On `surface`, as in the designs: it stands on the sidebar's glass.
+                    variant="outline"
                     size="sm"
-                    className="border-control"
+                    className="bg-surface"
                     onClick={() => setDialog("channel")}
                     data-testid="channel-list-create"
                   >

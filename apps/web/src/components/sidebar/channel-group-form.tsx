@@ -101,8 +101,7 @@ export function ChannelGroupForm({
       <div className="flex items-center gap-2">
         <EmojiPicker
           label={texts.emoji}
-          variant="secondary"
-          className="border-control"
+          variant="outline"
           disabled={busy}
           onPick={(emoji) => {
             picked.current = true;

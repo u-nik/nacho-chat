@@ -20,7 +20,7 @@ export function SidebarFailure({ text, onRetry, testId, retryTestId }: SidebarFa
         <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
         {text}
       </p>
-      <Button variant="secondary" size="sm" className="border-control" onClick={onRetry} data-testid={retryTestId}>
+      <Button variant="outline" size="sm" className="bg-surface" onClick={onRetry} data-testid={retryTestId}>
         <RotateCcw aria-hidden="true" />
         {retry}
       </Button>
