@@ -33,9 +33,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/`.
-- `docs/`: specification and domain documentation.
+- `docs/`: specification, domain documentation and the changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI and the release workflow.
+- `.github/`: CI, the release workflows and release-please's configuration.
 
 ## Configuration and secrets
 
@@ -95,6 +95,9 @@ findings:
 
 - Commit messages follow Conventional Commits (`type(scope): description`). A breaking API change needs the footer
   `BREAKING CHANGE: …` or `!` in the header.
+- Pull requests are squash-merged, and their title becomes the commit on `main` from which release-please derives
+  version and changelog (README, "Release"). The title therefore is a Conventional Commit as well, with `!` for a
+  breaking change, because neither the description nor the branch's commits reach `main`.
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
 - Documentation in English; code, identifiers, and commit types in English. Code comments in English as well
   (proposed, specification decision 30). User-facing texts live in the language catalogs.
