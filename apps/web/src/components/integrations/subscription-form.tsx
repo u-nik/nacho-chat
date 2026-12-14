@@ -62,7 +62,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
       <fieldset disabled={flow.busy} className="flex flex-col gap-4">
         <FormField
           label={texts.form.url}
-          hint={texts.form.urlHint(LIMITS.eventCallTimeoutSeconds)}
+          hint={texts.form.urlHint(LIMITS.eventDeliveryTimeoutSeconds)}
           error={message(errors.url)}
           errorCode={errors.url}
           testId="subscription-url-input"

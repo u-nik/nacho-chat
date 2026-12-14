@@ -894,7 +894,7 @@ export interface paths {
          * Subscribe a bot to events
          * @description For those who may manage bots. The address must be one the guard of the installation may call
          *     (`not_allowed` on `url`), and it must answer the challenge (`EventCall` of the type `challenge`) within
-         *     `eventCallTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
+         *     `eventDeliveryTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
          *     stored (`challenge_failed`). Where the installation switched outbound integrations off, no subscription
          *     is created (`integrations_off`). A bot has at most `eventSubscriptionsPerBot` subscriptions
          *     (`limit_reached`). The response is the only time the secret is shown.
@@ -953,7 +953,7 @@ export interface paths {
         get?: never;
         /**
          * Enable a disabled event subscription again
-         * @description A subscription is disabled when its calls failed for `eventCallRetryHours`. Enabling it asks the address
+         * @description A subscription is disabled when its calls failed for `eventDeliveryRetryHours`. Enabling it asks the address
          *     the challenge again (`challenge_failed`, `integrations_off`); then it starts afresh, and its first call
          *     is a `resync`: what happened while it was disabled is not told. Enabling one that is not disabled
          *     changes nothing.
@@ -1006,7 +1006,7 @@ export interface paths {
         };
         /**
          * The last calls of an event subscription
-         * @description The newest first, at most `eventCallsListed` of the last `eventCallsKeptDays` days, with state, status
+         * @description The newest first, at most `eventDeliveriesListed` of the last `eventDeliveriesKeptDays` days, with state, status
          *     and duration of the last attempt; no call keeps its body.
          */
         get: operations["listEventDeliveries"];
@@ -4438,9 +4438,9 @@ export interface components {
          */
         EventCallType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned" | "challenge" | "resync" | "test";
         /**
-         * @description `active`: calls go out. `paused`: more than `eventCallsWaiting` calls waited, so for `eventPauseSeconds`
+         * @description `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
          *     nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
-         *     `eventCallRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+         *     `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
          *     the installation switched outbound integrations off.
          * @enum {string}
          */
@@ -4496,7 +4496,7 @@ export interface components {
         };
         /**
          * @description `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-         *     it gave up after `eventCallRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
+         *     it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
          *     not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
          *     installation switched outbound integrations off before.
          * @enum {string}
@@ -4504,7 +4504,7 @@ export interface components {
         EventDeliveryState: "pending" | "delivered" | "failed" | "dropped";
         /**
          * @description Why the last attempt failed: the guard refused the address (`refused`), no answer within
-         *     `eventCallTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+         *     `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
          *     64 KiB (`too_large`), or no connection or a broken answer (`error`).
          * @enum {string}
          */
@@ -4597,9 +4597,20 @@ export interface components {
             member: components["schemas"]["MemberRef"] | null;
             /** @description For `challenge`, the value the answer repeats (`EventChallengeAnswer`). */
             challenge: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
+             *     to fail that disabled it.
+             */
+            gapStart: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
+             */
+            gapEnd: string | null;
         };
         /**
-         * @description What the address answers a challenge with, within `eventCallTimeoutSeconds` and with a status from 200 to
+         * @description What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
          *     299. Other fields are ignored.
          */
         EventChallengeAnswer: {

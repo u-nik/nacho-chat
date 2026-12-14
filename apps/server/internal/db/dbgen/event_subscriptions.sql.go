@@ -203,6 +203,26 @@ func (q *Queries) EnableEventSubscription(ctx context.Context, arg EnableEventSu
 	return err
 }
 
+const finishPendingDeliveries = `-- name: FinishPendingDeliveries :exec
+update event_deliveries
+set state       = case when attempts > 0 then 'failed' else 'dropped' end,
+    finished_at = now()
+where space_id = $1
+  and subscription_id = $2
+  and state = 'pending'
+`
+
+type FinishPendingDeliveriesParams struct {
+	SpaceID        uuid.UUID
+	SubscriptionID uuid.UUID
+}
+
+// The calls of a subscription that is disabled are not made any more: those attempted before failed.
+func (q *Queries) FinishPendingDeliveries(ctx context.Context, arg FinishPendingDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, finishPendingDeliveries, arg.SpaceID, arg.SubscriptionID)
+	return err
+}
+
 const getDisabledEventSubscription = `-- name: GetDisabledEventSubscription :one
 select s.member_id, s.url, s.created_by
 from event_subscriptions s
@@ -587,12 +607,12 @@ func (q *Queries) ListEventSubscriptionsOfBot(ctx context.Context, arg ListEvent
 }
 
 const lockEventSubscription = `-- name: LockEventSubscription :one
-select id, url, secret, version, disabled_at
+select id, url, secret, version, failing_since, disabled_at
 from event_subscriptions
 where space_id = $1
   and member_id = $2
   and id = $3
-for update
+for no key update
 `
 
 type LockEventSubscriptionParams struct {
@@ -602,14 +622,16 @@ type LockEventSubscriptionParams struct {
 }
 
 type LockEventSubscriptionRow struct {
-	ID         uuid.UUID
-	Url        string
-	Secret     []byte
-	Version    int32
-	DisabledAt *time.Time
+	ID           uuid.UUID
+	Url          string
+	Secret       []byte
+	Version      int32
+	FailingSince *time.Time
+	DisabledAt   *time.Time
 }
 
-// A subscription that is about to be changed, enabled or removed, with what calling it needs.
+// A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
+// transaction that queues a call of it holds it for key share and does not wait for this, nor this for that.
 func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscriptionParams) (LockEventSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscription, arg.SpaceID, arg.MemberID, arg.ID)
 	var i LockEventSubscriptionRow
@@ -618,6 +640,7 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 		&i.Url,
 		&i.Secret,
 		&i.Version,
+		&i.FailingSince,
 		&i.DisabledAt,
 	)
 	return i, err
@@ -625,17 +648,23 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 
 const matchEventSubscriptions = `-- name: MatchEventSubscriptions :many
 select s.id, s.member_id, s.event_types, s.paused_until,
-       coalesce(array_agg(cm.conversation_id) filter (where cm.conversation_id is not null), '{}')::uuid[] as conversation_ids
+       array(select cm.conversation_id
+             from conversation_members cm
+             where cm.space_id = s.space_id
+               and cm.member_id = s.member_id
+               and cm.conversation_id = any ($1::uuid[]))::uuid[] as conversation_ids
 from event_subscriptions s
 join memberships m on m.space_id = s.space_id and m.id = s.member_id and m.status = 'active'
-left join conversation_members cm
-       on cm.space_id = s.space_id and cm.member_id = s.member_id
-      and cm.conversation_id = any ($1::uuid[])
 where s.space_id = $2
   and s.disabled_at is null
-  and (cm.conversation_id is not null or s.member_id = any ($3::uuid[]))
-group by s.id, s.member_id, s.event_types, s.paused_until
+  and (s.member_id = any ($3::uuid[])
+       or exists (select 1
+                  from conversation_members cm
+                  where cm.space_id = s.space_id
+                    and cm.member_id = s.member_id
+                    and cm.conversation_id = any ($1::uuid[])))
 order by s.id
+for key share of s
 `
 
 type MatchEventSubscriptionsParams struct {
@@ -653,7 +682,9 @@ type MatchEventSubscriptionsRow struct {
 }
 
 // The subscriptions that may hear of what happened: enabled ones whose bot belongs to one of the conversations, or is
-// one of the members that joined or left one. conversation_ids are those of the given ones the bot belongs to.
+// one of the members that joined or left one. conversation_ids are those of the given ones the bot belongs to. Each is
+// held for key share, as the calls queued for it reference it: one removed meanwhile is left out instead of failing
+// the change.
 func (q *Queries) MatchEventSubscriptions(ctx context.Context, arg MatchEventSubscriptionsParams) ([]MatchEventSubscriptionsRow, error) {
 	rows, err := q.db.Query(ctx, matchEventSubscriptions, arg.ConversationIds, arg.SpaceID, arg.MemberIds)
 	if err != nil {

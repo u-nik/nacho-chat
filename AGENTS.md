@@ -141,9 +141,12 @@ findings:
   share` and so waits for a removal that is in progress. This works because no path locks more than one member and none
   locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
-  for it.
-- Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
-  webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  for it. An event subscription comes after its bot: managing it locks the Space, the bot, then the subscription with
+  `for no key update`. Whatever queues its calls at the commit of a change holds it with `for key share`, after the
+  conversation, and a pause updates it there too; the job of a call writes the subscription before the call, as removing
+  it does.
+- Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
+  subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
@@ -161,7 +164,10 @@ findings:
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
-  same transaction as the change.
+  same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
+  conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
+  `internal/tenant` hands that to the one hook that queues their calls (specification 3.25, 5.5). A new way to change
+  one of these notes it too, or bots hear nothing of it.
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to
   (`typ.`, `pres.`). It is stored nowhere except in the NATS key-value store, which lives in memory and forgets after

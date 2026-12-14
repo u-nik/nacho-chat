@@ -110,7 +110,7 @@ export const en: Messages = {
   },
   errors: {
     challenge_failed:
-      "The address did not answer the challenge. It must answer with the value of the challenge within 5 seconds.",
+      "The address did not answer the challenge. It must answer in time with the value of the challenge.",
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     group_handle_taken: "There is already a group with this handle.",
@@ -1617,11 +1617,12 @@ export const en: Messages = {
         unknown: "Not active",
       },
       notes: {
-        failing: (date) => `Calls have failed since ${date}. After 24 hours, the subscription is switched off.`,
-        paused: (time) =>
-          `More than 1,000 calls were waiting: nothing new is added until ${time}. Then the address gets a resync.`,
-        disabled: (date) =>
-          `Switched off on ${date} because no call arrived for 24 hours. Switch it on again once the address answers.`,
+        failing: (date, hours) =>
+          `Calls have failed since ${date}. If a call gives up after ${hours} hours and none arrived meanwhile, the subscription is switched off.`,
+        paused: (time, waiting) =>
+          `More than ${waiting.toLocaleString("en")} calls were waiting: nothing new is added until ${time}. Then the address gets a resync.`,
+        disabled: (date, hours) =>
+          `Switched off on ${date} because no call arrived for ${hours} hours. Switch it on again once the address answers.`,
         off: "The installation has switched outbound integrations off.",
       },
       types: {
@@ -1732,7 +1733,7 @@ export const en: Messages = {
         },
         errors: {
           refused: "Address refused",
-          timeout: "No answer within 5 seconds",
+          timeout: "No answer in time",
           status: "Error status",
           too_large: "Answer too large",
           error: "Not reachable",

@@ -53,12 +53,12 @@ export const LIMITS = {
   commandResponseUses: 5,
   eventSubscriptionsPerBot: 5,
   eventSubscriptionUrlLength: 2000,
-  eventCallTimeoutSeconds: 5,
-  eventCallRetryHours: 24,
-  eventCallsWaiting: 1000,
+  eventDeliveryTimeoutSeconds: 5,
+  eventDeliveryRetryHours: 24,
+  eventDeliveriesWaiting: 1000,
   eventPauseSeconds: 60,
-  eventCallsListed: 100,
-  eventCallsKeptDays: 7,
+  eventDeliveriesListed: 100,
+  eventDeliveriesKeptDays: 7,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.

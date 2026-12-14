@@ -36,17 +36,17 @@ import (
 const (
 	MaxEventSubscriptionsPerBot   = 5
 	MaxEventSubscriptionURLLength = 2000
-	// EventCallTimeout bounds every call, the challenge and a test included.
-	EventCallTimeout = 5 * time.Second
-	// EventCallRetry is how long a call that fails is retried, and how long all calls of a subscription may fail
+	// EventDeliveryTimeout bounds every call, the challenge and a test included.
+	EventDeliveryTimeout = 5 * time.Second
+	// EventDeliveryRetry is how long a call that fails is retried, and how long all calls of a subscription may fail
 	// before it is disabled.
-	EventCallRetry = 24 * time.Hour
-	// MaxEventCallsWaiting is how many calls of a subscription may wait; beyond that it pauses for EventPause.
-	MaxEventCallsWaiting = 1000
-	EventPause           = time.Minute
-	// MaxEventCallsListed and EventCallsKept bound the list of the last calls of a subscription.
-	MaxEventCallsListed = 100
-	EventCallsKept      = 7 * 24 * time.Hour
+	EventDeliveryRetry = 24 * time.Hour
+	// MaxEventDeliveriesWaiting is how many calls of a subscription may wait; beyond that it pauses for EventPause.
+	MaxEventDeliveriesWaiting = 1000
+	EventPause                = time.Minute
+	// MaxEventDeliveriesListed and EventDeliveriesKept bound the list of the last calls of a subscription.
+	MaxEventDeliveriesListed = 100
+	EventDeliveriesKept      = 7 * 24 * time.Hour
 
 	// maxEventAnswer bounds what an address may answer.
 	maxEventAnswer = 64 << 10
@@ -108,22 +108,13 @@ func eventTypes(fields *validate.Fields, chosen []openapi.EventType) []string {
 	return stored
 }
 
-// subscriptionURL checks the address of a subscription like that of a custom command: absolute, http or https,
-// without credentials or fragment, and one the guard of the installation may call.
+// subscriptionURL checks the address of a subscription like that of a custom command (integrationURL).
 func (c subscriptionSettings) subscriptionURL(fields *validate.Fields, raw string) string {
-	value := fields.Line("url", raw, 1, MaxEventSubscriptionURLLength)
-	if value == "" {
-		return value
+	var guard URLGuard
+	if c.caller != nil {
+		guard = c.caller
 	}
-	address, err := url.Parse(value)
-	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" || address.User != nil || address.Fragment != "" {
-		fields.Add("url", apierror.FieldInvalid)
-		return value
-	}
-	if c.caller != nil && c.caller.Allowed(address) != nil {
-		fields.Add("url", apierror.FieldNotAllowed)
-	}
-	return value
+	return integrationURL(fields, guard, raw, MaxEventSubscriptionURLLength)
 }
 
 // subscriptionRow is what the queries for one subscription and for those of a bot have in common.
@@ -253,8 +244,9 @@ func (s *Service) GetEventSubscription(ctx context.Context, actor Actor, spaceID
 }
 
 // mayManageSubscription checks, in a transaction of its own and before the address is called, that whoever acts may
-// manage the bot's subscriptions and that the bot and, if given, the subscription exist: the address of somebody who
-// may not is never called.
+// manage the bot's subscriptions and that the bot and, if given, the subscription exist, and without one that the bot
+// has room for another: the address of somebody who may not, or of one too many, is never called. Saving checks the
+// count again under the lock of the bot.
 func (s *Service) mayManageSubscription(ctx context.Context, actor Actor, spaceID, botID uuid.UUID, subscriptionID *uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := mayManageBots(scope); err != nil {
@@ -264,6 +256,13 @@ func (s *Service) mayManageSubscription(ctx context.Context, actor Actor, spaceI
 			return err
 		}
 		if subscriptionID == nil {
+			count, err := scope.Queries.CountEventSubscriptionsOfBot(ctx, dbgen.CountEventSubscriptionsOfBotParams{SpaceID: spaceID, MemberID: botID})
+			if err != nil {
+				return fmt.Errorf("count subscriptions of bot: %w", err)
+			}
+			if count >= MaxEventSubscriptionsPerBot {
+				return apierror.LimitReached("a bot has at most 5 event subscriptions")
+			}
 			return nil
 		}
 		_, err := scope.Queries.GetEventSubscription(ctx, dbgen.GetEventSubscriptionParams{SpaceID: spaceID, MemberID: botID, ID: *subscriptionID})
@@ -486,7 +485,12 @@ func (s *Service) EnableEventSubscription(ctx context.Context, actor Actor, spac
 			if err := recordSubscription(ctx, scope, audit.SubscriptionEnabled, subscriptionID, botID, nil); err != nil {
 				return err
 			}
-			if err := s.queueResync(ctx, scope.Tx, spaceID, subscriptionID, s.now()); err != nil {
+			// What happened since the first failure may be lost: calls given up before it was disabled included.
+			gapStart := *locked.DisabledAt
+			if locked.FailingSince != nil {
+				gapStart = *locked.FailingSince
+			}
+			if err := s.queueResync(ctx, scope.Tx, spaceID, subscriptionID, s.now(), gapStart); err != nil {
 				return err
 			}
 		}
@@ -575,7 +579,7 @@ func (s *Service) ListEventDeliveries(ctx context.Context, actor Actor, spaceID,
 			return fmt.Errorf("load subscription: %w", err)
 		}
 		rows, err := scope.Queries.ListEventDeliveries(ctx, dbgen.ListEventDeliveriesParams{
-			SpaceID: spaceID, SubscriptionID: subscriptionID, KeptAfter: s.now().Add(-EventCallsKept), MaxRows: MaxEventCallsListed,
+			SpaceID: spaceID, SubscriptionID: subscriptionID, KeptAfter: s.now().Add(-EventDeliveriesKept), MaxRows: MaxEventDeliveriesListed,
 		})
 		if err != nil {
 			return fmt.Errorf("list calls of subscription: %w", err)
@@ -653,7 +657,10 @@ func (s *Service) SendTestEvent(ctx context.Context, actor Actor, spaceID, botID
 	outcome := s.callAddress(ctx, current.Url, signingSecret, call)
 	var view openapi.EventDelivery
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		// A subscription removed during the call keeps no list of calls.
+		// Whoever lost the right during the call notes nothing, and a subscription removed meanwhile keeps no list.
+		if _, err := lockBot(ctx, scope, botID); err != nil {
+			return err
+		}
 		if _, err := lockSubscription(ctx, scope, botID, subscriptionID); err != nil {
 			return err
 		}
@@ -684,7 +691,7 @@ func (s *Service) SendTestEvent(ctx context.Context, actor Actor, spaceID, botID
 // trimDeliveries keeps the list of the last calls of a subscription short.
 func trimDeliveries(ctx context.Context, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, now time.Time) error {
 	err := queries.TrimEventDeliveries(ctx, dbgen.TrimEventDeliveriesParams{
-		SpaceID: spaceID, SubscriptionID: subscriptionID, KeptAfter: now.Add(-EventCallsKept), MaxRows: MaxEventCallsListed,
+		SpaceID: spaceID, SubscriptionID: subscriptionID, KeptAfter: now.Add(-EventDeliveriesKept), MaxRows: MaxEventDeliveriesListed,
 	})
 	if err != nil {
 		return fmt.Errorf("trim calls of subscription: %w", err)
@@ -725,7 +732,7 @@ func (s *Service) callAddress(ctx context.Context, address string, signingSecret
 	started := time.Now()
 	answer, err := s.subscriptions.caller.Post(ctx, outbound.PostRequest{
 		Purpose: outbound.PurposeEventSubscription, URL: target, Header: header, Body: body,
-		Limit: maxEventAnswer, Timeout: EventCallTimeout,
+		Limit: maxEventAnswer, Timeout: EventDeliveryTimeout,
 	})
 	outcome := callOutcome{durationMs: int32(time.Since(started).Milliseconds())}
 	var status *outbound.StatusError

@@ -1,6 +1,6 @@
 import { LIMITS } from "../constants/limits.ts";
 import type { Schema } from "../types/schema.ts";
-import { integrationAddressProblem } from "./custom-commands.ts";
+import { integrationAddressProblem } from "./integration-address.ts";
 import { trimSpace } from "./text.ts";
 
 // Event subscriptions of a bot (specification 3.25). The checks mirror the server's and are never stricter: whether
@@ -45,9 +45,11 @@ export function eventTypesProblem(eventTypes: readonly EventType[]): "required" 
   return eventTypes.length === 0 ? "required" : null;
 }
 
-// Turns a type on or off, keeping the order of the description.
+// Turns a type on or off, keeping the order of the description. A type a newer server knows and this client does not
+// stays, at the end: an old tab does not take it away.
 export function toggleEventType(eventTypes: readonly EventType[], type: EventType, on: boolean): EventType[] {
-  return EVENT_TYPES.filter((known) => (known === type ? on : eventTypes.includes(known)));
+  const known = EVENT_TYPES.filter((entry) => (entry === type ? on : eventTypes.includes(entry)));
+  return [...known, ...eventTypes.filter((entry) => !EVENT_TYPES.includes(entry))];
 }
 
 export function subscriptionBody(draft: SubscriptionDraft): Schema<"EventSubscriptionCreate"> {

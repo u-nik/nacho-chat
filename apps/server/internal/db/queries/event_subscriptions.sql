@@ -26,13 +26,14 @@ where space_id = @space_id
 order by created_at, id;
 
 -- name: LockEventSubscription :one
--- A subscription that is about to be changed, enabled or removed, with what calling it needs.
-select id, url, secret, version, disabled_at
+-- A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
+-- transaction that queues a call of it holds it for key share and does not wait for this, nor this for that.
+select id, url, secret, version, failing_since, disabled_at
 from event_subscriptions
 where space_id = @space_id
   and member_id = @member_id
   and id = @id
-for update;
+for no key update;
 
 -- name: UpdateEventSubscription :exec
 update event_subscriptions
@@ -71,19 +72,27 @@ where space_id = @space_id
 
 -- name: MatchEventSubscriptions :many
 -- The subscriptions that may hear of what happened: enabled ones whose bot belongs to one of the conversations, or is
--- one of the members that joined or left one. conversation_ids are those of the given ones the bot belongs to.
+-- one of the members that joined or left one. conversation_ids are those of the given ones the bot belongs to. Each is
+-- held for key share, as the calls queued for it reference it: one removed meanwhile is left out instead of failing
+-- the change.
 select s.id, s.member_id, s.event_types, s.paused_until,
-       coalesce(array_agg(cm.conversation_id) filter (where cm.conversation_id is not null), '{}')::uuid[] as conversation_ids
+       array(select cm.conversation_id
+             from conversation_members cm
+             where cm.space_id = s.space_id
+               and cm.member_id = s.member_id
+               and cm.conversation_id = any (sqlc.arg(conversation_ids)::uuid[]))::uuid[] as conversation_ids
 from event_subscriptions s
 join memberships m on m.space_id = s.space_id and m.id = s.member_id and m.status = 'active'
-left join conversation_members cm
-       on cm.space_id = s.space_id and cm.member_id = s.member_id
-      and cm.conversation_id = any (sqlc.arg(conversation_ids)::uuid[])
 where s.space_id = @space_id
   and s.disabled_at is null
-  and (cm.conversation_id is not null or s.member_id = any (sqlc.arg(member_ids)::uuid[]))
-group by s.id, s.member_id, s.event_types, s.paused_until
-order by s.id;
+  and (s.member_id = any (sqlc.arg(member_ids)::uuid[])
+       or exists (select 1
+                  from conversation_members cm
+                  where cm.space_id = s.space_id
+                    and cm.member_id = s.member_id
+                    and cm.conversation_id = any (sqlc.arg(conversation_ids)::uuid[])))
+order by s.id
+for key share of s;
 
 -- name: CountPendingDeliveries :one
 -- How many calls of a subscription wait, counted up to max_rows.
@@ -136,6 +145,15 @@ set state        = @state,
     finished_at  = case when @state::text = 'pending' then null else now() end
 where space_id = @space_id
   and id = @id;
+
+-- name: FinishPendingDeliveries :exec
+-- The calls of a subscription that is disabled are not made any more: those attempted before failed.
+update event_deliveries
+set state       = case when attempts > 0 then 'failed' else 'dropped' end,
+    finished_at = now()
+where space_id = @space_id
+  and subscription_id = @subscription_id
+  and state = 'pending';
 
 -- name: DropEventDelivery :exec
 -- A call that is not made (any more): the bot may no longer read what it is about, or the subscription is disabled.

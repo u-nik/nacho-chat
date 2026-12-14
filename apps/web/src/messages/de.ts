@@ -143,7 +143,7 @@ export const de = {
   } satisfies Record<ConnectionStatus, string>,
   errors: {
     challenge_failed:
-      "Die Adresse hat die Challenge nicht beantwortet. Sie muss innerhalb von 5 Sekunden mit dem Wert der Challenge antworten.",
+      "Die Adresse hat die Challenge nicht beantwortet. Sie muss rechtzeitig mit dem Wert der Challenge antworten.",
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
@@ -1695,12 +1695,12 @@ export const de = {
         unknown: "Nicht aktiv",
       } satisfies Record<SubscriptionState | "unknown", string>,
       notes: {
-        failing: (date: string) =>
-          `Aufrufe schlagen seit ${date} fehl. Nach 24 Stunden wird das Abonnement abgeschaltet.`,
-        paused: (time: string) =>
-          `Mehr als 1.000 Aufrufe warteten: Bis ${time} kommt nichts Neues dazu. Danach erhält die Adresse ein Resync.`,
-        disabled: (date: string) =>
-          `Am ${date} abgeschaltet, weil 24 Stunden lang kein Aufruf ankam. Schalte es wieder ein, sobald die Adresse antwortet.`,
+        failing: (date: string, hours: number) =>
+          `Aufrufe schlagen seit ${date} fehl. Gibt ein Aufruf nach ${hours} Stunden auf, ohne dass einer ankam, wird das Abonnement abgeschaltet.`,
+        paused: (time: string, waiting: number) =>
+          `Mehr als ${waiting.toLocaleString("de")} Aufrufe warteten: Bis ${time} kommt nichts Neues dazu. Danach erhält die Adresse ein Resync.`,
+        disabled: (date: string, hours: number) =>
+          `Am ${date} abgeschaltet, weil ${hours} Stunden lang kein Aufruf ankam. Schalte es wieder ein, sobald die Adresse antwortet.`,
         off: "Die Installation hat ausgehende Integrationen ausgeschaltet.",
       },
       types: {
@@ -1812,7 +1812,7 @@ export const de = {
         } satisfies Record<DeliveryOutcome, string>,
         errors: {
           refused: "Adresse abgelehnt",
-          timeout: "Keine Antwort in 5 Sekunden",
+          timeout: "Keine Antwort rechtzeitig",
           status: "Fehlerstatus",
           too_large: "Antwort zu groß",
           error: "Nicht erreichbar",

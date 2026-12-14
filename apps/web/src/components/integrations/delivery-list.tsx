@@ -44,7 +44,9 @@ export function DeliveryList({ space, subscription }: DeliveryListProps) {
   return (
     <div className="flex flex-col gap-2" data-testid="deliveries" aria-busy={query.isFetching}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption text-muted">{texts.text(LIMITS.eventCallsListed, LIMITS.eventCallsKeptDays)}</p>
+        <p className="text-caption text-muted">
+          {texts.text(LIMITS.eventDeliveriesListed, LIMITS.eventDeliveriesKeptDays)}
+        </p>
         {/* Calls are made in the background and no event announces them: the list reloads on demand. */}
         <Button
           variant="ghost"

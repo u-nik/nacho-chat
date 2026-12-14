@@ -2135,6 +2135,13 @@ type EventCall struct {
 	// `X-Nacho-Delivery-Id`.
 	DeliveryId openapi_types.UUID `json:"deliveryId"`
 
+	// GapEnd For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
+	GapEnd *time.Time `json:"gapEnd"`
+
+	// GapStart For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
+	// to fail that disabled it.
+	GapStart *time.Time `json:"gapStart"`
+
 	// Member Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`.
 	Member *MemberRef `json:"member"`
 
@@ -2161,7 +2168,7 @@ type EventCall struct {
 // were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
 type EventCallType string
 
-// EventChallengeAnswer What the address answers a challenge with, within `eventCallTimeoutSeconds` and with a status from 200 to
+// EventChallengeAnswer What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
 // 299. Other fields are ignored.
 type EventChallengeAnswer struct {
 	// Challenge The value of the call's `challenge`.
@@ -2185,7 +2192,7 @@ type EventDelivery struct {
 	Id openapi_types.UUID `json:"id"`
 
 	// State `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-	// it gave up after `eventCallRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
+	// it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
 	// not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
 	// installation switched outbound integrations off before.
 	State EventDeliveryState `json:"state"`
@@ -2199,7 +2206,7 @@ type EventDelivery struct {
 }
 
 // EventDeliveryError Why the last attempt failed: the guard refused the address (`refused`), no answer within
-// `eventCallTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+// `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
 // 64 KiB (`too_large`), or no connection or a broken answer (`error`).
 type EventDeliveryError string
 
@@ -2209,7 +2216,7 @@ type EventDeliveryList struct {
 }
 
 // EventDeliveryState `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-// it gave up after `eventCallRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
+// it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
 // not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
 // installation switched outbound integrations off before.
 type EventDeliveryState string
@@ -2245,9 +2252,9 @@ type EventSubscription struct {
 	// PausedUntil Until when nothing new is queued, while `state` is `paused`.
 	PausedUntil *time.Time `json:"pausedUntil"`
 
-	// State `active`: calls go out. `paused`: more than `eventCallsWaiting` calls waited, so for `eventPauseSeconds`
+	// State `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
 	// nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
-	// `eventCallRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+	// `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
 	// the installation switched outbound integrations off.
 	State EventSubscriptionState `json:"state"`
 
@@ -2266,9 +2273,9 @@ type EventSubscriptionList struct {
 	Items []EventSubscription `json:"items"`
 }
 
-// EventSubscriptionState `active`: calls go out. `paused`: more than `eventCallsWaiting` calls waited, so for `eventPauseSeconds`
+// EventSubscriptionState `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
 // nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
-// `eventCallRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+// `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
 // the installation switched outbound integrations off.
 type EventSubscriptionState string
 

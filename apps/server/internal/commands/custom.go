@@ -50,12 +50,6 @@ func Builtin(name string) bool {
 	return ok
 }
 
-// Sign returns the signature of a call with the command's secret: that of every call to a system of a space
-// (outbound.Sign).
-func Sign(secret []byte, timestamp int64, body []byte) string {
-	return outbound.Sign(secret, timestamp, body)
-}
-
 // running counts the calls of custom commands per space on this pod. It is in memory: more pods allow more at
 // once, and a restart forgets nothing that matters.
 type running struct {

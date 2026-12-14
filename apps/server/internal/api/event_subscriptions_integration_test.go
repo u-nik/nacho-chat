@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -267,9 +268,15 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 		t.Errorf("bot.removed = %+v", removed)
 	}
 
-	// Nothing of the bot's own doing, nothing where it does not belong: no call is even queued.
+	// Nothing of the bot's own doing, nothing where it does not belong: no call is even queued. That includes the
+	// answer of a custom command that answers as the bot, though the person who ran the command acts.
 	if got := a.botSays(t, token, acme, general.Id, "my own words"); got.status != http.StatusCreated {
 		t.Fatalf("the bot says something: status %d", got.status)
+	}
+	system := a.commandReceiver(t, answers(`{"responseType":"in_channel","text":"pong"}`))
+	a.customCommand(t, ada, acme, object{"name": "ping", "url": system.url, "botId": bot.Id})
+	if ran := a.ran(t, mia, acme, general.Id, "/ping"); ran.Message == nil || ran.Message.Author.Id != bot.Id {
+		t.Fatalf("/ping = %+v", ran)
 	}
 	a.say(t, ada, acme, ops.Id, "the bot is gone from here")
 	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1", subscription.Id); n != 10 {
@@ -301,7 +308,7 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 		t.Errorf("one call = %+v", one)
 	}
 	// The job keeps no text of a message.
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_call' and args::text like '%hello%'"); n != 0 {
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and args::text like '%hello%'"); n != 0 {
 		t.Error("a job of a call keeps the text of the message")
 	}
 }
@@ -379,17 +386,25 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	// Mia creates it, so she is told besides the owner.
 	subscribed := a.subscribe(t, mia, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}})
 	subscription := subscribed.Subscription
-	// waitForRetry waits until a failed call waits for its next attempt: until then River still holds the job.
-	waitForRetry := func() {
+	// waitForRetries waits until n failed calls of the subscription wait for their next attempt: until then River
+	// still holds their jobs.
+	waitForRetries := func(n int) {
 		t.Helper()
-		eventually(t, "a call waiting for its retry", func() bool {
-			return a.count(t, "select count(*) from river.river_job where kind = 'event_call' and state = 'retryable'") > 0
+		eventually(t, "calls waiting for their retry", func() bool {
+			return a.count(t, `select count(*) from river.river_job where kind = 'event_delivery' and state = 'retryable'
+				and args->>'subscriptionId' = $1`, subscription.Id) >= n
 		})
 	}
-	retryNow := func() {
+	// retryNow makes the n calls that wait for their retry come at once; aged also makes them a day old.
+	retryNow := func(n int, aged bool) {
 		t.Helper()
-		waitForRetry()
-		a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_call' and state = 'retryable'")
+		waitForRetries(n)
+		created := "created_at"
+		if aged {
+			created = "now() - interval '25 hours'"
+		}
+		a.sql(t, `update river.river_job set scheduled_at = now(), created_at = `+created+`
+			where kind = 'event_delivery' and state = 'retryable' and args->>'subscriptionId' = $1`, subscription.Id)
 	}
 
 	receiver.answer(http.StatusInternalServerError)
@@ -409,7 +424,7 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 
 	// Retried with the same delivery ID, and delivered: the run of failures is over.
 	receiver.answer(http.StatusNoContent)
-	retryNow()
+	retryNow(1, false)
 	eventually(t, "the retried call", func() bool {
 		listed := a.deliveries(t, ada, acme, bot.Id, subscription.Id)
 		return listed[0].State == openapi.DeliveryDelivered
@@ -425,22 +440,31 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 		t.Errorf("a delivered call leaves the run of failures: %v", got.FailingSince)
 	}
 
-	// Calls fail again, as they have for over a day: the next failure disables the subscription.
+	// Calls fail again. One failure after a run of failures that began over a day ago disables nothing: only a call
+	// that is given up after its day does, if nothing was delivered meanwhile either.
 	receiver.answer(http.StatusBadGateway)
 	a.say(t, ada, acme, general.Id, "second")
-	eventually(t, "the failure", func() bool {
-		return a.count(t, "select count(*) from event_subscriptions where id = $1 and failing_since is not null", subscription.Id) == 1
+	a.say(t, ada, acme, general.Id, "more")
+	eventually(t, "the failures", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending' and attempts = 1", subscription.Id) == 2
 	})
 	a.sql(t, "update event_subscriptions set failing_since = now() - interval '25 hours' where id = $1", subscription.Id)
-	retryNow()
+	retryNow(2, false)
+	eventually(t, "the second attempts", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending' and attempts = 2", subscription.Id) == 2
+	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
+		t.Fatalf("one more failure disabled the subscription: %+v", got)
+	}
+	retryNow(2, true)
 	eventually(t, "the subscription disabled", func() bool {
 		return a.subscription(t, ada, acme, bot.Id, subscription.Id).State == openapi.EventSubscriptionStateDisabled
 	})
-	// Its call that waits is not made again; it failed.
-	retryNow()
-	eventually(t, "the waiting call given up", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 1
+	// Disabling finishes what waits: those calls failed, and none of them comes after enabling it again.
+	eventually(t, "the waiting calls finished", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 2
 	})
+	calledBefore := len(receiver.of(openapi.CallMessageCreated))
 	// The owner and whoever created it are told, each in a direct message of the bot, marked as the application's.
 	for _, who := range []*person{ada, mia} {
 		var notice openapi.Message
@@ -485,29 +509,47 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	}
 	resync := receiver.awaitOne(t, openapi.CallResync)
 	signed(t, resync, subscribed.Secret)
-	if resync.call.ConversationId != nil || resync.call.Message != nil {
-		t.Errorf("resync = %+v", resync.call)
+	// The gap reaches back to when the calls began to fail.
+	if call := resync.call; call.ConversationId != nil || call.Message != nil || call.GapStart == nil || call.GapEnd == nil ||
+		time.Since(*call.GapStart) < 24*time.Hour || time.Since(*call.GapEnd) > time.Minute {
+		t.Errorf("resync = %+v", call)
+	}
+	// The resync itself is noted once its answer is in.
+	eventually(t, "nothing waiting", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending'", subscription.Id) == 0
+	})
+	if got := len(receiver.of(openapi.CallMessageCreated)); got != calledBefore {
+		t.Errorf("%d calls from before were made after enabling", got-calledBefore)
 	}
 	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.enabled' and actor_id = $1", miaMember.Id); n != 1 {
 		t.Errorf("%d audit events of enabling", n)
 	}
 
-	// A call that has failed for a day is given up, whatever its subscription.
+	// A call that has failed for a day is given up, whatever its subscription. The jobs of calls finished when it was
+	// disabled may still wait for their turn, so this one is named by its delivery ID.
 	receiver.answer(http.StatusServiceUnavailable)
 	a.say(t, ada, acme, general.Id, "fourth")
+	var fourth string
 	eventually(t, "the attempt", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending' and attempts = 1", subscription.Id) == 1
+		err := a.owner.QueryRow(context.Background(), `select id::text from event_deliveries
+			where subscription_id = $1 and state = 'pending' and attempts = 1`, subscription.Id).Scan(&fourth)
+		return err == nil
 	})
-	waitForRetry()
-	a.sql(t, "update river.river_job set created_at = now() - interval '25 hours' where kind = 'event_call' and state = 'retryable'")
-	retryNow()
+	eventually(t, "the call waiting for its retry", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'retryable' and args->>'deliveryId' = $1", fourth) == 1
+	})
+	a.sql(t, `update river.river_job set created_at = now() - interval '25 hours', scheduled_at = now()
+		where kind = 'event_delivery' and args->>'deliveryId' = $1`, fourth)
 	eventually(t, "the call given up", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 2
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'failed' and attempts = 2", fourth) == 1
 	})
-	// River notes the end of a job after the job returned.
+	// River notes the end of a job after the job returned; a call given up while others were delivered disables nothing.
 	eventually(t, "the job given up", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'event_call' and state = 'cancelled'") == 1
+		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'cancelled' and args->>'deliveryId' = $1", fourth) == 1
 	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
+		t.Errorf("a call given up after a run of failures shorter than a day disabled the subscription: %+v", got)
+	}
 }
 
 // Before a subscription is created or gets a new address, the address must answer the challenge with its value;
@@ -630,16 +672,18 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 1000 {
 		t.Errorf("%d calls of messages wait, want only the thousand from before", n)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_call' and args->>'type' = 'resync' and scheduled_at > now() + interval '50 seconds'"); n != 1 {
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and args->>'type' = 'resync' and scheduled_at > now() + interval '50 seconds'"); n != 1 {
 		t.Errorf("%d resyncs after the pause, want 1", n)
 	}
 
 	// The pause is over and the queue has drained: the resync comes first, then what happens from then on.
 	a.sql(t, "delete from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id)
 	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
-	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_call'")
+	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_delivery'")
 	a.startWorker(t)
-	receiver.awaitOne(t, openapi.CallResync)
+	if resync := receiver.awaitOne(t, openapi.CallResync).call; resync.GapStart == nil || resync.GapEnd == nil || !resync.GapEnd.After(*resync.GapStart) {
+		t.Errorf("resync after the pause = %+v", resync)
+	}
 	a.say(t, ada, acme, general.Id, "after the pause")
 	if got := receiver.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "after the pause" {
 		t.Errorf("after the pause: %+v", got)

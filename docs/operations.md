@@ -382,15 +382,15 @@ outboundIntegrations:
 A bot is told what happens in its conversations through signed calls to an address of the team's (specification
 3.25). `worker` makes these calls, in a queue of its own (`webhooks`, 20 at once per pod), through the same guard and
 with the same `outbound` values as the link previews and custom commands above; `api` calls the address only for the
-challenge, when a subscription is created, gets a new address or is enabled again. `worker` therefore reads
+challenge, when a subscription is created, gets a new address or is enabled again, and for a test event. `worker` therefore reads
 `outboundIntegrations.enabled` as well, and gets the `outbound` values even where link previews are off.
 
 - `outboundIntegrations.enabled: false` switches subscriptions off with the commands: no subscription is created, no
   call is queued, and calls that wait are dropped. The subscriptions stay and go on once the switch is on again.
 - A call takes at most 5 seconds and is retried for 24 hours; a subscription whose calls all fail for 24 hours is
-  disabled, and its bot tells the Space's owners and whoever created it in a direct message. Nothing of that concerns
+  disabled when such a call gives up, and its bot tells the Space's owners and whoever created it in a direct message. Nothing of that concerns
   the operators: an address that fails is the Space's matter.
-- `nacho_event_calls_total` counts the calls by result (`delivered`, `failed`, `given_up`, `dropped`),
+- `nacho_event_deliveries_total` counts the calls by result (`delivered`, `failed`, `given_up`, `dropped`),
   `nacho_outbound_requests_total` with the purpose `event_subscription` by what the address answered. A backlog in
   the queue `webhooks` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
   calls, usually because many addresses answer slowly; more pods help.

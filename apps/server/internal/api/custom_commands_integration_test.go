@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 )
 
 func customCommandPath(space openapi.Space, command uuid.UUID) string {
@@ -187,7 +188,7 @@ func TestACustomCommandCallsItsSystemAndAnswersAsItsBot(t *testing.T) {
 	if err != nil || time.Since(time.Unix(stamp, 0)).Abs() > time.Minute {
 		t.Errorf("X-Nacho-Timestamp = %q", call.header.Get("X-Nacho-Timestamp"))
 	}
-	if got, want := call.header.Get("X-Nacho-Signature"), commands.Sign([]byte(deploy.Secret), stamp, call.body); got != want {
+	if got, want := call.header.Get("X-Nacho-Signature"), outbound.Sign([]byte(deploy.Secret), stamp, call.body); got != want {
 		t.Errorf("X-Nacho-Signature = %q, want %q", got, want)
 	}
 	if call.header.Get("X-Nacho-Request-Id") != call.call.RequestId.String() || call.header.Get("Content-Type") != "application/json" {

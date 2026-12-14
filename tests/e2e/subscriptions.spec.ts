@@ -15,7 +15,11 @@ function botCard(page: Page, name: string) {
   return page.locator(`[data-testid="bot-card"][data-name=${JSON.stringify(name)}]`);
 }
 
-test("a bot hears of a mention through its subscription and answers in the channel", async ({ page, newSession }) => {
+test("a bot hears of a mention through its subscription and answers in the channel", async ({
+  page,
+  newSession,
+  guard,
+}) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   // Ben is a member: subscriptions, like bots, are managed by owners and admins.
   await openSpaceMenu(bensPage);
@@ -44,7 +48,9 @@ test("a bot hears of a mention through its subscription and answers in the chann
   await dialog.getByTestId("subscription-form-submit").click();
   await expect(dialog.getByTestId("subscription-types-error")).toHaveAttribute("data-code", "required");
   await mentioned.click();
-  // An address that does not answer the challenge gets no subscription; the form says so.
+  // An address that does not answer the challenge gets no subscription; the form says so. The browser reports the
+  // answer, 502 like a failed command, in its console.
+  guard.allowStatus(502, `/api/v1/spaces/${main.spaceId}/bots/${bot.id}/event-subscriptions`);
   await dialog.getByTestId("subscription-url-input").fill(`${EVENTS}/down`);
   await dialog.getByTestId("subscription-form-submit").click();
   await expect(dialog.getByTestId("subscription-form-error")).toHaveAttribute("data-code", "challenge_failed");

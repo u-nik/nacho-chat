@@ -41,8 +41,12 @@ test("a subscription chooses at least one type, kept in the order of the descrip
   const chosen = toggleEventType(toggleEventType(["bot.mentioned"], "message.created", true), "reaction.added", true);
   assert.deepEqual(chosen, ["message.created", "reaction.added", "bot.mentioned"]);
   assert.deepEqual(toggleEventType(chosen, "message.created", false), ["reaction.added", "bot.mentioned"]);
-  // A type the list does not have stays out, whatever the draft held.
-  assert.deepEqual(toggleEventType(["unknown.type", "bot.added"], "bot.added", true), ["bot.added"]);
+  // A type a newer server knows stays, so that an old tab does not take it away.
+  assert.deepEqual(toggleEventType(["future.type", "bot.added"], "member.left", true), [
+    "bot.added",
+    "member.left",
+    "future.type",
+  ]);
 });
 
 test("a new subscription hears of mentions; only what changed goes to the server", () => {

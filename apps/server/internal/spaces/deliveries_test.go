@@ -65,12 +65,12 @@ func TestAFailedCallWaitsLongerEachTime(t *testing.T) {
 		t.Errorf("after attempt 30: %s, want an hour", got)
 	}
 	attempts, elapsed := 0, time.Duration(0)
-	for elapsed < EventCallRetry {
+	for elapsed < EventDeliveryRetry {
 		attempts++
 		elapsed += retryPause(attempts)
 	}
-	if attempts > eventCallAttempts {
-		t.Errorf("a day takes %d attempts, but River gives a call only %d", attempts, eventCallAttempts)
+	if attempts > eventDeliveryAttempts {
+		t.Errorf("a day takes %d attempts, but River gives a call only %d", attempts, eventDeliveryAttempts)
 	}
 }
 

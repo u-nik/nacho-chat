@@ -289,8 +289,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
-	// Label is how a message posted through an incoming webhook labels itself, next to its bot; nil for every
-	// other message. The webhook has checked it (docs/specification.md 3.23).
+	// Label is how a message posted through an incoming webhook labels itself, next to its bot, and how the notice the
+	// application writes as a bot marks itself (3.25); nil for every other message. Whoever posts has checked it
+	// (docs/specification.md 3.23).
 	Label *Label
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
@@ -646,6 +647,10 @@ func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message ope
 	occurrence := tenant.Occurrence{
 		Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
 		Mentioned: change.mentioned, Actor: scope.Member.ID,
+	}
+	if change.occurred == tenant.MessageCreated {
+		// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
+		occurrence.Actor = message.Author.Id
 	}
 	if change.reaction != nil {
 		occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji

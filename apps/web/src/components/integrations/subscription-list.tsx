@@ -55,7 +55,10 @@ export function SubscriptionList({ space, bot }: SubscriptionListProps) {
         variant="secondary"
         size="sm"
         onClick={() => setCreating(true)}
-        disabled={query.data !== undefined && query.data.items.length >= LIMITS.eventSubscriptionsPerBot}
+        disabled={
+          !publicConfig.outboundIntegrations ||
+          (query.data !== undefined && query.data.items.length >= LIMITS.eventSubscriptionsPerBot)
+        }
         data-testid="subscription-create"
       >
         <Plus aria-hidden="true" />
@@ -148,13 +151,13 @@ function SubscriptionRow({ space, bot, subscription, actions, fallbackFocus }: S
   const state = subscriptionState(subscription);
   const note =
     state === "disabled" && subscription.disabledAt !== null
-      ? texts.notes.disabled(formatDateTime(locale, subscription.disabledAt))
+      ? texts.notes.disabled(formatDateTime(locale, subscription.disabledAt), LIMITS.eventDeliveryRetryHours)
       : state === "paused" && subscription.pausedUntil !== null
-        ? texts.notes.paused(formatTime(locale, subscription.pausedUntil))
+        ? texts.notes.paused(formatTime(locale, subscription.pausedUntil), LIMITS.eventDeliveriesWaiting)
         : state === "off"
           ? texts.notes.off
           : subscription.failingSince !== null
-            ? texts.notes.failing(formatDateTime(locale, subscription.failingSince))
+            ? texts.notes.failing(formatDateTime(locale, subscription.failingSince), LIMITS.eventDeliveryRetryHours)
             : null;
   return (
     <li

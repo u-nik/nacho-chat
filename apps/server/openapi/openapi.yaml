@@ -61,9 +61,9 @@ info:
     `subscriptions`): each call is a `POST` to the address of the subscription with a JSON body as `EventCall`,
     signed with the subscription's secret like the call of a custom command (`X-Nacho-Signature`,
     `X-Nacho-Timestamp`); `X-Nacho-Delivery-Id` repeats `deliveryId`, and `X-Nacho-Event` names the type. A call
-    counts as delivered when the address answers within `eventCallTimeoutSeconds` with a status from 200 to 299;
+    counts as delivered when the address answers within `eventDeliveryTimeoutSeconds` with a status from 200 to 299;
     the server follows no redirect and reads no more than 64 KiB of the answer. Any other answer is retried with
-    growing pauses for `eventCallRetryHours`. Calls come at least once and in no guaranteed order: a receiver drops a
+    growing pauses for `eventDeliveryRetryHours`. Calls come at least once and in no guaranteed order: a receiver drops a
     `deliveryId` it has seen and a message whose `revision` is lower than the one it holds. Before a subscription
     is created, enabled again or given a new address, the address gets a call of the type `challenge` and must
     answer it with `EventChallengeAnswer`; on creation the receiver does not know the secret yet, so it answers the
@@ -96,8 +96,8 @@ info:
     The body of a request is at most 64 KiB; the API answers anything larger with `invalid_request` without
     reading it.
 
-    The API rate-limits frequent actions (sending, commands, searching, reactions and pins, member list,
-    audit log, pictures, notifications) per account, and per token with half the burst a person has. Whoever
+    The API rate-limits frequent actions (sending, commands and what calls the address of an event subscription,
+    searching, reactions and pins, member list, audit log, pictures, notifications) per account, and per token with half the burst a person has. Whoever
     sends too many in a short time gets `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
     accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
     after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
@@ -178,13 +178,13 @@ x-limits:
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
   # fails, how many calls of a subscription may wait before it pauses, and for how long it pauses then.
-  eventCallTimeoutSeconds: 5
-  eventCallRetryHours: 24
-  eventCallsWaiting: 1000
+  eventDeliveryTimeoutSeconds: 5
+  eventDeliveryRetryHours: 24
+  eventDeliveriesWaiting: 1000
   eventPauseSeconds: 60
   # How many of the last calls of a subscription its list shows, and of how many days.
-  eventCallsListed: 100
-  eventCallsKeptDays: 7
+  eventDeliveriesListed: 100
+  eventDeliveriesKeptDays: 7
 security:
   - session: []
   - bot: []
@@ -1746,7 +1746,7 @@ paths:
       description: |
         For those who may manage bots. The address must be one the guard of the installation may call
         (`not_allowed` on `url`), and it must answer the challenge (`EventCall` of the type `challenge`) within
-        `eventCallTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
+        `eventDeliveryTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
         stored (`challenge_failed`). Where the installation switched outbound integrations off, no subscription
         is created (`integrations_off`). A bot has at most `eventSubscriptionsPerBot` subscriptions
         (`limit_reached`). The response is the only time the secret is shown.
@@ -1759,6 +1759,7 @@ paths:
         - challenge_failed
         - integrations_off
         - limit_reached
+        - rate_limited
         - internal
       requestBody:
         required: true
@@ -1824,6 +1825,7 @@ paths:
         - integrations_off
         - precondition_required
         - precondition_failed
+        - rate_limited
         - internal
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -1872,11 +1874,11 @@ paths:
       tags: [subscriptions]
       summary: Enable a disabled event subscription again
       description: |
-        A subscription is disabled when its calls failed for `eventCallRetryHours`. Enabling it asks the address
+        A subscription is disabled when its calls failed for `eventDeliveryRetryHours`. Enabling it asks the address
         the challenge again (`challenge_failed`, `integrations_off`); then it starts afresh, and its first call
         is a `resync`: what happened while it was disabled is not told. Enabling one that is not disabled
         changes nothing.
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, challenge_failed, integrations_off, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, challenge_failed, integrations_off, rate_limited, internal]
       responses:
         "200":
           description: The enabled subscription
@@ -1924,7 +1926,7 @@ paths:
       tags: [subscriptions]
       summary: The last calls of an event subscription
       description: |
-        The newest first, at most `eventCallsListed` of the last `eventCallsKeptDays` days, with state, status
+        The newest first, at most `eventDeliveriesListed` of the last `eventDeliveriesKeptDays` days, with state, status
         and duration of the last attempt; no call keeps its body.
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
@@ -1948,7 +1950,7 @@ paths:
         is in the list of the last calls, but a failure counts toward nothing. Also for a disabled or paused
         subscription. Where the installation switched outbound integrations off, nothing is called
         (`integrations_off`).
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, integrations_off, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, integrations_off, rate_limited, internal]
       responses:
         "201":
           description: The call, made
@@ -7661,9 +7663,9 @@ components:
     EventSubscriptionState:
       type: string
       description: |
-        `active`: calls go out. `paused`: more than `eventCallsWaiting` calls waited, so for `eventPauseSeconds`
+        `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
         nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
-        `eventCallRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+        `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
         the installation switched outbound integrations off.
       enum: [active, paused, disabled, "off"]
     EventSubscription:
@@ -7761,7 +7763,7 @@ components:
       type: string
       description: |
         `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-        it gave up after `eventCallRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
+        it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
         not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
         installation switched outbound integrations off before.
       x-enum-varnames:
@@ -7774,7 +7776,7 @@ components:
       type: string
       description: |
         Why the last attempt failed: the guard refused the address (`refused`), no answer within
-        `eventCallTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+        `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
         64 KiB (`too_large`), or no connection or a broken answer (`error`).
       enum: [refused, timeout, status, too_large, error]
     EventDelivery:
@@ -7844,7 +7846,7 @@ components:
         It carries the data, unlike the events of the WebSocket connection: the receiver has no session to load
         it with, and the server checked when making the call that the bot may read it. Fields may be added; a
         receiver ignores those it does not know.
-      required: [type, deliveryId, subscriptionId, spaceId, botId, occurredAt, conversationId, actorId, message, revision, reaction, member, challenge]
+      required: [type, deliveryId, subscriptionId, spaceId, botId, occurredAt, conversationId, actorId, message, revision, reaction, member, challenge, gapStart, gapEnd]
       properties:
         type:
           $ref: "#/components/schemas/EventCallType"
@@ -7903,10 +7905,22 @@ components:
           type: string
           nullable: true
           description: For `challenge`, the value the answer repeats (`EventChallengeAnswer`).
+        gapStart:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
+            to fail that disabled it.
+        gapEnd:
+          type: string
+          format: date-time
+          nullable: true
+          description: For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
     EventChallengeAnswer:
       type: object
       description: |
-        What the address answers a challenge with, within `eventCallTimeoutSeconds` and with a status from 200 to
+        What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
         299. Other fields are ignored.
       required: [challenge]
       properties:

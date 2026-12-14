@@ -167,7 +167,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	// subscribed to it, as what api changes does (docs/specification.md 3.25).
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
 	tenants.Subscribe(spacesService)
-	calls := spaces.NewEventCallMetric()
+	calls := spaces.NewEventDeliveryMetric()
 	if deps.Metrics != nil {
 		deps.Metrics.MustRegister(calls)
 	}
@@ -199,7 +199,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	// Also where outbound integrations are switched off: a call queued before is dropped.
-	if err := river.AddWorkerSafely(workers, spaces.NewEventCallWorker(spacesService, calls)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewEventDeliveryWorker(spacesService, calls)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {
