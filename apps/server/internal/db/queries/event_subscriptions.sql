@@ -27,7 +27,8 @@ order by created_at, id;
 
 -- name: LockEventSubscription :one
 -- A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
--- transaction that queues a call of it holds it for key share and does not wait for this, nor this for that.
+-- transaction that queues a call of it holds it for key share and does not wait for this lock (only the removal waits
+-- for it, at its delete), and a pause there passes over a subscription locked like this (PauseEventSubscription).
 select id, url, secret, version, failing_since, disabled_at
 from event_subscriptions
 where space_id = @space_id
@@ -105,12 +106,19 @@ from (select 1
       limit sqlc.arg(max_rows)::integer) pending;
 
 -- name: PauseEventSubscription :one
--- Pauses a subscription until the given time, unless it is paused already; true if this call paused it.
-update event_subscriptions
+-- Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
+-- the transaction of a change, which holds the subscription for key share: one that somebody is changing or removing
+-- at the moment is passed over instead of waited for, as that removal would wait for this transaction in turn.
+update event_subscriptions s
 set paused_until = @paused_until
-where space_id = @space_id
-  and id = @id
-  and (paused_until is null or paused_until <= now())
+from (select f.id as free_id
+      from event_subscriptions f
+      where f.space_id = sqlc.arg(space_id)
+        and f.id = sqlc.arg(id)
+        and (f.paused_until is null or f.paused_until <= now())
+      for no key update skip locked) free
+where s.space_id = sqlc.arg(space_id)
+  and s.id = free.free_id
 returning true::boolean as paused;
 
 -- name: InsertEventDeliveries :exec
@@ -133,8 +141,18 @@ where s.space_id = @space_id
   and s.id = @subscription_id
   and d.id = @delivery_id;
 
--- name: RecordDeliveryAttempt :exec
--- The outcome of one attempt. state stays pending while the call is retried.
+-- name: HoldEventSubscription :one
+-- The subscription of a call, held for key share before the call's row is written: whoever removes the subscription
+-- locks it before its calls too, so the two never wait for each other.
+select id
+from event_subscriptions
+where space_id = @space_id
+  and id = @id
+for key share;
+
+-- name: RecordDeliveryAttempt :execrows
+-- The outcome of one attempt, for a call that is still pending: one that disabling the subscription finished meanwhile
+-- stays finished. state stays pending while the call is retried.
 update event_deliveries
 set state        = @state,
     attempts     = attempts + 1,
@@ -144,7 +162,8 @@ set state        = @state,
     attempted_at = now(),
     finished_at  = case when @state::text = 'pending' then null else now() end
 where space_id = @space_id
-  and id = @id;
+  and id = @id
+  and state = 'pending';
 
 -- name: FinishPendingDeliveries :exec
 -- The calls of a subscription that is disabled are not made any more: those attempted before failed.
@@ -206,12 +225,14 @@ where space_id = @space_id
 returning failing_since::timestamptz as failing_since, disabled_at;
 
 -- name: ClearEventSubscriptionFailing :exec
--- A call was delivered: the run of failures is over. Writes nothing when there was none.
+-- A call was delivered: the run of failures is over. Writes nothing when there was none, nor for a subscription that
+-- is disabled: its failures say from when the resync after enabling it reaches back.
 update event_subscriptions
 set failing_since = null
 where space_id = @space_id
   and id = @id
-  and failing_since is not null;
+  and failing_since is not null
+  and disabled_at is null;
 
 -- name: DisableFailingEventSubscription :one
 -- Disables a subscription whose calls have failed since before failing_before, unless it is disabled already.

@@ -18,6 +18,7 @@ set failing_since = null
 where space_id = $1
   and id = $2
   and failing_since is not null
+  and disabled_at is null
 `
 
 type ClearEventSubscriptionFailingParams struct {
@@ -25,7 +26,8 @@ type ClearEventSubscriptionFailingParams struct {
 	ID      uuid.UUID
 }
 
-// A call was delivered: the run of failures is over. Writes nothing when there was none.
+// A call was delivered: the run of failures is over. Writes nothing when there was none, nor for a subscription that
+// is disabled: its failures say from when the resync after enabling it reaches back.
 func (q *Queries) ClearEventSubscriptionFailing(ctx context.Context, arg ClearEventSubscriptionFailingParams) error {
 	_, err := q.db.Exec(ctx, clearEventSubscriptionFailing, arg.SpaceID, arg.ID)
 	return err
@@ -383,6 +385,28 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 	return i, err
 }
 
+const holdEventSubscription = `-- name: HoldEventSubscription :one
+select id
+from event_subscriptions
+where space_id = $1
+  and id = $2
+for key share
+`
+
+type HoldEventSubscriptionParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The subscription of a call, held for key share before the call's row is written: whoever removes the subscription
+// locks it before its calls too, so the two never wait for each other.
+func (q *Queries) HoldEventSubscription(ctx context.Context, arg HoldEventSubscriptionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdEventSubscription, arg.SpaceID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertEventDeliveries = `-- name: InsertEventDeliveries :exec
 insert into event_deliveries (space_id, id, subscription_id, event_type)
 select $1, unnest($2::uuid[]), unnest($3::uuid[]),
@@ -631,7 +655,8 @@ type LockEventSubscriptionRow struct {
 }
 
 // A subscription that is about to be changed, enabled or removed, with what calling it needs. No key changes: a
-// transaction that queues a call of it holds it for key share and does not wait for this, nor this for that.
+// transaction that queues a call of it holds it for key share and does not wait for this lock (only the removal waits
+// for it, at its delete), and a pause there passes over a subscription locked like this (PauseEventSubscription).
 func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscriptionParams) (LockEventSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscription, arg.SpaceID, arg.MemberID, arg.ID)
 	var i LockEventSubscriptionRow
@@ -738,11 +763,16 @@ func (q *Queries) NoteEventSubscriptionFailing(ctx context.Context, arg NoteEven
 }
 
 const pauseEventSubscription = `-- name: PauseEventSubscription :one
-update event_subscriptions
+update event_subscriptions s
 set paused_until = $1
-where space_id = $2
-  and id = $3
-  and (paused_until is null or paused_until <= now())
+from (select f.id as free_id
+      from event_subscriptions f
+      where f.space_id = $2
+        and f.id = $3
+        and (f.paused_until is null or f.paused_until <= now())
+      for no key update skip locked) free
+where s.space_id = $2
+  and s.id = free.free_id
 returning true::boolean as paused
 `
 
@@ -752,7 +782,9 @@ type PauseEventSubscriptionParams struct {
 	ID          uuid.UUID
 }
 
-// Pauses a subscription until the given time, unless it is paused already; true if this call paused it.
+// Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
+// the transaction of a change, which holds the subscription for key share: one that somebody is changing or removing
+// at the moment is passed over instead of waited for, as that removal would wait for this transaction in turn.
 func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (bool, error) {
 	row := q.db.QueryRow(ctx, pauseEventSubscription, arg.PausedUntil, arg.SpaceID, arg.ID)
 	var paused bool
@@ -760,7 +792,7 @@ func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubs
 	return paused, err
 }
 
-const recordDeliveryAttempt = `-- name: RecordDeliveryAttempt :exec
+const recordDeliveryAttempt = `-- name: RecordDeliveryAttempt :execrows
 update event_deliveries
 set state        = $1,
     attempts     = attempts + 1,
@@ -771,6 +803,7 @@ set state        = $1,
     finished_at  = case when $1::text = 'pending' then null else now() end
 where space_id = $5
   and id = $6
+  and state = 'pending'
 `
 
 type RecordDeliveryAttemptParams struct {
@@ -782,9 +815,10 @@ type RecordDeliveryAttemptParams struct {
 	ID         uuid.UUID
 }
 
-// The outcome of one attempt. state stays pending while the call is retried.
-func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryAttemptParams) error {
-	_, err := q.db.Exec(ctx, recordDeliveryAttempt,
+// The outcome of one attempt, for a call that is still pending: one that disabling the subscription finished meanwhile
+// stays finished. state stays pending while the call is retried.
+func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryAttemptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordDeliveryAttempt,
 		arg.State,
 		arg.Status,
 		arg.Error,
@@ -792,7 +826,10 @@ func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryA
 		arg.SpaceID,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const replaceEventSubscriptionSecret = `-- name: ReplaceEventSubscriptionSecret :exec

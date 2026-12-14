@@ -143,8 +143,8 @@ findings:
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
   for it. An event subscription comes after its bot: managing it locks the Space, the bot, then the subscription with
   `for no key update`. Whatever queues its calls at the commit of a change holds it with `for key share`, after the
-  conversation, and a pause updates it there too; the job of a call writes the subscription before the call, as removing
-  it does.
+  conversation, and a pause there passes over one that somebody holds (`skip locked`) instead of waiting; the job of a
+  call holds the subscription before it writes the call, as removing it locks it before its calls.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
