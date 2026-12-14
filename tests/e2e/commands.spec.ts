@@ -1,4 +1,4 @@
-import { confirmAlert, openView } from "./support/app.ts";
+import { confirmAlert, openSpaceMenu, openView } from "./support/app.ts";
 import { bodyAt, messageAt, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { suggestion } from "./support/interaction.ts";
@@ -13,7 +13,10 @@ test("a custom command calls its system and answers as its bot, privately or in 
 }) => {
   const { bensPage } = await spaceWithTwo(page, newSession);
   // Ben is a member: custom commands, like bots, are managed by owners and admins.
+  await openSpaceMenu(bensPage);
+  await expect(bensPage.getByTestId("nav-members")).toBeVisible();
   await expect(bensPage.getByTestId("nav-integrations")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
 
   await openView(page, "integrations");
   await expect(page.getByTestId("commands-empty")).toBeVisible();

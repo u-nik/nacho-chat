@@ -110,7 +110,7 @@ function CommandRow({ space, command, actions, fallbackFocus }: CommandRowProps)
       data-name={command.name}
       data-pause={pause ?? undefined}
     >
-      <Avatar name={command.bot.name} src={command.bot.avatarUrl} size="sm" />
+      <Avatar id={command.bot.id} name={command.bot.name} src={command.bot.avatarUrl} size="sm" />
       <div className="flex min-w-40 flex-1 flex-col gap-1">
         <p className="flex flex-wrap items-center gap-2">
           <span className="truncate font-mono text-label" data-testid="command-usage">
