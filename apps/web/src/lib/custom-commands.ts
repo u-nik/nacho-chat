@@ -61,10 +61,16 @@ export function commandDescriptionProblem(description: string): "too_long" | nul
 
 // An absolute http or https address without credentials or fragment.
 export function commandUrlProblem(url: string): "required" | "too_long" | "invalid" | null {
+  return integrationAddressProblem(url, LIMITS.customCommandUrlLength);
+}
+
+// The address of a system of the Space that the server calls, a command's or an event subscription's (3.10, 3.25):
+// absolute, http or https, without credentials or fragment, at most maxLength characters.
+export function integrationAddressProblem(url: string, maxLength: number): "required" | "too_long" | "invalid" | null {
   if (url === "") {
     return "required";
   }
-  if (lengthOf(url) > LIMITS.customCommandUrlLength) {
+  if (lengthOf(url) > maxLength) {
     return "too_long";
   }
   // As the server reads it: "https:host" and a backslash in the host are no address there, though the browser makes

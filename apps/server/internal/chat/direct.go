@@ -107,6 +107,8 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 			}
 			conversationsChanged(scope.Outbox, spaceID, member)
 		}
+		// A bot that is written to is added to the conversation; whoever opens it joins nothing, it is theirs.
+		membersMoved(scope.Outbox, spaceID, id, scope.Member.ID, tenant.MemberJoined, others...)
 		own, err := membershipOf(ctx, scope.Queries, spaceID, id, scope.Member.ID)
 		if err != nil {
 			return err

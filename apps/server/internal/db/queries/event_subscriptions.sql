@@ -1,0 +1,227 @@
+-- name: CreateEventSubscription :exec
+insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
+values (@space_id, @id, @member_id, @url, @event_types, @secret, @created_by);
+
+-- name: CountEventSubscriptionsOfBot :one
+-- The subscriptions of a bot. The caller holds the lock of the bot.
+select count(*)
+from event_subscriptions
+where space_id = @space_id
+  and member_id = @member_id;
+
+-- name: GetEventSubscription :one
+-- One subscription of a bot, without its secret.
+select id, member_id, url, event_types, created_by, created_at, version, failing_since, disabled_at, paused_until
+from event_subscriptions
+where space_id = @space_id
+  and member_id = @member_id
+  and id = @id;
+
+-- name: ListEventSubscriptionsOfBot :many
+-- The subscriptions of a bot, the oldest first. The same columns as GetEventSubscription.
+select id, member_id, url, event_types, created_by, created_at, version, failing_since, disabled_at, paused_until
+from event_subscriptions
+where space_id = @space_id
+  and member_id = @member_id
+order by created_at, id;
+
+-- name: LockEventSubscription :one
+-- A subscription that is about to be changed, enabled or removed, with what calling it needs.
+select id, url, secret, version, disabled_at
+from event_subscriptions
+where space_id = @space_id
+  and member_id = @member_id
+  and id = @id
+for update;
+
+-- name: UpdateEventSubscription :exec
+update event_subscriptions
+set url         = @url,
+    event_types = @event_types,
+    version     = version + 1
+where space_id = @space_id
+  and id = @id;
+
+-- name: ReplaceEventSubscriptionSecret :exec
+update event_subscriptions
+set secret = @secret
+where space_id = @space_id
+  and id = @id;
+
+-- name: EnableEventSubscription :exec
+-- Enabled again: it starts afresh, without the failures and the pause of before.
+update event_subscriptions
+set disabled_at   = null,
+    failing_since = null,
+    paused_until  = null,
+    version       = version + 1
+where space_id = @space_id
+  and id = @id;
+
+-- name: DeleteEventSubscription :exec
+delete from event_subscriptions
+where space_id = @space_id
+  and id = @id;
+
+-- name: DeleteEventSubscriptionsOfBot :exec
+-- With a bot that is removed go its subscriptions, and their calls that wait.
+delete from event_subscriptions
+where space_id = @space_id
+  and member_id = @member_id;
+
+-- name: MatchEventSubscriptions :many
+-- The subscriptions that may hear of what happened: enabled ones whose bot belongs to one of the conversations, or is
+-- one of the members that joined or left one. conversation_ids are those of the given ones the bot belongs to.
+select s.id, s.member_id, s.event_types, s.paused_until,
+       coalesce(array_agg(cm.conversation_id) filter (where cm.conversation_id is not null), '{}')::uuid[] as conversation_ids
+from event_subscriptions s
+join memberships m on m.space_id = s.space_id and m.id = s.member_id and m.status = 'active'
+left join conversation_members cm
+       on cm.space_id = s.space_id and cm.member_id = s.member_id
+      and cm.conversation_id = any (sqlc.arg(conversation_ids)::uuid[])
+where s.space_id = @space_id
+  and s.disabled_at is null
+  and (cm.conversation_id is not null or s.member_id = any (sqlc.arg(member_ids)::uuid[]))
+group by s.id, s.member_id, s.event_types, s.paused_until
+order by s.id;
+
+-- name: CountPendingDeliveries :one
+-- How many calls of a subscription wait, counted up to max_rows.
+select count(*)
+from (select 1
+      from event_deliveries
+      where space_id = @space_id
+        and subscription_id = @subscription_id
+        and state = 'pending'
+      limit sqlc.arg(max_rows)::integer) pending;
+
+-- name: PauseEventSubscription :one
+-- Pauses a subscription until the given time, unless it is paused already; true if this call paused it.
+update event_subscriptions
+set paused_until = @paused_until
+where space_id = @space_id
+  and id = @id
+  and (paused_until is null or paused_until <= now())
+returning true::boolean as paused;
+
+-- name: InsertEventDeliveries :exec
+insert into event_deliveries (space_id, id, subscription_id, event_type)
+select @space_id, unnest(sqlc.arg(ids)::uuid[]), unnest(sqlc.arg(subscription_ids)::uuid[]),
+       unnest(sqlc.arg(event_types)::text[]);
+
+-- name: InsertFinishedEventDelivery :exec
+-- A call made at once, in the request: a test event.
+insert into event_deliveries (space_id, id, subscription_id, event_type, state, attempts, status, error, duration_ms,
+                              attempted_at, finished_at)
+values (@space_id, @id, @subscription_id, @event_type, @state, 1, @status, @error, @duration_ms, now(), now());
+
+-- name: GetEventSubscriptionForDelivery :one
+-- What a call of a subscription needs, when it is made: the subscription as it is now.
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, d.state, d.event_type
+from event_subscriptions s
+join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
+where s.space_id = @space_id
+  and s.id = @subscription_id
+  and d.id = @delivery_id;
+
+-- name: RecordDeliveryAttempt :exec
+-- The outcome of one attempt. state stays pending while the call is retried.
+update event_deliveries
+set state        = @state,
+    attempts     = attempts + 1,
+    status       = sqlc.narg(status),
+    error        = sqlc.narg(error),
+    duration_ms  = sqlc.narg(duration_ms),
+    attempted_at = now(),
+    finished_at  = case when @state::text = 'pending' then null else now() end
+where space_id = @space_id
+  and id = @id;
+
+-- name: DropEventDelivery :exec
+-- A call that is not made (any more): the bot may no longer read what it is about, or the subscription is disabled.
+-- One that was attempted before failed.
+update event_deliveries
+set state       = case when attempts > 0 then 'failed' else 'dropped' end,
+    finished_at = now()
+where space_id = @space_id
+  and id = @id
+  and state = 'pending';
+
+-- name: TrimEventDeliveries :exec
+-- Of the finished calls of a subscription only the last max_rows stay, and none older than kept_after.
+delete from event_deliveries d
+where d.space_id = @space_id
+  and d.subscription_id = @subscription_id
+  and d.state <> 'pending'
+  and (d.created_at < @kept_after
+       or d.id not in (select k.id
+                       from event_deliveries k
+                       where k.space_id = @space_id
+                         and k.subscription_id = @subscription_id
+                         and k.state <> 'pending'
+                       order by k.created_at desc, k.id desc
+                       limit sqlc.arg(max_rows)::integer));
+
+-- name: ListEventDeliveries :many
+-- The last calls of a subscription since kept_after, the newest first.
+select id, event_type, state, attempts, status, error, duration_ms, created_at, attempted_at, finished_at
+from event_deliveries
+where space_id = @space_id
+  and subscription_id = @subscription_id
+  and created_at >= @kept_after
+order by created_at desc, id desc
+limit sqlc.arg(max_rows)::integer;
+
+-- name: GetEventDelivery :one
+select id, event_type, state, attempts, status, error, duration_ms, created_at, attempted_at, finished_at
+from event_deliveries
+where space_id = @space_id
+  and subscription_id = @subscription_id
+  and id = @id;
+
+-- name: NoteEventSubscriptionFailing :one
+-- A call failed: the run of failures starts now unless it started before. Returns since when calls fail.
+update event_subscriptions
+set failing_since = coalesce(failing_since, now())
+where space_id = @space_id
+  and id = @id
+returning failing_since::timestamptz as failing_since, disabled_at;
+
+-- name: ClearEventSubscriptionFailing :exec
+-- A call was delivered: the run of failures is over. Writes nothing when there was none.
+update event_subscriptions
+set failing_since = null
+where space_id = @space_id
+  and id = @id
+  and failing_since is not null;
+
+-- name: DisableFailingEventSubscription :one
+-- Disables a subscription whose calls have failed since before failing_before, unless it is disabled already.
+update event_subscriptions
+set disabled_at = now(),
+    version     = version + 1
+where space_id = @space_id
+  and id = @id
+  and disabled_at is null
+  and failing_since <= @failing_before
+returning disabled_at::timestamptz as disabled_at;
+
+-- name: GetDisabledEventSubscription :one
+-- A subscription that was disabled at that moment and still is, with whom to tell.
+select s.member_id, s.url, s.created_by
+from event_subscriptions s
+where s.space_id = @space_id
+  and s.id = @id
+  and s.disabled_at = @disabled_at;
+
+-- name: ListEventSubscriptionNoticeRecipients :many
+-- Who learns that a subscription was disabled: the active owners of the Space and whoever created it, if they are
+-- still an active person in it, each with the language of their account.
+select m.id, a.locale
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.kind = 'person'
+  and m.status = 'active'
+  and (m.role = 'owner' or m.id = @created_by)
+order by m.id;

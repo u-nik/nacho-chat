@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 import type { Bot, Space } from "@/types";
 import { BotDialog } from "./bot-dialog";
+import { SubscriptionList } from "./subscription-list";
 import { TokenDialog } from "./token-dialog";
 import { TokenList } from "./token-list";
 import type { useBotActions } from "./use-bot-actions";
@@ -17,7 +18,7 @@ interface BotCardProps {
   actions: ReturnType<typeof useBotActions>;
 }
 
-// One bot with what can be done about it, and its tokens.
+// One bot with what can be done about it, its tokens and its event subscriptions.
 export function BotCard({ space, bot, actions }: BotCardProps) {
   const messages = useMessages();
   const texts = messages.integrations;
@@ -87,6 +88,17 @@ export function BotCard({ space, bot, actions }: BotCardProps) {
           }
         >
           <TokenList space={space} bot={bot} busy={actions.busy} onRevoke={(token) => actions.revoke(bot, token)} />
+        </Area>
+      </div>
+      <div className="border-t border-border pt-3">
+        <Area
+          pending={
+            <p role="status" className="text-caption text-muted">
+              {messages.loading}
+            </p>
+          }
+        >
+          <SubscriptionList space={space} bot={bot} />
         </Area>
       </div>
       <BotDialog space={space} bot={bot} open={editing} onOpenChange={setEditing} fallbackFocus={() => card.current} />

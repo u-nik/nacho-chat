@@ -19,6 +19,7 @@ type Code string
 
 const (
 	CodeChannelHasMembers    Code = "channel_has_members"
+	CodeChallengeFailed      Code = "challenge_failed"
 	CodeChannelNameTaken     Code = "channel_name_taken"
 	CodeCommandFailed        Code = "command_failed"
 	CodeCommandNameTaken     Code = "command_name_taken"
@@ -28,6 +29,7 @@ const (
 	CodeForbidden            Code = "forbidden"
 	CodeGroupHandleTaken     Code = "group_handle_taken"
 	CodeInsufficientScope    Code = "insufficient_scope"
+	CodeIntegrationsOff      Code = "integrations_off"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
 	CodeInvitationGone       Code = "invitation_gone"
@@ -52,8 +54,8 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelHasMembers, CodeChannelNameTaken, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
-	CodeGroupHandleTaken, CodeInsufficientScope, CodeInternal,
+	CodeChallengeFailed, CodeChannelHasMembers, CodeChannelNameTaken, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
@@ -198,6 +200,19 @@ func UnknownCommand() *Error {
 // address.
 func CommandFailed(message string) *Error {
 	return &Error{Status: http.StatusBadGateway, Code: CodeCommandFailed, Message: message}
+}
+
+// ChallengeFailed answers an event subscription whose address did not answer the challenge as it should: not in
+// time, refused by the guard, with a status other than 2xx or without the value. message names which, never the
+// address.
+func ChallengeFailed(message string) *Error {
+	return &Error{Status: http.StatusBadGateway, Code: CodeChallengeFailed, Message: message}
+}
+
+// IntegrationsOff answers what would call a system of a space where the installation switched outbound
+// integrations off.
+func IntegrationsOff() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeIntegrationsOff, Message: "the installation switched outbound integrations off"}
 }
 
 // CommandNameTaken answers a custom command whose name another one of the space has.

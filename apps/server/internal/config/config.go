@@ -119,7 +119,8 @@ type API struct {
 	// only with it.
 	LinkPreviews bool
 	// OutboundIntegrations is the switch of the installation for what calls the systems of a Space: api runs
-	// custom commands only with it (docs/specification.md 3.10). Outbound is how api calls them.
+	// custom commands only with it and queues no call of an event subscription without it (docs/specification.md
+	// 3.10, 3.25). Outbound is how api calls them.
 	OutboundIntegrations bool
 	Outbound             Outbound
 }
@@ -171,7 +172,10 @@ type Worker struct {
 	// LinkPreviews is the switch of the installation for link previews; Outbound is how worker calls the
 	// pages (docs/specification.md 3.20).
 	LinkPreviews bool
-	Outbound     Outbound
+	// OutboundIntegrations is the switch of the installation for what calls the systems of a Space: worker makes
+	// the calls of event subscriptions only with it (docs/specification.md 3.25), through Outbound as well.
+	OutboundIntegrations bool
+	Outbound             Outbound
 }
 
 // Outbound is what the installation sets about calls to addresses from users (internal/outbound).
@@ -644,6 +648,7 @@ func LoadWorker() (Worker, error) {
 		LinkPreviews: r.switchOn("NACHO_LINK_PREVIEWS"),
 		Outbound:     r.outbound(),
 	}
+	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	return cfg, r.err()
 }
 

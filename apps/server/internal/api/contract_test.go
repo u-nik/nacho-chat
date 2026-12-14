@@ -192,6 +192,14 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"commandsAtOncePerSpace":         commands.MaxCommandsAtOnce,
 		"commandResponseMinutes":         int(spaces.CommandResponseValidity / time.Minute),
 		"commandResponseUses":            spaces.CommandResponseUses,
+		"eventSubscriptionsPerBot":       spaces.MaxEventSubscriptionsPerBot,
+		"eventSubscriptionUrlLength":     spaces.MaxEventSubscriptionURLLength,
+		"eventCallTimeoutSeconds":        int(spaces.EventCallTimeout / time.Second),
+		"eventCallRetryHours":            int(spaces.EventCallRetry / time.Hour),
+		"eventCallsWaiting":              spaces.MaxEventCallsWaiting,
+		"eventPauseSeconds":              int(spaces.EventPause / time.Second),
+		"eventCallsListed":               spaces.MaxEventCallsListed,
+		"eventCallsKeptDays":             int(spaces.EventCallsKept / (24 * time.Hour)),
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

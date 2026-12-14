@@ -1,0 +1,768 @@
+//go:build integration
+
+package api_test
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
+)
+
+func subscriptionPath(space openapi.Space, bot, subscription uuid.UUID, rest ...string) string {
+	return botPath(space, bot, "/event-subscriptions/", subscription.String()) + strings.Join(rest, "")
+}
+
+// subscribe subscribes the bot to events as who and returns the subscription with its secret.
+func (a *app) subscribe(t *testing.T, who *person, space openapi.Space, bot uuid.UUID, body object) openapi.CreatedEventSubscription {
+	t.Helper()
+	created := a.call(t, who, http.MethodPost, botPath(space, bot, "/event-subscriptions"), body)
+	return into[openapi.CreatedEventSubscription](t, created, http.StatusCreated)
+}
+
+func (a *app) subscription(t *testing.T, who *person, space openapi.Space, bot, subscription uuid.UUID) openapi.EventSubscription {
+	t.Helper()
+	return into[openapi.EventSubscription](t, a.call(t, who, http.MethodGet, subscriptionPath(space, bot, subscription), nil), http.StatusOK)
+}
+
+func (a *app) deliveries(t *testing.T, who *person, space openapi.Space, bot, subscription uuid.UUID) []openapi.EventDelivery {
+	t.Helper()
+	listed := a.call(t, who, http.MethodGet, subscriptionPath(space, bot, subscription, "/deliveries"), nil)
+	return into[openapi.EventDeliveryList](t, listed, http.StatusOK).Items
+}
+
+// eventReceived is one call an event receiver got.
+type eventReceived struct {
+	header http.Header
+	body   []byte
+	call   openapi.EventCall
+}
+
+// eventReceiver is the address of a subscription in a test: a server on localhost that the outbound client of the
+// test reaches. It answers a challenge with its value and every other call with status, 200 unless a test changes
+// it, and notes every call.
+type eventReceiver struct {
+	url    string
+	mu     sync.Mutex
+	calls  []eventReceived
+	status int
+	// challenge is what it answers a challenge with; the value, unless a test changes it.
+	challenge func(value string) string
+	// heard, if set, gets every call other than a challenge, after the answer.
+	heard chan openapi.EventCall
+}
+
+func (a *app) eventReceiver(t *testing.T) *eventReceiver {
+	t.Helper()
+	r := &eventReceiver{status: http.StatusOK, challenge: func(value string) string { return value }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var call openapi.EventCall
+		_ = json.Unmarshal(body, &call)
+		r.mu.Lock()
+		r.calls = append(r.calls, eventReceived{header: req.Header.Clone(), body: body, call: call})
+		status, challenge, heard := r.status, r.challenge, r.heard
+		r.mu.Unlock()
+		if call.Type == openapi.CallChallenge && call.Challenge != nil {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(object{"challenge": challenge(*call.Challenge)})
+			return
+		}
+		w.WriteHeader(status)
+		if heard != nil {
+			heard <- call
+		}
+	}))
+	t.Cleanup(server.Close)
+	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.commands.open(port)
+	r.url = "http://localhost:" + port + "/events"
+	return r
+}
+
+func (r *eventReceiver) answer(status int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status = status
+}
+
+// of returns the calls of one type, in the order they came.
+func (r *eventReceiver) of(kind openapi.EventCallType) []eventReceived {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found []eventReceived
+	for _, call := range r.calls {
+		if call.call.Type == kind {
+			found = append(found, call)
+		}
+	}
+	return found
+}
+
+// count returns how many calls it got, challenges included.
+func (r *eventReceiver) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.calls)
+}
+
+// awaitOne waits for the first call of a type and returns it.
+func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) eventReceived {
+	t.Helper()
+	eventually(t, "a call of "+string(kind), func() bool { return len(r.of(kind)) > 0 })
+	return r.of(kind)[0]
+}
+
+// signed checks that a call carries the signature of the secret over its time and body, and its delivery ID and
+// type in the headers.
+func signed(t *testing.T, got eventReceived, secret string) {
+	t.Helper()
+	stamp, err := strconv.ParseInt(got.header.Get("X-Nacho-Timestamp"), 10, 64)
+	if err != nil || time.Since(time.Unix(stamp, 0)).Abs() > time.Minute {
+		t.Errorf("X-Nacho-Timestamp = %q", got.header.Get("X-Nacho-Timestamp"))
+	}
+	if want := outbound.Sign([]byte(secret), stamp, got.body); got.header.Get("X-Nacho-Signature") != want {
+		t.Errorf("%s: X-Nacho-Signature = %q, want %q", got.call.Type, got.header.Get("X-Nacho-Signature"), want)
+	}
+	if got.header.Get("X-Nacho-Event") != string(got.call.Type) || got.header.Get("X-Nacho-Delivery-Id") != got.call.DeliveryId.String() {
+		t.Errorf("%s: headers %v", got.call.Type, got.header)
+	}
+}
+
+// allEventTypes are every type a bot can subscribe to.
+var allEventTypes = []string{
+	"message.created", "message.changed", "message.deleted", "reaction.added", "reaction.removed", "bot.added",
+	"bot.removed", "member.joined", "member.left", "bot.mentioned",
+}
+
+// A bot that subscribed hears of each kind of thing that happens in the conversations it belongs to, with the data
+// as it reads it, signed with the secret of its subscription, and of nothing that happens elsewhere, in another
+// space or by its own doing (docs/specification.md 3.25).
+func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	token := a.token(t, ada, acme, bot.Id, allScopes...).Secret
+	receiver := a.eventReceiver(t)
+
+	created := a.call(t, ada, http.MethodPost, botPath(acme, bot.Id, "/event-subscriptions"), object{"url": receiver.url, "eventTypes": allEventTypes})
+	subscribed := into[openapi.CreatedEventSubscription](t, created, http.StatusCreated)
+	if location := created.header.Get("Location"); location != subscriptionPath(acme, bot.Id, subscribed.Subscription.Id) {
+		t.Errorf("Location = %q", location)
+	}
+	subscription := subscribed.Subscription
+	if subscription.State != openapi.EventSubscriptionStateActive || subscription.BotId != bot.Id || subscription.Url != receiver.url ||
+		len(subscription.EventTypes) != len(allEventTypes) || subscription.CreatedBy.Name != "Ada" || len(subscribed.Secret) < 32 {
+		t.Errorf("created = %+v", subscribed)
+	}
+	// The address was asked first, signed with the new secret, which the receiver cannot know yet.
+	challenge := receiver.awaitOne(t, openapi.CallChallenge)
+	signed(t, challenge, subscribed.Secret)
+	if challenge.call.SubscriptionId != subscription.Id || challenge.call.BotId != bot.Id || challenge.call.SpaceId != acme.Id {
+		t.Errorf("challenge = %+v", challenge.call)
+	}
+	// The database keeps the secret sealed, and the audit log neither the secret nor the address.
+	if n := a.count(t, "select count(*) from event_subscriptions where position(convert_to($1, 'UTF8') in secret) > 0", subscribed.Secret); n != 0 {
+		t.Error("the database keeps the secret in the clear")
+	}
+	if n := a.count(t, "select count(*) from audit_events where data::text like '%' || $1 || '%' or data::text like '%localhost%'", subscribed.Secret); n != 0 {
+		t.Error("the audit log keeps the secret or the address")
+	}
+	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.created' and target_id = $1", bot.Id); n != 1 {
+		t.Errorf("%d audit events of the subscription, want 1 with the bot as target", n)
+	}
+
+	// Another space with a subscribed bot of its own hears nothing of acme.
+	eve := a.person(t, "eve")
+	globex := a.space(t, eve, "globex")
+	stranger := a.bot(t, eve, globex, "Stranger")
+	a.addTo(t, eve, globex, a.mainChannel(t, eve, globex).Id, stranger.Id)
+	elsewhere := a.eventReceiver(t)
+	a.subscribe(t, eve, globex, stranger.Id, object{"url": elsewhere.url, "eventTypes": allEventTypes})
+
+	a.startWorker(t)
+	said := a.say(t, mia, acme, general.Id, "hello <@"+bot.Id.String()+">")
+	created1 := receiver.awaitOne(t, openapi.CallMessageCreated)
+	mentioned := receiver.awaitOne(t, openapi.CallBotMentioned)
+	for _, got := range []eventReceived{created1, mentioned} {
+		signed(t, got, subscribed.Secret)
+		call := got.call
+		if call.Message == nil || call.Message.Id != said.Id || call.Message.Body != said.Body || call.Message.Author.Id != miaMember.Id ||
+			call.Revision == nil || *call.Revision != call.Message.Revision || call.ConversationId == nil || *call.ConversationId != general.Id ||
+			call.ActorId == nil || *call.ActorId != miaMember.Id || call.SubscriptionId != subscription.Id || call.BotId != bot.Id {
+			t.Errorf("%s = %+v", call.Type, call)
+		}
+	}
+	if created1.call.DeliveryId == mentioned.call.DeliveryId {
+		t.Error("two calls share a delivery ID")
+	}
+	if strings.Contains(string(created1.body), "@example.com") {
+		t.Error("a call carries an email address")
+	}
+
+	a.edit(t, mia, acme, general.Id, said.Id, "hello again")
+	if changed := receiver.awaitOne(t, openapi.CallMessageChanged).call; changed.Message == nil || changed.Message.Body != "hello again" || changed.Message.EditedAt == nil {
+		t.Errorf("message.changed = %+v", changed)
+	}
+	if got := a.call(t, ada, http.MethodPut, reactionPath(acme, general.Id, said.Id, "👍"), nil); got.status != http.StatusOK {
+		t.Fatalf("react: status %d", got.status)
+	}
+	if added := receiver.awaitOne(t, openapi.CallReactionAdded).call; added.Reaction == nil || added.Reaction.Emoji != "👍" || added.Message == nil || len(added.Message.Reactions) != 1 {
+		t.Errorf("reaction.added = %+v", added)
+	}
+	if got := a.call(t, ada, http.MethodDelete, reactionPath(acme, general.Id, said.Id, "👍"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take the reaction back: status %d", got.status)
+	}
+	receiver.awaitOne(t, openapi.CallReactionRemoved)
+	if got := a.call(t, mia, http.MethodDelete, messagePath(acme, general.Id, said.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d", got.status)
+	}
+	if deleted := receiver.awaitOne(t, openapi.CallMessageDeleted).call; deleted.Message == nil || deleted.Message.Body != "" || deleted.Message.DeletedAt == nil {
+		t.Errorf("message.deleted = %+v", deleted)
+	}
+
+	ops := a.channel(t, ada, acme, "ops", nil)
+	a.addTo(t, ada, acme, ops.Id, bot.Id)
+	if added := receiver.awaitOne(t, openapi.CallBotAdded).call; added.ConversationId == nil || *added.ConversationId != ops.Id || added.Member == nil || added.Member.Id != bot.Id {
+		t.Errorf("bot.added = %+v", added)
+	}
+	a.addTo(t, ada, acme, ops.Id, miaMember.Id)
+	if joined := receiver.awaitOne(t, openapi.CallMemberJoined).call; joined.Member == nil || joined.Member.Id != miaMember.Id || joined.Member.Name != "Mia" || joined.ActorId == nil {
+		t.Errorf("member.joined = %+v", joined)
+	}
+	if got := a.call(t, mia, http.MethodDelete, conversationMemberPath(acme, ops.Id, miaMember.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d", got.status)
+	}
+	if left := receiver.awaitOne(t, openapi.CallMemberLeft).call; left.Member == nil || left.Member.Id != miaMember.Id {
+		t.Errorf("member.left = %+v", left)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, ops.Id, bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the bot: status %d", got.status)
+	}
+	if removed := receiver.awaitOne(t, openapi.CallBotRemoved).call; removed.ConversationId == nil || *removed.ConversationId != ops.Id || removed.Message != nil {
+		t.Errorf("bot.removed = %+v", removed)
+	}
+
+	// Nothing of the bot's own doing, nothing where it does not belong: no call is even queued.
+	if got := a.botSays(t, token, acme, general.Id, "my own words"); got.status != http.StatusCreated {
+		t.Fatalf("the bot says something: status %d", got.status)
+	}
+	a.say(t, ada, acme, ops.Id, "the bot is gone from here")
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1", subscription.Id); n != 10 {
+		t.Errorf("%d calls queued, want the 10 the bot was told of", n)
+	}
+	if n := len(elsewhere.of(openapi.CallMessageCreated)) + len(elsewhere.of(openapi.CallBotAdded)); n != 0 {
+		t.Errorf("the bot of another space heard %d calls of acme", n)
+	}
+
+	// The list of the last calls shows each with how it went, the newest first, never a body.
+	eventually(t, "every call noted", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'delivered'", subscription.Id) == 10
+	})
+	listed := a.deliveries(t, ada, acme, bot.Id, subscription.Id)
+	if len(listed) != 10 {
+		t.Fatalf("%d calls listed, want 10", len(listed))
+	}
+	for _, delivery := range listed {
+		if delivery.State != openapi.DeliveryDelivered || delivery.Attempts != 1 || delivery.Status == nil || *delivery.Status != http.StatusOK ||
+			delivery.DurationMs == nil || delivery.Error != nil || delivery.FinishedAt == nil {
+			t.Errorf("listed %+v", delivery)
+		}
+	}
+	if listed[0].Type != openapi.CallBotRemoved {
+		t.Errorf("the newest call listed is %s, want bot.removed", listed[0].Type)
+	}
+	one := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodGet, subscriptionPath(acme, bot.Id, subscription.Id, "/deliveries/", listed[0].Id.String()), nil), http.StatusOK)
+	if one.Id != listed[0].Id || one.State != openapi.DeliveryDelivered {
+		t.Errorf("one call = %+v", one)
+	}
+	// The job keeps no text of a message.
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_call' and args::text like '%hello%'"); n != 0 {
+		t.Error("a job of a call keeps the text of the message")
+	}
+}
+
+// A call that waits is made only if the bot may still read what it is about when it is made: a bot taken out of the
+// conversation in the meantime hears that it was removed, and not what was said there before.
+func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscribed := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created", "bot.removed"}})
+
+	// Queued while worker is not running, then the bot goes before the call is made.
+	a.say(t, ada, acme, general.Id, "for the bot's eyes")
+	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, general.Id, bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the bot: status %d", got.status)
+	}
+	a.startWorker(t)
+	receiver.awaitOne(t, openapi.CallBotRemoved)
+	eventually(t, "the call of the message settled", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where event_type = 'message.created' and state = 'dropped'") == 1
+	})
+	if got := receiver.of(openapi.CallMessageCreated); len(got) != 0 {
+		t.Errorf("the bot heard what was said after it was taken out: %+v", got[0].call)
+	}
+	listed := a.deliveries(t, ada, acme, bot.Id, subscribed.Subscription.Id)
+	states := map[openapi.EventCallType]openapi.EventDeliveryState{}
+	for _, delivery := range listed {
+		states[delivery.Type] = delivery.State
+	}
+	if states[openapi.CallMessageCreated] != openapi.DeliveryDropped || states[openapi.CallBotRemoved] != openapi.DeliveryDelivered {
+		t.Errorf("states = %v", states)
+	}
+
+	// A secret the application's keys no longer open: the call fails without being made, and counts as a failure.
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	a.sql(t, "update event_subscriptions set secret = '\\x00'::bytea where id = $1", subscribed.Subscription.Id)
+	a.say(t, ada, acme, general.Id, "unsigned")
+	eventually(t, "the failed attempt", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and error = 'error' and attempts = 1", subscribed.Subscription.Id) == 1
+	})
+	if got := receiver.of(openapi.CallMessageCreated); len(got) != 0 {
+		t.Error("a call was made without its secret")
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id); got.FailingSince == nil {
+		t.Error("a call without its secret does not count as failed")
+	}
+
+	// A bot removed from the space takes its subscriptions with it, and their calls that wait.
+	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the bot from the space: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from event_subscriptions where member_id = $1", bot.Id); n != 0 {
+		t.Errorf("%d subscriptions outlive their bot", n)
+	}
+}
+
+// A call that fails is retried; one that is delivered ends the run of failures. Once every call has failed for a
+// day, the subscription is disabled, the owners and whoever created it are told in a direct message of the bot, and
+// enabling it again asks the address the challenge and starts with a resync.
+func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": true})
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	// Mia creates it, so she is told besides the owner.
+	subscribed := a.subscribe(t, mia, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}})
+	subscription := subscribed.Subscription
+	// waitForRetry waits until a failed call waits for its next attempt: until then River still holds the job.
+	waitForRetry := func() {
+		t.Helper()
+		eventually(t, "a call waiting for its retry", func() bool {
+			return a.count(t, "select count(*) from river.river_job where kind = 'event_call' and state = 'retryable'") > 0
+		})
+	}
+	retryNow := func() {
+		t.Helper()
+		waitForRetry()
+		a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_call' and state = 'retryable'")
+	}
+
+	receiver.answer(http.StatusInternalServerError)
+	a.startWorker(t)
+	a.say(t, ada, acme, general.Id, "first")
+	eventually(t, "the first attempt", func() bool {
+		listed := a.deliveries(t, ada, acme, bot.Id, subscription.Id)
+		return len(listed) == 1 && listed[0].Attempts == 1
+	})
+	failed := a.deliveries(t, ada, acme, bot.Id, subscription.Id)[0]
+	if failed.State != openapi.DeliveryPending || failed.Status == nil || *failed.Status != 500 || failed.Error == nil || *failed.Error != openapi.EventDeliveryErrorStatus {
+		t.Errorf("after a failed attempt: %+v", failed)
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.FailingSince == nil || got.State != openapi.EventSubscriptionStateActive {
+		t.Errorf("after a failed call: %+v", got)
+	}
+
+	// Retried with the same delivery ID, and delivered: the run of failures is over.
+	receiver.answer(http.StatusNoContent)
+	retryNow()
+	eventually(t, "the retried call", func() bool {
+		listed := a.deliveries(t, ada, acme, bot.Id, subscription.Id)
+		return listed[0].State == openapi.DeliveryDelivered
+	})
+	calls := receiver.of(openapi.CallMessageCreated)
+	if len(calls) != 2 || calls[0].call.DeliveryId != calls[1].call.DeliveryId {
+		t.Errorf("%d calls of the message, want 2 with one delivery ID", len(calls))
+	}
+	if got := a.deliveries(t, ada, acme, bot.Id, subscription.Id)[0]; got.Attempts != 2 || *got.Status != http.StatusNoContent {
+		t.Errorf("after the retry: %+v", got)
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.FailingSince != nil {
+		t.Errorf("a delivered call leaves the run of failures: %v", got.FailingSince)
+	}
+
+	// Calls fail again, as they have for over a day: the next failure disables the subscription.
+	receiver.answer(http.StatusBadGateway)
+	a.say(t, ada, acme, general.Id, "second")
+	eventually(t, "the failure", func() bool {
+		return a.count(t, "select count(*) from event_subscriptions where id = $1 and failing_since is not null", subscription.Id) == 1
+	})
+	a.sql(t, "update event_subscriptions set failing_since = now() - interval '25 hours' where id = $1", subscription.Id)
+	retryNow()
+	eventually(t, "the subscription disabled", func() bool {
+		return a.subscription(t, ada, acme, bot.Id, subscription.Id).State == openapi.EventSubscriptionStateDisabled
+	})
+	// Its call that waits is not made again; it failed.
+	retryNow()
+	eventually(t, "the waiting call given up", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 1
+	})
+	// The owner and whoever created it are told, each in a direct message of the bot, marked as the application's.
+	for _, who := range []*person{ada, mia} {
+		var notice openapi.Message
+		eventually(t, "the notice to "+who.name, func() bool {
+			for _, conversation := range a.conversations(t, who, acme) {
+				if conversation.Kind != openapi.Dm || !slices.ContainsFunc(conversation.Participants, func(m openapi.MemberRef) bool { return m.Id == bot.Id }) {
+					continue
+				}
+				if history := a.history(t, who, acme, conversation.Id, ""); len(history) == 1 {
+					notice = history[0]
+					return true
+				}
+			}
+			return false
+		})
+		if notice.Author.Id != bot.Id || notice.Label == nil || notice.Label.Emoji == nil || !strings.Contains(notice.Body, "**localhost**") ||
+			!strings.Contains(notice.Body, a.origin+"/s/acme/integrations") || strings.Contains(notice.Body, "/events") {
+			t.Errorf("notice to %s = %+v", who.name, notice)
+		}
+	}
+	// While it is disabled, nothing is queued.
+	before := a.count(t, "select count(*) from event_deliveries where subscription_id = $1", subscription.Id)
+	a.say(t, ada, acme, general.Id, "third")
+	if after := a.count(t, "select count(*) from event_deliveries where subscription_id = $1", subscription.Id); after != before {
+		t.Errorf("a disabled subscription queued %d calls", after-before)
+	}
+
+	// Enabling asks the address again; one that does not answer the challenge stays disabled.
+	receiver.mu.Lock()
+	receiver.challenge = func(string) string { return "wrong" }
+	receiver.mu.Unlock()
+	if got := a.call(t, mia, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
+		t.Fatalf("enable with a wrong answer: status %d, body %q", got.status, got.body)
+	}
+	receiver.mu.Lock()
+	receiver.challenge = func(value string) string { return value }
+	receiver.mu.Unlock()
+	receiver.answer(http.StatusOK)
+	enabled := into[openapi.EventSubscription](t, a.call(t, mia, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil), http.StatusOK)
+	if enabled.State != openapi.EventSubscriptionStateActive || enabled.DisabledAt != nil || enabled.FailingSince != nil {
+		t.Errorf("enabled = %+v", enabled)
+	}
+	resync := receiver.awaitOne(t, openapi.CallResync)
+	signed(t, resync, subscribed.Secret)
+	if resync.call.ConversationId != nil || resync.call.Message != nil {
+		t.Errorf("resync = %+v", resync.call)
+	}
+	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.enabled' and actor_id = $1", miaMember.Id); n != 1 {
+		t.Errorf("%d audit events of enabling", n)
+	}
+
+	// A call that has failed for a day is given up, whatever its subscription.
+	receiver.answer(http.StatusServiceUnavailable)
+	a.say(t, ada, acme, general.Id, "fourth")
+	eventually(t, "the attempt", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending' and attempts = 1", subscription.Id) == 1
+	})
+	waitForRetry()
+	a.sql(t, "update river.river_job set created_at = now() - interval '25 hours' where kind = 'event_call' and state = 'retryable'")
+	retryNow()
+	eventually(t, "the call given up", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 2
+	})
+	// River notes the end of a job after the job returned.
+	eventually(t, "the job given up", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'event_call' and state = 'cancelled'") == 1
+	})
+}
+
+// Before a subscription is created or gets a new address, the address must answer the challenge with its value;
+// otherwise nothing is stored. Neither an address the guard refuses nor an installation without outbound
+// integrations gets a subscription.
+func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	bot := a.bot(t, ada, acme, "Watcher")
+	path := botPath(acme, bot.Id, "/event-subscriptions")
+	receiver := a.eventReceiver(t)
+
+	receiver.mu.Lock()
+	receiver.challenge = func(string) string { return "something else" }
+	receiver.mu.Unlock()
+	if got := a.call(t, ada, http.MethodPost, path, object{"url": receiver.url, "eventTypes": []string{"bot.mentioned"}}); !got.failed(t, http.StatusBadGateway, "challenge_failed") ||
+		strings.Contains(string(got.body), "localhost") {
+		t.Errorf("a wrong answer: status %d, body %q", got.status, got.body)
+	}
+	silent := a.eventReceiver(t)
+	silent.mu.Lock()
+	silent.challenge = func(string) string { return "" }
+	silent.mu.Unlock()
+	if got := a.call(t, ada, http.MethodPost, path, object{"url": silent.url, "eventTypes": []string{"bot.mentioned"}}); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
+		t.Errorf("no value: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from event_subscriptions"); n != 0 {
+		t.Errorf("%d subscriptions stored without an answer", n)
+	}
+
+	for name, body := range map[string]object{
+		"a private address":     {"url": "http://10.0.0.1/events", "eventTypes": []string{"bot.mentioned"}},
+		"another scheme":        {"url": "ftp://example.com/events", "eventTypes": []string{"bot.mentioned"}},
+		"credentials":           {"url": "https://user:pass@example.com/events", "eventTypes": []string{"bot.mentioned"}},
+		"no type":               {"url": receiver.url, "eventTypes": []string{}},
+		"an unknown type":       {"url": receiver.url, "eventTypes": []string{"message.updated"}},
+		"a type nobody chooses": {"url": receiver.url, "eventTypes": []string{"resync"}},
+	} {
+		if got := a.call(t, ada, http.MethodPost, path, body); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if got := a.call(t, ada, http.MethodPost, path, object{"url": "http://10.0.0.1/events", "eventTypes": []string{"bot.mentioned"}}); !slices.Contains(got.fields(t), "url: not_allowed") {
+		t.Errorf("a private address: fields %v", got.fields(t))
+	}
+
+	// A new address answers the challenge first, signed with the secret the subscription has.
+	receiver.mu.Lock()
+	receiver.challenge = func(value string) string { return value }
+	receiver.mu.Unlock()
+	subscribed := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"bot.mentioned"}})
+	moved := a.eventReceiver(t)
+	moved.mu.Lock()
+	moved.challenge = func(string) string { return "nope" }
+	moved.mu.Unlock()
+	target := subscriptionPath(acme, bot.Id, subscribed.Subscription.Id)
+	if got := a.call(t, ada, http.MethodPatch, target, object{"url": moved.url}, ifMatch(subscribed.Subscription.Etag)); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
+		t.Errorf("a new address without the answer: status %d, body %q", got.status, got.body)
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id); got.Url != receiver.url {
+		t.Errorf("the address changed without the answer: %s", got.Url)
+	}
+	moved.mu.Lock()
+	moved.challenge = func(value string) string { return value }
+	moved.mu.Unlock()
+	changed := a.call(t, ada, http.MethodPatch, target, object{"url": moved.url, "eventTypes": []string{"bot.mentioned", "message.created"}}, ifMatch(subscribed.Subscription.Etag))
+	updated := into[openapi.EventSubscription](t, changed, http.StatusOK)
+	if updated.Url != moved.url || !slices.Equal(updated.EventTypes, []openapi.EventType{openapi.EventMessageCreated, openapi.EventBotMentioned}) || changed.header.Get("ETag") != updated.Etag {
+		t.Errorf("updated = %+v", updated)
+	}
+	signed(t, moved.of(openapi.CallChallenge)[1], subscribed.Secret)
+	if got := a.call(t, ada, http.MethodPatch, target, object{"eventTypes": []string{"bot.added"}}, ifMatch(subscribed.Subscription.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("an outdated version: status %d", got.status)
+	}
+	if got := a.call(t, ada, http.MethodPatch, target, object{"eventTypes": []string{"bot.added"}}); !got.failed(t, http.StatusPreconditionRequired, "precondition_required") {
+		t.Errorf("without If-Match: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.updated' and data->'changed' = '[\"url\", \"eventTypes\"]'::jsonb"); n != 1 {
+		t.Errorf("%d audit events of the change, want 1 naming the fields", n)
+	}
+
+	// An installation that switched outbound integrations off creates none and queues no call.
+	off := newAppFrom(t, installation.Settings{
+		Registration: installation.Registration{Mode: installation.RegistrationOpen}, SpaceCreation: installation.SpaceCreationEveryone,
+	}, false)
+	bea := off.person(t, "bea")
+	initech := off.space(t, bea, "initech")
+	quiet := off.bot(t, bea, initech, "Quiet")
+	answering := off.eventReceiver(t)
+	if got := off.call(t, bea, http.MethodPost, botPath(initech, quiet.Id, "/event-subscriptions"), object{"url": answering.url, "eventTypes": []string{"bot.added"}}); !got.failed(t, http.StatusConflict, "integrations_off") {
+		t.Errorf("without outbound integrations: status %d, body %q", got.status, got.body)
+	}
+	if answering.count() != 0 {
+		t.Error("an installation without outbound integrations called the address")
+	}
+}
+
+// More than 1000 calls waiting pause a subscription for a minute: nothing new is queued, and after the pause the
+// address first hears a resync.
+func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	// A thousand calls that wait for an address that has fallen behind.
+	a.sql(t, `insert into event_deliveries (space_id, id, subscription_id, event_type)
+		select $1, gen_random_uuid(), $2, 'message.created' from generate_series(1, 1000)`, acme.Id, subscription.Id)
+
+	a.say(t, ada, acme, general.Id, "one too many")
+	paused := a.subscription(t, ada, acme, bot.Id, subscription.Id)
+	if paused.State != openapi.EventSubscriptionStatePaused || paused.PausedUntil == nil || time.Until(*paused.PausedUntil) > time.Minute || time.Until(*paused.PausedUntil) < 50*time.Second {
+		t.Errorf("after the thousand-and-first: %+v", paused)
+	}
+	a.say(t, ada, acme, general.Id, "while paused")
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 1000 {
+		t.Errorf("%d calls of messages wait, want only the thousand from before", n)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_call' and args->>'type' = 'resync' and scheduled_at > now() + interval '50 seconds'"); n != 1 {
+		t.Errorf("%d resyncs after the pause, want 1", n)
+	}
+
+	// The pause is over and the queue has drained: the resync comes first, then what happens from then on.
+	a.sql(t, "delete from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id)
+	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
+	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_call'")
+	a.startWorker(t)
+	receiver.awaitOne(t, openapi.CallResync)
+	a.say(t, ada, acme, general.Id, "after the pause")
+	if got := receiver.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "after the pause" {
+		t.Errorf("after the pause: %+v", got)
+	}
+}
+
+// Whoever may manage bots manages their subscriptions, at most five per bot, sends a test event and gives a
+// subscription a new secret; a member without the right gets forbidden.
+func TestSubscriptionsAreManagedByWhoeverManagesBots(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	bot := a.bot(t, ada, acme, "Watcher")
+	receiver := a.eventReceiver(t)
+	path := botPath(acme, bot.Id, "/event-subscriptions")
+
+	if got := a.call(t, mia, http.MethodGet, path, nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("list as a member: status %d", got.status)
+	}
+	if got := a.call(t, mia, http.MethodPost, path, object{"url": receiver.url, "eventTypes": []string{"bot.added"}}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("create as a member: status %d", got.status)
+	}
+	if receiver.count() != 0 {
+		t.Error("the address of somebody without the right was called")
+	}
+	if got := a.call(t, ada, http.MethodGet, botPath(acme, uuid.New(), "/event-subscriptions"), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a bot that does not exist: status %d", got.status)
+	}
+
+	var first openapi.CreatedEventSubscription
+	for i := range 5 {
+		created := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"bot.added"}})
+		if i == 0 {
+			first = created
+		}
+	}
+	if got := a.call(t, ada, http.MethodPost, path, object{"url": receiver.url, "eventTypes": []string{"bot.added"}}); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("the sixth: status %d, body %q", got.status, got.body)
+	}
+	listed := into[openapi.EventSubscriptionList](t, a.call(t, ada, http.MethodGet, path, nil), http.StatusOK)
+	if len(listed.Items) != 5 || listed.Items[0].Id != first.Subscription.Id {
+		t.Errorf("listed %d, the first %v", len(listed.Items), listed.Items[0].Id)
+	}
+
+	// A test event goes out at once, even without a conversation, and is in the list of calls.
+	target := subscriptionPath(acme, bot.Id, first.Subscription.Id)
+	tested := a.call(t, ada, http.MethodPost, target+"/deliveries", nil)
+	delivery := into[openapi.EventDelivery](t, tested, http.StatusCreated)
+	if delivery.Type != openapi.CallTest || delivery.State != openapi.DeliveryDelivered || delivery.Attempts != 1 || *delivery.Status != http.StatusOK ||
+		tested.header.Get("Location") != target+"/deliveries/"+delivery.Id.String() {
+		t.Errorf("test = %+v, Location %q", delivery, tested.header.Get("Location"))
+	}
+	signed(t, receiver.of(openapi.CallTest)[0], first.Secret)
+	receiver.answer(http.StatusTeapot)
+	if failed := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, target+"/deliveries", nil), http.StatusCreated); failed.State != openapi.DeliveryFailed || *failed.Status != http.StatusTeapot {
+		t.Errorf("a failed test = %+v", failed)
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, first.Subscription.Id); got.FailingSince != nil {
+		t.Errorf("a failed test counts toward disabling: %v", got.FailingSince)
+	}
+	receiver.answer(http.StatusOK)
+
+	// A new secret signs what comes from then on; the old one no longer does.
+	reissued := into[openapi.CreatedEventSubscription](t, a.call(t, ada, http.MethodPost, target+"/secrets", nil), http.StatusOK)
+	if reissued.Secret == first.Secret || reissued.Subscription.Id != first.Subscription.Id {
+		t.Errorf("reissued = %+v", reissued)
+	}
+	a.call(t, ada, http.MethodPost, target+"/deliveries", nil)
+	tests := receiver.of(openapi.CallTest)
+	signed(t, tests[len(tests)-1], reissued.Secret)
+	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.reissued' and target_id = $1", bot.Id); n != 1 {
+		t.Errorf("%d audit events of the new secret", n)
+	}
+
+	// Members manage them where the space lets them manage bots.
+	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": true})
+	if got := a.call(t, mia, http.MethodDelete, target, nil); got.status != http.StatusNoContent {
+		t.Errorf("remove as a member who may manage bots: status %d", got.status)
+	}
+	if got := a.call(t, ada, http.MethodGet, target, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a removed subscription: status %d", got.status)
+	}
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1", first.Subscription.Id); n != 0 {
+		t.Errorf("%d calls outlive their subscription", n)
+	}
+	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.removed' and target_id = $1", bot.Id); n != 1 {
+		t.Errorf("%d audit events of the removal", n)
+	}
+}
+
+// What the issue asks for in the end: a bot that only runs an HTTP server answers a mention in a channel. It hears
+// the mention through its subscription and answers through the API with its token.
+func TestABotThatOnlyRunsAnHTTPServerAnswersAMention(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Helper")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	token := a.token(t, ada, acme, bot.Id, "messages:write").Secret
+	receiver := a.eventReceiver(t)
+	receiver.heard = make(chan openapi.EventCall, 4)
+	a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"bot.mentioned"}})
+	a.startWorker(t)
+
+	question := a.say(t, mia, acme, general.Id, "<@"+bot.Id.String()+"> what time is it?")
+	var call openapi.EventCall
+	select {
+	case call = <-receiver.heard:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the bot heard nothing")
+	}
+	if call.Type != openapi.CallBotMentioned || call.Message == nil || call.Message.Id != question.Id {
+		t.Fatalf("heard %+v", call)
+	}
+	answer := "<@" + call.Message.Author.Id.String() + "> it is time to ship"
+	if got := a.botSays(t, token, acme, *call.ConversationId, answer); got.status != http.StatusCreated {
+		t.Fatalf("the bot answers: status %d, body %q", got.status, got.body)
+	}
+	history := a.history(t, mia, acme, general.Id, "")
+	if last := history[len(history)-1]; last.Author.Id != bot.Id || last.Body != answer {
+		t.Errorf("the last message = %q by %s", last.Body, last.Author.Name)
+	}
+}

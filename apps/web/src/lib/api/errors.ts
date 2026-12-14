@@ -18,6 +18,8 @@ interface ErrorPolicy {
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   channel_has_members: { tone: "warning", retryable: false },
+  // The address of an event subscription did not answer the challenge; trying again is the person's choice.
+  challenge_failed: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
   // The system behind a custom command did not answer in time or not usably; running it again is the person's choice.
   command_failed: { tone: "warning", retryable: false },
@@ -29,6 +31,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   group_handle_taken: { tone: "warning", retryable: false },
   // Only a bot's token gets it; the web client signs in with a session.
   insufficient_scope: { tone: "error", retryable: false },
+  integrations_off: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },

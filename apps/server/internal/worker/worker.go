@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
@@ -97,6 +98,11 @@ type Dependencies struct {
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
 	// previews off.
 	Previews chat.Fetcher
+	// Integrations makes the calls of event subscriptions; nil where the installation has switched outbound
+	// integrations off, and then a call that waits is dropped.
+	Integrations spaces.EventCaller
+	// Metrics takes what the jobs count themselves (the calls of event subscriptions); nil for none.
+	Metrics prometheus.Registerer
 }
 
 const (
@@ -114,17 +120,21 @@ const (
 	// previewWorkers is how many jobs of a pod fetch link previews at once (chat.QueuePreviews): each waits
 	// for sites outside and decodes a picture of up to 40 MB.
 	previewWorkers = 2
+	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
+	// waits at most five seconds for an address outside, and holds little memory.
+	webhookWorkers = 20
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
 func queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
-		river.QueueDefault: {MaxWorkers: defaultWorkers},
-		chat.QueueImages:   {MaxWorkers: imageWorkers},
-		chat.QueueScans:    {MaxWorkers: scanWorkers},
-		chat.QueueDigests:  {MaxWorkers: digestWorkers},
-		push.Queue:         {MaxWorkers: pushWorkers},
-		chat.QueuePreviews: {MaxWorkers: previewWorkers},
+		river.QueueDefault:   {MaxWorkers: defaultWorkers},
+		chat.QueueImages:     {MaxWorkers: imageWorkers},
+		chat.QueueScans:      {MaxWorkers: scanWorkers},
+		chat.QueueDigests:    {MaxWorkers: digestWorkers},
+		push.Queue:           {MaxWorkers: pushWorkers},
+		chat.QueuePreviews:   {MaxWorkers: previewWorkers},
+		spaces.QueueWebhooks: {MaxWorkers: webhookWorkers},
 	}
 }
 
@@ -153,6 +163,14 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		chatService.LinkPreviews(deps.Previews)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	// What a job changes in a conversation, such as a scheduled message that goes out, reaches the bots that
+	// subscribed to it, as what api changes does (docs/specification.md 3.25).
+	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
+	tenants.Subscribe(spacesService)
+	calls := spaces.NewEventCallMetric()
+	if deps.Metrics != nil {
+		deps.Metrics.MustRegister(calls)
+	}
 	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
 	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
@@ -178,6 +196,13 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
+		return nil, err
+	}
+	// Also where outbound integrations are switched off: a call queued before is dropped.
+	if err := river.AddWorkerSafely(workers, spaces.NewEventCallWorker(spacesService, calls)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {

@@ -51,6 +51,14 @@ export const LIMITS = {
   commandsAtOncePerSpace: 10,
   commandResponseMinutes: 30,
   commandResponseUses: 5,
+  eventSubscriptionsPerBot: 5,
+  eventSubscriptionUrlLength: 2000,
+  eventCallTimeoutSeconds: 5,
+  eventCallRetryHours: 24,
+  eventCallsWaiting: 1000,
+  eventPauseSeconds: 60,
+  eventCallsListed: 100,
+  eventCallsKeptDays: 7,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -72,6 +80,7 @@ export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
 export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;
 export const COMMAND_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.customCommandDescriptionLength * 2;
 export const COMMAND_URL_INPUT_MAX_LENGTH = LIMITS.customCommandUrlLength * 2;
+export const SUBSCRIPTION_URL_INPUT_MAX_LENGTH = LIMITS.eventSubscriptionUrlLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

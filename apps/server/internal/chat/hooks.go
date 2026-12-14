@@ -76,8 +76,13 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 	}
 	for _, channel := range defaults {
 		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: kindPublic, LastSeq: channel.LastSeq}
-		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
+		added, err := addMember(ctx, change.Queries, &conversation, memberID)
+		if err != nil {
 			return err
+		}
+		// The bots of a channel hear of each who comes, though the browsers do not (docs/specification.md 3.25).
+		if added {
+			membersMoved(change.Outbox, change.SpaceID, channel.ID, change.Actor, tenant.MemberJoined, memberID)
 		}
 	}
 	return nil
@@ -110,6 +115,9 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 	}
 	if len(left) == 0 {
 		return nil
+	}
+	for _, conversationID := range left {
+		membersMoved(change.Outbox, change.SpaceID, conversationID, change.Actor, tenant.MemberLeft, memberID)
 	}
 	channels, err := change.Queries.DecrementConversationMemberCounts(ctx, dbgen.DecrementConversationMemberCountsParams{SpaceID: change.SpaceID, Ids: left})
 	if err != nil {

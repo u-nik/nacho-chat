@@ -138,6 +138,9 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			return errors.New("member is missing from the conversation it was added to")
 		}
 		result.JoinedAt = joined.JoinedAt
+		if added {
+			membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberJoined, memberID)
+		}
 		conversationMembersChanged(scope.Outbox, conversation)
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		return nil
@@ -210,6 +213,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 				return err
 			}
 		}
+		membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberLeft, memberID)
 		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		conversationMembersChanged(scope.Outbox, conversation)
@@ -297,6 +301,7 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 		if err != nil {
 			return err
 		}
+		membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberJoined, joined...)
 		conversationMembersChanged(scope.Outbox, conversation)
 		// Last: each connection listens to the channel before its browser asks (docs/specification.md 5.8).
 		for _, memberID := range joined {

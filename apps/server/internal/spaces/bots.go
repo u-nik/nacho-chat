@@ -364,6 +364,10 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err != nil {
 			return fmt.Errorf("revoke tokens of bot: %w", err)
 		}
+		// Its event subscriptions go with it, and their calls that wait (docs/specification.md 3.25).
+		if err := scope.Queries.DeleteEventSubscriptionsOfBot(ctx, dbgen.DeleteEventSubscriptionsOfBotParams{SpaceID: spaceID, MemberID: botID}); err != nil {
+			return fmt.Errorf("remove event subscriptions of bot: %w", err)
+		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action: audit.BotRemoved, Actor: scope.Member.ID, TargetType: audit.TargetMember, Target: botID,
 			Data: map[string]any{"revokedTokens": len(revoked)},

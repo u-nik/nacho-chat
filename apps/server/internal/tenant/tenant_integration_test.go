@@ -213,6 +213,11 @@ func newWorld(t *testing.T) *world {
 	exec(`insert into command_responses (space_id, id, command_id, conversation_id, member_id, account_id, secret_hash, uses_left, expires_at)
 	      values ($1, $2, $3, $4, $5, $6, 'secret-hash-of-the-acme-answer01'::bytea, 5, now() + interval '30 minutes')`,
 		w.acme, w.responseInAcme, command, w.acmeGeneral, w.adaInAcme, w.ada)
+	// An event subscription of the bot and one of its calls (3.25).
+	subscription := id(t)
+	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
+	      values ($1, $2, $3, 'https://hooks.example.com/events', '{bot.mentioned}', '\x00'::bytea, $4)`, w.acme, subscription, w.botInAcme, w.adaInAcme)
+	exec(`insert into event_deliveries (space_id, id, subscription_id, event_type) values ($1, $2, $3, 'bot.mentioned')`, w.acme, id(t), subscription)
 	return w
 }
 
@@ -362,7 +367,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
-			"custom_commands": 1, "command_responses": 1,
+			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {

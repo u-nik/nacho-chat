@@ -496,10 +496,14 @@ func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conve
 }
 
 // messageChange is what caused an event about a message besides the message itself, if anything: a reaction
-// or a pin.
+// or a pin. occurred is what the bots that subscribed to the conversation hear of it (docs/specification.md 3.25),
+// empty where they hear nothing: a preview, a thumbnail, a pin, the count of a thread's replies.
 type messageChange struct {
 	reaction *openapi.ReactionChange
 	pin      *openapi.PinChange
+	occurred tenant.OccurrenceKind
+	// mentioned are the members a new message names, or an edit names anew.
+	mentioned []uuid.UUID
 }
 
 // sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
@@ -615,7 +619,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	emitMessage(scope, openapi.MessageCreated, result, messageChange{})
+	emitMessage(scope, openapi.MessageCreated, result, messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members})
 	if root != nil {
 		if err := s.threadMoved(ctx, scope, *root); err != nil {
 			return openapi.Message{}, false, err
@@ -636,6 +640,17 @@ func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message ope
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
 		Reaction: change.reaction, Pin: change.pin,
 	})
+	if change.occurred == "" {
+		return
+	}
+	occurrence := tenant.Occurrence{
+		Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
+		Mentioned: change.mentioned, Actor: scope.Member.ID,
+	}
+	if change.reaction != nil {
+		occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
+	}
+	scope.Outbox.Occur(occurrence)
 }
 
 // GetMessage returns one message. A deleted one is gone: only the history still shows where it stood.
@@ -735,7 +750,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		emitMessage(scope, openapi.MessageUpdated, result, messageChange{})
+		emitMessage(scope, openapi.MessageUpdated, result, messageChange{
+			occurred: tenant.MessageChanged, mentioned: without(named.members, before.members),
+		})
 		if err := s.renotify(ctx, scope, message, before, named); err != nil {
 			return err
 		}
@@ -839,7 +856,7 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 		if err != nil {
 			return err
 		}
-		emitMessage(scope, openapi.MessageUpdated, shown, messageChange{pin: pin})
+		emitMessage(scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted})
 		return nil
 	})
 }
