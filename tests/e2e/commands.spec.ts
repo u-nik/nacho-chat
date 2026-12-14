@@ -63,7 +63,7 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await expect(reply).toContainText("Only you see this answer");
   await expect(input).toHaveValue("");
   await reply.getByTestId("command-reply-dismiss").click();
-  await expect(page.getByTestId("command-reply")).toHaveCount(0);
+  await expect(reply).toHaveCount(0);
 
   // With another address, the same command posts into the channel as its bot, for everyone.
   await row.getByTestId("command-edit").click();
