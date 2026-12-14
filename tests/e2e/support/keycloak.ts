@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { linkIn, linksTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
@@ -114,6 +115,103 @@ export async function expectAddressLabel(page: Page, label: string): Promise<voi
 /** Waits until Keycloak shows its error page with this text. */
 export async function expectErrorPage(page: Page, text: string): Promise<void> {
   await expect(page.locator("#kc-error-message")).toContainText(text);
+}
+
+/**
+ * An authenticator app with a one-time code set up for an account. Keycloak takes each code once, so it remembers the
+ * 30 seconds whose code it entered last.
+ */
+export interface Authenticator {
+  secret: string;
+  usedPeriod: number;
+}
+
+// The realm's one-time codes follow Keycloak's defaults: TOTP (RFC 6238) with HMAC-SHA1, six digits, 30 seconds.
+const CODE_PERIOD_MS = 30_000;
+
+function currentPeriod(): number {
+  return Math.floor(Date.now() / CODE_PERIOD_MS);
+}
+
+/** The code of the secret, which Keycloak shows in base32 (RFC 4648), for the 30 seconds numbered `period`. */
+function oneTimeCode(secret: string, period: number): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of secret.replaceAll(/[\s=]/g, "").toUpperCase()) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+  }
+  const key: number[] = [];
+  for (let start = 0; start + 8 <= bits.length; start += 8) {
+    key.push(Number.parseInt(bits.slice(start, start + 8), 2));
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(period));
+  const hmac = createHmac("sha1", Buffer.from(key)).update(counter).digest();
+  const offset = (hmac.at(-1) ?? 0) & 0xf;
+  return ((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, "0");
+}
+
+/**
+ * Sets up a one-time code on the page on which Keycloak asks for one, the step of the sign-in after the password when
+ * the account must have one.
+ */
+export async function setUpOneTimeCode(page: Page): Promise<Authenticator> {
+  // The page shows a QR code; the link below it shows the secret as text.
+  await page.locator("#mode-manual").click();
+  const authenticator = {
+    secret: (await page.locator("#kc-totp-secret-key").innerText()).trim(),
+    usedPeriod: currentPeriod(),
+  };
+  await page.locator("#totp").fill(oneTimeCode(authenticator.secret, authenticator.usedPeriod));
+  await page.locator("#userLabel").fill("Telefon");
+  await page.locator("#saveTOTPBtn").click();
+  return authenticator;
+}
+
+/**
+ * Waits for the theme's page for the one-time code (login-otp.ftl): its own title, the line above the field, and no
+ * address with Keycloak's button for starting over; the way back at the foot of the card does that.
+ */
+export async function expectOneTimeCodePage(page: Page): Promise<void> {
+  await expect(page.locator("#kc-page-title")).toHaveText("Einmalcode eingeben");
+  await expect(page.locator("#nacho-otp-help")).toHaveText("Gib den Code aus deiner Authenticator-App ein.");
+  await expect(page.locator("#otp")).toHaveAccessibleName("Einmalcode");
+  await expect(page.locator("#kc-attempted-username")).toBeAttached();
+  await expect(page.locator("#kc-attempted-username")).toBeHidden();
+}
+
+/** Enters the authenticator's code on the page for the one-time code, once Keycloak takes a new one. */
+export async function enterOneTimeCode(page: Page, authenticator: Authenticator): Promise<void> {
+  await expect
+    .poll(currentPeriod, {
+      message: "the next one-time code does not come",
+      timeout: CODE_PERIOD_MS + 5_000,
+      intervals: [1_000],
+    })
+    .toBeGreaterThan(authenticator.usedPeriod);
+  authenticator.usedPeriod = currentPeriod();
+  await page.locator("#otp").fill(oneTimeCode(authenticator.secret, authenticator.usedPeriod));
+  await page.locator("#kc-login").click();
+}
+
+/** Enters a code that Keycloak refuses: none of those of the periods it accepts around the current one. */
+export async function enterWrongOneTimeCode(page: Page, authenticator: Authenticator): Promise<void> {
+  const accepted = [-1, 0, 1, 2].map((offset) => oneTimeCode(authenticator.secret, currentPeriod() + offset));
+  const wrong = ["000000", "111111", "222222", "333333", "444444"].find((code) => !accepted.includes(code)) ?? "";
+  await page.locator("#otp").fill(wrong);
+  await page.locator("#kc-login").click();
+}
+
+/** Waits until the page for the one-time code shows that Keycloak refused the code, at the field. */
+export async function expectOneTimeCodeRefused(page: Page): Promise<void> {
+  await expect(page.locator("#input-error-otp")).toBeVisible();
+  await expectOneTimeCodePage(page);
+}
+
+/** Takes the way back at the foot of the page for the one-time code: Keycloak starts the sign-in over. */
+export async function backToSignIn(page: Page): Promise<void> {
+  await page.locator("#kc-info").getByRole("link", { name: "« Zurück zur Anmeldung" }).click();
+  await expectSignInPage(page);
 }
 
 /** Fills in the sign-in page of Keycloak that the page is already on. */

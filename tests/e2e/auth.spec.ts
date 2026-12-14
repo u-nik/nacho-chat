@@ -1,20 +1,33 @@
 import { apiError, expectShell, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
+  backToSignIn,
+  enterOneTimeCode,
+  enterWrongOneTimeCode,
   expectAddressLabel,
   expectConfirmationAskedOnce,
   expectErrorPage,
+  expectOneTimeCodePage,
+  expectOneTimeCodeRefused,
   expectRegistrationPage,
   expectSignedOutAtKeycloak,
   expectSignInPage,
   expectSignInRefused,
   newPerson,
   openLinkFromKeycloak,
+  setUpOneTimeCode,
   signIn,
   signOutAtKeycloak,
   submitRegistration,
 } from "./support/keycloak.ts";
-import { adminAccess, createAccount, realmEvents, sendExpiringLink, signInErrors } from "./support/keycloak-admin.ts";
+import {
+  adminAccess,
+  createAccount,
+  realmEvents,
+  requireOneTimeCode,
+  sendExpiringLink,
+  signInErrors,
+} from "./support/keycloak-admin.ts";
 
 test("registration with a confirmed email address leads into the application", { tag: ["@stores", "@keycloak"] }, async ({
   page,
@@ -64,6 +77,42 @@ test("a link from an email whose time has run out shows the theme's text", async
   await expectErrorPage(page, "Dieser Link gilt nicht mehr. Melde dich an, um fortzufahren.");
 });
 
+test("an account with a one-time code signs in on the theme's page for it", { tag: "@keycloak" }, async ({
+  page,
+  guard,
+}) => {
+  test.skip(!adminAccess, "no access to the Keycloak Admin API");
+  // Keycloak takes each code once: the second sign-in waits up to 30 seconds for the next one.
+  test.slow();
+  guard.allowSignedOut();
+  const person = newPerson();
+  await signUp(page, person);
+  await requireOneTimeCode(person);
+  await signOut(page);
+  await expectSignedOutAtKeycloak(page);
+
+  await page.getByTestId("sign-in").click();
+  await expectSignInPage(page);
+  await signIn(page, person);
+  const authenticator = await setUpOneTimeCode(page);
+  await expectShell(page, person);
+  await signOut(page);
+  await expectSignedOutAtKeycloak(page);
+
+  await page.getByTestId("sign-in").click();
+  await expectSignInPage(page);
+  await signIn(page, person);
+  await expectOneTimeCodePage(page);
+  await enterWrongOneTimeCode(page, authenticator);
+  await expectOneTimeCodeRefused(page);
+
+  await backToSignIn(page);
+  await signIn(page, person);
+  await expectOneTimeCodePage(page);
+  await enterOneTimeCode(page, authenticator);
+  await expectShell(page, person);
+});
+
 test("signing out ends the session in every tab and at Keycloak", { tag: "@keycloak" }, async ({
   context,
   page,
@@ -109,11 +158,7 @@ test("if Keycloak signs the person out, the session ends in Nacho too", { tag: "
   await expectSignInPage(keycloakTab);
 });
 
-test("Keycloak stores a failed sign-in in its events, not in its log", async ({
-  page,
-  newSession,
-  guard,
-}) => {
+test("Keycloak stores a failed sign-in in its events, not in its log", async ({ page, newSession, guard }) => {
   test.skip(!adminAccess, "no access to the Keycloak Admin API");
   guard.allowSignedOut();
   const person = newPerson();

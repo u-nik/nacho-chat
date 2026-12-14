@@ -279,6 +279,21 @@ export async function sendExpiringLink(person: Person): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, SHORT_LINK_EXPIRED_AFTER_MS));
 }
 
+/** Has Keycloak ask the person to set up a one-time code at the next sign-in, as an admin can. */
+export async function requireOneTimeCode(person: Person): Promise<void> {
+  const path = `/realms/${REALM}/users/${await accountId(person)}`;
+  const found = await admin("GET", path);
+  if (!found.ok) {
+    throw new Error(`Keycloak admin API: GET ${path} responds with ${found.status}`);
+  }
+  // Keycloak takes the account as it is sent, so it goes back whole, with the action added.
+  const account = (await found.json()) as Record<string, unknown>;
+  const response = await admin("PUT", path, { ...account, requiredActions: ["CONFIGURE_TOTP"] });
+  if (!response.ok) {
+    throw new Error(`Keycloak admin API: PUT ${path} responds with ${response.status}`);
+  }
+}
+
 /** The ID of the person's account in the realm of Nacho. */
 async function accountId(person: Person): Promise<string> {
   const users = await list<{ id: string }>(
