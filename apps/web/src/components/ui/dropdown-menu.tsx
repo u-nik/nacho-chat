@@ -72,15 +72,16 @@ export function DropdownMenuRadioItem({
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      className={cn(ITEM, "pr-8", className)}
+      className={cn(ITEM, "pl-8", className)}
       {...props}
     >
-      {children}
-      <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
+      {/* The check mark leads, in a slot of 16 px that stays empty while the entry is not the chosen one. */}
+      <span className="pointer-events-none absolute left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check aria-hidden="true" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
+      {children}
     </DropdownMenuPrimitive.RadioItem>
   );
 }

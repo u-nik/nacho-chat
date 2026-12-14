@@ -374,7 +374,8 @@ at the top right of a row at least 44 px tall; react and reply are in the menu, 
 opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
-since it asks first.
+since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
+empty, so that the names line up.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
