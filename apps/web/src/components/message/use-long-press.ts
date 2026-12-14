@@ -14,7 +14,7 @@ interface LongPressHandlers {
 // holding (the context menu, a selection) does not follow then.
 export function useLongPress(onPress: () => void, enabled: boolean): LongPressHandlers {
   const timer = useRef<number | undefined>(undefined);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const pressed = useRef(false);
   const latest = useRef(onPress);
   useEffect(() => {
@@ -34,7 +34,7 @@ export function useLongPress(onPress: () => void, enabled: boolean): LongPressHa
       if (!enabled || event.pointerType !== "touch" || !(event.target instanceof Element) || !pressable(event.target)) {
         return;
       }
-      start.current = { x: event.clientX, y: event.clientY };
+      start.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       timer.current = window.setTimeout(() => {
         start.current = null;
         pressed.current = true;
@@ -43,7 +43,8 @@ export function useLongPress(onPress: () => void, enabled: boolean): LongPressHa
       }, LONG_PRESS_MS);
     },
     onPointerMove: (event) => {
-      if (start.current !== null && !stillHolding(start.current, { x: event.clientX, y: event.clientY })) {
+      const now = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      if (start.current !== null && !stillHolding(start.current, now)) {
         cancel();
       }
     },
