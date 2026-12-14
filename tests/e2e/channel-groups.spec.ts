@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from "@playwright/test";
-import { apiError, cancelAlert, confirmAlert, createSpace, signUp } from "./support/app.ts";
+import { apiError, cancelAlert, confirmAlert, createSpace, expectLayersClosed, signUp } from "./support/app.ts";
 import {
   conversationLink,
   createChannel,
@@ -387,19 +387,25 @@ test("without its groups the sidebar shows every channel in “Channels”: sile
   expect((await expanded).ok()).toBe(true);
 
   // With no channel at all, "Channels" offers to create one. A person always has the main channel, so the test takes
-  // the channels out of the list.
+  // the channels out of the list: out of the start's part on a reload, and out of the list's own route.
   const conversationsPath = /\/spaces\/[^/]+\/conversations$/;
-  const conversationList = (url: URL) => conversationsPath.test(url.pathname);
+  const conversationList = (url: URL) => url.pathname === "/api/v1/bootstrap" || conversationsPath.test(url.pathname);
+  type Listed = { items: { kind: string }[] };
+  const onlyDirects = (list: Listed): Listed => ({
+    ...list,
+    items: list.items.filter((conversation) => !["public", "private"].includes(conversation.kind)),
+  });
   const withoutChannels = async (route: Route) => {
     if (route.request().method() !== "GET") {
       return route.fallback();
     }
     const response = await route.fetch();
-    const list = await response.json();
-    const items = list.items.filter(
-      (conversation: { kind: string }) => !["public", "private"].includes(conversation.kind),
-    );
-    return route.fulfill({ response, json: { ...list, items } });
+    const body = await response.json();
+    if (new URL(route.request().url()).pathname !== "/api/v1/bootstrap") {
+      return route.fulfill({ response, json: onlyDirects(body) });
+    }
+    const json = body.conversations === undefined ? body : { ...body, conversations: onlyDirects(body.conversations) };
+    return route.fulfill({ response, json });
   };
   await page.route(conversationList, withoutChannels);
   // Not in a channel, which would be missing from the list.
@@ -409,6 +415,7 @@ test("without its groups the sidebar shows every channel in “Channels”: sile
   await expect(page.getByTestId("create-channel-dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("create-channel-dialog")).toBeHidden();
+  await expectLayersClosed(page);
   await page.unroute(conversationList, withoutChannels);
   await page.reload();
   await expect(names(group(page, "Projekte"))).toHaveText(["alpha"]);
