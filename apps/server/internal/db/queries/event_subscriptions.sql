@@ -116,7 +116,7 @@ from (select 1
 -- Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
 -- the transaction of a change, which holds the subscription for key share: one that is locked for a change at the
 -- moment (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction
--- in turn. No row then: the caller queues the calls after all.
+-- in turn. No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
 update event_subscriptions s
 set paused_until = @paused_until
 from (select f.id as free_id

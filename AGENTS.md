@@ -145,8 +145,8 @@ findings:
   `for no key update`. The job of a call locks only the subscription that way, before it writes the call's row: the
   two take turns. Removing a bot locks its subscriptions in the order of their ID before it deletes them. Whatever
   queues calls at the commit of a change holds the subscriptions with `for key share` in the order of their ID, after
-  the conversation, and never waits for a lock of a change: a pause there passes over a subscription locked that way
-  (`skip locked`) and queues the calls after all.
+  the conversation; it waits only for a removal, which locks in the same order, never for the `for no key update` of a
+  change: a pause there passes over a subscription locked that way (`skip locked`) and queues the calls after all.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
