@@ -408,8 +408,12 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(slow.hold)
-	// The job is noting the failed call now, or waits to.
-	time.Sleep(500 * time.Millisecond)
+	// The job waits for the subscription before it notes the failed call (without the fix it would hold it for key
+	// share and wait only later, for an update, after the delete below).
+	eventually(t, "the job waiting for the subscription", func() bool {
+		return a.count(t, `select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+			where not l.granted and a.datname = current_database()`) > 0
+	})
 	if _, err := removed.Exec(context.Background(), "delete from event_subscriptions where id = $1", doomed.Subscription.Id); err != nil {
 		t.Fatalf("remove the subscription while its call is noted: %v", err)
 	}

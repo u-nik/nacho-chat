@@ -67,10 +67,16 @@ where space_id = @space_id
   and id = @id;
 
 -- name: DeleteEventSubscriptionsOfBot :exec
--- With a bot that is removed go its subscriptions, and their calls that wait.
-delete from event_subscriptions
-where space_id = @space_id
-  and member_id = @member_id;
+-- With a bot that is removed go its subscriptions, and their calls that wait. They are locked in the order of their ID
+-- first, the order in which a change that queues calls holds them (MatchEventSubscriptions).
+delete from event_subscriptions d
+where d.space_id = sqlc.arg(space_id)
+  and d.id in (select l.id
+               from event_subscriptions l
+               where l.space_id = sqlc.arg(space_id)
+                 and l.member_id = sqlc.arg(member_id)
+               order by l.id
+               for update);
 
 -- name: MatchEventSubscriptions :many
 -- The subscriptions that may hear of what happened: enabled ones whose bot belongs to one of the conversations, or is

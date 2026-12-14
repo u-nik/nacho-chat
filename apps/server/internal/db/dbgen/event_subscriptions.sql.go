@@ -122,9 +122,14 @@ func (q *Queries) DeleteEventSubscription(ctx context.Context, arg DeleteEventSu
 }
 
 const deleteEventSubscriptionsOfBot = `-- name: DeleteEventSubscriptionsOfBot :exec
-delete from event_subscriptions
-where space_id = $1
-  and member_id = $2
+delete from event_subscriptions d
+where d.space_id = $1
+  and d.id in (select l.id
+               from event_subscriptions l
+               where l.space_id = $1
+                 and l.member_id = $2
+               order by l.id
+               for update)
 `
 
 type DeleteEventSubscriptionsOfBotParams struct {
@@ -132,7 +137,8 @@ type DeleteEventSubscriptionsOfBotParams struct {
 	MemberID uuid.UUID
 }
 
-// With a bot that is removed go its subscriptions, and their calls that wait.
+// With a bot that is removed go its subscriptions, and their calls that wait. They are locked in the order of their ID
+// first, the order in which a change that queues calls holds them (MatchEventSubscriptions).
 func (q *Queries) DeleteEventSubscriptionsOfBot(ctx context.Context, arg DeleteEventSubscriptionsOfBotParams) error {
 	_, err := q.db.Exec(ctx, deleteEventSubscriptionsOfBot, arg.SpaceID, arg.MemberID)
 	return err

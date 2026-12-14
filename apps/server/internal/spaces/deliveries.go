@@ -176,12 +176,12 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 			return fmt.Errorf("count waiting calls: %w", err)
 		}
 		if int(waiting)+len(calls) > MaxEventDeliveriesWaiting {
-			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.ID, now.Add(EventPause))
+			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.MemberID, subscription.ID, now.Add(EventPause))
 			if err != nil {
 				return err
 			}
-			// One that somebody changes at this moment is not paused: its calls are queued after all, the next change
-			// pauses it.
+			// One that somebody changes at this moment is not paused: its calls are queued after all, and the next
+			// change pauses it.
 			if paused {
 				continue
 			}
@@ -210,11 +210,20 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 }
 
 // pause stops queueing calls of a subscription until the given time and queues the resync it gets then. It reports
-// false where the subscription is paused already or locked for a change at this moment (PauseEventSubscription).
-func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, until time.Time) (bool, error) {
+// whether the subscription is paused now: false only where it is locked for a change at this moment
+// (PauseEventSubscription), whose calls are queued after all.
+func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, botID, subscriptionID uuid.UUID, until time.Time) (bool, error) {
 	_, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{SpaceID: spaceID, ID: subscriptionID, PausedUntil: &until})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		// Paused meanwhile by another change, or locked: as it is committed now.
+		current, err := queries.GetEventSubscription(ctx, dbgen.GetEventSubscriptionParams{SpaceID: spaceID, MemberID: botID, ID: subscriptionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("look at pause of event subscription: %w", err)
+		}
+		return current.PausedUntil != nil && current.PausedUntil.After(s.now()), nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("pause event subscription: %w", err)
