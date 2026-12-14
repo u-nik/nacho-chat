@@ -885,7 +885,7 @@ export const en: Messages = {
       },
       group: (name, count) => [`Group ${name}`, members(count)],
       commandBot: (description, bot) =>
-        description === "" ? `Answers as ${bot}` : `${description} · answers as ${bot}`,
+        description === "" ? [`Answers as ${bot}`] : [description, `answers as ${bot}`],
     },
     command: {
       onlyYou: "Only you can see this.",

@@ -115,9 +115,11 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
         <span className="flex min-w-0 flex-col py-1">
           <span className="truncate font-mono text-code">{suggestion.usage}</span>
           <span className="truncate text-caption text-muted">
-            {suggestion.bot === null
-              ? suggestion.description
-              : texts.commandBot(suggestion.description, suggestion.bot)}
+            {suggestion.bot === null ? (
+              suggestion.description
+            ) : (
+              <Dotted parts={texts.commandBot(suggestion.description, suggestion.bot)} />
+            )}
           </span>
         </span>
       );

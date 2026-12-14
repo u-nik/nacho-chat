@@ -68,15 +68,17 @@ test("the sign-in pages: an error as text on the card, the primary button's text
   assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
 });
 
-test("a file that was not checked or is blocked: the text reads on its tinted card, the icon on its slot (DESIGN.md)", () => {
-  // The card lies on the row, which is surface, or surface-raised while hovered. Its text is foreground: muted would
-  // not keep 4.5:1 on the tint in every color of one's own.
+test("a notice on a tint: its text reads on warning/10 and danger/10, the icon of a file card on its slot (DESIGN.md)", () => {
+  // A file card that was not checked or is blocked lies on the row, which is surface, or surface-raised while hovered;
+  // notices and badges lie on either too. In Nacho's colors; colors of one's own do not guarantee it yet (#115).
   for (const [scheme, values] of Object.entries(tokens)) {
     for (const tone of ["warning", "danger"]) {
       for (const under of ["surface", "surface-raised"]) {
         const card = over(values[tone], 0.1, values[under]);
-        const ratio = contrast(values.foreground, card);
-        assert.ok(ratio >= 4.5, `foreground on ${tone}/10 over ${under} (${scheme}): ${ratio.toFixed(2)}`);
+        for (const text of ["foreground", "muted"]) {
+          const ratio = contrast(values[text], card);
+          assert.ok(ratio >= 4.5, `${text} on ${tone}/10 over ${under} (${scheme}): ${ratio.toFixed(2)}`);
+        }
         // Its border in the tone sets the card apart from the row.
         const border = contrast(values[tone], card);
         assert.ok(border >= 3, `${tone} around ${tone}/10 over ${under} (${scheme}): ${border.toFixed(2)}`);

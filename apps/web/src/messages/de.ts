@@ -939,8 +939,9 @@ export const de = {
       // Shown with a dot between them, which screen readers leave out.
       group: (name: string, count: number) => [`Gruppe ${name}`, members(count)],
       // A command of the Space: what it does, and the bot that answers.
+      // Shown with a dot between them, which screen readers leave out.
       commandBot: (description: string, bot: string) =>
-        description === "" ? `Antwortet als ${bot}` : `${description} · antwortet als ${bot}`,
+        description === "" ? [`Antwortet als ${bot}`] : [description, `antwortet als ${bot}`],
     },
     command: {
       onlyYou: "Nur du siehst das.",
