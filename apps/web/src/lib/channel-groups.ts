@@ -3,8 +3,21 @@ import type { components } from "./api/schema";
 import { reportedUnread } from "./conversations.ts";
 import { lengthOf } from "./text.ts";
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// An emoji, also one of several code points (a flag, a family, one with a skin tone, a keycap): it starts with a
+// pictograph shown as an emoji, not as text (©, ®, ™ are text unless followed by U+FE0F; ✌ takes a skin tone without
+// it), with a flag's letter, or with a keycap's digit. A pictograph the browser's Unicode has not assigned yet is a
+// newer emoji than it knows; one it has assigned without emoji presentation (★, ♪) is text, unless U+FE0F follows it
+// as it may follow ©.
+const PICTOGRAPH =
+  /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]|(?=\p{Cn})\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
+const LEADING_SPACE = /^\p{White_Space}+/u;
+
 type ChannelGroup = components["schemas"]["ChannelGroup"];
+type ChannelGroupList = components["schemas"]["ChannelGroupList"];
 type Conversation = components["schemas"]["Conversation"];
+type SidebarSection = components["schemas"]["SidebarSection"];
+type SidebarSectionName = components["schemas"]["SidebarSectionName"];
 
 // A group as the sidebar shows it: its channels in the person's order, and what a collapsed group sums up of them.
 export interface GroupView {
@@ -46,18 +59,39 @@ export function groupChannels(groups: readonly ChannelGroup[], channels: readonl
   return { groups: views, channels: channels.filter((channel) => !placed.has(channel.id)) };
 }
 
-// The order in which the shortcuts move through the sidebar: as it is shown. The channels of a collapsed group are
-// skipped, unless the step goes only to what is unread, or the person stands in one of them.
+// Whether the person has collapsed "Channels" or "Direct messages" (specification 3.24). A server of the previous
+// release does not say (`sections` missing): then both are open.
+export function sectionCollapsed(sections: readonly SidebarSection[] | undefined, name: SidebarSectionName): boolean {
+  return sections?.some((entry) => entry.section === name && entry.collapsed) ?? false;
+}
+
+// The sections with one of them collapsed or expanded, the others as they were.
+export function withSection(
+  sections: readonly SidebarSection[] | undefined,
+  name: SidebarSectionName,
+  collapsed: boolean,
+): SidebarSection[] {
+  const others = (sections ?? []).filter((entry) => entry.section !== name);
+  return [...others, { section: name, collapsed }];
+}
+
+// The order in which the shortcuts move through the sidebar: as it is shown. The conversations of a collapsed group or
+// section are skipped, unless the step goes only to what is unread, or the person stands in one of them.
 export function sidebarOrder(
   grouped: GroupedChannels,
   directs: readonly Conversation[],
   currentId: string | null,
   unreadOnly: boolean,
+  sections: readonly SidebarSection[] | undefined,
 ): Conversation[] {
-  const inGroups = grouped.groups.flatMap((view) =>
-    view.group.collapsed && !unreadOnly ? view.channels.filter((channel) => channel.id === currentId) : view.channels,
-  );
-  return [...inGroups, ...grouped.channels, ...directs];
+  const shown = (conversations: readonly Conversation[], collapsed: boolean) =>
+    collapsed && !unreadOnly ? conversations.filter((conversation) => conversation.id === currentId) : conversations;
+  const inGroups = grouped.groups.flatMap((view) => shown(view.channels, view.group.collapsed));
+  return [
+    ...inGroups,
+    ...shown(grouped.channels, sectionCollapsed(sections, "channels")),
+    ...shown(directs, sectionCollapsed(sections, "directs")),
+  ];
 }
 
 // The group a channel is in; null for none.
@@ -123,6 +157,16 @@ export function dropMark(insertion: number | null, index: number, count: number)
   return insertion === count && index === count - 1 ? "after" : undefined;
 }
 
+// The name with an emoji at its start, the way the designs show a group ("🚀 Release"): one that is already there gives
+// way to it, the rest of the name stays.
+export function withLeadingEmoji(name: string, emoji: string): string {
+  const first = graphemes.segment(name)[Symbol.iterator]().next();
+  const rest =
+    first.done === true || !PICTOGRAPH.test(first.value.segment) ? name : name.slice(first.value.segment.length);
+  const words = rest.replace(LEADING_SPACE, "");
+  return words === "" ? emoji : `${emoji} ${words}`;
+}
+
 // A group's name as the server checks it (createChannelGroup): 1 to 80 characters. Expects it without whitespace at the
 // edges (trimSpace); whether the server can display it, only the server says.
 export function channelGroupNameProblem(name: string): "required" | "too_long" | null {
@@ -132,18 +176,20 @@ export function channelGroupNameProblem(name: string): "required" | "too_long" |
   return lengthOf(name) > LIMITS.channelGroupNameLength ? "too_long" : null;
 }
 
-// What a person changes about their groups, as the routes of specification 3.24 take it.
+// What a person changes about their groups and sections, as the routes of specification 3.24 take it.
 export type ChannelGroupChange =
   | { kind: "create"; name: string; conversationId?: string }
   | { kind: "update"; groupId: string; name?: string; collapsed?: boolean; position?: number }
   | { kind: "delete"; groupId: string }
   | { kind: "place"; conversationId: string; groupId: string; position?: number }
-  | { kind: "release"; conversationId: string; groupId: string };
+  | { kind: "release"; conversationId: string; groupId: string }
+  | { kind: "section"; section: SidebarSectionName; collapsed: boolean };
 
 // The groups as a change leaves them, before the server answers. A new group waits for its ID (withCreatedGroup).
 export function expectedGroups(groups: readonly ChannelGroup[], change: ChannelGroupChange): ChannelGroup[] {
   switch (change.kind) {
     case "create":
+    case "section":
       return [...groups];
     case "update": {
       const { groupId, name, collapsed, position } = change;
@@ -161,6 +207,13 @@ export function expectedGroups(groups: readonly ChannelGroup[], change: ChannelG
     case "release":
       return releaseChannel(groups, change.conversationId);
   }
+}
+
+// The list as a change leaves it, before the server answers: its groups, and its sections.
+export function expectedList(list: ChannelGroupList, change: ChannelGroupChange): ChannelGroupList {
+  return change.kind === "section"
+    ? { ...list, sections: withSection(list.sections, change.section, change.collapsed) }
+    : { ...list, items: expectedGroups(list.items, change) };
 }
 
 // The groups with the one the server has just created, at their end: the channel it took along left its group for it.

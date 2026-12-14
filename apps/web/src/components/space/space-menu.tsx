@@ -1,5 +1,5 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import { Bot, ChevronDown, MailPlus, Palette, Settings, Users, UsersRound } from "lucide-react";
+import { AtSign, Bot, ChevronDown, Mail, Palette, SlidersHorizontal, Users } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,7 +23,9 @@ export function SpaceMenu({ space }: { space: Space }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={messages.space.menu(space.name)}
-        className="flex max-w-full min-w-0 items-center gap-1 self-start rounded-control text-left pointer-coarse:min-h-touch pointer-coarse:min-w-touch"
+        // On a touch screen the area for a finger grows, not the button, so that the status stays right below the name:
+        // upward, as the status's grows downward, and the two do not overlap.
+        className="flex max-w-full min-w-0 touch-target-up items-center gap-1 self-start rounded-control text-left"
         data-testid="space-menu"
       >
         <span className="truncate text-heading" data-testid="space-name">
@@ -31,7 +33,7 @@ export function SpaceMenu({ space }: { space: Space }) {
         </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72" data-testid="space-menu-content">
+      <DropdownMenuContent align="start" className="w-64" data-testid="space-menu-content">
         <DropdownMenuItem asChild>
           <Link to="/s/$slug/members" params={params} data-testid="nav-members">
             <Users aria-hidden="true" />
@@ -40,14 +42,14 @@ export function SpaceMenu({ space }: { space: Space }) {
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link to="/s/$slug/groups" params={params} data-testid="nav-groups">
-            <UsersRound aria-hidden="true" />
+            <AtSign aria-hidden="true" />
             {texts.groups}
           </Link>
         </DropdownMenuItem>
         {canInvite(role, space.settings) && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/invitations" params={params} data-testid="nav-invitations">
-              <MailPlus aria-hidden="true" />
+              <Mail aria-hidden="true" />
               {texts.invitations}
             </Link>
           </DropdownMenuItem>
@@ -63,7 +65,7 @@ export function SpaceMenu({ space }: { space: Space }) {
         {canEditSpaceSettings(role) && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/settings" params={params} data-testid="nav-settings">
-              <Settings aria-hidden="true" />
+              <SlidersHorizontal aria-hidden="true" />
               {texts.settings}
             </Link>
           </DropdownMenuItem>

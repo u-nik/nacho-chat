@@ -3527,6 +3527,41 @@ paths:
           description: The channel is in no group
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MemberId"
+      - $ref: "#/components/parameters/Section"
+    put:
+      operationId: putSidebarSection
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [members]
+      summary: Collapse or expand a section of the sidebar
+      description: |
+        Whether the sidebar shows "Channels" (`channels`) or "Direct messages" (`directs`) collapsed, on every
+        device of the member (specification 3.24). It is stored like a channel group's `collapsed` and comes back
+        with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an active one; a
+        section other than these two is `invalid_request`. The last change wins; the member's tabs learn of it
+        through `channel-groups.changed`, and the same state again tells nobody.
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SidebarSectionUpdate"
+      responses:
+        "200":
+          description: The section as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SidebarSection"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -4104,6 +4139,12 @@ components:
       schema:
         type: string
         format: uuid
+    Section:
+      name: section
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/SidebarSectionName"
     InvitationId:
       name: invitationId
       in: path
@@ -4884,7 +4925,7 @@ components:
           format: date-time
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, avatar, away, colors, channelGroups, joinedAt]
+      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, joinedAt]
       properties:
         memberId:
           type: string
@@ -4911,6 +4952,11 @@ components:
           description: The groups the account sorts its channels into in the Space, in its order.
           items:
             $ref: "#/components/schemas/ChannelGroup"
+        sidebarSections:
+          type: array
+          description: Both sections of the sidebar below the groups, each with whether the account has collapsed it.
+          items:
+            $ref: "#/components/schemas/SidebarSection"
         joinedAt:
           type: string
           format: date-time
@@ -6038,6 +6084,13 @@ components:
           description: All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`.
           items:
             $ref: "#/components/schemas/ChannelGroup"
+        sections:
+          type: array
+          description: |
+            Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
+            of the previous release leaves the field out: then neither is collapsed.
+          items:
+            $ref: "#/components/schemas/SidebarSection"
     ChannelGroupCreate:
       type: object
       required: [name]
@@ -6060,6 +6113,32 @@ components:
           type: integer
           minimum: 0
           description: The group's place among the member's groups, counted from 0; beyond the end, it goes last.
+    SidebarSectionName:
+      type: string
+      enum: [channels, directs]
+      description: |
+        A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
+        messages".
+    SidebarSection:
+      type: object
+      description: |
+        Whether the sidebar shows one of its sections collapsed (specification 3.24). It belongs to the membership,
+        like a channel group: nobody else sees it.
+      required: [section, collapsed]
+      properties:
+        section:
+          $ref: "#/components/schemas/SidebarSectionName"
+        collapsed:
+          type: boolean
+          description: Whether the sidebar shows the section collapsed, on every device of the member.
+    SidebarSectionUpdate:
+      type: object
+      required: [collapsed]
+      properties:
+        collapsed:
+          type: boolean
+          # Missing is `invalid_request`, not `false`: the Go type tells the two apart.
+          x-go-type: "*bool"
     ChannelGroupEntry:
       type: object
       properties:
@@ -7577,7 +7656,8 @@ components:
       type: object
       description: |
         The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-        or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+        or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
+        expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
         Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
         the client reloads the groups with `conversations.changed` as well.
       required: [type, spaceId]

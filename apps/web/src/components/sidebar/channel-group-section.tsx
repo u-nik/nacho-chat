@@ -1,7 +1,7 @@
 import { useParams } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, PenLine, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, PenLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,17 +10,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { usePop } from "@/components/ui/use-pop";
 import { alert } from "@/lib/alertdialog";
 import { dropMark, type GroupView } from "@/lib/channel-groups";
-import { unreadBadge } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelGroupForm } from "./channel-group-form";
 import { ConversationLink } from "./conversation-link";
+import { SidebarCounters } from "./sidebar-counters";
+import { SidebarHeading } from "./sidebar-heading";
 import { DROP_MARK, useChannelDrop } from "./use-channel-drop";
 import type { ChannelGroups } from "./use-channel-groups";
+
+// A group's actions are hidden with a mouse until the header is hovered, has keyboard focus or one of its menus is open;
+// then they take the place of the counters. Without a mouse they always show, the counters before them (DESIGN.md,
+// Spacing and sizes).
+const ACTIONS_SHOWN =
+  "pointer-fine:group-hover/header:opacity-100 pointer-fine:group-has-focus-visible/header:opacity-100 pointer-fine:group-has-[[data-state=open]]/header:opacity-100";
+const COUNTERS_HIDDEN =
+  "pointer-fine:group-hover/header:opacity-0 pointer-fine:group-has-focus-visible/header:opacity-0 pointer-fine:group-has-[[data-state=open]]/header:opacity-0";
+const ACTION = cn(buttonVariants({ variant: "ghost", size: "icon" }), "shrink-0 text-muted hover:text-foreground");
 
 interface ChannelGroupSectionProps {
   space: Space;
@@ -29,12 +38,22 @@ interface ChannelGroupSectionProps {
   count: number;
   actions: ChannelGroups;
   nameOf: (conversation: Conversation) => string;
+  // The person's channels, by name: the "+" offers those that are not in this group.
+  channels: readonly Conversation[];
 }
 
 // One of the person's channel groups in the sidebar (specification 3.24): its header collapses and expands it, and when
-// collapsed sums up its channels' unread messages and mentions; its actions show on hover or focus, and always on a
-// touch screen. Channels dragged onto it go in where the line in `accent` shows.
-export function ChannelGroupSection({ space, view, index, count, actions, nameOf }: ChannelGroupSectionProps) {
+// collapsed sums up its channels' unread messages and mentions; its actions ("+" and "…") show on hover or focus, and
+// always on a touch screen. Channels dragged onto it go in where the line in `accent` shows.
+export function ChannelGroupSection({
+  space,
+  view,
+  index,
+  count,
+  actions,
+  nameOf,
+  channels: own,
+}: ChannelGroupSectionProps) {
   const texts = useMessages().sidebar;
   const groupTexts = texts.groups;
   const { group, channels, unread, mentions } = view;
@@ -58,8 +77,7 @@ export function ChannelGroupSection({ space, view, index, count, actions, nameOf
     strict: false,
     select: (params) => params.conversationId !== undefined && ids.includes(params.conversationId),
   });
-  const mentionPop = usePop(unreadBadge(collapsed ? mentions : 0), !reading);
-  const unreadPop = usePop(unreadBadge(collapsed ? unread : 0), !reading);
+  const addable = own.filter((channel) => !ids.includes(channel.id));
   useEffect(() => {
     // Leaving the form, focus goes back to the group's header.
     if (!renaming && wasRenaming.current) {
@@ -95,7 +113,7 @@ export function ChannelGroupSection({ space, view, index, count, actions, nameOf
       // While renaming, the heading gives way to the form: the section keeps the group's name.
       aria-labelledby={renaming ? undefined : titleId}
       aria-label={renaming ? group.name : undefined}
-      className="flex min-w-0 flex-col gap-1 rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
+      className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
       data-testid="channel-group"
       data-group-id={group.id}
       data-name={group.name}
@@ -112,126 +130,142 @@ export function ChannelGroupSection({ space, view, index, count, actions, nameOf
           testId="channel-group-rename"
         />
       ) : (
-        <div className="group/header flex min-h-8 min-w-0 items-center gap-1">
-          <h2 id={titleId} className="flex min-w-0 flex-1">
-            <button
-              ref={toggle}
-              type="button"
-              aria-expanded={!collapsed}
-              aria-controls={listId}
-              className="group/toggle flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-control px-1 text-caption text-muted transition-colors hover:text-foreground pointer-coarse:min-h-touch"
-              onClick={() => {
-                setToggled(true);
-                actions.toggle(group);
-              }}
-              data-testid="channel-group-toggle"
-            >
-              {/* It points down while the group is open, and turns as it collapses (DESIGN.md, Focus and motion). */}
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 transition-transform duration-(--dur-2) ease-out group-aria-expanded/toggle:rotate-90"
+        <SidebarHeading
+          id={titleId}
+          name={group.name}
+          listId={listId}
+          collapsed={collapsed}
+          onToggle={() => {
+            setToggled(true);
+            actions.toggle(group);
+          }}
+          toggleRef={toggle}
+          toggleTestId="channel-group-toggle"
+          nameTestId="channel-group-name"
+        >
+          {/* With a mouse, counters and actions share one place at the right edge: the counters line up with those
+            of the entries below (pr-2), and the actions take their place when wanted. */}
+          <div className="grid shrink-0 grid-flow-col items-center gap-1 pointer-fine:justify-items-end">
+            {/* Collapsed, the group sums up what waits in its channels, by the rules of the Space rail. */}
+            {collapsed && (
+              <SidebarCounters
+                counts={{ unread, mentions }}
+                pop={!reading}
+                testIds={{ unread: "channel-group-unread", mentions: "channel-group-mentions" }}
+                className={cn(
+                  "gap-1 transition-opacity pointer-fine:col-start-1 pointer-fine:row-start-1 pointer-fine:pr-2",
+                  COUNTERS_HIDDEN,
+                )}
               />
-              <span className="truncate" data-testid="channel-group-name">
-                {group.name}
-              </span>
-            </button>
-          </h2>
-          {/* Collapsed, the group sums up what waits in its channels, by the rules of the Space rail. */}
-          {collapsed && mentions > 0 && (
-            <>
-              <Badge
-                key={mentionPop}
-                aria-hidden="true"
-                variant="mention"
-                className={cn(mentionPop > 0 && "animate-pop")}
-                data-testid="channel-group-mentions"
-              >
-                @{unreadBadge(mentions)}
-              </Badge>
-              <span className="sr-only">{texts.mentions(mentions)}</span>
-            </>
-          )}
-          {collapsed && unread > 0 && (
-            <>
-              <Badge
-                key={unreadPop}
-                aria-hidden="true"
-                variant="count"
-                className={cn(unreadPop > 0 && "animate-pop")}
-                data-testid="channel-group-unread"
-              >
-                {unreadBadge(unread)}
-              </Badge>
-              <span className="sr-only">{texts.unread(unread)}</span>
-            </>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              ref={menuButton}
-              aria-label={groupTexts.actions(group.name)}
+            )}
+            <div
               className={cn(
-                buttonVariants({ variant: "ghost", size: "icon" }),
-                "shrink-0 text-muted opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/header:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+                "flex items-center transition-opacity pointer-fine:col-start-1 pointer-fine:row-start-1 pointer-fine:opacity-0",
+                ACTIONS_SHOWN,
               )}
-              data-testid="channel-group-menu"
             >
-              <Ellipsis aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              onCloseAutoFocus={(event) => {
-                // Renaming takes focus to the field that takes the header's place.
-                if (handsOverFocus.current) {
-                  handsOverFocus.current = false;
-                  event.preventDefault();
-                }
-              }}
-              data-testid="channel-group-menu-content"
-            >
-              <DropdownMenuItem
-                onSelect={() => {
-                  handsOverFocus.current = true;
-                  setRenaming(true);
-                }}
-                data-testid="channel-group-rename-item"
-              >
-                <PenLine aria-hidden="true" />
-                {groupTexts.rename}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={index === 0}
-                onSelect={() => {
-                  movedByMenu.current = true;
-                  actions.move(group, index - 1);
-                }}
-                data-testid="channel-group-move-up"
-              >
-                <ArrowUp aria-hidden="true" />
-                {groupTexts.moveUp}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={index === count - 1}
-                onSelect={() => {
-                  movedByMenu.current = true;
-                  actions.move(group, index + 1);
-                }}
-                data-testid="channel-group-move-down"
-              >
-                <ArrowDown aria-hidden="true" />
-                {groupTexts.moveDown}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="danger"
-                onSelect={() => void confirmDelete()}
-                data-testid="channel-group-delete"
-              >
-                <Trash2 aria-hidden="true" />
-                {groupTexts.delete}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label={groupTexts.addChannel(group.name)}
+                  title={groupTexts.addChannel(group.name)}
+                  className={ACTION}
+                  data-testid="channel-group-add"
+                >
+                  <Plus aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  aria-label={groupTexts.addChannel(group.name)}
+                  className="max-w-xs"
+                  data-testid="channel-group-add-content"
+                >
+                  {addable.length === 0 ? (
+                    <DropdownMenuItem disabled data-testid="channel-group-add-none">
+                      {groupTexts.nothingToAdd}
+                    </DropdownMenuItem>
+                  ) : (
+                    addable.map((channel) => (
+                      <DropdownMenuItem
+                        key={channel.id}
+                        // At the group's end, as when dragged below its last channel.
+                        onSelect={() => actions.place(channel.id, group.id)}
+                        data-testid="channel-group-add-item"
+                        data-conversation-id={channel.id}
+                        data-name={nameOf(channel)}
+                      >
+                        <ConversationIcon kind={channel.kind} />
+                        <span className="truncate">{nameOf(channel)}</span>
+                      </DropdownMenuItem>
+                    ))
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  ref={menuButton}
+                  aria-label={groupTexts.actions(group.name)}
+                  className={ACTION}
+                  data-testid="channel-group-menu"
+                >
+                  <Ellipsis aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    // Renaming takes focus to the field that takes the header's place.
+                    if (handsOverFocus.current) {
+                      handsOverFocus.current = false;
+                      event.preventDefault();
+                    }
+                  }}
+                  data-testid="channel-group-menu-content"
+                >
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      handsOverFocus.current = true;
+                      setRenaming(true);
+                    }}
+                    data-testid="channel-group-rename-item"
+                  >
+                    <PenLine aria-hidden="true" />
+                    {groupTexts.rename}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={index === 0}
+                    onSelect={() => {
+                      movedByMenu.current = true;
+                      actions.move(group, index - 1);
+                    }}
+                    data-testid="channel-group-move-up"
+                  >
+                    <ArrowUp aria-hidden="true" />
+                    {groupTexts.moveUp}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={index === count - 1}
+                    onSelect={() => {
+                      movedByMenu.current = true;
+                      actions.move(group, index + 1);
+                    }}
+                    data-testid="channel-group-move-down"
+                  >
+                    <ArrowDown aria-hidden="true" />
+                    {groupTexts.moveDown}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="danger"
+                    onSelect={() => void confirmDelete()}
+                    data-testid="channel-group-delete"
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {groupTexts.delete}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+        </SidebarHeading>
       )}
       {/* Collapsing, the entries fade out and move up 4 px; the list below closes up once they are gone, without its
         height moving (DESIGN.md, Focus and motion). */}
@@ -246,7 +280,10 @@ export function ChannelGroupSection({ space, view, index, count, actions, nameOf
       >
         {channels.length === 0 ? (
           <p
-            className={cn("px-3 py-2 text-caption text-muted", drop.insertion !== null && DROP_MARK)}
+            className={cn(
+              "mx-2 mt-1 rounded-control border border-dashed border-control px-3 py-2 text-caption text-muted",
+              drop.insertion !== null && DROP_MARK,
+            )}
             data-drop={drop.insertion === null ? undefined : "before"}
             data-testid="channel-group-empty"
           >

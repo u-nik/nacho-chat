@@ -5,13 +5,17 @@ import {
   dropMark,
   dropPosition,
   expectedGroups,
+  expectedList,
   groupChannels,
   groupOf,
   moveGroup,
   placeChannel,
   releaseChannel,
+  sectionCollapsed,
   sidebarOrder,
   withCreatedGroup,
+  withLeadingEmoji,
+  withSection,
 } from "../../src/lib/channel-groups.ts";
 
 function channel(id, { unread = 0, mentions = 0, muted = false, archived = false } = {}) {
@@ -87,9 +91,81 @@ test("the shortcuts skip the channels of a collapsed group, except the current o
   const channels = [channel("a"), channel("b", { unread: 1 }), channel("c"), channel("d")];
   const grouped = groupChannels([group("closed", ["a", "b"], true), group("open", ["c"])], channels);
   const directs = [{ ...channel("dm"), kind: "dm" }];
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false)), ["c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, "b", false)), ["b", "c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, true)), ["a", "b", "c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, undefined)), ["c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, "b", false, undefined)), ["b", "c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, true, undefined)), ["a", "b", "c", "d", "dm"]);
+});
+
+test("the shortcuts skip a collapsed section the same way", () => {
+  const channels = [channel("a"), channel("b", { unread: 1 }), channel("c")];
+  const grouped = groupChannels([group("open", ["a"])], channels);
+  const directs = [
+    { ...channel("dm"), kind: "dm" },
+    { ...channel("dm2", { unread: 2 }), kind: "dm" },
+  ];
+  const channelsClosed = [
+    { section: "channels", collapsed: true },
+    { section: "directs", collapsed: false },
+  ];
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, channelsClosed)), ["a", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, "c", false, channelsClosed)), ["a", "c", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, true, channelsClosed)), ["a", "b", "c", "dm", "dm2"]);
+  const directsClosed = [{ section: "directs", collapsed: true }];
+  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, directsClosed)), ["a", "b", "c"]);
+});
+
+test("a section is open unless the server says it is collapsed", () => {
+  // A server of the previous release leaves the sections out.
+  assert.equal(sectionCollapsed(undefined, "channels"), false);
+  assert.equal(sectionCollapsed([], "directs"), false);
+  const sections = [
+    { section: "channels", collapsed: false },
+    { section: "directs", collapsed: true },
+  ];
+  assert.equal(sectionCollapsed(sections, "channels"), false);
+  assert.equal(sectionCollapsed(sections, "directs"), true);
+  const toggled = withSection(sections, "channels", true);
+  assert.equal(sectionCollapsed(toggled, "channels"), true);
+  assert.equal(sectionCollapsed(toggled, "directs"), true);
+  assert.equal(toggled.length, 2);
+  assert.deepEqual(withSection(undefined, "directs", true), [{ section: "directs", collapsed: true }]);
+});
+
+test("collapsing a section changes the list's sections and keeps its groups, and the other way round", () => {
+  const list = { items: [group("a", ["x"])], sections: [{ section: "channels", collapsed: false }] };
+  const collapsed = expectedList(list, { kind: "section", section: "channels", collapsed: true });
+  assert.deepEqual(collapsed.items, list.items);
+  assert.equal(sectionCollapsed(collapsed.sections, "channels"), true);
+  const renamed = expectedList(list, { kind: "update", groupId: "a", name: "A" });
+  assert.deepEqual(renamed.sections, list.sections);
+  assert.equal(renamed.items[0].name, "A");
+});
+
+test("an emoji goes at the start of a group's name, in place of one that is there", () => {
+  assert.equal(withLeadingEmoji("Experimente", "🧪"), "🧪 Experimente");
+  assert.equal(withLeadingEmoji("🚀 Release", "🧪"), "🧪 Release");
+  assert.equal(withLeadingEmoji("🚀Release", "🧪"), "🧪 Release");
+  // An emoji of several code points goes as a whole: a flag, a family, a skin tone.
+  assert.equal(withLeadingEmoji("🇩🇪 Team", "☕"), "☕ Team");
+  assert.equal(withLeadingEmoji("👩‍👩‍👧 Familie", "🏠"), "🏠 Familie");
+  assert.equal(withLeadingEmoji("👍🏽 Gut", "✅"), "✅ Gut");
+  // A sign that is text on its own is an emoji with a skin tone, also without U+FE0F, as the picker inserts it.
+  assert.equal(withLeadingEmoji("✌🏽 Projekte", "🚀"), "🚀 Projekte");
+  assert.equal(withLeadingEmoji("🕵🏻 Recherche", "🔎"), "🔎 Recherche");
+  // An emoji newer than the runtime's Unicode (Emoji 16), also one that is only reserved for emoji there.
+  assert.equal(withLeadingEmoji("\u{1FAEA} Neu", "🧪"), "🧪 Neu");
+  // One far from being assigned: it guards the case once the runtime knows the one above.
+  assert.equal(withLeadingEmoji("\u{1FC00} Neu", "🧪"), "🧪 Neu");
+  assert.equal(withLeadingEmoji("", "📦"), "📦");
+  assert.equal(withLeadingEmoji("  ", "📦"), "📦");
+  assert.equal(withLeadingEmoji("1️⃣ Planung", "📅"), "📅 Planung");
+  assert.equal(withLeadingEmoji("❤️ Team", "☕"), "☕ Team");
+  // Letters and digits at the start stay, and so do signs that are text, not emoji.
+  assert.equal(withLeadingEmoji("2025 Planung", "📅"), "📅 2025 Planung");
+  assert.equal(withLeadingEmoji("® Marke", "🧪"), "🧪 ® Marke");
+  assert.equal(withLeadingEmoji("★ Favoriten", "🚀"), "🚀 ★ Favoriten");
+  assert.equal(withLeadingEmoji("♪ Musik", "🎧"), "🎧 ♪ Musik");
+  assert.equal(withLeadingEmoji("#Release", "🚀"), "🚀 #Release");
 });
 
 test("a channel goes into one group at a time, at its place or at the end", () => {

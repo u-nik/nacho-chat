@@ -186,12 +186,14 @@ func newWorld(t *testing.T) *world {
 	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
 	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
 	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
-	// Ada sorts the general channel of each space into a channel group of her own (3.24).
+	// Ada sorts the general channel of each space into a channel group of her own and collapses her direct messages
+	// (3.24).
 	for spaceID, own := range map[uuid.UUID][2]uuid.UUID{w.acme: {w.adaInAcme, w.acmeGeneral}, w.globex: {w.adaInGlobex, w.globexGeneral}} {
 		groupID := id(t)
 		exec("insert into channel_groups (space_id, id, member_id, name, position) values ($1, $2, $3, 'Release', 0)", spaceID, groupID, own[0])
 		exec(`insert into channel_group_entries (space_id, member_id, conversation_id, group_id, position)
 		      values ($1, $2, $3, $4, 0)`, spaceID, own[0], own[1], groupID)
+		exec("insert into sidebar_sections (space_id, member_id, section, collapsed) values ($1, $2, 'directs', true)", spaceID, own[0])
 	}
 
 	// A bot is a member without an account (docs/specification.md 3.22), with its picture and a token.
@@ -363,6 +365,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1,
+			"sidebar_sections": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -400,6 +403,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update channel_group_entries set position = 99 where space_id = $1",
 			"delete from channel_group_entries where space_id = $1",
 			"delete from channel_groups where space_id = $1",
+			"update sidebar_sections set collapsed = false where space_id = $1",
+			"delete from sidebar_sections where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",

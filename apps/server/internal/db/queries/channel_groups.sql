@@ -103,3 +103,23 @@ where space_id = @space_id
   and member_id = @member_id
   and group_id = @group_id
   and conversation_id = @conversation_id;
+
+-- name: ListSidebarSectionsOfMember :many
+-- Whether the member's sidebar shows "Channels" and "Direct messages" collapsed; a section without a row is expanded.
+select section, collapsed
+from sidebar_sections
+where space_id = @space_id
+  and member_id = @member_id
+order by section;
+
+-- name: PutSidebarSection :exec
+insert into sidebar_sections (space_id, member_id, section, collapsed)
+values (@space_id, @member_id, @section, @collapsed)
+on conflict (space_id, member_id, section) do update
+set collapsed = excluded.collapsed;
+
+-- name: DeleteSidebarSectionsOfMember :exec
+-- The member leaves the Space: the state of the sections goes with the membership, like the groups.
+delete from sidebar_sections
+where space_id = @space_id
+  and member_id = @member_id;

@@ -234,7 +234,32 @@ func putChannel(ctx context.Context, scope *tenant.Scope, groupID, conversationI
 	return true, nil
 }
 
-// ListChannelGroups returns the member's groups in their order. At most MaxChannelGroupsPerMember: no pages.
+// sidebarSections are the sections of the sidebar below the groups, in the order the sidebar shows them.
+var sidebarSections = []openapi.SidebarSectionName{openapi.Channels, openapi.Directs}
+
+// OwnSidebarSections returns whether the acting member's sidebar shows each of its sections collapsed, both of them
+// in the sidebar's order: for the list of groups and for the information an account is owed. A section without a
+// row is expanded.
+func OwnSidebarSections(ctx context.Context, scope *tenant.Scope) ([]openapi.SidebarSection, error) {
+	rows, err := scope.Queries.ListSidebarSectionsOfMember(ctx, dbgen.ListSidebarSectionsOfMemberParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list sidebar sections: %w", err)
+	}
+	views := make([]openapi.SidebarSection, 0, len(sidebarSections))
+	for _, section := range sidebarSections {
+		view := openapi.SidebarSection{Section: section}
+		for _, row := range rows {
+			if row.Section == string(section) {
+				view.Collapsed = row.Collapsed
+			}
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// ListChannelGroups returns the member's groups in their order, and whether the sections below them are collapsed.
+// At most MaxChannelGroupsPerMember: no pages.
 func (s *Service) ListChannelGroups(ctx context.Context, accountID, spaceID, memberID uuid.UUID) (openapi.ChannelGroupList, error) {
 	list := openapi.ChannelGroupList{Items: []openapi.ChannelGroup{}}
 	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -242,10 +267,53 @@ func (s *Service) ListChannelGroups(ctx context.Context, accountID, spaceID, mem
 			return err
 		}
 		groups, err := OwnChannelGroups(ctx, scope)
-		list.Items = groups
-		return err
+		if err != nil {
+			return err
+		}
+		sections, err := OwnSidebarSections(ctx, scope)
+		if err != nil {
+			return err
+		}
+		list.Items, list.Sections = groups, &sections
+		return nil
 	})
 	return list, err
+}
+
+// PutSidebarSection collapses or expands a section of the member's sidebar below their groups, as UpdateChannelGroup
+// does a group, behind the same lock and with the same event. The same state again is no change, and nobody hears of
+// it.
+func (s *Service) PutSidebarSection(ctx context.Context, accountID, spaceID, memberID uuid.UUID, section openapi.SidebarSectionName, body openapi.SidebarSectionUpdate) (openapi.SidebarSection, error) {
+	if !section.Valid() {
+		return openapi.SidebarSection{}, apierror.InvalidRequest("a section of the sidebar is channels or directs")
+	}
+	if body.Collapsed == nil {
+		return openapi.SidebarSection{}, apierror.InvalidRequest("collapsed is true or false")
+	}
+	view := openapi.SidebarSection{Section: section, Collapsed: *body.Collapsed}
+	err := s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := ownGroups(scope, memberID); err != nil {
+			return err
+		}
+		if err := lockOwnGroups(ctx, scope); err != nil {
+			return err
+		}
+		sections, err := OwnSidebarSections(ctx, scope)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(sections, view) {
+			err := scope.Queries.PutSidebarSection(ctx, dbgen.PutSidebarSectionParams{
+				SpaceID: spaceID, MemberID: scope.Member.ID, Section: string(section), Collapsed: view.Collapsed,
+			})
+			if err != nil {
+				return fmt.Errorf("put sidebar section: %w", err)
+			}
+			channelGroupsChanged(scope)
+		}
+		return nil
+	})
+	return view, err
 }
 
 // GetChannelGroup returns one of the member's groups.
@@ -496,11 +564,15 @@ func (s *Service) DeleteChannelGroupChannel(ctx context.Context, accountID, spac
 	})
 }
 
-// forgetChannelGroups deletes the groups of a member who leaves the space, with their entries: they belong to the
-// membership, like its colors, and a new membership starts without them. Deactivating keeps them.
+// forgetChannelGroups deletes the groups of a member who leaves the space, with their entries, and the state of the
+// sections below them: they belong to the membership, like its colors, and a new membership starts without them.
+// Deactivating keeps them.
 func forgetChannelGroups(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID) error {
 	if err := queries.DeleteChannelGroupsOfMember(ctx, dbgen.DeleteChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {
 		return fmt.Errorf("delete channel groups of member: %w", err)
+	}
+	if err := queries.DeleteSidebarSectionsOfMember(ctx, dbgen.DeleteSidebarSectionsOfMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {
+		return fmt.Errorf("delete sidebar sections of member: %w", err)
 	}
 	return nil
 }

@@ -349,6 +349,40 @@
   }
 }
 
+/* The same area, growing only upward or only downward from the control's edge: for two controls stacked so closely
+   that areas around their middles would overlap, as the Space's name right above one's status in the sidebar. */
+@utility touch-target-up {
+  @media (pointer: coarse) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      width: max(100%, var(--spacing-touch));
+      height: max(100%, var(--spacing-touch));
+      translate: -50% 0;
+    }
+  }
+}
+
+@utility touch-target-down {
+  @media (pointer: coarse) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: max(100%, var(--spacing-touch));
+      height: max(100%, var(--spacing-touch));
+      translate: -50% 0;
+    }
+  }
+}
+
 /* The shell (DESIGN.md): the glow from the top left over the navigation's color, behind the Space rail, the sidebar and
    the drawer. Never behind the conversation or the thread. */
 @utility shell {

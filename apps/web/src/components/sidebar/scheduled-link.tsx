@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CalendarClock, TriangleAlert } from "lucide-react";
+import { Clock, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { usePop } from "@/components/ui/use-pop";
 import { scheduledQueries } from "@/lib/queries/scheduled";
@@ -28,7 +28,7 @@ export function ScheduledLink({ space }: { space: Space }) {
       data-count={counts?.total}
       data-failed={counts?.failed}
     >
-      <CalendarClock aria-hidden="true" />
+      <Clock aria-hidden="true" />
       {texts.title}
       {counts !== null && counts.total > 0 && (
         <span className="ml-auto flex items-center gap-1">

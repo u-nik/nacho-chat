@@ -12,10 +12,10 @@ export const channelGroupKeys = {
 };
 
 export const channelGroupQueries = {
-  // The person's own groups in the Space (specification 3.24). The member is the person's own membership there, so the
-  // Space names the list: the event about it names only the Space. null where the server does not know the routes yet
-  // (a pod of the previous release, specification section 9): that is an answer, not a failure, so loading again
-  // later does not show the sidebar as failing meanwhile.
+  // The person's own groups in the Space, and which sections of the sidebar they collapsed (specification 3.24). The
+  // member is the person's own membership there, so the Space names the list: the event about it names only the Space.
+  // null where the server does not know the routes yet (a pod of the previous release, specification section 9): that
+  // is an answer, not a failure, so loading again later does not show the sidebar as failing meanwhile.
   list: (spaceId: string, memberId: string) =>
     queryOptions({
       queryKey: channelGroupKeys.list(spaceId),

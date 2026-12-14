@@ -79,6 +79,9 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   newSession,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // The main channel has no topic: its header names the members alone, without the dot.
+  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("conversation-meta-separator")).toHaveCount(0);
   // Ben browses: so far there is only the main channel, which he belongs to.
   await openView(bensPage, "channels");
   await expect(bensPage.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
@@ -113,6 +116,9 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "public");
   await expect(page.getByTestId("conversation-topic")).toHaveText("Alles zum Entwurf");
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
+  // "1 Mitglied · Alles zum Entwurf": the dot only separates the two for the eye, screen readers skip it.
+  await expect(page.getByTestId("conversation-meta")).toHaveText("1 Mitglied·Alles zum Entwurf");
+  await expect(page.getByTestId("conversation-meta-separator")).toHaveAttribute("aria-hidden", "true");
   await sendMessage(page, "Willkommen im neuen Channel");
 
   // For Ben it appears in the list without a reload, but not in the sidebar: he does not belong to it.
