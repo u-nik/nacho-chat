@@ -286,9 +286,11 @@ export async function requireOneTimeCode(person: Person): Promise<void> {
   if (!found.ok) {
     throw new Error(`Keycloak admin API: GET ${path} responds with ${found.status}`);
   }
-  // Keycloak takes the account as it is sent, so it goes back whole, with the action added.
-  const account = (await found.json()) as Record<string, unknown>;
-  const response = await admin("PUT", path, { ...account, requiredActions: ["CONFIGURE_TOTP"] });
+  // Keycloak takes the account as it is sent, also the list of actions: it goes back whole, the action added to those
+  // that are still pending.
+  const account = (await found.json()) as { requiredActions?: string[] };
+  const requiredActions = [...new Set([...(account.requiredActions ?? []), "CONFIGURE_TOTP"])];
+  const response = await admin("PUT", path, { ...account, requiredActions });
   if (!response.ok) {
     throw new Error(`Keycloak admin API: PUT ${path} responds with ${response.status}`);
   }

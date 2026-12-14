@@ -211,6 +211,8 @@ export async function expectOneTimeCodeRefused(page: Page): Promise<void> {
 /** Takes the way back at the foot of the page for the one-time code: Keycloak starts the sign-in over. */
 export async function backToSignIn(page: Page): Promise<void> {
   await page.locator("#kc-info").getByRole("link", { name: "« Zurück zur Anmeldung" }).click();
+  // The page for the code has a button with the sign-in's ID too; the address field is the sign-in's alone.
+  await expect(page.locator("#username")).toBeVisible();
   await expectSignInPage(page);
 }
 
