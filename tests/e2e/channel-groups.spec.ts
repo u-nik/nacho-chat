@@ -395,17 +395,25 @@ test("without its groups the sidebar shows every channel in “Channels”: sile
     ...list,
     items: list.items.filter((conversation) => !["public", "private"].includes(conversation.kind)),
   });
+  // The lists on their way through the test: the reload waits for them, so that none is answered after it.
+  let underWay = 0;
   const withoutChannels = async (route: Route) => {
     if (route.request().method() !== "GET") {
       return route.fallback();
     }
-    const response = await route.fetch();
-    const body = await response.json();
-    if (new URL(route.request().url()).pathname !== "/api/v1/bootstrap") {
-      return route.fulfill({ response, json: onlyDirects(body) });
+    underWay += 1;
+    try {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (new URL(route.request().url()).pathname !== "/api/v1/bootstrap") {
+        return await route.fulfill({ response, json: onlyDirects(body) });
+      }
+      const json =
+        body.conversations === undefined ? body : { ...body, conversations: onlyDirects(body.conversations) };
+      return await route.fulfill({ response, json });
+    } finally {
+      underWay -= 1;
     }
-    const json = body.conversations === undefined ? body : { ...body, conversations: onlyDirects(body.conversations) };
-    return route.fulfill({ response, json });
   };
   await page.route(conversationList, withoutChannels);
   // Not in a channel, which would be missing from the list.
@@ -416,6 +424,7 @@ test("without its groups the sidebar shows every channel in “Channels”: sile
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("create-channel-dialog")).toBeHidden();
   await expectLayersClosed(page);
+  await expect.poll(() => underWay).toBe(0);
   await page.unroute(conversationList, withoutChannels);
   await page.reload();
   await expect(names(group(page, "Projekte"))).toHaveText(["alpha"]);
