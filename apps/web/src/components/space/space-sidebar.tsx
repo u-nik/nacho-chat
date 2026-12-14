@@ -42,7 +42,9 @@ export function SpaceSidebar({ space }: { space: Space }) {
           </p>
         </div>
       </header>
-      <nav aria-label={space.name} className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-2 pt-2 pb-3">
+      {/* Positioned, the list lies over the end of the status's area for a finger above it (`touch-target-down`) and
+          keeps its own taps, also scrolled. */}
+      <nav aria-label={space.name} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-2 pt-2 pb-3">
         <div className="flex flex-col">
           <SwitcherButton />
           <SearchLink space={space} />

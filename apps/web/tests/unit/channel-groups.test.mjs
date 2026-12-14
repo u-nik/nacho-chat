@@ -149,6 +149,13 @@ test("an emoji goes at the start of a group's name, in place of one that is ther
   assert.equal(withLeadingEmoji("🇩🇪 Team", "☕"), "☕ Team");
   assert.equal(withLeadingEmoji("👩‍👩‍👧 Familie", "🏠"), "🏠 Familie");
   assert.equal(withLeadingEmoji("👍🏽 Gut", "✅"), "✅ Gut");
+  // A sign that is text on its own is an emoji with a skin tone, also without U+FE0F, as the picker inserts it.
+  assert.equal(withLeadingEmoji("✌🏽 Projekte", "🚀"), "🚀 Projekte");
+  assert.equal(withLeadingEmoji("🕵🏻 Recherche", "🔎"), "🔎 Recherche");
+  // An emoji newer than the runtime's Unicode (Emoji 16), also one that is only reserved for emoji there.
+  assert.equal(withLeadingEmoji("\u{1FAEA} Neu", "🧪"), "🧪 Neu");
+  // One far from being assigned: it guards the case once the runtime knows the one above.
+  assert.equal(withLeadingEmoji("\u{1FC00} Neu", "🧪"), "🧪 Neu");
   assert.equal(withLeadingEmoji("", "📦"), "📦");
   assert.equal(withLeadingEmoji("  ", "📦"), "📦");
   assert.equal(withLeadingEmoji("1️⃣ Planung", "📅"), "📅 Planung");
@@ -156,6 +163,8 @@ test("an emoji goes at the start of a group's name, in place of one that is ther
   // Letters and digits at the start stay, and so do signs that are text, not emoji.
   assert.equal(withLeadingEmoji("2025 Planung", "📅"), "📅 2025 Planung");
   assert.equal(withLeadingEmoji("® Marke", "🧪"), "🧪 ® Marke");
+  assert.equal(withLeadingEmoji("★ Favoriten", "🚀"), "🚀 ★ Favoriten");
+  assert.equal(withLeadingEmoji("♪ Musik", "🎧"), "🎧 ♪ Musik");
   assert.equal(withLeadingEmoji("#Release", "🚀"), "🚀 #Release");
 });
 

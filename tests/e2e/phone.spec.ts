@@ -137,10 +137,11 @@ async function expectZoomable(target: Locator): Promise<void> {
   expect(blocking).toEqual([]);
 }
 
-/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
-async function expectTouchTargets(scope: Locator): Promise<void> {
-  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less. What
-  // moves for as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+/**
+ * Waits until the area stands still: while the drawer slides in, what is in it is not where it will be. What moves for
+ * as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+ */
+async function standingStill(scope: Locator): Promise<void> {
   await scope.evaluate((root) =>
     Promise.all(
       root
@@ -150,6 +151,12 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
         .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
+}
+
+/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
+async function expectTouchTargets(scope: Locator): Promise<void> {
+  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less.
+  await standingStill(scope);
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
       .filter((element) => element.getClientRects().length > 0)
@@ -471,6 +478,18 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await createSpaceOnPhone(page);
 
   const drawer = await openDrawer(page);
+  // One's status takes a finger downward only as far as the header: right below it, the finger reaches the list.
+  await standingStill(drawer);
+  const below = await drawer.getByTestId("space-sidebar").evaluate((sidebar) => {
+    const header = sidebar.querySelector("header")?.getBoundingClientRect();
+    const status = sidebar.querySelector('[data-testid="own-status"]')?.getBoundingClientRect();
+    if (header === undefined || status === undefined) {
+      return null;
+    }
+    const hit = document.elementFromPoint(status.left + status.width / 2, header.bottom + 2);
+    return { list: hit?.closest("nav") != null, status: hit?.closest('[data-testid="own-status"]') != null };
+  });
+  expect(below).toEqual({ list: true, status: false });
   // The Space menu sits in the drawer too.
   await drawer.getByTestId("space-menu").tap();
   await page.getByTestId("nav-members").tap();

@@ -5,10 +5,12 @@ import { lengthOf } from "./text.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 // An emoji, also one of several code points (a flag, a family, one with a skin tone, a keycap): it starts with a
-// pictograph shown as an emoji, not as text (©, ®, ™ are text unless followed by U+FE0F), with a flag's letter, or with
-// a keycap's digit.
+// pictograph shown as an emoji, not as text (©, ®, ™ are text unless followed by U+FE0F; ✌ takes a skin tone without
+// it), with a flag's letter, or with a keycap's digit. A pictograph the browser's Unicode has not assigned yet is a
+// newer emoji than it knows; one it has assigned without emoji presentation (★, ♪) is text, unless U+FE0F follows it
+// as it may follow ©.
 const PICTOGRAPH =
-  /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
+  /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]|(?=\p{Cn})\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
 const LEADING_SPACE = /^\p{White_Space}+/u;
 
 type ChannelGroup = components["schemas"]["ChannelGroup"];

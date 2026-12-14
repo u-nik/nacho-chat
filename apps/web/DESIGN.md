@@ -285,8 +285,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
   touch screen the name and the status grow their area for a finger, not their box, so that the status stays right
   below the name: the name's upward (`touch-target-up`), the status's downward (`touch-target-down`), so that the two
-  do not overlap. The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one
-  piece.
+  do not overlap. The list below is positioned and keeps its own taps, also scrolled: the status's area ends with the
+  header, short of 44 px, since the designs put the switcher right below it. The switcher field is 36 px on
+  `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for muted, archived, a bot and somebody no longer
   active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
