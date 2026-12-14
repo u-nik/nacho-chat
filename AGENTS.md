@@ -182,10 +182,11 @@ findings:
   is stated in the API description at the event's schema and in the specification (5.8).
 - Keycloak gets no User Storage SPI and no custom Java code. Third-party extensions in the image only with a decision
   in the specification, with a fixed version and checksum in the Dockerfile. The theme sets colors, font, texts and
-  the layout of the card; it copies a Keycloak template only if the specification names it (5.3). Realm changes
-  belong in the chart and are applied by keycloak-config-cli. Only Keycloak holds email address, password, and second
-  factors; of these, the application stores only the copy of the email address. Whatever the application needs from
-  Keycloak also works with an existing Keycloak of the versions in specification 5.3.
+  the layout of the card; it copies a Keycloak template only if the specification names it (5.3: `register.ftl` and
+  `login-otp.ftl`). Realm changes belong in the chart and are applied by keycloak-config-cli. Only Keycloak holds email
+  address, password, and second factors; of these, the application stores only the copy of the email address.
+  Whatever the application needs from Keycloak also works with an existing Keycloak of the versions in specification
+  5.3.
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
