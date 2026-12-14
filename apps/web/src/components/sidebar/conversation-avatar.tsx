@@ -53,11 +53,7 @@ export function ConversationAvatar({ space, conversation }: ConversationAvatarPr
         className={cn(!active && "opacity-50 grayscale")}
       />
       {active && (
-        <MemberPresence
-          spaceId={space.id}
-          memberId={first.id}
-          className="absolute -right-1 -bottom-1 size-4 justify-center rounded-full bg-surface [&_svg]:size-3"
-        />
+        <MemberPresence spaceId={space.id} memberId={first.id} badge className="absolute -right-1 -bottom-1" />
       )}
     </span>
   );

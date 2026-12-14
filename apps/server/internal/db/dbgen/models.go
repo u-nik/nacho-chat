@@ -381,6 +381,13 @@ type Session struct {
 	PlatformAdmin     bool
 }
 
+type SidebarSection struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	Section   string
+	Collapsed bool
+}
+
 type Space struct {
 	ID                       uuid.UUID
 	Slug                     string

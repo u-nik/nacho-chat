@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
 import { Area } from "@/components/layout/area";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
+import { SidebarFailure } from "@/components/sidebar/sidebar-failure";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
-import { Button } from "@/components/ui/button";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -16,7 +15,7 @@ import { SpaceIcon } from "./space-icon";
 import { SpaceMenu } from "./space-menu";
 
 // The sidebar of the active Space, on the shell: its name with the Space menu, the person's role and status, and their
-// own conversations.
+// own conversations. In the narrow layout, the drawer shows the Space's icon in the rail next to it only.
 export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const role = space.membership.role;
@@ -26,7 +25,14 @@ export function SpaceSidebar({ space }: { space: Space }) {
   return (
     <aside className="nav-scope flex min-h-0 flex-1 flex-col" data-testid="space-sidebar" data-role={role}>
       <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 pt-3 pb-1">
-        <SpaceIcon id={space.id} name={space.name} icon={space.icon} src={space.iconUrl} size="sm" />
+        <SpaceIcon
+          id={space.id}
+          name={space.name}
+          icon={space.icon}
+          src={space.iconUrl}
+          size="sm"
+          className="max-md:hidden"
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <SpaceMenu space={space} />
           <p className="flex min-w-0 items-center gap-1 text-caption text-muted">
@@ -48,15 +54,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
             <LoadingLines label={messages.loading} testId="conversation-nav-pending" rows={4} avatar="sm" lines={1} />
           }
           fallback={(_error, retry) => (
-            <div role="alert" className="flex flex-col items-start gap-2 px-2" data-testid="conversation-nav-error">
-              <p className="flex items-center gap-2 text-caption text-muted">
-                <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-                {messages.sidebar.failed}
-              </p>
-              <Button variant="secondary" size="sm" onClick={retry}>
-                {messages.errorView.retry}
-              </Button>
-            </div>
+            <SidebarFailure text={messages.sidebar.failed} onRetry={retry} testId="conversation-nav-error" />
           )}
         >
           <ConversationNav space={space} />

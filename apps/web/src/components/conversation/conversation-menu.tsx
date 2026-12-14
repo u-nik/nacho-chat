@@ -1,15 +1,4 @@
-import {
-  DoorOpen,
-  Ellipsis,
-  FolderInput,
-  FolderMinus,
-  FolderPlus,
-  Info,
-  Settings,
-  Trash2,
-  Users,
-  Webhook,
-} from "lucide-react";
+import { DoorOpen, Ellipsis, FolderInput, Info, Plus, Settings, Trash2, Users, Webhook, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { ChannelMembersDialog } from "@/components/channel/channel-members-dialog";
 import { ChannelSettingsDialog } from "@/components/channel/channel-settings-dialog";
@@ -135,7 +124,7 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
                   onSelect={() => setDialog("group")}
                   data-testid="conversation-menu-new-group"
                 >
-                  <FolderPlus aria-hidden="true" />
+                  <Plus aria-hidden="true" />
                   {texts.newGroup}
                 </DropdownMenuItem>
                 {current !== null && (
@@ -143,7 +132,7 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
                     onSelect={() => release(conversation.id, current.id)}
                     data-testid="conversation-menu-ungroup"
                   >
-                    <FolderMinus aria-hidden="true" />
+                    <X aria-hidden="true" />
                     {texts.removeFromGroup}
                   </DropdownMenuItem>
                 )}

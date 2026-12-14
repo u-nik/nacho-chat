@@ -21,7 +21,7 @@ export function OwnStatus({ space }: { space: Space }) {
       // A second click while the first is under way would only undo it; unlike `disabled`, focus stays.
       aria-disabled={pending || undefined}
       title={hint}
-      className="inline-flex min-w-0 items-center gap-1 rounded-control text-caption text-muted transition-colors hover:text-foreground aria-disabled:opacity-50 pointer-coarse:min-h-touch"
+      className="inline-flex min-w-0 touch-target items-center gap-1 rounded-control text-caption text-muted transition-colors hover:text-foreground aria-disabled:opacity-50"
       onClick={() => !pending && setAway(!away)}
       data-testid="own-status"
       data-away={away}

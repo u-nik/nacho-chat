@@ -143,6 +143,7 @@ func (w world) bodies() map[string]struct {
 		"createChannelGroup":     {body: object{"name": "Planted"}},
 		"updateChannelGroup":     {body: object{"name": "Taken over"}},
 		"putChannelGroupChannel": {body: object{}},
+		"putSidebarSection":      {body: object{"collapsed": true}},
 	}
 }
 
@@ -167,6 +168,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{webhookId}", w.webhook.String(),
 		"{channelGroupId}", w.channelGroup.String(),
 		"{commandId}", w.command.Id.String(),
+		"{section}", "channels",
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -234,6 +236,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'group member ' || t::text from user_group_members t
 			union all select 'channel group ' || t::text from channel_groups t
 			union all select 'channel group entry ' || t::text from channel_group_entries t
+			union all select 'sidebar section ' || t::text from sidebar_sections t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars

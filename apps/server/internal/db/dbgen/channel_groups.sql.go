@@ -112,6 +112,23 @@ func (q *Queries) DeleteChannelGroupsOfMember(ctx context.Context, arg DeleteCha
 	return err
 }
 
+const deleteSidebarSectionsOfMember = `-- name: DeleteSidebarSectionsOfMember :exec
+delete from sidebar_sections
+where space_id = $1
+  and member_id = $2
+`
+
+type DeleteSidebarSectionsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// The member leaves the Space: the state of the sections goes with the membership, like the groups.
+func (q *Queries) DeleteSidebarSectionsOfMember(ctx context.Context, arg DeleteSidebarSectionsOfMemberParams) error {
+	_, err := q.db.Exec(ctx, deleteSidebarSectionsOfMember, arg.SpaceID, arg.MemberID)
+	return err
+}
+
 const getChannelGroup = `-- name: GetChannelGroup :one
 select space_id, id, member_id, name, position, collapsed
 from channel_groups
@@ -284,6 +301,45 @@ func (q *Queries) ListChannelGroupsOfMember(ctx context.Context, arg ListChannel
 	return items, nil
 }
 
+const listSidebarSectionsOfMember = `-- name: ListSidebarSectionsOfMember :many
+select section, collapsed
+from sidebar_sections
+where space_id = $1
+  and member_id = $2
+order by section
+`
+
+type ListSidebarSectionsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+type ListSidebarSectionsOfMemberRow struct {
+	Section   string
+	Collapsed bool
+}
+
+// Whether the member's sidebar shows "Channels" and "Direct messages" collapsed; a section without a row is expanded.
+func (q *Queries) ListSidebarSectionsOfMember(ctx context.Context, arg ListSidebarSectionsOfMemberParams) ([]ListSidebarSectionsOfMemberRow, error) {
+	rows, err := q.db.Query(ctx, listSidebarSectionsOfMember, arg.SpaceID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSidebarSectionsOfMemberRow
+	for rows.Next() {
+		var i ListSidebarSectionsOfMemberRow
+		if err := rows.Scan(&i.Section, &i.Collapsed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const orderChannelGroupEntries = `-- name: OrderChannelGroupEntries :exec
 update channel_group_entries e
 set position = placed.ordinality - 1
@@ -357,6 +413,30 @@ func (q *Queries) PutChannelGroupEntry(ctx context.Context, arg PutChannelGroupE
 		arg.ConversationID,
 		arg.GroupID,
 		arg.Position,
+	)
+	return err
+}
+
+const putSidebarSection = `-- name: PutSidebarSection :exec
+insert into sidebar_sections (space_id, member_id, section, collapsed)
+values ($1, $2, $3, $4)
+on conflict (space_id, member_id, section) do update
+set collapsed = excluded.collapsed
+`
+
+type PutSidebarSectionParams struct {
+	SpaceID   uuid.UUID
+	MemberID  uuid.UUID
+	Section   string
+	Collapsed bool
+}
+
+func (q *Queries) PutSidebarSection(ctx context.Context, arg PutSidebarSectionParams) error {
+	_, err := q.db.Exec(ctx, putSidebarSection,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.Section,
+		arg.Collapsed,
 	)
 	return err
 }

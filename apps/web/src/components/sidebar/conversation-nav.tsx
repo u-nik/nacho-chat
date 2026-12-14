@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Compass, FolderPlus, Plus, TriangleAlert } from "lucide-react";
+import { Link, useParams } from "@tanstack/react-router";
+import { FolderPlus, Plus, TextAlignJustifyStart } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { CreateChannelDialog } from "@/components/channel/create-channel-dialog";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
@@ -10,14 +10,18 @@ import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { groupChannels, groupOf } from "@/lib/channel-groups";
-import { conversationSections } from "@/lib/conversations";
+import { conversationSections, mentionTotal, unreadTotal } from "@/lib/conversations";
 import { canCreateChannel } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelGroupForm } from "./channel-group-form";
 import { ChannelGroupSection } from "./channel-group-section";
 import { ConversationLink } from "./conversation-link";
+import { SidebarCounters } from "./sidebar-counters";
+import { SidebarFailure } from "./sidebar-failure";
+import { SidebarHeading } from "./sidebar-heading";
 import { SIDEBAR_LINK } from "./sidebar-link";
 import { type ChannelDrop, useChannelDrop } from "./use-channel-drop";
 import { useChannelGroups } from "./use-channel-groups";
@@ -25,10 +29,13 @@ import { useChannelGroups } from "./use-channel-groups";
 interface SectionProps {
   space: Space;
   title: string;
-  empty: string;
+  empty: ReactNode;
   conversations: Conversation[];
   nameOf: (conversation: Conversation) => string;
   testId: string;
+  // null: it cannot be collapsed here, and stays open (ChannelGroups.sections).
+  collapsed: boolean | null;
+  onToggle: () => void;
   // Right of the heading: creating.
   action?: ReactNode;
   // Below the list: the way to whatever is not in it.
@@ -37,41 +44,107 @@ interface SectionProps {
   drop?: ChannelDrop;
 }
 
-function Section({ space, title, empty, conversations, nameOf, testId, action, children, drop }: SectionProps) {
+// "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a group and
+// then sums up what waits in it (specification 3.24), and the list right below it.
+function Section({
+  space,
+  title,
+  empty,
+  conversations,
+  nameOf,
+  testId,
+  collapsed,
+  onToggle,
+  action,
+  children,
+  drop,
+}: SectionProps) {
   const titleId = useId();
+  const listId = useId();
+  // As with a group: the list fades in only once the person has opened it here (ChannelGroupSection).
+  const [toggled, setToggled] = useState(false);
+  const closed = collapsed === true;
+  // Its counters do not pop while one of its conversations is open, as a group's (ChannelGroupSection).
+  const reading = useParams({
+    strict: false,
+    select: (params) => conversations.some((conversation) => conversation.id === params.conversationId),
+  });
   return (
     <section
       aria-labelledby={titleId}
-      className="flex min-w-0 flex-col gap-2 rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
+      className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
+      data-testid={`${testId}-section`}
+      data-collapsed={closed}
       data-dropping={drop !== undefined && drop.insertion !== null}
       {...drop?.handlers}
     >
-      <div className="flex min-h-8 items-center justify-between gap-2 pl-3">
-        <h2 id={titleId} className="text-caption text-muted">
-          {title}
-        </h2>
+      <SidebarHeading
+        id={titleId}
+        name={title}
+        listId={listId}
+        collapsed={closed}
+        {...(collapsed === null
+          ? {}
+          : {
+              onToggle: () => {
+                setToggled(true);
+                onToggle();
+              },
+            })}
+        toggleTestId={`${testId}-toggle`}
+        nameTestId={`${testId}-title`}
+      >
+        {closed && (
+          <SidebarCounters
+            counts={{ unread: unreadTotal(conversations), mentions: mentionTotal(conversations) }}
+            pop={!reading}
+            testIds={{ unread: `${testId}-unread`, mentions: `${testId}-mentions` }}
+            className="gap-1"
+          />
+        )}
         {action}
+      </SidebarHeading>
+      {/* Collapsing, as a group's (DESIGN.md, Focus and motion). */}
+      <div
+        id={listId}
+        className={cn(
+          "flex flex-col transition-[opacity,translate,display] transition-discrete duration-(--dur-2) ease-out",
+          toggled && "starting:-translate-y-1 starting:opacity-0",
+          closed && "hidden -translate-y-1 opacity-0",
+        )}
+        data-testid={`${testId}-content`}
+      >
+        {conversations.length === 0 ? (
+          empty
+        ) : (
+          <ul className="flex flex-col" data-testid={testId}>
+            {conversations.map((conversation) => (
+              <li key={conversation.id} className="min-w-0">
+                <ConversationLink
+                  space={space}
+                  conversation={conversation}
+                  name={nameOf(conversation)}
+                  draggable={drop !== undefined}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {children}
       </div>
-      {conversations.length === 0 ? (
-        <p className="px-3 text-caption text-muted" data-testid={`${testId}-empty`}>
-          {empty}
-        </p>
-      ) : (
-        <ul className="flex flex-col" data-testid={testId}>
-          {conversations.map((conversation) => (
-            <li key={conversation.id} className="min-w-0">
-              <ConversationLink
-                space={space}
-                conversation={conversation}
-                name={nameOf(conversation)}
-                draggable={drop !== undefined}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {children}
     </section>
+  );
+}
+
+// What an empty section says, and what it offers to do about it.
+function Empty({ text, testId, children }: { text: string; testId: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2 px-2 pt-1 pb-2">
+      <p className="text-caption text-muted" data-testid={testId}>
+        {text}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -103,6 +176,7 @@ export function ConversationNav({ space }: { space: Space }) {
     }
   };
   const full = groups.length >= LIMITS.channelGroupsPerMember;
+  const mayCreateChannel = canCreateChannel(space.membership.role, space.settings);
   if (groupActions.loading) {
     // The channels wait for their groups instead of jumping into them; the lines stay as they were (SpaceSidebar).
     return <LoadingLines label={messages.loading} testId="channel-groups-pending" rows={4} avatar="sm" lines={1} />;
@@ -112,15 +186,12 @@ export function ConversationNav({ space }: { space: Space }) {
       {/* Whatever has focus may go: a deleted group, the error on retrying. Focus then stays at its place. */}
       <FocusKeeper className="gap-4">
         {groupActions.failed && (
-          <div role="alert" className="flex flex-col items-start gap-2 px-2" data-testid="channel-groups-error">
-            <p className="flex items-center gap-2 text-caption text-muted">
-              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-              {messages.sidebar.groups.loadFailed}
-            </p>
-            <Button variant="secondary" size="sm" onClick={groupActions.retry} data-testid="channel-groups-retry">
-              {messages.errorView.retry}
-            </Button>
-          </div>
+          <SidebarFailure
+            text={messages.sidebar.groups.loadFailed}
+            onRetry={groupActions.retry}
+            testId="channel-groups-error"
+            retryTestId="channel-groups-retry"
+          />
         )}
         {grouped.groups.map((view, index) => (
           <ChannelGroupSection
@@ -131,6 +202,7 @@ export function ConversationNav({ space }: { space: Space }) {
             count={grouped.groups.length}
             actions={groupActions}
             nameOf={nameOf}
+            channels={sections.channels}
           />
         ))}
         {creating && (
@@ -147,10 +219,31 @@ export function ConversationNav({ space }: { space: Space }) {
         <Section
           space={space}
           title={messages.sidebar.channels}
-          empty={sections.channels.length > 0 ? messages.sidebar.groups.allGrouped : messages.sidebar.noChannels}
+          empty={
+            sections.channels.length > 0 ? (
+              <Empty text={messages.sidebar.groups.allGrouped} testId="channel-list-empty" />
+            ) : (
+              <Empty text={messages.sidebar.noChannels} testId="channel-list-empty">
+                {mayCreateChannel && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="border-control"
+                    onClick={() => setDialog("channel")}
+                    data-testid="channel-list-create"
+                  >
+                    <Plus aria-hidden="true" />
+                    {messages.sidebar.createChannel}
+                  </Button>
+                )}
+              </Empty>
+            )
+          }
           conversations={grouped.channels}
           nameOf={nameOf}
           testId="channel-list"
+          collapsed={groupActions.sections?.channels ?? null}
+          onToggle={() => groupActions.toggleSection("channels")}
           drop={ungroup}
           action={
             <div className="flex items-center">
@@ -171,7 +264,7 @@ export function ConversationNav({ space }: { space: Space }) {
                   <FolderPlus aria-hidden="true" />
                 </Button>
               )}
-              {canCreateChannel(space.membership.role, space.settings) && (
+              {mayCreateChannel && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -193,17 +286,19 @@ export function ConversationNav({ space }: { space: Space }) {
             className={SIDEBAR_LINK}
             data-testid="nav-channels"
           >
-            <Compass aria-hidden="true" />
+            <TextAlignJustifyStart aria-hidden="true" />
             {messages.sidebar.browseChannels}
           </Link>
         </Section>
         <Section
           space={space}
           title={messages.sidebar.directs}
-          empty={messages.sidebar.noDirects}
+          empty={<Empty text={messages.sidebar.noDirects} testId="direct-list-empty" />}
           conversations={sections.directs}
           nameOf={nameOf}
           testId="direct-list"
+          collapsed={groupActions.sections?.directs ?? null}
+          onToggle={() => groupActions.toggleSection("directs")}
           action={
             <Button
               variant="ghost"

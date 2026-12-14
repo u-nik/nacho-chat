@@ -66,7 +66,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
         icon={space.icon}
         src={space.iconUrl}
         // Hovered it rises by 2 px, pressed it gives way (DESIGN.md, Focus and motion).
-        className="transition duration-(--dur-1) group-hover:shadow-raised motion-safe:ease-spring group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-96"
+        className="transition duration-(--dur-2) group-hover:shadow-raised motion-safe:ease-spring group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-96"
       />
       {deleted && (
         <span

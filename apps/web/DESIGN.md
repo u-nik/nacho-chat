@@ -103,13 +103,16 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   the Space of an invitation).
 - Whether a member is present is shown by `PresenceIcon` with shape and color at once: a filled circle in `success` for
   online, a moon in `warning` for away, an empty circle in `muted` for offline, plus the status as text for screen
-  readers and as a tooltip.
+  readers and as a tooltip. At the corner of an avatar (`badge`) it is a disc of 14 px in `surface`, 4 px over the
+  avatar's edge, with a mark of 10 px: a filled dot in `success`, a filled moon in `warning`, a ring with a 2 px stroke
+  in `muted`.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find.
 - Counters are the `Badge` variants `count` and `mention`: unread messages a pill on `surface` with a border, mentions
   on `gradient-primary` (the utility of the same name) in `accent-foreground` with an `@` before the number, both at
-  weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. The number is hidden from screen
+  weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. In the sidebar the unread count
+  comes first, then the mentions ("5 @2", `sidebarCounters` in `src/lib/conversations.ts`, `SidebarCounters`). The number is hidden from screen
   readers; a text next to it says what it counts. The variant `new` is "New" on the divider and "n new" on a thread, on
   `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
@@ -275,18 +278,34 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
-- The sidebar's header shows the Space icon (32 px), the name as the button of the Space menu (Members, Groups,
-  Invitations, Integrations and Settings as far as the role allows, then the colors of one's own), and below it the
-  role, a dot and one's own status as a toggle. The switcher field is 36 px on `surface-glass` with a border.
+- At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
+  the account's avatar with one's presence in the open Space on its disc.
+- The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
+  name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations and Settings as far as
+  the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
+  touch screen the name and the status grow their area for a finger (`touch-target`), not their box, so that the status
+  stays right below the name. The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one
+  piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
-  (`nav-current`). A direct message shows its counterpart's avatar (24 px, one letter) with the presence at its corner,
-  a group two avatars of 16 px, one over the other; a counterpart who is no longer active is gray (`grayscale`) and
-  dimmed like the name.
-- A channel group of one's own (`channel-group-section.tsx`) has a header like a section's heading in `caption` and
-  `muted`: a chevron that points down while it is open, the name, and when collapsed the sum of its channels as
-  counters. Its menu ("…") shows on hover or focus, and always with `pointer-coarse`. Dragging a channel over a group or
-  "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between two
-  entries or before the text of an empty group.
+  (`nav-current`). The name takes the free width, so that the icons for muted, archived, a bot and somebody no longer
+  active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
+  letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
+  longer active is gray (`grayscale`) and dimmed like the name.
+- Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
+  (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
+  the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
+  shows the sum of what the list holds as counters. A group's actions ("+" and "…") show on hover, with keyboard focus
+  or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
+  share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
+  the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
+  section's buttons always show. Dragging a channel over a group or "Channels" tints it with `surface-glass`, and a 2 px
+  line in `accent` marks where the channel goes, between two entries or before the text of an empty group.
+- The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
+  an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
+  (`rounded-control`).
+- A list of the sidebar that does not load shows a note with a border in `danger` on `danger/10`, in `caption` with the
+  warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button: `secondary` with its border
+  in `control`, as are the emoji button of the group form and "Create channel" in an empty "Channels".
 
 The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
 on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
@@ -370,11 +389,12 @@ Tailwind's other radii and shadows are disabled.
 | A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back             | `dur-2`, `ease-out`    |
 | Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once         | `dur-2`, `ease-out`    |
 | Dialogs                                   | open the same way from their center; close at once                                | `dur-2`, `ease-out`    |
-| Pressing a button, reaction or Space icon | gives way to 0.96; a hovered Space icon rises 2 px; the Space icon springs        | `dur-1`, `ease-out`    |
+| Pressing a button or reaction             | gives way to 0.96                                                                 | `dur-1`, `ease-out`    |
+| A Space icon when hovered or when pressed | rises 2 px, gives way to 0.96, and springs                                        | `dur-2`, `ease-spring` |
 | Thread or pins column                     | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
 | Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in                      | `dur-3`, `ease-out`    |
 | Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
-| A channel group collapsing                | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
+| A channel group or section collapsing     | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
 | Typing indicator                          | three dots rise one after another (`typing-dots`)                                 | a loop of 1.2 s        |
 | Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color         | a loop of 1.4 s        |
 | Permalink                                 | the row flashes in `accent` at 24 % over `surface` and fades back                 | 2 s                    |
