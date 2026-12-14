@@ -30,6 +30,8 @@ export function SuggestionPopover({
   const list = suggestions !== null && (
     <SuggestionList
       kind={suggestions.kind}
+      query={suggestions.query}
+      spaceId={suggestions.spaceId}
       items={suggestions.items}
       activeKey={suggestions.activeKey}
       onActiveKey={suggestions.setActiveKey}

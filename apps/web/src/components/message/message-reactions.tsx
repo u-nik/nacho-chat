@@ -4,7 +4,7 @@ import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
 const CHIP =
-  "flex h-8 items-center gap-1 rounded-full pointer-coarse:h-touch border border-border bg-surface px-2 text-label transition duration-(--dur-1) hover:bg-surface-raised motion-safe:active:scale-96 disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
+  "flex h-8 items-center gap-1 rounded-full pointer-coarse:h-touch border border-border bg-surface px-2 text-caption font-semibold transition duration-(--dur-1) hover:bg-surface-raised motion-safe:active:scale-96 disabled:pointer-events-none aria-pressed:border-control aria-pressed:bg-surface-raised";
 
 interface MessageReactionsProps {
   message: Message;
@@ -13,8 +13,8 @@ interface MessageReactionsProps {
   onToggle: (emoji: string) => void;
 }
 
-// The reactions below a message: one button per emoji with the count. It is pressed and carries a check mark if the
-// person has reacted that way; a click sets the person's own reaction or takes it back.
+// The reactions below a message: one button per emoji with the count. It is pressed and starts with a check mark if
+// the person has reacted that way; a click sets the person's own reaction or takes it back.
 export function MessageReactions({ message, canReact, onToggle }: MessageReactionsProps) {
   const texts = useMessages().reactions;
   if (message.reactions.length === 0) {
@@ -38,11 +38,9 @@ export function MessageReactions({ message, canReact, onToggle }: MessageReactio
               data-count={reaction.count}
               data-reacted={reacted}
             >
-              <span aria-hidden="true">{reaction.emoji}</span>
-              <span aria-hidden="true" className="text-caption font-semibold">
-                {reaction.count}
-              </span>
               {reacted && <Check aria-hidden="true" className="size-4" data-testid="reaction-own" />}
+              <span aria-hidden="true">{reaction.emoji}</span>
+              <span aria-hidden="true">{reaction.count}</span>
             </button>
           </li>
         );

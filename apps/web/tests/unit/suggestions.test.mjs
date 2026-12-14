@@ -8,6 +8,7 @@ import {
   emojiSuggestions,
   groupSuggestions,
   insertOf,
+  markMatch,
   memberSuggestions,
   mentionSuggestions,
   steppedKey,
@@ -27,6 +28,15 @@ test("@channel and @here appear as long as the typed text matches them", () => {
     ["channel"],
   );
   assert.deepEqual(broadcastSuggestions("anna"), []);
+});
+
+test("the list marks where the typed text occurs in a name, case-insensitively, once", () => {
+  assert.deepEqual(markMatch("Anna Berger", "an"), { before: "", match: "An", after: "na Berger" });
+  assert.deepEqual(markMatch("android-team", "Dro"), { before: "an", match: "dro", after: "id-team" });
+  // Characters that mean something in a pattern stand for themselves.
+  assert.deepEqual(markMatch("c++ (beta)", "+ ("), { before: "c+", match: "+ (", after: "beta)" });
+  assert.deepEqual(markMatch("Anna", ""), { before: "Anna", match: "", after: "" });
+  assert.deepEqual(markMatch("Anna", "x"), { before: "Anna", match: "", after: "" });
 });
 
 test("only whoever is active and has a name can be mentioned", () => {

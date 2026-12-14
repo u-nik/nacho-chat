@@ -145,7 +145,7 @@
   --animate-spin: spin 1s linear infinite;
   /* A message that arrives live rises 8 px. */
   --animate-rise: rise var(--dur-3) var(--ease-out);
-  /* A counter that changes pops and springs back. */
+  /* A counter that changes grows into place from 60 % and springs. */
   --animate-pop: pop var(--dur-3) var(--ease-spring);
   /* Menus and popovers open from their trigger (the transform origin says where it is), dialogs from their center. */
   --animate-open: open var(--dur-2) var(--ease-out);
@@ -156,7 +156,7 @@
   --animate-drawer: drawer var(--dur-3) var(--ease-out);
   --animate-sheet: sheet var(--dur-3) var(--ease-out);
   --animate-dim: dim var(--dur-3) var(--ease-out);
-  /* The row a permalink leads to flashes in the accent and fades back. */
+  /* The row a permalink leads to holds the accent, with a ring, for the first quarter and then fades back. */
   --animate-flash: flash 2s var(--ease-out);
 }
 
@@ -175,8 +175,9 @@
 }
 
 @keyframes pop {
-  50% {
-    transform: scale(1.2);
+  from {
+    opacity: 0;
+    transform: scale(0.6);
   }
 }
 
@@ -220,21 +221,25 @@
 }
 
 @keyframes flash {
-  from {
+  0%,
+  25% {
     background-color: color-mix(in oklch, var(--accent) var(--opacity-flash), var(--surface));
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 }
 
-/* The dots of the typing indicator rise one after another, in a loop of 1.2 s. */
+/* The dots of the typing indicator light up and rise 3 px one after another, in a loop of 1.2 s. */
 @keyframes typing {
   0%,
   60%,
   100% {
+    opacity: 0.35;
     transform: none;
   }
 
   30% {
-    transform: translateY(-0.25rem);
+    opacity: 1;
+    transform: translateY(-3px);
   }
 }
 
@@ -540,15 +545,16 @@
 /* The three dots in front of "… is typing": the second and third follow the first. */
 @utility typing-dots {
   & > * {
-    animation: typing 1.2s var(--ease-out) infinite;
+    /* Dim from the start: the later dots wait for their turn at the first keyframe, not at full strength. */
+    animation: typing 1.2s var(--ease-out) infinite backwards;
   }
 
   & > :nth-child(2) {
-    animation-delay: 0.2s;
+    animation-delay: 0.15s;
   }
 
   & > :nth-child(3) {
-    animation-delay: 0.4s;
+    animation-delay: 0.3s;
   }
 }
 

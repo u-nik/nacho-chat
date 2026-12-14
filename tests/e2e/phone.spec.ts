@@ -192,6 +192,19 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("message-body")).toHaveText("Frage");
   await expectZoomable(question.getByTestId("message-body"));
   await expectZoomable(mainInput(page));
+  // The field is too narrow for the conversation's name: its placeholder is short.
+  await expect(mainInput(page)).toHaveAttribute("placeholder", "Nachricht schreiben");
+
+  // A message right after one's own joins its row without a time; without hover, the time shows only while focus is
+  // in the row (or its menu is open).
+  const followUp = await sendByButton(page, "Noch etwas");
+  await expect(followUp).toHaveAttribute("data-grouped", "true");
+  const groupTime = followUp.getByTestId("message-group-time");
+  await expect(groupTime).toHaveCSS("opacity", "0");
+  await followUp.getByTestId("message-menu").focus();
+  await expect(groupTime).toHaveCSS("opacity", "1");
+  await mainInput(page).focus();
+  await expect(groupTime).toHaveCSS("opacity", "0");
 
   // Suggestions rise from the composer as a sheet. With little room above it, as with the on-screen keyboard open, it
   // stays below the top of the column (its list scrolls).
@@ -263,6 +276,9 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
   await expect(mainInput(page)).toHaveValue("Entwurf");
   await expect(question.getByTestId("thread-summary")).toBeVisible();
+  // The summary stays on one line: without the time of the last reply.
+  await expect(question.getByTestId("thread-participants")).toBeVisible();
+  await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
   // A long press opens the menu, and the picker comes up from the bottom.
   await longPress(page, question.getByTestId("message-body"));

@@ -3,13 +3,15 @@ import { ArrowDown, LoaderCircle } from "lucide-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { isChannel, unreadBadge } from "@/lib/conversations";
 import { lastAuthor } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { DayDivider } from "./day-divider";
@@ -135,9 +137,14 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
         data-testid="history-scroller"
       >
         {history.rows.length === 0 ? (
-          <div className="m-auto flex flex-col items-center gap-1 p-6 text-center" data-testid="history-empty">
+          <div className="m-auto flex flex-col items-center gap-2 p-6 text-center" data-testid="history-empty">
+            <span className="flex size-12 items-center justify-center rounded-full border border-border bg-surface-raised">
+              <ConversationIcon kind={conversation.kind} className="size-4" />
+            </span>
             <p className="text-heading">{texts.empty.title}</p>
-            <p className="text-muted">{texts.empty.text}</p>
+            <p className="text-muted">
+              {isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name)}
+            </p>
           </div>
         ) : (
           <ol className="relative mt-auto w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>
@@ -155,9 +162,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <p className="px-4 md:px-6 pt-6 pb-2 text-caption text-muted" data-testid="history-start">
+                    <h2 className="px-4 pt-4 pb-2 text-heading md:px-6" data-testid="history-start">
                       {texts.start}
-                    </p>
+                    </h2>
                   )}
                   {row.startsDay && (
                     <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
@@ -215,15 +222,13 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           </p>
         )}
         {jumpOffered && (
+          // A pill on the surface; what is new it counts in a badge on gradient-primary, which says it in words to
+          // screen readers.
           <Button
             ref={jumpButton}
-            size="sm"
-            variant={unread > 0 ? "primary" : "secondary"}
-            // What is new is on gradient-primary, which gives way to the accent's hover.
-            className={cn(
-              "pointer-events-auto rounded-full shadow-raised",
-              unread > 0 && "gradient-primary hover:bg-none",
-            )}
+            variant="secondary"
+            className="pointer-events-auto rounded-full shadow-raised"
+            aria-label={unread > 0 ? texts.newMessages(unread) : undefined}
             onClick={() => {
               history.readOn();
               scroll.jumpToEnd();
@@ -231,7 +236,12 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             data-testid={unread > 0 ? "new-messages" : "history-jump-latest"}
           >
             <ArrowDown aria-hidden="true" />
-            {unread > 0 ? texts.newMessages(unread) : texts.jumpToLatest}
+            {unread > 0 ? texts.newMessagesShort : texts.jumpToLatest}
+            {unread > 0 && (
+              <Badge variant="mention" aria-hidden="true" data-testid="new-messages-count">
+                {unreadBadge(unread)}
+              </Badge>
+            )}
           </Button>
         )}
       </div>

@@ -1,4 +1,4 @@
-import { SendHorizontal, Smile } from "lucide-react";
+import { Send, Smile } from "lucide-react";
 import { type DragEvent, useId, useRef, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
@@ -7,6 +7,7 @@ import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -46,7 +47,12 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
   const name = useConversationName(space)(conversation);
-  const label = threadRootId === null ? texts.label(name) : messages.thread.composer;
+  const label =
+    threadRootId !== null
+      ? messages.thread.composer
+      : isChannel(conversation)
+        ? texts.channelLabel(name)
+        : texts.label(name);
   const composer = useComposer(space, conversation, threadRootId);
   const { remaining, suggestions, command, attachments, schedule, locked } = composer;
   const tooLong = remaining !== null && remaining < 0;
@@ -62,6 +68,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
   // column; next to it, it is a popover at the caret's line.
   const sheet = !useWideLayout();
+  // There the placeholder is short, so that it fits on one line; the label keeps the name.
+  const placeholder = sheet && threadRootId === null ? texts.placeholderNarrow : label;
   return (
     <>
       <form
@@ -151,7 +159,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 id={id}
                 rows={1}
                 value={composer.text}
-                placeholder={label}
+                placeholder={placeholder}
                 readOnly={locked}
                 aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
                 aria-invalid={tooLong ? true : undefined}
@@ -205,7 +213,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 className={sendLook(composer.canSend)}
                 data-testid="composer-send"
               >
-                <SendHorizontal aria-hidden="true" />
+                <Send aria-hidden="true" />
               </Button>
               <SendLaterMenu
                 disabled={!schedule.available}

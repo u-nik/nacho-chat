@@ -1,10 +1,10 @@
 import {
+  CircleDot,
   Copy,
   Ellipsis,
-  Link2,
+  Link,
   type LucideIcon,
-  MailOpen,
-  MessageSquareReply,
+  MessageSquare,
   PenLine,
   Pin,
   PinOff,
@@ -97,24 +97,24 @@ export function MessageMenu({
           {
             testId: "message-react-item",
             icon: SmilePlus,
-            label: messages.reactions.add,
+            label: texts.addReaction,
             run: onReact,
             handsOverFocus: true,
           },
         ]),
-    { testId: "message-copy-link", icon: Link2, label: texts.copyLink, run: () => handlers.copyLink(message) },
+    { testId: "message-copy-link", icon: Link, label: texts.copyLink, run: () => handlers.copyLink(message) },
     ...(canCopyText && message.body !== ""
       ? [{ testId: "message-copy-text", icon: Copy, label: texts.copyText, run: () => handlers.copyText(message) }]
       : []),
     // In an archived channel too: the read state belongs to the person, not to the channel.
     ...(markUnread === null
       ? []
-      : [{ testId: "message-mark-unread", icon: MailOpen, label: texts.markUnread, run: () => markUnread(message) }]),
+      : [{ testId: "message-mark-unread", icon: CircleDot, label: texts.markUnread, run: () => markUnread(message) }]),
     ...(openThread !== null && canReply
       ? [
           {
             testId: "message-reply-in-thread",
-            icon: MessageSquareReply,
+            icon: MessageSquare,
             label: messages.thread.reply,
             run: () => openThread(message),
           },
@@ -242,7 +242,12 @@ export function MessageMenu({
       >
         <Ellipsis aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onCloseAutoFocus={keepFocusAway} data-testid="message-menu-content">
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        onCloseAutoFocus={keepFocusAway}
+        data-testid="message-menu-content"
+      >
         {entries.map((entry) => (
           <Fragment key={entry.testId}>
             {entry.apart && <DropdownMenuSeparator />}

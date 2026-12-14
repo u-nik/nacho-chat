@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { BotBadge } from "@/components/members/bot-badge";
+import { MemberPresence } from "@/components/members/member-presence";
 import { Badge } from "@/components/ui/badge";
+import { Dotted } from "@/components/ui/dotted";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { memberLabel } from "@/lib/members";
 import { groupQueries } from "@/lib/queries/groups";
@@ -15,13 +17,15 @@ const CLOSE_DELAY_MS = 200;
 
 interface GroupMentionProps {
   spaceId: string;
+  // The person's own membership: the card marks them among the members.
+  ownMemberId: string;
   group: { id: string; handle: string };
   className: string;
 }
 
-// A group in a message's text: its handle with `@`. On hover and on focus a card shows its name and its first members;
-// it takes no focus, and Escape closes it.
-export function GroupMention({ spaceId, group, className }: GroupMentionProps) {
+// A group in a message's text: its handle with `@`. On hover and on focus a card shows its name and its first members,
+// each with their presence; it takes no focus, and Escape closes it.
+export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMentionProps) {
   const messages = useMessages();
   const texts = messages.message.group;
   const [open, setOpen] = useState(false);
@@ -79,11 +83,14 @@ export function GroupMention({ spaceId, group, className }: GroupMentionProps) {
         data-testid="group-mention-card"
         data-group-id={group.id}
       >
-        <div className="flex flex-col gap-1">
-          <p className="truncate text-label">@{group.handle}</p>
+        {/* Until the groups are loaded, the handle stands in for the name. */}
+        <div className="flex flex-col">
+          <p className="truncate text-heading" data-testid="group-mention-name">
+            {known?.name ?? `@${group.handle}`}
+          </p>
           {known !== undefined && (
-            <p className="truncate text-caption text-muted" data-testid="group-mention-name">
-              {known.name} · {texts.members(known.memberCount)}
+            <p className="truncate text-caption text-muted" data-testid="group-mention-detail">
+              <Dotted parts={texts.detail(group.handle, known.memberCount)} />
             </p>
           )}
         </div>
@@ -104,15 +111,17 @@ export function GroupMention({ spaceId, group, className }: GroupMentionProps) {
               return (
                 <li
                   key={member.id}
-                  className="flex min-w-0 items-center gap-2 text-body"
+                  className="flex min-w-0 items-center gap-2 text-label"
                   data-testid="group-mention-member"
                   data-member-id={member.id}
                   data-name={name}
                 >
                   <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
-                  <span className="truncate">{name}</span>
+                  <span className="min-w-0 flex-1 truncate">{member.id === ownMemberId ? texts.own(name) : name}</span>
                   <BotBadge kind={member.kind} />
-                  {member.status !== "active" && (
+                  {member.status === "active" ? (
+                    <MemberPresence spaceId={spaceId} memberId={member.id} />
+                  ) : (
                     <Badge variant="warning">{messages.members.status[member.status]}</Badge>
                   )}
                 </li>

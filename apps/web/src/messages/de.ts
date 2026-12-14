@@ -549,7 +549,8 @@ export const de = {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
       title: "Noch keine Nachrichten",
-      text: "Schreib die erste.",
+      channel: (name: string) => `Schreib die erste Nachricht in #${name}.`,
+      direct: (name: string) => `Schreib die erste Nachricht an ${name}.`,
     },
     start: "Hier beginnt die Unterhaltung.",
     loadingOlder: "Ältere Nachrichten werden geladen …",
@@ -558,6 +559,8 @@ export const de = {
     threadMarksFailed: "Neue Antworten in Threads, denen du folgst, konnten nicht markiert werden.",
     newMessages: (count: number) =>
       plural.select(count) === "one" ? `${count} neue Nachricht` : `${count} neue Nachrichten`,
+    // On the button that leads down to them; the number stands next to it.
+    newMessagesShort: "Neue Nachrichten",
     jumpToLatest: "Zur neuesten Nachricht",
     unreadDivider: "Neu",
     announce: (author: string, text: string) => `${author}: ${text}`,
@@ -581,7 +584,7 @@ export const de = {
     editHint: "Enter speichert, Umschalt+Enter beginnt eine neue Zeile, Escape bricht ab.",
     editHintTouch: "Enter beginnt eine neue Zeile.",
     editFailed: "Die Nachricht wurde nicht geändert",
-    delete: "Löschen",
+    delete: "Löschen …",
     deleteFailed: "Die Nachricht wurde nicht gelöscht",
     confirmDelete: {
       title: "Nachricht löschen?",
@@ -590,8 +593,9 @@ export const de = {
         `Du löschst eine Nachricht von ${author}. Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.`,
       confirm: "Löschen",
     },
-    sending: "Wird gesendet …",
-    notSent: (reason: string) => `Nicht gesendet: ${reason}`,
+    sending: "wird gesendet …",
+    notSent: "Nicht gesendet.",
+    addReaction: "Reaktion hinzufügen",
     retry: "Erneut versuchen",
     discard: "Verwerfen",
     newTab: "(öffnet in einem neuen Tab)",
@@ -599,7 +603,9 @@ export const de = {
     hiddenChannel: "privater oder gelöschter Channel",
     group: {
       label: (handle: string) => `Gruppe @${handle}, Mitglieder anzeigen`,
-      members: (count: number) => members(count),
+      // Shown with a dot between them, which screen readers leave out.
+      detail: (handle: string, count: number) => [`@${handle}`, members(count)],
+      own: (name: string) => `${name} (du)`,
       loading: "Mitglieder werden geladen …",
       empty: "Die Gruppe hat keine Mitglieder.",
       more: "und weitere",
@@ -904,6 +910,9 @@ export const de = {
   },
   composer: {
     label: (name: string) => `Nachricht an ${name}`,
+    channelLabel: (name: string) => `Nachricht an #${name}`,
+    // The placeholder on a phone: the field is too narrow for the name.
+    placeholderNarrow: "Nachricht schreiben",
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
     hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
@@ -917,14 +926,22 @@ export const de = {
         emoji: "Emoji",
         command: "Commands",
       } satisfies Record<Trigger["kind"], string>,
+      heading: {
+        member: "Mitglieder und Gruppen",
+        channel: "Channels",
+        emoji: "Emoji",
+        command: "Commands",
+      } satisfies Record<Trigger["kind"], string>,
       broadcast: {
         channel: "Alle in dieser Konversation",
         here: "Alle, die gerade da sind",
       },
-      group: (name: string, count: number) => `Gruppe ${name}, ${members(count)}`,
+      // Shown with a dot between them, which screen readers leave out.
+      group: (name: string, count: number) => [`Gruppe ${name}`, members(count)],
       // A command of the Space: what it does, and the bot that answers.
+      // Shown with a dot between them, which screen readers leave out.
       commandBot: (description: string, bot: string) =>
-        description === "" ? `Antwortet als ${bot}` : `${description} · antwortet als ${bot}`,
+        description === "" ? [`Antwortet als ${bot}`] : [description, `antwortet als ${bot}`],
     },
     command: {
       onlyYou: "Nur du siehst das.",
