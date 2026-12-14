@@ -3,6 +3,7 @@ package outbound
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -379,6 +380,130 @@ func TestAnInternationalNameIsJudgedAsItIsCalled(t *testing.T) {
 	} {
 		if err := client.check(mustURL(t, raw)); refused != errors.Is(err, ErrRefused) {
 			t.Errorf("%s: refused %v, got %v", raw, refused, err)
+		}
+	}
+}
+
+func post(client *Client, address *url.URL, body string, timeout time.Duration) (Answer, error) {
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("X-Test", "signed")
+	return client.Post(context.Background(), PostRequest{
+		Purpose: PurposeCustomCommand, URL: address, Header: header, Body: []byte(body), Limit: 1024, Timeout: timeout,
+	})
+}
+
+func TestPostSendsTheBodyAndTheHeader(t *testing.T) {
+	client, port := pages(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("X-Test") != "signed" || r.Header.Get("User-Agent") != UserAgent {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var body strings.Builder
+		if _, err := io.Copy(&body, r.Body); err != nil || body.String() != `{"text":"hi"}` {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{"responseType":"none"}`))
+	}))
+	answer, err := post(client, mustURL(t, "http://pages.test:"+port+"/command"), `{"text":"hi"}`, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Status != http.StatusOK || answer.MediaType != "application/json" || string(answer.Body) != `{"responseType":"none"}` {
+		t.Fatalf("answer: %+v", answer)
+	}
+}
+
+// A signed body goes to the address it was signed for: Post takes a redirect for an answer, also one to a host the
+// guard would let through.
+func TestPostFollowsNoRedirect(t *testing.T) {
+	var followed atomic.Bool
+	client, port := pages(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			followed.Store(true)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	_, err := post(client, mustURL(t, "http://pages.test:"+port+"/command"), `{}`, time.Second)
+	var status *StatusError
+	if !errors.As(err, &status) || status.Status != http.StatusTemporaryRedirect {
+		t.Fatalf("redirect: %v", err)
+	}
+	if followed.Load() {
+		t.Fatal("the redirect was followed")
+	}
+}
+
+func TestPostIsGuardedLikeGet(t *testing.T) {
+	var reached atomic.Bool
+	client, port := pages(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
+	for _, address := range []string{
+		"http://inside.test:" + port + "/command", // a name that leads to loopback
+		"http://127.0.0.1:" + port + "/command",
+		"ftp://pages.test/command",
+		"http://user:secret@pages.test:" + port + "/command",
+		"http://pages.test:9/command",
+	} {
+		if _, err := post(client, mustURL(t, address), `{}`, time.Second); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	if reached.Load() {
+		t.Fatal("a refused address was called")
+	}
+}
+
+func TestPostStopsAtItsTimeoutAndItsLimit(t *testing.T) {
+	client, port := pages(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/large" {
+			_, _ = w.Write([]byte(strings.Repeat("a", 2048)))
+			return
+		}
+		// Only once the body is read does the server notice that the client has gone.
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	started := time.Now()
+	if _, err := post(client, mustURL(t, "http://pages.test:"+port+"/slow"), `{}`, 100*time.Millisecond); !errors.Is(err, ErrTimeout) {
+		t.Errorf("slow: %v", err)
+	}
+	if took := time.Since(started); took > time.Second {
+		t.Errorf("the call took %v", took)
+	}
+	if _, err := post(client, mustURL(t, "http://pages.test:"+port+"/large"), `{}`, time.Second); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("large: %v", err)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	client := New(Config{AllowHosts: []string{"example.com"}, InternalHosts: []string{"10.1.2.3"}})
+	for address, allowed := range map[string]bool{
+		"https://example.com/command":         true,
+		"https://hooks.example.com/command":   true,
+		"http://10.1.2.3/command":             false, // not below an allowed host
+		"https://example.org/command":         false,
+		"https://user:pw@example.com/command": false,
+		"https://example.com:8443/command":    false,
+		"ftp://example.com/command":           false,
+	} {
+		if err := client.Allowed(mustURL(t, address)); (err == nil) != allowed {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	open := New(Config{InternalHosts: []string{"10.1.2.3"}})
+	for address, allowed := range map[string]bool{
+		"http://8.8.8.8/command":      true,
+		"http://10.1.2.3/command":     true, // a host inside the network the installation trusts
+		"http://10.0.0.1/command":     false,
+		"http://[::1]/command":        false,
+		"http://169.254.169.254/":     false,
+		"http://intranet.test/hidden": true, // where a name leads is only known when connecting
+	} {
+		if err := open.Allowed(mustURL(t, address)); (err == nil) != allowed {
+			t.Errorf("%s: %v", address, err)
 		}
 	}
 }

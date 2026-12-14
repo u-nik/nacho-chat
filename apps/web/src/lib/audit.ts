@@ -124,6 +124,8 @@ export interface AuditParts {
   fileName: string;
   // The bot whose token an entry is about.
   bot: string;
+  // The name of a custom command, without its slash.
+  command: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -216,6 +218,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     signature: text(data, "signature"),
     fileName: text(data, "name"),
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
+    command: event.action.startsWith("command.") ? text(data, "name") : "",
   };
 }
 

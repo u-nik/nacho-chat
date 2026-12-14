@@ -142,8 +142,8 @@ findings:
   locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
   for it.
-- Whatever calls an address that a member wrote (the link of a message, later a custom command or a webhook) goes
-  through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+- Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
+  webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
@@ -154,7 +154,10 @@ findings:
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
   channel (`/topic`, `/rename`, `/archive`) reads its version itself and passes it on as `If-Match`. A command states
-  what should apply, not what changes relative to a version it has seen; the last word wins.
+  what should apply, not what changes relative to a version it has seen; the last word wins. A Space's own command
+  (specification 3.10) is no second path but a call: `internal/commands` asks `internal/spaces` for what the call needs,
+  calls the address outside every transaction and hands what the answer posts back to the entry point of sending, with
+  the checks of the person who ran it. No transaction stays open while an address is called.
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the

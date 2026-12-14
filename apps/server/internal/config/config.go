@@ -118,6 +118,10 @@ type API struct {
 	// LinkPreviews is the switch of the installation for link previews: api notes the links of a message
 	// only with it.
 	LinkPreviews bool
+	// OutboundIntegrations is the switch of the installation for what calls the systems of a Space: api runs
+	// custom commands only with it (docs/specification.md 3.10). Outbound is how api calls them.
+	OutboundIntegrations bool
+	Outbound             Outbound
 }
 
 type Realtime struct {
@@ -530,7 +534,7 @@ func (r *reader) hosts(name string) []string {
 	return hosts
 }
 
-// outbound reads how worker calls addresses from users.
+// outbound reads how api and worker call addresses from users.
 func (r *reader) outbound() Outbound {
 	const rangesName, proxyName = "NACHO_OUTBOUND_BLOCKED_RANGES", "NACHO_OUTBOUND_PROXY"
 	cfg := Outbound{
@@ -577,6 +581,8 @@ func LoadAPI() (API, error) {
 	cfg.Installation = r.installation()
 	cfg.AppName = r.appName()
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
+	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
+	cfg.Outbound = r.outbound()
 	return cfg, r.err()
 }
 

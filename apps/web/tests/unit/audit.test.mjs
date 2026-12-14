@@ -184,6 +184,20 @@ test("a webhook goes by its channel and names its bot, never its address", () =>
   assert.deepEqual(auditLink(created), { kind: "channel", conversationId: ops.id });
 });
 
+test("a custom command goes by its bot and its name, never its address", () => {
+  const texts = words(en);
+  const deployer = { type: "member", id: "0190aaaa-0000-7000-8000-000000000011", name: "Deployer" };
+  const data = { command: "0190cccc-0000-7000-8000-000000000007", name: "deploy" };
+  const created = event("command.created", { target: deployer, data });
+  assert.equal(auditSentence(created, texts), "Ada created the command /deploy, which answers as Deployer");
+  assert.equal(auditSentence(created, words(de)), "Ada hat den Command /deploy angelegt, der als Deployer antwortet");
+  const updated = event("command.updated", { target: deployer, data: { ...data, changed: ["url", "mentions"] } });
+  assert.equal(auditSentence(updated, texts), "Ada changed the command /deploy: address and mentions as IDs");
+  const removed = event("command.removed", { target: { ...deployer, name: null }, data });
+  assert.equal(auditSentence(removed, words(de)), "Ada hat den Command /deploy entfernt");
+  assert.equal(auditLink(created), null);
+});
+
 test("changed fields appear as a list in the reader's language", () => {
   const updated = event("space.updated", { data: { changed: ["name", "settings.membersMayInvite"] } });
   assert.equal(auditSentence(updated, words(en)), "Ada changed the settings: name and members may invite");

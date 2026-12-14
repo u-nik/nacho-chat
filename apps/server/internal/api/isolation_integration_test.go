@@ -44,6 +44,8 @@ type world struct {
 	botSecret string
 	// webhook posts in the main channel as the bot.
 	webhook uuid.UUID
+	// command is a custom command of the space that answers as the bot.
+	command openapi.CustomCommand
 	// group has the member in it.
 	group openapi.Group
 	// channelGroup is a channel group of the member with the main channel in it.
@@ -75,12 +77,13 @@ func (a *app) world(t *testing.T) world {
 	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
 	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
 	channelGroup := a.channelGroup(t, mia, acme, member.Id, object{"name": "Mine", "conversationId": channel.Id})
+	command := a.customCommand(t, ada, acme, object{"name": "deploy", "url": "https://hooks.example.com/deploy", "botId": bot.Id})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
-		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id,
+		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 	}
 }
 
@@ -133,6 +136,9 @@ func (w world) bodies() map[string]struct {
 
 		"createIncomingWebhook": {body: object{"botId": w.bot.Id}},
 
+		"createCustomCommand": {body: object{"name": "planted", "url": "https://hooks.example.com/planted", "botId": w.bot.Id}},
+		"updateCustomCommand": {body: object{"name": "taken"}, header: ifMatch(w.command.Etag)},
+
 		// The member's channel groups are theirs alone; the bodies are what they could send.
 		"createChannelGroup":     {body: object{"name": "Planted"}},
 		"updateChannelGroup":     {body: object{"name": "Taken over"}},
@@ -160,6 +166,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{tokenId}", w.botToken.String(),
 		"{webhookId}", w.webhook.String(),
 		"{channelGroupId}", w.channelGroup.String(),
+		"{commandId}", w.command.Id.String(),
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -236,6 +243,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text
 				from api_tokens t
 			union all select 'webhook ' || t::text from incoming_webhooks t
+			union all select 'command ' || t::text from custom_commands t
+			union all select 'command response ' || t::text from command_responses t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

@@ -77,8 +77,8 @@ test("channels: own before others, matches at the start first, without direct me
 
 test("commands appear by the start of their name", () => {
   const commands = [
-    { name: "topic", usage: "/topic Text", description: "Thema setzen" },
-    { name: "me", usage: "/me Text", description: "Handlung" },
+    { name: "topic", usage: "/topic Text", description: "Thema setzen", source: "builtin" },
+    { name: "me", usage: "/me Text", description: "Handlung", source: "builtin" },
   ];
   assert.deepEqual(
     commandSuggestions(commands, "T").map((entry) => entry.name),
@@ -86,6 +86,21 @@ test("commands appear by the start of their name", () => {
   );
   assert.equal(commandSuggestions(commands, "").length, 2);
   assert.deepEqual(commandSuggestions(commands, "x"), []);
+});
+
+test("a command of the Space names the bot that answers, a built-in one none", () => {
+  const bot = { id: "b1", kind: "bot", name: "Deployer", avatarUrl: null, status: "active" };
+  const commands = [
+    { name: "topic", usage: "/topic Text", description: "Thema setzen", source: "builtin" },
+    { name: "deploy", usage: "/deploy [service]", description: "", source: "custom", bot },
+  ];
+  assert.deepEqual(
+    commandSuggestions(commands, "").map((entry) => [entry.name, entry.bot]),
+    [
+      ["topic", null],
+      ["deploy", "Deployer"],
+    ],
+  );
 });
 
 test("a keyword after the colon offers emoji in the preferred skin tone, under their own name", () => {

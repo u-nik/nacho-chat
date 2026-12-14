@@ -11,6 +11,9 @@ const schema = z.object({
   // Whether the installation offers link previews; without, a Space's settings leave out the switch. A pod of the
   // previous release does not name it.
   linkPreviews: z.boolean().default(true),
+  // Whether the installation runs the custom slash commands of the Spaces (outbound integrations); without, the
+  // integrations page says so. A pod of the previous release does not name it.
+  outboundIntegrations: z.boolean().default(true),
 });
 
 export type PublicConfig = z.infer<typeof schema>;
