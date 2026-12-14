@@ -603,7 +603,8 @@ export const de = {
     hiddenChannel: "privater oder gelöschter Channel",
     group: {
       label: (handle: string) => `Gruppe @${handle}, Mitglieder anzeigen`,
-      detail: (handle: string, count: number) => `@${handle} · ${members(count)}`,
+      // Shown with a dot between them, which screen readers leave out.
+      detail: (handle: string, count: number) => [`@${handle}`, members(count)],
       own: (name: string) => `${name} (du)`,
       loading: "Mitglieder werden geladen …",
       empty: "Die Gruppe hat keine Mitglieder.",
@@ -935,7 +936,8 @@ export const de = {
         channel: "Alle in dieser Konversation",
         here: "Alle, die gerade da sind",
       },
-      group: (name: string, count: number) => `Gruppe ${name} · ${members(count)}`,
+      // Shown with a dot between them, which screen readers leave out.
+      group: (name: string, count: number) => [`Gruppe ${name}`, members(count)],
       // A command of the Space: what it does, and the bot that answers.
       commandBot: (description: string, bot: string) =>
         description === "" ? `Antwortet als ${bot}` : `${description} · antwortet als ${bot}`,

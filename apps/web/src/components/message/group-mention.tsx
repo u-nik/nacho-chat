@@ -5,6 +5,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { BotBadge } from "@/components/members/bot-badge";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Badge } from "@/components/ui/badge";
+import { Dotted } from "@/components/ui/dotted";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { memberLabel } from "@/lib/members";
 import { groupQueries } from "@/lib/queries/groups";
@@ -89,7 +90,7 @@ export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMe
           </p>
           {known !== undefined && (
             <p className="truncate text-caption text-muted" data-testid="group-mention-detail">
-              {texts.detail(group.handle, known.memberCount)}
+              <Dotted parts={texts.detail(group.handle, known.memberCount)} />
             </p>
           )}
         </div>

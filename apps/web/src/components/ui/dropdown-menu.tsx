@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { HotkeyScope } from "./hotkey-scope";
 
-// 8 px to the sides, in every menu (DESIGN.md, Menus).
+// 8 px to the sides, in every menu (DESIGN.md, Spacing and sizes).
 const ITEM =
   "relative flex min-h-9 cursor-default pointer-coarse:min-h-touch items-center gap-2 rounded-control px-2 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
 

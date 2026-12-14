@@ -58,7 +58,14 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
         <span className="truncate text-label" title={file.name} data-testid="attachment-name">
           {file.name}
         </span>
-        <span className="flex flex-wrap items-center gap-x-2 text-caption text-muted">
+        {/* On a card tinted as a notice the whole line is `foreground`, as in the designs: `muted` would not keep 4.5:1
+            on the tint in every color of one's own. */}
+        <span
+          className={cn(
+            "flex flex-wrap items-center gap-x-2 text-caption",
+            blocked || unscanned ? "text-foreground" : "text-muted",
+          )}
+        >
           <span>{extension === null ? size : `${extension} · ${size}`}</span>
           {waiting && (
             <span role="status" data-testid="attachment-scanning">

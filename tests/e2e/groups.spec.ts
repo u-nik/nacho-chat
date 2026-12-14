@@ -142,6 +142,10 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
   await expect(suggestion(page, `group:${groupId}`).getByTestId("suggestion-detail")).toHaveText(
     "Gruppe Gestaltung · 2 Mitglieder",
   );
+  // The dot between the parts is for the eye only.
+  await expect(
+    suggestion(page, `group:${groupId}`).getByTestId("suggestion-detail").locator('[aria-hidden="true"]'),
+  ).toHaveText("·");
   await suggestion(page, `group:${groupId}`).click();
   await expect(input).toHaveValue("@design-team ");
   await input.pressSequentially("bitte schauen");
@@ -157,6 +161,7 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
   await expect(card).toBeVisible();
   await expect(card.getByTestId("group-mention-name")).toHaveText("Gestaltung");
   await expect(card.getByTestId("group-mention-detail")).toHaveText("@design-team · 2 Mitglieder");
+  await expect(card.getByTestId("group-mention-detail").locator('[aria-hidden="true"]')).toHaveText("·");
   await expect(card.getByTestId("group-mention-member")).toHaveCount(2);
   // Each member with their presence; Anna is marked as herself.
   await expect(card.getByTestId("presence")).toHaveCount(2);

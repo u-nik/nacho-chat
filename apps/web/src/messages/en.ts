@@ -561,7 +561,7 @@ export const en: Messages = {
     hiddenChannel: "private or deleted channel",
     group: {
       label: (handle) => `Group @${handle}, show members`,
-      detail: (handle, count) => `@${handle} · ${members(count)}`,
+      detail: (handle, count) => [`@${handle}`, members(count)],
       own: (name) => `${name} (you)`,
       loading: "Loading members …",
       empty: "The group has no members.",
@@ -883,7 +883,7 @@ export const en: Messages = {
         channel: "Everyone in this conversation",
         here: "Everyone who is here right now",
       },
-      group: (name, count) => `Group ${name} · ${members(count)}`,
+      group: (name, count) => [`Group ${name}`, members(count)],
       commandBot: (description, bot) =>
         description === "" ? `Answers as ${bot}` : `${description} · answers as ${bot}`,
     },

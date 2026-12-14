@@ -545,7 +545,8 @@
 /* The three dots in front of "… is typing": the second and third follow the first. */
 @utility typing-dots {
   & > * {
-    animation: typing 1.2s var(--ease-out) infinite;
+    /* Dim from the start: the later dots wait for their turn at the first keyframe, not at full strength. */
+    animation: typing 1.2s var(--ease-out) infinite backwards;
   }
 
   & > :nth-child(2) {

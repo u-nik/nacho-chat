@@ -4,8 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { listNames } from "@/lib/conversations";
 import { formatRecent } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
+import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { Message } from "@/types";
+
+// Of the (at most five) people who replied last, the narrow layout shows this many.
+const NARROW_PARTICIPANTS = 3;
 
 interface ThreadSummaryProps {
   message: Message;
@@ -47,14 +51,15 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
           data-testid="thread-participants"
           data-names={names}
         >
-          {thread.participants.map((member) => (
+          {/* In the narrow layout three at most, so that the row keeps to one line on a small phone. */}
+          {thread.participants.map((member, index) => (
             <Avatar
               key={member.id}
               id={member.id}
               name={member.name}
               src={member.avatarUrl}
               size="xs"
-              className="ring-2 ring-surface"
+              className={cn("ring-2 ring-surface", index >= NARROW_PARTICIPANTS && "max-md:hidden")}
             />
           ))}
           <span className="sr-only">{texts.participants(names)}</span>

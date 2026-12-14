@@ -5,6 +5,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
+import { Dotted } from "@/components/ui/dotted";
 import type { Trigger } from "@/lib/mentions";
 import { markMatch, type Suggestion, suggestionKey } from "@/lib/suggestions";
 import { useMessages } from "@/messages";
@@ -47,11 +48,13 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
         <>
           <span className="relative flex shrink-0">
             <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
-            {/* The row sizes its icons at 16 px; the presence keeps its 12 px (`>` outranks it, being later). */}
+            {/* At the avatar's corner, as everywhere (`badge`). The row sizes its icons at 16 px; the moon for away keeps
+                its 10 px (`>` outranks it, being later). */}
             <MemberPresence
               spaceId={spaceId}
               memberId={suggestion.id}
-              className="absolute -right-1 -bottom-1 size-4 justify-center rounded-full bg-surface [&>svg]:size-3"
+              badge
+              className="absolute -right-1 -bottom-1 [&>svg]:size-2.5"
             />
           </span>
           <span className="truncate">
@@ -72,7 +75,7 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
               @<Marked text={suggestion.handle} query={query} />
             </span>
             <span className="truncate text-caption text-muted" data-testid="suggestion-detail">
-              {texts.group(suggestion.name, suggestion.memberCount)}
+              <Dotted parts={texts.group(suggestion.name, suggestion.memberCount)} />
             </span>
           </span>
         </>

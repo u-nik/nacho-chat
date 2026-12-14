@@ -91,8 +91,9 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
   color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color.
-  `tests/unit/contrast.test.mjs` checks this for a file card that was not scanned, in Nacho's colors: the text at 4.5:1
-  on `warning/10` over `surface` and `surface-raised`, the border at 3:1 against it.
+  `tests/unit/contrast.test.mjs` checks this for a file card that was not scanned or is blocked, in Nacho's colors: its
+  text in `foreground` at 4.5:1 on `warning/10` and `danger/10` over `surface` and `surface-raised`, the border at 3:1
+  against it.
 - One color shows through another only at named levels: `/10` for the tint of a status, and three tokens in
   `globals.css`: `opacity-flash` (24 %, the accent of a permalink's flash), `opacity-tone` (55 %, the mix inside an
   avatar's tone) and `opacity-glass` (60 %, `surface-glass`). An element is hidden (`opacity-0`), dimmed (`opacity-50`:
@@ -357,9 +358,11 @@ are `text-caption` at 600; one's own leads with a check mark. "(edited)" ends th
 
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
-slot in `surface`; a blocked one is the same in `danger`. A message on its way says "sending …" with a spinner in its
-meta line next to the name; one that failed says "Not sent." in `danger`, then its reason in `muted`, with "Try again"
-as an outline button with `RotateCcw` (the variant `outline`: a border in `control`, no surface of its own).
+slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`:
+`muted` would not keep 4.5:1 on the tint in every color of one's own. A message on its way says "sending …" with a
+spinner in its meta line next to the name; one that failed says "Not sent." in `danger`, then its reason in `muted`,
+with "Try again" as an outline button with `RotateCcw` (the variant `outline`: a border in `control`, no surface of its
+own).
 
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
