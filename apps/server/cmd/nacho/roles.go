@@ -39,6 +39,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 const (
@@ -223,7 +224,10 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller)
+	// api starts the runs of workflows and counts those it cancels; worker executes them.
+	workflowService := workflows.NewService(tenants, jobs, chatService)
+	registry.MustRegister(workflowService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -382,6 +386,7 @@ func runWorker(ctx context.Context) error {
 		Scanner:      scanner,
 		Installation: cfg.Installation,
 		Previews:     previews,
+		Metrics:      registry,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,

@@ -126,6 +126,8 @@ export interface AuditParts {
   bot: string;
   // The name of a custom command, without its slash.
   command: string;
+  // The workflow that was switched on or off in a channel.
+  workflow: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -194,6 +196,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   const author = related("author", "member");
   const conversation = related("conversation", "conversation");
   const bot = related("bot", "member");
+  const workflow = related("workflow", "workflow");
   let kind = text(data, "kind");
   // Revoking does not say which kind of invitation it was; the invitation does as long as it exists.
   if (kind === "" && target?.type === "invitation" && target.name !== null) {
@@ -219,6 +222,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     fileName: text(data, "name"),
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
     command: event.action.startsWith("command.") ? text(data, "name") : "",
+    workflow: workflow.object === undefined ? workflow.id : objectName(workflow.object, words),
   };
 }
 

@@ -50,6 +50,9 @@ var doors = map[string][]string{
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
+		"internal/workflows/engine.go: cancel",
+		"internal/workflows/engine.go: note",
+		"internal/workflows/engine.go: read",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
 	// of its space with it: only for whoever the invitation is open to, the check PreviewInvitation makes
@@ -82,6 +85,7 @@ var doors = map[string][]string{
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/webhooks.go: VerifyHook",
+		"internal/workflows/engine.go: RunCleanupWorker.Work",
 	},
 }
 
@@ -98,6 +102,18 @@ var glimpses = map[string][]string{
 	// One of them, for its deletion by an owner.
 	"LockPrivateChannelOutside": {
 		"internal/chat/private_channels.go: DeletePrivateChannel",
+	},
+	// The channels a workflow is switched on in and its runs, for whoever manages bots (docs/specification.md
+	// 3.25): with whether the reader sees the channel, and the caller leaves out the channel and who started a run
+	// where they do not.
+	"ListActivationsOfWorkflow": {
+		"internal/workflows/channels.go: ListChannels",
+	},
+	"ListRunsOfWorkflow": {
+		"internal/workflows/runs.go: ListRuns",
+	},
+	"GetRunOfWorkflow": {
+		"internal/workflows/runs.go: showRunDetail",
 	},
 	// How many private channels go with a member who is removed or deactivated, for the member detail; only
 	// for whoever may remove that member.

@@ -289,8 +289,8 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
-	// Label is how a message posted through an incoming webhook labels itself, next to its bot; nil for every
-	// other message. The webhook has checked it (docs/specification.md 3.23).
+	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot; nil for every
+	// other message. Whoever sends checked it (docs/specification.md 3.23, 3.25).
 	Label *Label
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
@@ -518,6 +518,17 @@ func refusedAs(failure openapi.ScheduledMessageFailure, err error) error {
 		return err
 	}
 	return &sendRefusal{failure: failure, err: err}
+}
+
+// Refusal says why sending refused a message, in the words a scheduled message fails with at its time
+// (docs/specification.md 3.19); a step of a workflow reads the same (3.25). It reports false for an error that
+// is no refusal of sending itself: one that came before the conversation was looked at, or one of the database.
+func Refusal(err error) (openapi.ScheduledMessageFailure, bool) {
+	var refusal *sendRefusal
+	if !errors.As(err, &refusal) {
+		return "", false
+	}
+	return refusal.failure, true
 }
 
 // send is Send within a transaction of the member who sends: for a request, and for a scheduled message at its

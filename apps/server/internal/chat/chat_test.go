@@ -362,6 +362,32 @@ func TestGroupMentionsAreReadFromTheText(t *testing.T) {
 	}
 }
 
+// Tokens finds every kind of token mentionsIn and the clients read, and nothing else: whoever breaks the tokens of
+// a text of others breaks all of them.
+func TestTokensFindsEveryKindOfToken(t *testing.T) {
+	id := "0190aaaa-0000-7000-8000-000000000001"
+	body := "a <@" + id + "> b <@channel> c <@here> d <@&" + id + "> e <#" + id + "> f <@nobody> <@" + id[:8] + "> < @here>"
+	var found []string
+	for _, at := range Tokens(body) {
+		found = append(found, body[at[0]:at[1]])
+	}
+	want := []string{"<@" + id + ">", "<@channel>", "<@here>", "<@&" + id + ">", "<#" + id + ">"}
+	if !slices.Equal(found, want) {
+		t.Errorf("tokens = %q, want %q", found, want)
+	}
+	// Every token a text mentions somebody with is among them.
+	for _, token := range want[:4] {
+		named := mentionsIn(token)
+		if !named.everyone && len(named.members) == 0 && len(named.groups) == 0 {
+			t.Errorf("%q mentions nobody, and Tokens finds it", token)
+		}
+		broken := token[:1] + `\` + token[1:]
+		if named := mentionsIn(broken); named.everyone || len(named.members) > 0 || len(named.groups) > 0 || len(Tokens(broken)) > 0 {
+			t.Errorf("%q, broken behind its first character, still mentions somebody", token)
+		}
+	}
+}
+
 func TestAThreadIsReadUpToWhereItsFollowerIs(t *testing.T) {
 	root := openapi.Message{Id: uuid.New()}
 	if got := threadView(root, 5, nil, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {

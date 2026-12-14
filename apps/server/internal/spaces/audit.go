@@ -329,6 +329,16 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetToken), Id: row.ID, Name: named(row.Name)})
 		}
 	}
+	if len(wanted[audit.TargetWorkflow]) > 0 {
+		// Every workflow shows itself to whoever manages bots; the log is the owners'.
+		rows, err := queries.ListAuditWorkflows(ctx, dbgen.ListAuditWorkflowsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetWorkflow])})
+		if err != nil {
+			return nil, fmt.Errorf("list workflows of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetWorkflow), Id: row.ID, Name: named(row.Name)})
+		}
+	}
 	if len(wanted[audit.TargetInvitation]) > 0 {
 		rows, err := queries.ListAuditInvitations(ctx, dbgen.ListAuditInvitationsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetInvitation])})
 		if err != nil {

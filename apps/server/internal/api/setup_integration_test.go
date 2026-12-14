@@ -47,6 +47,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 // app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
@@ -311,7 +312,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation), spaceService, chatService, caller)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation), spaceService, chatService, caller, workflows.NewService(tenants, jobs, chatService))
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)

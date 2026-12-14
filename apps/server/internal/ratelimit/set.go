@@ -34,6 +34,8 @@ const (
 	Exports Class = "exports"
 	// Webhooks: the calls of one incoming webhook, counted per webhook instead of per account.
 	Webhooks Class = "webhooks"
+	// Workflows: starting a workflow by hand. Each start is a run that sends as a bot.
+	Workflows Class = "workflows"
 )
 
 // Rules says what each class allows.
@@ -52,6 +54,7 @@ func Defaults() Rules {
 		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
 		Exports:       {Burst: 5, Every: 5 * time.Minute},
 		Webhooks:      {Burst: 10, Every: time.Second},
+		Workflows:     {Burst: 5, Every: 2 * time.Second},
 	}
 }
 
