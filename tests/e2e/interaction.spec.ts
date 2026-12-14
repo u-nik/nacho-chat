@@ -2193,7 +2193,8 @@ test("keyboard shortcuts can be rebound: the binding applies at once, stays on t
   // It stays after a reload, and the button in the sidebar shows it.
   await page.reload();
   await expectConversation(page, main.name);
-  await expect(page.getByTestId("switcher-keys")).not.toHaveText(preset ?? "");
+  // The button writes a Mac's symbols without the space after each ("⌘K"); compared without spaces, the check holds there.
+  await expect(page.getByTestId("switcher-keys")).not.toHaveText((preset ?? "").replaceAll(" ", ""));
   await page.keyboard.press("ControlOrMeta+j");
   await expect(switcher).toBeVisible();
   await page.keyboard.press("Escape");

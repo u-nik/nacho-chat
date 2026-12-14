@@ -283,8 +283,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations and Settings as far as
   the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
-  touch screen the name and the status grow their area for a finger (`touch-target`), not their box, so that the status
-  stays right below the name. The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one
+  touch screen the name and the status grow their area for a finger, not their box, so that the status stays right
+  below the name: the name's upward (`touch-target-up`), the status's downward (`touch-target-down`), so that the two
+  do not overlap. The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one
   piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for muted, archived, a bot and somebody no longer

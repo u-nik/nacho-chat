@@ -15,7 +15,12 @@ export function SwitcherButton() {
   return (
     <button
       type="button"
-      className={cn(SIDEBAR_LINK, "mb-2 w-full shrink-0 border border-border bg-surface-glass hover:bg-surface")}
+      // Positioned, it lies over the end of the status's area for a finger above it (`touch-target-down`) and keeps its
+      // own taps.
+      className={cn(
+        SIDEBAR_LINK,
+        "relative mb-2 w-full shrink-0 border border-border bg-surface-glass hover:bg-surface",
+      )}
       onClick={() => showOverlay("switcher")}
       data-testid="switcher-open"
     >

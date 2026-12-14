@@ -151,8 +151,12 @@ test("an emoji goes at the start of a group's name, in place of one that is ther
   assert.equal(withLeadingEmoji("👍🏽 Gut", "✅"), "✅ Gut");
   assert.equal(withLeadingEmoji("", "📦"), "📦");
   assert.equal(withLeadingEmoji("  ", "📦"), "📦");
-  // Letters and digits at the start stay.
+  assert.equal(withLeadingEmoji("1️⃣ Planung", "📅"), "📅 Planung");
+  assert.equal(withLeadingEmoji("❤️ Team", "☕"), "☕ Team");
+  // Letters and digits at the start stay, and so do signs that are text, not emoji.
   assert.equal(withLeadingEmoji("2025 Planung", "📅"), "📅 2025 Planung");
+  assert.equal(withLeadingEmoji("® Marke", "🧪"), "🧪 ® Marke");
+  assert.equal(withLeadingEmoji("#Release", "🚀"), "🚀 #Release");
 });
 
 test("a channel goes into one group at a time, at its place or at the end", () => {

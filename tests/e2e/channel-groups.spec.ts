@@ -13,6 +13,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { pickEmoji } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
 
 // Channel groups of one's own (docs/specification.md 3.24): each person sorts their channels into groups that nobody
@@ -202,8 +203,25 @@ test("channels are dragged into a group, to their place in it, and back out", as
   const beta = await createChannel(page, space, "beta");
   await expect(conversationLink(page, "beta")).toBeVisible();
   const channels = page.getByTestId("channel-list");
-  await createGroup(page, "Projekte");
-  const projects = group(page, "Projekte");
+  // The form's button puts an emoji at the start of the name, in place of one that is there, and focus goes back to
+  // the field. Escape in the picker closes the picker only.
+  await page.getByTestId("create-channel-group").click();
+  const form = page.getByTestId("channel-group-create");
+  const name = form.getByTestId("channel-group-name-input");
+  await name.fill("🧪 Projekte");
+  await form.getByTestId("channel-group-emoji").click();
+  await pickEmoji(page, "rakete", "🚀");
+  await expect(name).toHaveValue("🚀 Projekte");
+  await expect(name).toBeFocused();
+  await form.getByTestId("channel-group-emoji").click();
+  await expect(page.getByTestId("emoji-picker")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("emoji-picker")).toBeHidden();
+  await expect(name).toHaveValue("🚀 Projekte");
+  await form.getByTestId("channel-group-submit").click();
+  await expect(form).toHaveCount(0);
+  const projects = group(page, "🚀 Projekte");
+  await expect(projects).toBeVisible();
 
   await conversationLink(page, "alpha").dragTo(projects.getByTestId("channel-group-empty"));
   await expect(names(projects)).toHaveText(["alpha"]);
@@ -298,6 +316,10 @@ test("“Channels” and “Direktnachrichten” collapse and expand like a grou
   await expect(sections.directs).toHaveAttribute("data-collapsed", "true");
   await expect(sections.channels).toHaveAttribute("data-collapsed", "true");
   await expect(sections.directs.getByTestId("direct-list-unread")).toHaveText("1");
+  // Ben's sidebar is his own: his direct messages stay open, also after a reload.
+  await bensPage.reload();
+  await expect(bensPage.getByTestId("direct-list-section")).toHaveAttribute("data-collapsed", "false");
+  await expect(bensPage.getByTestId("channel-list-section")).toHaveAttribute("data-collapsed", "false");
 
   // Expanded again, the conversations show and the sum goes; the other tab follows, and a reload keeps it so.
   await toggle("directs", false);
@@ -312,9 +334,6 @@ test("“Channels” and “Direktnachrichten” collapse and expand like a grou
   await expect(sections.directs).toHaveAttribute("data-collapsed", "false");
   await expect(sections.channels).toHaveAttribute("data-collapsed", "false");
   await expect(conversationLink(page, ben.name)).toBeVisible();
-
-  // Ben's sidebar is his own.
-  await expect(bensPage.getByTestId("direct-list-section")).toHaveAttribute("data-collapsed", "false");
 });
 
 test("without its groups the sidebar shows every channel in “Channels”: silently at an older server, otherwise with a way to try again", async ({
@@ -332,6 +351,68 @@ test("without its groups the sidebar shows every channel in “Channels”: sile
   const channels = page.getByTestId("channel-list");
   const groupsPath = /\/members\/[^/]+\/channel-groups$/;
   const groupList = (url: URL) => groupsPath.test(url.pathname);
+
+  // A pod of the previous release lists the groups without the sections: their headings show without a button, and
+  // "Channels" stays open even where the person has collapsed it.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" && new URL(response.url()).pathname.endsWith("/sidebar-sections/channels"),
+  );
+  await page.getByTestId("channel-list-toggle").click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByTestId("channel-list-section")).toHaveAttribute("data-collapsed", "true");
+  const withoutSections = async (route: Route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    const { sections: _, ...list } = await response.json();
+    return route.fulfill({ response, json: list });
+  };
+  await page.route(groupList, withoutSections);
+  await page.reload();
+  await expect(names(group(page, "Projekte"))).toHaveText(["alpha"]);
+  await expect(page.getByTestId("channel-list-section")).toHaveAttribute("data-collapsed", "false");
+  await expect(page.getByTestId("channel-list-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("direct-list-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("channel-group-toggle")).toBeVisible();
+  await page.unroute(groupList, withoutSections);
+  await page.reload();
+  await expect(page.getByTestId("channel-list-section")).toHaveAttribute("data-collapsed", "true");
+  const expanded = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" && new URL(response.url()).pathname.endsWith("/sidebar-sections/channels"),
+  );
+  await page.getByTestId("channel-list-toggle").click();
+  expect((await expanded).ok()).toBe(true);
+
+  // With no channel at all, "Channels" offers to create one. A person always has the main channel, so the test takes
+  // the channels out of the list.
+  const conversationsPath = /\/spaces\/[^/]+\/conversations$/;
+  const conversationList = (url: URL) => conversationsPath.test(url.pathname);
+  const withoutChannels = async (route: Route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    const list = await response.json();
+    const items = list.items.filter(
+      (conversation: { kind: string }) => !["public", "private"].includes(conversation.kind),
+    );
+    return route.fulfill({ response, json: { ...list, items } });
+  };
+  await page.route(conversationList, withoutChannels);
+  // Not in a channel, which would be missing from the list.
+  await page.goto(`/s/${space.slug}/members`);
+  await expect(page.getByTestId("channel-list-empty")).toBeVisible();
+  await page.getByTestId("channel-list-create").click();
+  await expect(page.getByTestId("create-channel-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("create-channel-dialog")).toBeHidden();
+  await page.unroute(conversationList, withoutChannels);
+  await page.reload();
+  await expect(names(group(page, "Projekte"))).toHaveText(["alpha"]);
+  await openConversation(page, "alpha");
 
   // A pod of the previous release does not know the routes (specification section 9).
   guard.allowStatus(404, groupsPath);

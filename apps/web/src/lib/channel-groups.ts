@@ -4,8 +4,11 @@ import { reportedUnread } from "./conversations.ts";
 import { lengthOf } from "./text.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-// An emoji, also one of several code points (a flag, a family, one with a skin tone): its first is a pictograph.
-const PICTOGRAPH = /^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+// An emoji, also one of several code points (a flag, a family, one with a skin tone, a keycap): it starts with a
+// pictograph shown as an emoji, not as text (©, ®, ™ are text unless followed by U+FE0F), with a flag's letter, or with
+// a keycap's digit.
+const PICTOGRAPH =
+  /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
 const LEADING_SPACE = /^\p{White_Space}+/u;
 
 type ChannelGroup = components["schemas"]["ChannelGroup"];
