@@ -45,7 +45,7 @@ const COMPONENTS: Components = {
   ),
   pre: CodeBlock,
   blockquote: ({ children }) => (
-    <blockquote className="flex flex-col gap-2 border-l-2 border-control pl-3 text-muted">{children}</blockquote>
+    <blockquote className="flex flex-col gap-2 border-l-4 border-border pl-3 text-muted">{children}</blockquote>
   ),
   ul: ({ children }) => <ul className="list-disc pl-6">{children}</ul>,
   ol: ({ children, start }) => (

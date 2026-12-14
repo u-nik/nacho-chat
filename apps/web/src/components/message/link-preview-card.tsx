@@ -1,6 +1,5 @@
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { previewBox } from "@/lib/files";
 import { previewName } from "@/lib/link-previews";
 import { useMessages } from "@/messages";
 import type { LinkPreview } from "@/types";
@@ -11,20 +10,20 @@ interface LinkPreviewCardProps {
   onRemove: (() => void) | null;
 }
 
-// What a link of a message leads to, as the server fetched it: the site, the title as a link, the description and the
-// picture. The picture comes through the API, which first checks who is asking.
+// What a link of a message leads to, as the server fetched it, in one row: the site, the title as a link and the
+// description, and the picture as a square on the right. The picture comes through the API, which first checks who is
+// asking.
 export function LinkPreviewCard({ preview, onRemove }: LinkPreviewCardProps) {
   const texts = useMessages();
   const name = previewName(preview);
-  const box = preview.image === null ? null : previewBox(preview.image.width, preview.image.height);
   return (
     <article
-      className="relative flex w-full max-w-md flex-col gap-2 rounded-surface border border-border border-l-4 bg-surface p-3"
+      className="flex w-full max-w-120 gap-3 rounded-surface border border-border bg-surface p-3"
       aria-label={texts.linkPreviews.label(name)}
       data-testid="link-preview"
       data-position={preview.position}
     >
-      <div className="flex min-w-0 flex-col gap-1 pr-8">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate text-caption text-muted" data-testid="link-preview-site">
           {preview.siteName || preview.host}
         </span>
@@ -39,23 +38,23 @@ export function LinkPreviewCard({ preview, onRemove }: LinkPreviewCardProps) {
           <span className="sr-only"> {texts.message.newTab}</span>
         </a>
         {preview.description !== "" && (
-          <p className="text-caption" data-testid="link-preview-description">
+          <p className="text-caption text-muted" data-testid="link-preview-description">
             {preview.description}
           </p>
         )}
       </div>
-      {preview.image !== null && box !== null && (
-        <div className="w-fit max-w-full overflow-hidden rounded-control" data-testid="link-preview-image">
-          {/* Width and height are fixed before the picture has loaded: the history does not jump. The title above names
-          what it shows. */}
+      {preview.image !== null && (
+        <div className="size-20 shrink-0 overflow-hidden rounded-control" data-testid="link-preview-image">
+          {/* The square is fixed before the picture has loaded: the history does not jump. The title names what it
+          shows. */}
           <img
             src={preview.image.url}
-            width={box.width}
-            height={box.height}
+            width={80}
+            height={80}
             alt=""
             loading="lazy"
             decoding="async"
-            className="h-auto max-w-full"
+            className="size-full object-cover"
           />
         </div>
       )}
@@ -63,7 +62,7 @@ export function LinkPreviewCard({ preview, onRemove }: LinkPreviewCardProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="absolute top-1 right-1"
+          className="shrink-0"
           aria-label={texts.linkPreviews.remove(name)}
           title={texts.linkPreviews.removeShort}
           onClick={onRemove}

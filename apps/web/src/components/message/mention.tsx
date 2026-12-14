@@ -59,7 +59,7 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
   if (own === undefined && found !== undefined && found.name === null) {
     return (
       <span
-        className="inline-flex items-baseline gap-1 text-muted"
+        className={cn(MARK, PLAIN, "inline-flex items-baseline gap-1 text-muted")}
         data-testid="mention"
         data-mention="conversation"
         data-known="false"
@@ -125,7 +125,7 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
     return group === undefined ? (
       <span>{children}</span>
     ) : (
-      <GroupMention spaceId={scope.spaceId} group={group} className={cn(MARK, PLAIN)} />
+      <GroupMention spaceId={scope.spaceId} ownMemberId={scope.ownMemberId} group={group} className={cn(MARK, PLAIN)} />
     );
   }
   const member = scope.mentions.find((entry) => entry.id === id);

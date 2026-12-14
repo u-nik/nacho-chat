@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { UserRound } from "lucide-react";
 import { useState } from "react";
+import { avatarLetters } from "@/lib/avatar";
 import { avatarTone } from "@/lib/avatar-tone";
 import { initials } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -33,16 +34,17 @@ interface AvatarProps extends Omit<VariantProps<typeof avatarVariants>, "toned">
   id: string;
   // The address of the picture (`avatarUrl`); without it, and if it does not load, the initials appear.
   src?: string | null;
-  // One letter where a badge sits on the corner, as in the sidebar.
+  // How many initials it shows instead of what its size holds (avatarLetters).
   letters?: 1 | 2;
   className?: string;
 }
 
 // A person as a circle: with their picture or, without one, with their initials.
-export function Avatar({ name, id, src, size, letters: count = 2, className }: AvatarProps) {
+export function Avatar({ name, id, src, size, letters: count, className }: AvatarProps) {
   // Which address failed to load: a new one gets its own attempt.
   const [failed, setFailed] = useState<string | null>(null);
-  const letters = initials(name, count);
+  const shown = count ?? avatarLetters(size ?? "md");
+  const letters = shown === 0 ? "" : initials(name, shown);
   const picture = src !== undefined && src !== null && src !== failed ? src : null;
   const tone = picture === null ? avatarTone(id) : undefined;
   return (
@@ -62,7 +64,7 @@ export function Avatar({ name, id, src, size, letters: count = 2, className }: A
           className="size-full object-cover"
           onError={() => setFailed(picture)}
         />
-      ) : size === "2xs" ? null : letters === "" ? (
+      ) : shown === 0 ? null : letters === "" ? (
         <UserRound />
       ) : (
         letters

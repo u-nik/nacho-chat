@@ -54,7 +54,7 @@ test("a message rises in only when it arrives live: not one's own, not after loa
   expect(await animation(still)).toBe("none");
 });
 
-test("a counter pops when its number changes, not when it first shows and not for the conversation being read", async ({
+test("a counter pops when its number changes, not when it first shows, not for the conversation being read and not with reduced motion", async ({
   page,
   newSession,
 }) => {
@@ -87,6 +87,12 @@ test("a counter pops when its number changes, not when it first shows and not fo
   await expect(rail).toHaveText("1");
   expect(await animation(otherCounter)).toBe("pop");
   expect(await animation(rail)).toBe("none");
+
+  // With reduced motion the new number simply shows, without growing into place.
+  await bensPage.emulateMedia({ reducedMotion: "reduce" });
+  await postMessages(page, other, ["Drei"]);
+  await expect(otherCounter).toHaveText("2");
+  expect(await animation(otherCounter)).toBe("none");
 });
 
 test("a menu opens with an animation and closes without one; with reduced motion it stands still, and a permalink's message takes focus", async ({

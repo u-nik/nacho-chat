@@ -35,6 +35,19 @@ export function suggestionKey(suggestion: Suggestion): string {
   }
 }
 
+const SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+// The text of an entry around the first place where what was typed occurs in it, case-insensitively: the list sets
+// `match` in bold. Without such a place `match` is empty and the text is all `before`.
+export function markMatch(text: string, query: string): { before: string; match: string; after: string } {
+  const found = query === "" ? null : new RegExp(query.replace(SPECIAL, "\\$&"), "iu").exec(text);
+  if (found === null) {
+    return { before: text, match: "", after: "" };
+  }
+  const end = found.index + found[0].length;
+  return { before: text.slice(0, found.index), match: found[0], after: text.slice(end) };
+}
+
 // `@channel` and `@here`, as far as what was typed matches them.
 export function broadcastSuggestions(query: string): Suggestion[] {
   const wanted = query.toLowerCase();

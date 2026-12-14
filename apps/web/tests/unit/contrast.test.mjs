@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { contrast, oklchToRgb } from "../../src/lib/color.ts";
+import { contrast, oklchToRgb, over } from "../../src/lib/color.ts";
 import {
   AVATAR_TONES,
   CONTRAST_RULES,
@@ -66,6 +66,24 @@ test("every pair of the contrast table reaches its minimum, the navigation's inc
 test("the sign-in pages: an error as text on the card, the primary button's text across its gradient (4.5:1)", () => {
   assertContrast("danger", ["surface"], 4.5);
   assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
+});
+
+test("a file that was not checked: the text reads on its card in warning/10, the icon on its slot (DESIGN.md)", () => {
+  // The card lies on the row, which is surface, or surface-raised while hovered.
+  for (const [scheme, values] of Object.entries(tokens)) {
+    for (const under of ["surface", "surface-raised"]) {
+      const card = over(values.warning, 0.1, values[under]);
+      for (const text of ["foreground", "muted"]) {
+        const ratio = contrast(values[text], card);
+        assert.ok(ratio >= 4.5, `${text} on warning/10 over ${under} (${scheme}): ${ratio.toFixed(2)}`);
+      }
+      // Its border in warning sets the card apart from the row.
+      const border = contrast(values.warning, card);
+      assert.ok(border >= 3, `warning around warning/10 over ${under} (${scheme}): ${border.toFixed(2)}`);
+    }
+  }
+  // The icon in warning sits on a slot in surface.
+  assertContrast("warning", ["surface"], 4.5);
 });
 
 // The value of a plain declaration in globals.css, such as a gradient or a level of opacity.

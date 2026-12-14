@@ -1,4 +1,4 @@
-import { MessageSquareReply, SmilePlus, Trash2 } from "lucide-react";
+import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
@@ -56,10 +56,11 @@ interface MessageRowProps {
 // in the menu.
 const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 
-// With a mouse, a pill floating at the row's top right, half above it. Without a mouse the buttons sit next to the text.
+// A pill: with a mouse floating at the row's top right, half above it; without a mouse next to the text, without a
+// shadow. On a phone only the bare menu button stays.
 const ACTIONS = cn(
-  "flex shrink-0 gap-1 self-start",
-  "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:rounded-surface pointer-fine:border pointer-fine:border-border pointer-fine:bg-surface pointer-fine:p-1 pointer-fine:opacity-0 pointer-fine:shadow-raised",
+  "flex shrink-0 gap-1 self-start rounded-surface border border-border bg-surface p-1",
+  "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:opacity-0 pointer-fine:shadow-raised",
   // It fades in and grows from its bottom right corner, and back (DESIGN.md, Focus and motion). While its menu is open
   // and closing (`data-closing`, until focus is back on the menu's button), it stays.
   "pointer-fine:origin-bottom-right pointer-fine:transition pointer-fine:duration-(--dur-2) pointer-fine:ease-out motion-safe:pointer-fine:scale-97",
@@ -67,8 +68,16 @@ const ACTIONS = cn(
   "pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:scale-100 pointer-fine:group-focus-within:opacity-100",
   "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:scale-100 pointer-fine:has-[[data-state=open]]:opacity-100",
   "pointer-fine:has-[[data-closing]]:pointer-events-auto pointer-fine:has-[[data-closing]]:scale-100 pointer-fine:has-[[data-closing]]:opacity-100",
-  "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1",
+  "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1 max-md:pointer-coarse:border-0 max-md:pointer-coarse:bg-transparent max-md:pointer-coarse:p-0",
 );
+
+// A grouped row's time shows only on hover, with focus in the row or while its menu or picker is open, with any pointer.
+const GROUPED_TIME =
+  "flex h-6 w-10 shrink-0 items-center justify-end text-caption text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 group-has-[[data-state=open]]:opacity-100 group-has-[[data-closing]]:opacity-100";
+
+// "(edited)" ends the text on its last line (DESIGN.md): the text flows, its closing paragraph inline. After a list,
+// a quote or code it gets a line of its own.
+const FLOWING = "inline [&>*+*]:mt-2 [&>:has(+p:last-child)]:mb-2 [&>p:last-child]:inline";
 
 // The buttons of the toolbar draw no surface of their own: the pill is it.
 const ACTION = "text-muted hover:text-foreground";
@@ -150,17 +159,30 @@ export const MessageRow = memo(function MessageRow({
     );
   }
 
+  const edited = message.editedAt !== null;
   // A message with a file does without text.
-  const body =
-    message.body === "" ? null : (
-      <MessageBody
-        body={message.body}
-        space={space}
-        mentions={message.mentions}
-        mentionsAll={message.mentionsAll}
-        groupMentions={message.groupMentions}
-      />
-    );
+  const text = (
+    <div className="min-w-0">
+      {message.body !== "" && (
+        <MessageBody
+          body={message.body}
+          space={space}
+          mentions={message.mentions}
+          mentionsAll={message.mentionsAll}
+          groupMentions={message.groupMentions}
+          {...(edited ? { className: FLOWING } : {})}
+        />
+      )}
+      {edited && (
+        <>
+          {" "}
+          <span className="text-caption text-muted" data-testid="message-edited">
+            {messages.message.edited}
+          </span>
+        </>
+      )}
+    </div>
+  );
   const removeFile = removable ? (file: FileAttachment) => handlers.removeFile(message, file) : null;
   // The row a permalink leads to flashes; without motion it is normal at once and takes focus (focusPermalink).
   return (
@@ -174,7 +196,7 @@ export const MessageRow = memo(function MessageRow({
       data-own={message.author.id === ownMemberId}
       data-kind={message.kind}
       data-deleted="false"
-      data-edited={message.editedAt !== null}
+      data-edited={edited}
       data-grouped={grouped}
       data-anchor={anchor}
       data-highlighted={highlighted}
@@ -182,7 +204,7 @@ export const MessageRow = memo(function MessageRow({
       data-pinned={pin !== null}
     >
       {grouped ? (
-        <span className="flex h-6 w-10 shrink-0 items-center justify-end text-caption text-muted pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100">
+        <span className={GROUPED_TIME} data-testid="message-group-time">
           <MessageTime at={message.createdAt} />
         </span>
       ) : (
@@ -219,23 +241,14 @@ export const MessageRow = memo(function MessageRow({
             onSave={(text) => handlers.saveEdit(message, text)}
             onCancel={handlers.cancelEdit}
           />
+        ) : message.kind === "action" ? (
+          // An action (`/me`): the text follows the name, which is bold.
+          <div className="flex min-w-0 gap-1 italic" data-testid="message-action">
+            <span className="shrink-0 font-semibold">{author}</span>
+            {text}
+          </div>
         ) : (
-          <>
-            {message.kind === "action" ? (
-              // An action (`/me`): the text follows the name.
-              <div className="flex min-w-0 gap-1 italic" data-testid="message-action">
-                <span className="shrink-0">{author}</span>
-                {body}
-              </div>
-            ) : (
-              body
-            )}
-            {message.editedAt !== null && (
-              <span className="text-caption text-muted" data-testid="message-edited">
-                {messages.message.edited}
-              </span>
-            )}
-          </>
+          text
         )}
         {/* While editing, the field lists the files. */}
         {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
@@ -279,7 +292,7 @@ export const MessageRow = memo(function MessageRow({
               onClick={() => openThread(message)}
               data-testid="message-thread"
             >
-              <MessageSquareReply aria-hidden="true" />
+              <MessageSquare aria-hidden="true" />
             </Button>
           )}
           <MessageMenu

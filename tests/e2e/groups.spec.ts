@@ -137,6 +137,11 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
   const input = page.getByTestId("composer-input");
   await input.pressSequentially("@design");
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "member");
+  // The list has its heading; the group's second line names it and counts its members.
+  await expect(page.getByTestId("suggestions-heading")).toHaveText("Mitglieder und Gruppen");
+  await expect(suggestion(page, `group:${groupId}`).getByTestId("suggestion-detail")).toHaveText(
+    "Gruppe Gestaltung · 2 Mitglieder",
+  );
   await suggestion(page, `group:${groupId}`).click();
   await expect(input).toHaveValue("@design-team ");
   await input.pressSequentially("bitte schauen");
@@ -150,8 +155,12 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
   const card = page.getByTestId("group-mention-card");
   await mention.hover();
   await expect(card).toBeVisible();
-  await expect(card.getByTestId("group-mention-name")).toContainText("Gestaltung");
+  await expect(card.getByTestId("group-mention-name")).toHaveText("Gestaltung");
+  await expect(card.getByTestId("group-mention-detail")).toHaveText("@design-team · 2 Mitglieder");
   await expect(card.getByTestId("group-mention-member")).toHaveCount(2);
+  // Each member with their presence; Anna is marked as herself.
+  await expect(card.getByTestId("presence")).toHaveCount(2);
+  await expect(card.getByTestId("group-mention-member").filter({ hasText: "(du)" })).toHaveCount(1);
   await page.mouse.move(0, 0);
   await expect(card).toBeHidden();
   await mention.focus();

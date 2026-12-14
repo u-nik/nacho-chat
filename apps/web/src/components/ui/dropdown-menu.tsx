@@ -4,8 +4,9 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { HotkeyScope } from "./hotkey-scope";
 
+// 8 px to the sides, in every menu (DESIGN.md, Menus).
 const ITEM =
-  "relative flex min-h-9 cursor-default pointer-coarse:min-h-touch items-center gap-2 rounded-control px-3 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
+  "relative flex min-h-9 cursor-default pointer-coarse:min-h-touch items-center gap-2 rounded-control px-2 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
 
 export function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -75,7 +76,7 @@ export function DropdownMenuRadioItem({
       {...props}
     >
       {children}
-      <span className="pointer-events-none absolute right-3 flex size-4 items-center justify-center">
+      <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check aria-hidden="true" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -88,7 +89,7 @@ export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      className={cn("px-3 py-2 text-caption text-muted", className)}
+      className={cn("px-2 py-2 text-caption text-muted", className)}
       {...props}
     />
   );

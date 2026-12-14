@@ -742,6 +742,8 @@ test("a draft belongs to its conversation and survives switching and reloading",
   const other = await createChannel(page, space, `entwurf-${unique()}`);
   await expect(conversationLink(page, other.name)).toHaveAttribute("data-kind", "public");
   const input = page.getByTestId("composer-input");
+  // The field names the channel it writes to, with its "#".
+  await expect(input).toHaveAttribute("placeholder", `Nachricht an #${main.name}`);
 
   await input.fill("Halb fertig");
   await openConversation(page, other.name);
