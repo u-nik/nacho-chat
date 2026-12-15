@@ -171,6 +171,8 @@ type EventSubscription struct {
 	FailingSince *time.Time
 	DisabledAt   *time.Time
 	PausedUntil  *time.Time
+	Generation   int32
+	GapSince     *time.Time
 }
 
 type File struct {

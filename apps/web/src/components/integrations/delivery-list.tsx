@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -28,7 +28,15 @@ interface DeliveryListProps {
 export function DeliveryList({ space, subscription }: DeliveryListProps) {
   const messages = useMessages();
   const texts = messages.integrations.subscriptions.deliveries;
+  const queryClient = useQueryClient();
   const query = useQuery(eventSubscriptionQueries.deliveries(space.id, subscription.botId, subscription.id));
+  // What the calls came to may have changed the subscription too: worker pauses and disables it.
+  const reload = () => {
+    void query.refetch();
+    void queryClient.invalidateQueries({
+      queryKey: eventSubscriptionQueries.list(space.id, subscription.botId).queryKey,
+    });
+  };
 
   if (query.isPending) {
     return (
@@ -47,14 +55,9 @@ export function DeliveryList({ space, subscription }: DeliveryListProps) {
         <p className="text-caption text-muted">
           {texts.text(LIMITS.eventDeliveriesListed, LIMITS.eventDeliveriesKeptDays)}
         </p>
-        {/* Calls are made in the background and no event announces them: the list reloads on demand. */}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-          data-testid="deliveries-refresh"
-        >
+        {/* Calls are made in the background and no event announces them: the list reloads on demand, and with it the
+            state of the subscription. */}
+        <Button variant="ghost" size="sm" disabled={query.isFetching} onClick={reload} data-testid="deliveries-refresh">
           <RefreshCw aria-hidden="true" />
           {texts.refresh}
         </Button>

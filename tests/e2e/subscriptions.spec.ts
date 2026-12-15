@@ -79,15 +79,14 @@ test("a bot hears of a mention through its subscription and answers in the chann
   });
   await row.getByTestId("subscription-calls").click();
   const mention = row.locator('[data-testid="delivery-row"][data-type="bot.mentioned"]');
+  const created = row.locator('[data-testid="delivery-row"][data-type="message.created"]');
+  // The two calls are jobs of their own: the list reloads until both are in.
   await expect(async () => {
     await row.getByTestId("deliveries-refresh").click();
     await expect(mention).toHaveAttribute("data-state", "delivered", { timeout: 2_000 });
+    await expect(created).toHaveAttribute("data-state", "delivered", { timeout: 2_000 });
   }).toPass();
   await expect(mention.getByTestId("delivery-details")).toContainText("204");
-  await expect(row.locator('[data-testid="delivery-row"][data-type="message.created"]')).toHaveAttribute(
-    "data-state",
-    "delivered",
-  );
 
   // The bot answers the way a script does, with its token; Ben sees the answer, marked as the bot's.
   const api = await playwrightRequest.newContext({ baseURL: ORIGIN });

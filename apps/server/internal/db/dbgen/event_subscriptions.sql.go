@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const acknowledgeEventGap = `-- name: AcknowledgeEventGap :exec
+update event_subscriptions
+set gap_since = null
+where space_id = $1
+  and id = $2
+  and gap_since >= $3::timestamptz
+  and (paused_until is null or paused_until <= $4::timestamptz)
+`
+
+type AcknowledgeEventGapParams struct {
+	SpaceID  uuid.UUID
+	ID       uuid.UUID
+	GapStart time.Time
+	GapEnd   time.Time
+}
+
+// A resync that names the gap from gap_start to gap_end arrived: the gap its subscription noted is told, unless it
+// began before, or a pause after it began a new one. Such a gap stays, and the next resync after enabling reaches
+// back to it, if anything earlier than needed.
+func (q *Queries) AcknowledgeEventGap(ctx context.Context, arg AcknowledgeEventGapParams) error {
+	_, err := q.db.Exec(ctx, acknowledgeEventGap,
+		arg.SpaceID,
+		arg.ID,
+		arg.GapStart,
+		arg.GapEnd,
+	)
+	return err
+}
+
 const clearEventSubscriptionFailing = `-- name: ClearEventSubscriptionFailing :exec
 update event_subscriptions
 set failing_since = null
@@ -147,7 +176,9 @@ func (q *Queries) DeleteEventSubscriptionsOfBot(ctx context.Context, arg DeleteE
 const disableFailingEventSubscription = `-- name: DisableFailingEventSubscription :one
 update event_subscriptions
 set disabled_at = now(),
-    version     = version + 1
+    version     = version + 1,
+    generation  = generation + 1,
+    gap_since   = least(gap_since, failing_since)
 where space_id = $1
   and id = $2
   and disabled_at is null
@@ -161,7 +192,9 @@ type DisableFailingEventSubscriptionParams struct {
 	FailingBefore *time.Time
 }
 
-// Disables a subscription whose calls have failed since before failing_before, unless it is disabled already.
+// Disables a subscription whose calls have failed since before failing_before, unless it is disabled already. Its
+// calls queued so far are of an earlier generation from then on, and its address may have missed what happened since
+// the first of those failures.
 func (q *Queries) DisableFailingEventSubscription(ctx context.Context, arg DisableFailingEventSubscriptionParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, disableFailingEventSubscription, arg.SpaceID, arg.ID, arg.FailingBefore)
 	var disabled_at time.Time
@@ -169,7 +202,7 @@ func (q *Queries) DisableFailingEventSubscription(ctx context.Context, arg Disab
 	return disabled_at, err
 }
 
-const dropEventDelivery = `-- name: DropEventDelivery :exec
+const dropEventDelivery = `-- name: DropEventDelivery :execrows
 update event_deliveries
 set state       = case when attempts > 0 then 'failed' else 'dropped' end,
     finished_at = now()
@@ -183,11 +216,14 @@ type DropEventDeliveryParams struct {
 	ID      uuid.UUID
 }
 
-// A call that is not made (any more): the bot may no longer read what it is about, or the subscription is disabled.
-// One that was attempted before failed.
-func (q *Queries) DropEventDelivery(ctx context.Context, arg DropEventDeliveryParams) error {
-	_, err := q.db.Exec(ctx, dropEventDelivery, arg.SpaceID, arg.ID)
-	return err
+// A call that is not made (any more): the bot may no longer read what it is about, the subscription is disabled, or
+// its retry came after its time. One that was attempted before failed. Writes nothing for a call that is finished.
+func (q *Queries) DropEventDelivery(ctx context.Context, arg DropEventDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropEventDelivery, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const enableEventSubscription = `-- name: EnableEventSubscription :exec
@@ -205,7 +241,8 @@ type EnableEventSubscriptionParams struct {
 	ID      uuid.UUID
 }
 
-// Enabled again: it starts afresh, without the failures and the pause of before.
+// Enabled again: it starts afresh, without the failures and the pause of before. gap_since stays until the resync that
+// names it arrives.
 func (q *Queries) EnableEventSubscription(ctx context.Context, arg EnableEventSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, enableEventSubscription, arg.SpaceID, arg.ID)
 	return err
@@ -351,7 +388,7 @@ func (q *Queries) GetEventSubscription(ctx context.Context, arg GetEventSubscrip
 }
 
 const getEventSubscriptionForDelivery = `-- name: GetEventSubscriptionForDelivery :one
-select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, d.state, d.event_type
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts
 from event_subscriptions s
 join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
 where s.space_id = $1
@@ -371,8 +408,10 @@ type GetEventSubscriptionForDeliveryRow struct {
 	Secret     []byte
 	EventTypes []string
 	DisabledAt *time.Time
+	Generation int32
 	State      string
 	EventType  string
+	Attempts   int32
 }
 
 // What a call of a subscription needs, when it is made: the subscription as it is now.
@@ -385,8 +424,10 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 		&i.Secret,
 		&i.EventTypes,
 		&i.DisabledAt,
+		&i.Generation,
 		&i.State,
 		&i.EventType,
+		&i.Attempts,
 	)
 	return i, err
 }
@@ -615,7 +656,7 @@ func (q *Queries) ListEventSubscriptionsOfBot(ctx context.Context, arg ListEvent
 }
 
 const lockEventSubscription = `-- name: LockEventSubscription :one
-select id, url, secret, version, failing_since, disabled_at
+select id, url, secret, version, failing_since, disabled_at, generation, gap_since
 from event_subscriptions
 where space_id = $1
   and member_id = $2
@@ -636,6 +677,8 @@ type LockEventSubscriptionRow struct {
 	Version      int32
 	FailingSince *time.Time
 	DisabledAt   *time.Time
+	Generation   int32
+	GapSince     *time.Time
 }
 
 // A subscription that is about to be changed, enabled or removed, with what calling it needs. Whatever writes a
@@ -652,12 +695,14 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 		&i.Version,
 		&i.FailingSince,
 		&i.DisabledAt,
+		&i.Generation,
+		&i.GapSince,
 	)
 	return i, err
 }
 
 const lockEventSubscriptionOfCall = `-- name: LockEventSubscriptionOfCall :one
-select id
+select url
 from event_subscriptions
 where space_id = $1
   and id = $2
@@ -670,16 +715,17 @@ type LockEventSubscriptionOfCallParams struct {
 }
 
 // The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
-// the job of a call, a change and a removal take turns, and each takes the subscription before its calls.
-func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (uuid.UUID, error) {
+// the job of a call, a change and a removal take turns, and each takes the subscription before its calls. Returns the
+// address it has now.
+func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (string, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscriptionOfCall, arg.SpaceID, arg.ID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var url string
+	err := row.Scan(&url)
+	return url, err
 }
 
 const matchEventSubscriptions = `-- name: MatchEventSubscriptions :many
-select s.id, s.member_id, s.event_types, s.paused_until,
+select s.id, s.member_id, s.event_types, s.paused_until, s.generation,
        array(select cm.conversation_id
              from conversation_members cm
              where cm.space_id = s.space_id
@@ -710,6 +756,7 @@ type MatchEventSubscriptionsRow struct {
 	MemberID        uuid.UUID
 	EventTypes      []string
 	PausedUntil     *time.Time
+	Generation      int32
 	ConversationIds []uuid.UUID
 }
 
@@ -731,6 +778,7 @@ func (q *Queries) MatchEventSubscriptions(ctx context.Context, arg MatchEventSub
 			&i.MemberID,
 			&i.EventTypes,
 			&i.PausedUntil,
+			&i.Generation,
 			&i.ConversationIds,
 		); err != nil {
 			return nil, err
@@ -771,30 +819,38 @@ func (q *Queries) NoteEventSubscriptionFailing(ctx context.Context, arg NoteEven
 
 const pauseEventSubscription = `-- name: PauseEventSubscription :one
 update event_subscriptions s
-set paused_until = $1
+set paused_until = $1,
+    gap_since    = coalesce(s.gap_since, $2::timestamptz)
 from (select f.id as free_id
       from event_subscriptions f
-      where f.space_id = $2
-        and f.id = $3
+      where f.space_id = $3
+        and f.id = $4
         and (f.paused_until is null or f.paused_until <= now())
       for no key update skip locked) free
-where s.space_id = $2
+where s.space_id = $3
   and s.id = free.free_id
 returning true::boolean as paused
 `
 
 type PauseEventSubscriptionParams struct {
 	PausedUntil *time.Time
+	GapStart    time.Time
 	SpaceID     uuid.UUID
 	ID          uuid.UUID
 }
 
-// Pauses a subscription until the given time, unless it is paused already; true if this call paused it. It runs in
-// the transaction of a change, which holds the subscription for key share: one that is locked for a change at the
-// moment (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction
-// in turn. No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
+// Pauses a subscription from gap_start until the given time, unless it is paused already; true if this call paused it.
+// What its address misses from then on is a gap until a resync that names it arrives. It runs in the transaction of a
+// change, which holds the subscription for key share: one that is locked for a change at the moment
+// (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction in turn.
+// No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
 func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (bool, error) {
-	row := q.db.QueryRow(ctx, pauseEventSubscription, arg.PausedUntil, arg.SpaceID, arg.ID)
+	row := q.db.QueryRow(ctx, pauseEventSubscription,
+		arg.PausedUntil,
+		arg.GapStart,
+		arg.SpaceID,
+		arg.ID,
+	)
 	var paused bool
 	err := row.Scan(&paused)
 	return paused, err
@@ -842,7 +898,8 @@ func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryA
 
 const replaceEventSubscriptionSecret = `-- name: ReplaceEventSubscriptionSecret :exec
 update event_subscriptions
-set secret = $1
+set secret  = $1,
+    version = version + 1
 where space_id = $2
   and id = $3
 `
@@ -853,6 +910,8 @@ type ReplaceEventSubscriptionSecretParams struct {
 	ID      uuid.UUID
 }
 
+// A new secret is a new version: a challenge asked with the old one no longer counts (UpdateEventSubscription,
+// EnableEventSubscription in internal/spaces).
 func (q *Queries) ReplaceEventSubscriptionSecret(ctx context.Context, arg ReplaceEventSubscriptionSecretParams) error {
 	_, err := q.db.Exec(ctx, replaceEventSubscriptionSecret, arg.Secret, arg.SpaceID, arg.ID)
 	return err
@@ -893,9 +952,10 @@ func (q *Queries) TrimEventDeliveries(ctx context.Context, arg TrimEventDeliveri
 
 const updateEventSubscription = `-- name: UpdateEventSubscription :exec
 update event_subscriptions
-set url         = $1,
-    event_types = $2,
-    version     = version + 1
+set failing_since = case when url = $1 then failing_since end,
+    url           = $1,
+    event_types   = $2,
+    version       = version + 1
 where space_id = $3
   and id = $4
 `
@@ -907,6 +967,8 @@ type UpdateEventSubscriptionParams struct {
 	ID         uuid.UUID
 }
 
+// A new address starts without the failures of the old one: their results say nothing about it. What the address may
+// have missed stays in gap_since.
 func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, updateEventSubscription,
 		arg.Url,

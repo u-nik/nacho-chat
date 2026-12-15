@@ -5,7 +5,11 @@
 -- keys of the application (internal/secret), like that of a custom command. failing_since is when the first call of the
 -- current run of failures failed, cleared by the next call that is delivered; disabled_at is set once calls failed for
 -- 24 hours, and only enabling it again clears it; paused_until is set for a minute when too many calls wait. version is
--- the ETag of what the form of a subscription saves.
+-- the ETag of the subscription, raised by every change of what calling it takes: address, types, secret, state.
+-- generation counts how often it was disabled: a call carries the generation it was queued in, and one from before it
+-- was disabled is not made once it is enabled again. gap_since is since when its address may have missed calls that no
+-- resync it received named yet: a pause, or the failures before it was disabled; the resync after enabling it reaches
+-- back that far, and one that arrives and covers it clears it.
 create table event_subscriptions (
     space_id      uuid        not null references spaces (id) on delete cascade,
     id            uuid        not null,
@@ -19,6 +23,8 @@ create table event_subscriptions (
     failing_since timestamptz,
     disabled_at   timestamptz,
     paused_until  timestamptz,
+    generation    integer     not null default 0,
+    gap_since     timestamptz,
     primary key (space_id, id),
     foreign key (space_id, member_id) references bots (space_id, member_id) on delete cascade,
     foreign key (space_id, created_by) references memberships (space_id, id)

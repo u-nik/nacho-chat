@@ -228,7 +228,14 @@ function SubscriptionRow({ space, bot, subscription, actions, fallbackFocus }: S
           {showCalls ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           {showCalls ? texts.deliveries.hide : texts.deliveries.show}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(true)} data-testid="subscription-edit">
+        {/* Not while an action runs: a removal that succeeds would take the form and what was typed with it. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={actions.busy}
+          onClick={() => setEditing(true)}
+          data-testid="subscription-edit"
+        >
           <Pencil aria-hidden="true" />
           {texts.edit.button}
         </Button>

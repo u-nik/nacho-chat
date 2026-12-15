@@ -352,7 +352,7 @@ func (s *Service) UpdateEventSubscription(ctx context.Context, actor Actor, spac
 		return openapi.EventSubscription{}, err
 	}
 	// The challenge runs outside of the transaction that saves: nothing waits on a lock for the address. It is asked
-	// with what is stored now, and the save checks that nothing changed in between.
+	// with what is stored now, and the save checks that nothing changed in between, a new secret included.
 	var current dbgen.LockEventSubscriptionRow
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := mayManageBots(scope); err != nil {
@@ -436,9 +436,25 @@ func lockSubscription(ctx context.Context, scope *tenant.Scope, botID, subscript
 	return row, nil
 }
 
+// enableAttempts is how often enabling asks the address again when the subscription changed while it was asked.
+const enableAttempts = 3
+
 // EnableEventSubscription enables a disabled subscription again once its address has answered the challenge. It
-// starts afresh, and its first call is a resync: what happened in the meantime is not told.
+// starts afresh, and its first call is a resync: what happened in the meantime is not told. A subscription that
+// changed while its address was asked, such as by a new secret, is asked again with what it has now.
 func (s *Service) EnableEventSubscription(ctx context.Context, actor Actor, spaceID, botID, subscriptionID uuid.UUID) (openapi.EventSubscription, error) {
+	for range enableAttempts {
+		view, changed, err := s.enableOnce(ctx, actor, spaceID, botID, subscriptionID)
+		if err != nil || !changed {
+			return view, err
+		}
+	}
+	return openapi.EventSubscription{}, apierror.ChallengeFailed("the subscription kept changing while its address was asked")
+}
+
+// enableOnce asks the address of a disabled subscription the challenge and enables it, unless the subscription changed
+// meanwhile: then changed is true and nothing is saved.
+func (s *Service) enableOnce(ctx context.Context, actor Actor, spaceID, botID, subscriptionID uuid.UUID) (openapi.EventSubscription, bool, error) {
 	var current dbgen.LockEventSubscriptionRow
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := mayManageBots(scope); err != nil {
@@ -452,22 +468,23 @@ func (s *Service) EnableEventSubscription(ctx context.Context, actor Actor, spac
 		return err
 	})
 	if err != nil {
-		return openapi.EventSubscription{}, err
+		return openapi.EventSubscription{}, false, err
 	}
 	if current.DisabledAt != nil {
 		if !s.subscriptions.enabled {
-			return openapi.EventSubscription{}, apierror.IntegrationsOff()
+			return openapi.EventSubscription{}, false, apierror.IntegrationsOff()
 		}
 		signingSecret, err := s.box.Open(subscriptionSecretPurpose, current.Secret)
 		if err != nil {
-			return openapi.EventSubscription{}, fmt.Errorf("open secret of subscription: %w", err)
+			return openapi.EventSubscription{}, false, fmt.Errorf("open secret of subscription: %w", err)
 		}
 		if err := s.challenge(ctx, spaceID, botID, subscriptionID, current.Url, signingSecret); err != nil {
-			return openapi.EventSubscription{}, err
+			return openapi.EventSubscription{}, false, err
 		}
 	}
 
 	var view openapi.EventSubscription
+	changed := false
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
@@ -476,32 +493,43 @@ func (s *Service) EnableEventSubscription(ctx context.Context, actor Actor, spac
 		if err != nil {
 			return err
 		}
-		// Only one that was disabled when this began has been challenged; whatever address it has now answered a
-		// challenge too, here or when it was set.
+		// Only one that was disabled when this began has been challenged, and only with the address and the secret it
+		// had then: every change of them raises the version.
 		if locked.DisabledAt != nil && current.DisabledAt != nil {
+			if locked.Version != current.Version {
+				changed = true
+				return nil
+			}
 			if err := scope.Queries.EnableEventSubscription(ctx, dbgen.EnableEventSubscriptionParams{SpaceID: spaceID, ID: subscriptionID}); err != nil {
 				return fmt.Errorf("enable subscription: %w", err)
 			}
 			if err := recordSubscription(ctx, scope, audit.SubscriptionEnabled, subscriptionID, botID, nil); err != nil {
 				return err
 			}
-			// What happened since the first failure may be lost: calls given up before it was disabled included.
-			gapStart := *locked.DisabledAt
-			if locked.FailingSince != nil {
-				gapStart = *locked.FailingSince
-			}
-			if err := s.queueResync(ctx, scope.Tx, spaceID, subscriptionID, s.now(), gapStart); err != nil {
+			if err := s.queueResync(ctx, scope.Tx, spaceID, subscriptionID, locked.Generation, s.now(), gapStart(locked)); err != nil {
 				return err
 			}
 		}
 		view, err = s.subscriptionView(ctx, scope, botID, subscriptionID)
 		return err
 	})
-	return view, err
+	return view, changed, err
+}
+
+// gapStart is since when the address of a disabled subscription may have missed calls: the earliest gap no resync it
+// received named, which disabling it set to the first of the failures at the latest.
+func gapStart(locked dbgen.LockEventSubscriptionRow) time.Time {
+	for _, since := range []*time.Time{locked.GapSince, locked.FailingSince, locked.DisabledAt} {
+		if since != nil {
+			return *since
+		}
+	}
+	return time.Time{}
 }
 
 // ReissueEventSubscriptionSecret gives a subscription a new secret, shown in the answer and nowhere else. Every call
-// from now on is signed with it, also those that wait.
+// from now on is signed with it, also those that wait. It is a new version: a challenge asked with the old secret no
+// longer counts.
 func (s *Service) ReissueEventSubscriptionSecret(ctx context.Context, actor Actor, spaceID, botID, subscriptionID uuid.UUID) (openapi.CreatedEventSubscription, error) {
 	signingSecret := secret.RandomString(32)
 	sealed := s.box.Seal(subscriptionSecretPurpose, []byte(signingSecret))
@@ -750,6 +778,11 @@ func (s *Service) callAddress(ctx context.Context, address string, signingSecret
 	case errors.Is(err, outbound.ErrTimeout):
 		outcome.failure = failed(openapi.EventDeliveryErrorTimeout).failure
 	case errors.Is(err, outbound.ErrTooLarge):
+		// The status came before the body that was too large.
+		if answer.Status != 0 {
+			code := int32(answer.Status)
+			outcome.status = &code
+		}
 		outcome.failure = failed(openapi.EventDeliveryErrorTooLarge).failure
 	default:
 		outcome.failure = failed(openapi.EventDeliveryErrorError).failure

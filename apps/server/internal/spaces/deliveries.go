@@ -176,7 +176,8 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 			return fmt.Errorf("count waiting calls: %w", err)
 		}
 		if int(waiting)+len(calls) > MaxEventDeliveriesWaiting {
-			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.ID, now.Add(EventPause))
+			// The gap begins with these calls, which are left out: they happened at now.
+			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.ID, subscription.Generation, now, now.Add(EventPause))
 			if err != nil {
 				return err
 			}
@@ -194,7 +195,7 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 			rows.Ids = append(rows.Ids, id)
 			rows.SubscriptionIds = append(rows.SubscriptionIds, subscription.ID)
 			rows.EventTypes = append(rows.EventTypes, string(call.kind))
-			jobs = append(jobs, river.InsertManyParams{Args: callArgs(spaceID, subscription.ID, id, call, now)})
+			jobs = append(jobs, river.InsertManyParams{Args: callArgs(spaceID, subscription.ID, subscription.Generation, id, call, now)})
 		}
 	}
 	if len(jobs) == 0 {
@@ -209,11 +210,14 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	return nil
 }
 
-// pause stops queueing calls of a subscription until the given time and queues the resync it gets then. It reports
-// whether this transaction paused it: not where it is locked for a change or paused by another change meanwhile
-// (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing goes unannounced.
-func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, until time.Time) (bool, error) {
-	_, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{SpaceID: spaceID, ID: subscriptionID, PausedUntil: &until})
+// pause stops queueing calls of a subscription from start until the given time and queues the resync it gets then,
+// naming that gap. It reports whether this transaction paused it: not where it is locked for a change or paused by
+// another change meanwhile (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing
+// goes unannounced.
+func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, generation int32, start, until time.Time) (bool, error) {
+	_, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{
+		SpaceID: spaceID, ID: subscriptionID, PausedUntil: &until, GapStart: start,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -221,12 +225,12 @@ func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, 
 		return false, fmt.Errorf("pause event subscription: %w", err)
 	}
 	slog.InfoContext(ctx, "event subscription paused", "space", spaceID, "subscription", subscriptionID)
-	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, until, s.now())
+	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, generation, until, start)
 }
 
 // queueResync queues a call that tells the address that calls were left out since gapStart, to be made at the given
-// time, which ends the gap.
-func (s *Service) queueResync(ctx context.Context, tx pgx.Tx, spaceID, subscriptionID uuid.UUID, at, gapStart time.Time) error {
+// time, which ends the gap. generation is the subscription's now.
+func (s *Service) queueResync(ctx context.Context, tx pgx.Tx, spaceID, subscriptionID uuid.UUID, generation int32, at, gapStart time.Time) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
@@ -239,7 +243,7 @@ func (s *Service) queueResync(ctx context.Context, tx pgx.Tx, spaceID, subscript
 		return fmt.Errorf("note resync: %w", err)
 	}
 	args := EventDeliveryArgs{
-		SpaceID: spaceID, SubscriptionID: subscriptionID, DeliveryID: id, Type: kind, OccurredAt: at,
+		SpaceID: spaceID, SubscriptionID: subscriptionID, Generation: generation, DeliveryID: id, Type: kind, OccurredAt: at,
 		GapStart: &gapStart, GapEnd: &at,
 	}
 	if _, err := s.jobs.InsertTx(ctx, tx, args, &river.InsertOpts{ScheduledAt: at}); err != nil {
@@ -249,10 +253,10 @@ func (s *Service) queueResync(ctx context.Context, tx pgx.Tx, spaceID, subscript
 }
 
 // callArgs are the arguments of the job of one call.
-func callArgs(spaceID, subscriptionID, deliveryID uuid.UUID, call pendingCall, now time.Time) EventDeliveryArgs {
+func callArgs(spaceID, subscriptionID uuid.UUID, generation int32, deliveryID uuid.UUID, call pendingCall, now time.Time) EventDeliveryArgs {
 	o := call.occurrence
 	args := EventDeliveryArgs{
-		SpaceID: spaceID, SubscriptionID: subscriptionID, DeliveryID: deliveryID, Type: string(call.kind),
+		SpaceID: spaceID, SubscriptionID: subscriptionID, Generation: generation, DeliveryID: deliveryID, Type: string(call.kind),
 		ConversationID: &o.ConversationID, OccurredAt: now,
 	}
 	if o.Actor != uuid.Nil {
@@ -273,8 +277,11 @@ func callArgs(spaceID, subscriptionID, deliveryID uuid.UUID, call pendingCall, n
 // EventDeliveryArgs is one call of an event subscription. It names what happened, never the message itself: the call
 // carries the message as the bot reads it when the call is made, and the job's row keeps no text.
 type EventDeliveryArgs struct {
-	SpaceID        uuid.UUID  `json:"spaceId"`
-	SubscriptionID uuid.UUID  `json:"subscriptionId"`
+	SpaceID        uuid.UUID `json:"spaceId"`
+	SubscriptionID uuid.UUID `json:"subscriptionId"`
+	// Generation is the subscription's when the call was queued: one disabled since does not make it, also once it is
+	// enabled again.
+	Generation     int32      `json:"generation"`
 	DeliveryID     uuid.UUID  `json:"deliveryId"`
 	Type           string     `json:"type"`
 	ConversationID *uuid.UUID `json:"conversationId,omitempty"`
@@ -349,6 +356,8 @@ type preparedCall struct {
 	address string
 	secret  []byte
 	call    openapi.EventCall
+	// retry says that the call was attempted before.
+	retry bool
 }
 
 // deliver makes one call and notes how it went. It returns the result for the metric, empty where nothing was to be
@@ -363,6 +372,15 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 	case prepared == nil:
 		return "", nil
 	}
+	if prepared.retry && s.now().Sub(queued) >= EventDeliveryRetry {
+		// A retry that comes after the call's time, as the last pause before it may reach beyond: it is given up without
+		// being made.
+		expired, err := s.expireCall(ctx, args)
+		if err != nil || !expired {
+			return "", err
+		}
+		return callGivenUp, river.JobCancel(fmt.Errorf("call of event subscription failed for %s", EventDeliveryRetry))
+	}
 	var outcome callOutcome
 	if prepared.secret == nil {
 		// A rotation of the keys dropped the one the secret was sealed with; "New secret" seals it anew.
@@ -372,7 +390,7 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 		outcome = s.callAddress(ctx, prepared.address, prepared.secret, prepared.call)
 	}
 	givingUp := outcome.failure != nil && s.now().Sub(queued) >= EventDeliveryRetry
-	noted, err := s.noteCall(ctx, args, outcome, givingUp)
+	noted, err := s.noteCall(ctx, args, prepared.address, outcome, givingUp)
 	if err != nil {
 		return "", err
 	}
@@ -391,8 +409,9 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 
 // prepareCall reads the subscription as it is now and builds the call as the bot reads what it is about. dropped is
 // true where the call is not made: the installation switched outbound integrations off, the subscription is
-// disabled or no longer wants the type, the bot was removed or no longer belongs to the conversation. Neither a
-// call nor dropped means there is nothing to do: the subscription, or the space, is gone, or the call was made.
+// disabled, or was disabled since the call was queued, or no longer wants the type, the bot was removed or no longer
+// belongs to the conversation. Neither a call nor dropped means there is nothing to do: the subscription, or the
+// space, is gone, or the call was made.
 func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*preparedCall, bool, error) {
 	var row dbgen.GetEventSubscriptionForDeliveryRow
 	dropped := false
@@ -405,8 +424,8 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 			return err
 		}
 		system := args.Type == string(openapi.CallResync)
-		if row.State == string(openapi.DeliveryPending) &&
-			(!s.subscriptions.enabled || row.DisabledAt != nil || (!system && !slices.Contains(row.EventTypes, args.Type))) {
+		if row.State == string(openapi.DeliveryPending) && (!s.subscriptions.enabled || row.DisabledAt != nil ||
+			args.Generation != row.Generation || (!system && !slices.Contains(row.EventTypes, args.Type))) {
 			dropped = true
 			return s.dropCall(ctx, scope.Queries, args)
 		}
@@ -453,7 +472,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 		slog.WarnContext(ctx, "secret of event subscription cannot be opened", "space", args.SpaceID, "subscription", args.SubscriptionID, "error", err)
 		signingSecret = nil
 	}
-	return &preparedCall{address: row.Url, secret: signingSecret, call: call}, false, nil
+	return &preparedCall{address: row.Url, secret: signingSecret, call: call, retry: row.Attempts > 0}, false, nil
 }
 
 // dropCall notes that a call is not made; it is one of the finished calls from then on. The subscription comes before
@@ -466,10 +485,42 @@ func (s *Service) dropCall(ctx context.Context, queries *dbgen.Queries, args Eve
 	if err != nil {
 		return fmt.Errorf("lock subscription: %w", err)
 	}
-	if err := queries.DropEventDelivery(ctx, dbgen.DropEventDeliveryParams{SpaceID: args.SpaceID, ID: args.DeliveryID}); err != nil {
+	if _, err := queries.DropEventDelivery(ctx, dbgen.DropEventDeliveryParams{SpaceID: args.SpaceID, ID: args.DeliveryID}); err != nil {
 		return fmt.Errorf("drop call: %w", err)
 	}
 	return trimDeliveries(ctx, queries, args.SpaceID, args.SubscriptionID, s.now())
+}
+
+// expireCall gives up a call whose retry came after EventDeliveryRetry, without making it, and reports whether it was
+// still pending. It failed before; a subscription whose calls have all failed for that long is disabled, as by a call
+// given up after its last attempt, and one with a call delivered meanwhile is left as it is.
+func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs) (bool, error) {
+	expired := false
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		_, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock subscription: %w", err)
+		}
+		finished, err := scope.Queries.DropEventDelivery(ctx, dbgen.DropEventDeliveryParams{SpaceID: args.SpaceID, ID: args.DeliveryID})
+		if err != nil {
+			return fmt.Errorf("give up call: %w", err)
+		}
+		if finished == 0 {
+			return nil
+		}
+		expired = true
+		if err := s.disableIfFailing(ctx, scope, args.SubscriptionID); err != nil {
+			return err
+		}
+		return trimDeliveries(ctx, scope.Queries, args.SpaceID, args.SubscriptionID, s.now())
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return false, nil
+	}
+	return expired, err
 }
 
 // fillCall puts into a call what it is about, as the bot reads it now, and reports whether the bot may read it: it
@@ -509,15 +560,17 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 	return true, nil
 }
 
-// noteCall notes how an attempt went and reports whether the call was still pending to be noted: one that disabling
-// the subscription finished while it was under way stays finished, and its subscription learns nothing of it. A call
-// that was delivered ends the run of failures of its subscription; one that failed starts it, and a call given up after
-// EventDeliveryRetry while all calls failed disables the subscription, and whoever it concerns is told. The
-// subscription is locked before its calls, as for every change of it.
-func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, outcome callOutcome, givingUp bool) (bool, error) {
+// noteCall notes how an attempt at address went and reports whether the call was still pending to be noted: one that
+// disabling the subscription finished while it was under way stays finished, and its subscription learns nothing of
+// it. Nor does it learn of an attempt at an address it no longer has, which says nothing about the one it has now. A
+// call that was delivered ends the run of failures of its subscription, and a resync that was delivered tells the gap
+// it names; one that failed starts the run, and a call given up after EventDeliveryRetry while all calls failed
+// disables the subscription, and whoever it concerns is told. The subscription is locked before its calls, as for
+// every change of it.
+func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, address string, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		_, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
+		current, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -542,26 +595,20 @@ func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, outcome 
 			return nil
 		}
 		noted = true
-		if outcome.failure == nil {
-			err := scope.Queries.ClearEventSubscriptionFailing(ctx, dbgen.ClearEventSubscriptionFailingParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
-			if err != nil {
-				return fmt.Errorf("note delivered call: %w", err)
-			}
-		} else {
-			disabled, err := s.noteFailure(ctx, scope, args.SubscriptionID, givingUp)
-			if err != nil {
+		switch {
+		case current != address:
+			// The address changed while the call was under way: its next attempt goes to the new one.
+		case outcome.failure == nil:
+			if err := s.noteDelivered(ctx, scope, args); err != nil {
 				return err
 			}
-			if disabled {
-				// What waits is not made any more, also once the subscription is enabled again: that starts with a
-				// resync.
-				err := scope.Queries.FinishPendingDeliveries(ctx, dbgen.FinishPendingDeliveriesParams{SpaceID: args.SpaceID, SubscriptionID: args.SubscriptionID})
-				if err != nil {
-					return fmt.Errorf("finish calls of disabled subscription: %w", err)
-				}
-			} else if state == string(openapi.DeliveryPending) {
-				return nil
+		default:
+			if err := s.noteFailure(ctx, scope, args.SubscriptionID, givingUp); err != nil {
+				return err
 			}
+		}
+		if state == string(openapi.DeliveryPending) {
+			return nil
 		}
 		return trimDeliveries(ctx, scope.Queries, args.SpaceID, args.SubscriptionID, s.now())
 	})
@@ -571,36 +618,66 @@ func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, outcome 
 	return noted, err
 }
 
+// noteDelivered notes that a call of a subscription arrived: the run of failures is over, and a resync tells the gap it
+// names.
+func (s *Service) noteDelivered(ctx context.Context, scope *tenant.Scope, args EventDeliveryArgs) error {
+	err := scope.Queries.ClearEventSubscriptionFailing(ctx, dbgen.ClearEventSubscriptionFailingParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
+	if err != nil {
+		return fmt.Errorf("note delivered call: %w", err)
+	}
+	if args.Type != string(openapi.CallResync) || args.GapStart == nil || args.GapEnd == nil {
+		return nil
+	}
+	err = scope.Queries.AcknowledgeEventGap(ctx, dbgen.AcknowledgeEventGapParams{
+		SpaceID: args.SpaceID, ID: args.SubscriptionID, GapStart: *args.GapStart, GapEnd: *args.GapEnd,
+	})
+	if err != nil {
+		return fmt.Errorf("note delivered resync: %w", err)
+	}
+	return nil
+}
+
 // noteFailure notes that a call of a subscription failed. A call that is given up after EventDeliveryRetry disables
-// the subscription if no call was delivered meanwhile either: then all of them failed for that long. It reports
-// whether it disabled the subscription. One that was removed meanwhile is gone with its calls.
-func (s *Service) noteFailure(ctx context.Context, scope *tenant.Scope, subscriptionID uuid.UUID, givingUp bool) (bool, error) {
-	failing, err := scope.Queries.NoteEventSubscriptionFailing(ctx, dbgen.NoteEventSubscriptionFailingParams{SpaceID: scope.Space.ID, ID: subscriptionID})
+// the subscription if no call was delivered meanwhile either (disableIfFailing). One that was removed meanwhile is
+// gone with its calls.
+func (s *Service) noteFailure(ctx context.Context, scope *tenant.Scope, subscriptionID uuid.UUID, givingUp bool) error {
+	_, err := scope.Queries.NoteEventSubscriptionFailing(ctx, dbgen.NoteEventSubscriptionFailingParams{SpaceID: scope.Space.ID, ID: subscriptionID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("note failed call: %w", err)
+		return fmt.Errorf("note failed call: %w", err)
 	}
+	if !givingUp {
+		return nil
+	}
+	return s.disableIfFailing(ctx, scope, subscriptionID)
+}
+
+// disableIfFailing disables a subscription whose calls have all failed for EventDeliveryRetry, unless it is disabled
+// already, and tells whom it concerns. What waits is not made any more, also once the subscription is enabled again:
+// that starts with a resync.
+func (s *Service) disableIfFailing(ctx context.Context, scope *tenant.Scope, subscriptionID uuid.UUID) error {
 	before := s.now().Add(-EventDeliveryRetry)
-	if !givingUp || failing.DisabledAt != nil || failing.FailingSince.After(before) {
-		return false, nil
-	}
 	disabledAt, err := scope.Queries.DisableFailingEventSubscription(ctx, dbgen.DisableFailingEventSubscriptionParams{
 		SpaceID: scope.Space.ID, ID: subscriptionID, FailingBefore: &before,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("disable event subscription: %w", err)
+		return fmt.Errorf("disable event subscription: %w", err)
 	}
 	slog.InfoContext(ctx, "event subscription disabled", "space", scope.Space.ID, "subscription", subscriptionID)
+	err = scope.Queries.FinishPendingDeliveries(ctx, dbgen.FinishPendingDeliveriesParams{SpaceID: scope.Space.ID, SubscriptionID: subscriptionID})
+	if err != nil {
+		return fmt.Errorf("finish calls of disabled subscription: %w", err)
+	}
 	notice := EventSubscriptionNoticeArgs{SpaceID: scope.Space.ID, SubscriptionID: subscriptionID, DisabledAt: disabledAt}
 	if _, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil); err != nil {
-		return false, fmt.Errorf("queue notice of disabled subscription: %w", err)
+		return fmt.Errorf("queue notice of disabled subscription: %w", err)
 	}
-	return true, nil
+	return nil
 }
 
 // EventSubscriptionNoticeArgs tells the owners of a space and whoever created a subscription that it was disabled,

@@ -1168,8 +1168,9 @@ export interface paths {
         /**
          * Change an event subscription
          * @description Address and event types, with the rules of creating. A new address must answer the challenge first
-         *     (`challenge_failed`, `integrations_off`); until it has, nothing changes. Calls that wait go to the
-         *     address the subscription has when they are made.
+         *     (`challenge_failed`, `integrations_off`); until it has, nothing changes, and a change of the subscription
+         *     meanwhile, such as a new secret, is `precondition_failed`. Calls that wait go to the address the subscription
+         *     has when they are made. A new address starts without the failures of the old one (`failingSince`).
          */
         patch: operations["updateEventSubscription"];
         trace?: never;
@@ -1190,9 +1191,9 @@ export interface paths {
         /**
          * Enable a disabled event subscription again
          * @description A subscription is disabled when its calls failed for `eventDeliveryRetryHours`. Enabling it asks the address
-         *     the challenge again (`challenge_failed`, `integrations_off`); then it starts afresh, and its first call
-         *     is a `resync`: what happened while it was disabled is not told. Enabling one that is not disabled
-         *     changes nothing.
+         *     the challenge again (`challenge_failed`, `integrations_off`), again if the subscription changed meanwhile,
+         *     such as by a new secret; then it starts afresh with a `resync`: what happened while it was disabled is not
+         *     told, nor is a call from before. Enabling one that is not disabled changes nothing.
          */
         put: operations["putEventSubscriptionActivation"];
         post?: never;
@@ -1219,7 +1220,7 @@ export interface paths {
         /**
          * Give an event subscription a new secret
          * @description Every call from now on is signed with the new secret, also those that already wait. The response is
-         *     the only time it is shown.
+         *     the only time it is shown. The subscription gets a new `etag`.
          */
         post: operations["createEventSubscriptionSecret"];
         delete?: never;
@@ -5110,7 +5111,7 @@ export interface components {
         EventCallType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned" | "challenge" | "resync" | "test";
         /**
          * @description `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
-         *     nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
+         *     nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
          *     `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
          *     the installation switched outbound integrations off.
          * @enum {string}
@@ -5120,7 +5121,10 @@ export interface components {
         EventSubscription: {
             /** Format: uuid */
             id: string;
-            /** @description The version for `If-Match` when changing it. */
+            /**
+             * @description The version for `If-Match` when changing it. A new address, other event types, a new secret, disabling and
+             *     enabling it give it a new one.
+             */
             etag: string;
             /** Format: uuid */
             botId: string;
@@ -5271,7 +5275,7 @@ export interface components {
             /**
              * Format: date-time
              * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
-             *     to fail that disabled it.
+             *     to fail that disabled it, or an earlier pause whose `resync` did not arrive.
              */
             gapStart: string | null;
             /**

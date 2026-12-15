@@ -2365,7 +2365,7 @@ type EventCall struct {
 	GapEnd *time.Time `json:"gapEnd"`
 
 	// GapStart For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
-	// to fail that disabled it.
+	// to fail that disabled it, or an earlier pause whose `resync` did not arrive.
 	GapStart *time.Time `json:"gapStart"`
 
 	// Member Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`.
@@ -2465,7 +2465,8 @@ type EventSubscription struct {
 	CreatedBy  MemberRef  `json:"createdBy"`
 	DisabledAt *time.Time `json:"disabledAt"`
 
-	// Etag The version for `If-Match` when changing it.
+	// Etag The version for `If-Match` when changing it. A new address, other event types, a new secret, disabling and
+	// enabling it give it a new one.
 	Etag string `json:"etag"`
 
 	// EventTypes In the order of `EventType`.
@@ -2479,7 +2480,7 @@ type EventSubscription struct {
 	PausedUntil *time.Time `json:"pausedUntil"`
 
 	// State `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
-	// nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
+	// nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
 	// `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
 	// the installation switched outbound integrations off.
 	State EventSubscriptionState `json:"state"`
@@ -2500,7 +2501,7 @@ type EventSubscriptionList struct {
 }
 
 // EventSubscriptionState `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
-// nothing new is queued, and the first call after that is a `resync`. `disabled`: its calls failed for
+// nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
 // `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
 // the installation switched outbound integrations off.
 type EventSubscriptionState string

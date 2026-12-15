@@ -455,7 +455,8 @@ type PostRequest struct {
 }
 
 // Post sends a body to an address and reads the answer. It follows no redirect. Any status from 200 to 299 is an
-// answer, every other one a *StatusError; the other errors are those of Get, and none of them names the address.
+// answer, every other one a *StatusError; the other errors are those of Get, and none of them names the address. With
+// ErrTooLarge, the answer holds the status that came before the body.
 func (c *Client) Post(ctx context.Context, request PostRequest) (Answer, error) {
 	timeout := c.timeout
 	if request.Timeout > 0 && request.Timeout < timeout {
@@ -498,14 +499,14 @@ func (c *Client) post(ctx context.Context, request PostRequest) (Answer, int, er
 		return Answer{}, response.StatusCode, &StatusError{Status: response.StatusCode}
 	}
 	if response.ContentLength > request.Limit {
-		return Answer{}, response.StatusCode, ErrTooLarge
+		return Answer{Status: response.StatusCode}, response.StatusCode, ErrTooLarge
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, request.Limit+1))
 	if err != nil {
 		return Answer{}, response.StatusCode, err
 	}
 	if int64(len(body)) > request.Limit {
-		return Answer{}, response.StatusCode, ErrTooLarge
+		return Answer{Status: response.StatusCode}, response.StatusCode, ErrTooLarge
 	}
 	answer := Answer{URL: request.URL, Status: response.StatusCode, Body: body}
 	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {

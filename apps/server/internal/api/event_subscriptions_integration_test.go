@@ -54,25 +54,28 @@ type eventReceived struct {
 
 // eventReceiver is the address of a subscription in a test: a server on localhost that the outbound client of the
 // test reaches. It answers a challenge with its value and every other call with status, 200 unless a test changes
-// it, and notes every call.
+// it, and body, and notes every call.
 type eventReceiver struct {
 	url    string
 	mu     sync.Mutex
 	calls  []eventReceived
 	status int
+	body   []byte
 	// challenge is what it answers a challenge with; the value, unless a test changes it.
 	challenge func(value string) string
 	// heard, if set, gets every call other than a challenge, after the answer.
 	heard chan openapi.EventCall
 	// arrived and hold, if set, hold every call other than a challenge before it is answered: arrived says that one
-	// came, and closing hold lets it be answered.
-	arrived chan openapi.EventCall
-	hold    chan struct{}
+	// came, and closing hold lets it be answered. The end of the test lets go of whatever is held still, as does a
+	// caller that stops waiting.
+	arrived  chan openapi.EventCall
+	hold     chan struct{}
+	released chan struct{}
 }
 
 func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 	t.Helper()
-	r := &eventReceiver{status: http.StatusOK, challenge: func(value string) string { return value }}
+	r := &eventReceiver{status: http.StatusOK, challenge: func(value string) string { return value }, released: make(chan struct{})}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -83,7 +86,7 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 		_ = json.Unmarshal(body, &call)
 		r.mu.Lock()
 		r.calls = append(r.calls, eventReceived{header: req.Header.Clone(), body: body, call: call})
-		status, challenge, heard, arrived, hold := r.status, r.challenge, r.heard, r.arrived, r.hold
+		status, answer, challenge, heard, arrived, hold := r.status, r.body, r.challenge, r.heard, r.arrived, r.hold
 		r.mu.Unlock()
 		if call.Type == openapi.CallChallenge && call.Challenge != nil {
 			w.Header().Set("Content-Type", "application/json")
@@ -95,14 +98,25 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 			case arrived <- call:
 			default:
 			}
-			<-hold
+			select {
+			case <-hold:
+			case <-r.released:
+			case <-req.Context().Done():
+				return
+			}
 		}
 		w.WriteHeader(status)
+		_, _ = w.Write(answer)
 		if heard != nil {
-			heard <- call
+			select {
+			case heard <- call:
+			case <-r.released:
+			}
 		}
 	}))
 	t.Cleanup(server.Close)
+	// Before the server closes, which waits for every call it is answering.
+	t.Cleanup(func() { close(r.released) })
 	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +157,68 @@ func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) event
 	t.Helper()
 	eventually(t, "a call of "+string(kind), func() bool { return len(r.of(kind)) > 0 })
 	return r.of(kind)[0]
+}
+
+// receive waits for what a channel brings, as long as eventually waits at most.
+func receive[T any](t *testing.T, what string, from <-chan T) T {
+	t.Helper()
+	select {
+	case got := <-from:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	var none T
+	return none
+}
+
+// requested is the answer to a request sent in a goroutine of its own, or why there is none.
+type requested struct {
+	answer answer
+	err    error
+}
+
+// requestAsync sends a request in a goroutine of its own and hands over its answer. Only the test's goroutine may
+// stop the test, so it reports an error instead (answered).
+func (a *app) requestAsync(client *http.Client, method, path string, header map[string]string, body string) <-chan requested {
+	done := make(chan requested, 1)
+	go func() {
+		got, err := a.tryRequest(client, method, path, header, body)
+		done <- requested{answer: got, err: err}
+	}()
+	return done
+}
+
+// answered waits for the answer to requestAsync.
+func answered(t *testing.T, what string, from <-chan requested) answer {
+	t.Helper()
+	got := receive(t, what, from)
+	if got.err != nil {
+		t.Fatalf("%s: %v", what, got.err)
+	}
+	return got.answer
+}
+
+// tryRequest sends a request like a.request, for a goroutine other than the test's: it returns what went wrong.
+func (a *app) tryRequest(client *http.Client, method, path string, header map[string]string, body string) (answer, error) {
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	request, err := http.NewRequestWithContext(context.Background(), method, a.origin+path, reader)
+	if err != nil {
+		return answer{}, err
+	}
+	for name, value := range header {
+		request.Header.Set(name, value)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return answer{}, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	payload, err := io.ReadAll(response.Body)
+	return answer{status: response.StatusCode, header: response.Header, body: payload}, err
 }
 
 // signed checks that a call carries the signature of the secret over its time and body, and its delivery ID and
@@ -189,7 +265,7 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 	subscription := subscribed.Subscription
 	if subscription.State != openapi.EventSubscriptionStateActive || subscription.BotId != bot.Id || subscription.Url != receiver.url ||
 		len(subscription.EventTypes) != len(allEventTypes) || subscription.CreatedBy.Name != "Ada" || len(subscribed.Secret) < 32 {
-		t.Errorf("created = %+v", subscribed)
+		t.Errorf("created = %+v, with a secret of %d characters", subscribed.Subscription, len(subscribed.Secret))
 	}
 	// The address was asked first, signed with the new secret, which the receiver cannot know yet.
 	challenge := receiver.awaitOne(t, openapi.CallChallenge)
@@ -396,8 +472,10 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	}
 	a.startWorker(t)
 	receiver.awaitOne(t, openapi.CallBotRemoved)
-	eventually(t, "the calls of the message settled", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where event_type = 'message.created' and state = 'dropped'") == 2
+	// The removal arrived; the worker notes it once its answer is in.
+	eventually(t, "the calls of the message settled and the removal noted", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where event_type = 'message.created' and state = 'dropped'") == 2 &&
+			a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'bot.removed' and state = 'delivered'", subscribed.Subscription.Id) == 1
 	})
 	if got := append(receiver.of(openapi.CallMessageCreated), quietReceiver.of(openapi.CallMessageCreated)...); len(got) != 0 {
 		t.Errorf("the bot heard what was said after it was taken out: %+v", got[0].call)
@@ -425,7 +503,7 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	receiver.mu.Unlock()
 	receiver.answer(http.StatusServiceUnavailable)
 	a.say(t, ada, acme, general.Id, "under way")
-	underWay := <-receiver.arrived
+	underWay := receive(t, "the call under way", receiver.arrived)
 	a.sql(t, "update event_deliveries set state = 'failed', finished_at = now() where id = $1", underWay.DeliveryId)
 	close(receiver.hold)
 	eventually(t, "the job of the call ended", func() bool {
@@ -445,7 +523,7 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	slow.arrived, slow.hold = make(chan openapi.EventCall, 1), make(chan struct{})
 	doomed := a.subscribe(t, ada, acme, bot.Id, object{"url": slow.url, "eventTypes": []string{"message.created"}})
 	a.say(t, ada, acme, general.Id, "while it is removed")
-	noting := <-slow.arrived
+	noting := receive(t, "the call of the doomed subscription", slow.arrived)
 	removing := a.database.Owner(t)
 	removed, err := removing.Begin(context.Background())
 	if err != nil {
@@ -484,20 +562,21 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	if _, err := removal.Exec(context.Background(), "delete from event_subscriptions where id = $1", second.Subscription.Id); err != nil {
 		t.Fatal(err)
 	}
-	sent := make(chan answer, 1)
-	go func() {
-		sent <- a.request(t, ada.client, http.MethodPost, conversationPath(acme, general.Id, "/messages"), a.writing(),
-			strings.NewReader(`{"clientId":"`+uuid.NewString()+`","body":"while it goes"}`))
-	}()
-	select {
-	case got := <-sent:
-		t.Fatalf("the message did not wait for the removal: status %d", got.status)
-	case <-time.After(500 * time.Millisecond):
-	}
+	sent := a.requestAsync(ada.client, http.MethodPost, conversationPath(acme, general.Id, "/messages"), a.writing(),
+		`{"clientId":"`+uuid.NewString()+`","body":"while it goes"}`)
+	// The message holds the subscription for key share, which waits for the delete.
+	eventually(t, "the message waiting for the removal", func() bool {
+		select {
+		case got := <-sent:
+			t.Fatalf("the message did not wait for the removal: status %d, %v", got.answer.status, got.err)
+		default:
+		}
+		return a.count(t, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", remover.PgConn().PID()) > 0
+	})
 	if err := removal.Commit(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-sent; got.status != http.StatusCreated {
+	if got := answered(t, "the message", sent); got.status != http.StatusCreated {
 		t.Errorf("a message while its bot's subscription was removed: status %d, body %q", got.status, got.body)
 	}
 
@@ -527,9 +606,10 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 	}
 }
 
-// A call that fails is retried; one that is delivered ends the run of failures. Once every call has failed for a
-// day, the subscription is disabled, the owners and whoever created it are told in a direct message of the bot, and
-// enabling it again asks the address the challenge and starts with a resync.
+// A call that fails is retried; one that is delivered ends the run of failures. A retry after the call's day is given
+// up without a call. Once every call has failed for a day, the subscription is disabled, the owners and whoever
+// created it are told in a direct message of the bot, and enabling it again asks the address the challenge and starts
+// with a resync that reaches back to the earliest gap the address was not told of.
 func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -613,15 +693,22 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
 		t.Fatalf("one more failure disabled the subscription: %+v", got)
 	}
+	// A pause before the failures, whose resync never arrived, left an earlier gap.
+	a.sql(t, "update event_subscriptions set gap_since = now() - interval '30 hours' where id = $1", subscription.Id)
+	// Their day is over: the retries are given up without a call, and as nothing was delivered for a day, the
+	// subscription is disabled.
+	calledBefore := len(receiver.of(openapi.CallMessageCreated))
 	retryNow(2, true)
 	eventually(t, "the subscription disabled", func() bool {
 		return a.subscription(t, ada, acme, bot.Id, subscription.Id).State == openapi.EventSubscriptionStateDisabled
 	})
-	// Disabling finishes what waits: those calls failed, and none of them comes after enabling it again.
+	// What waits is finished: those calls failed, and none of them comes after enabling it again.
 	eventually(t, "the waiting calls finished", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 2
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed' and attempts = 2", subscription.Id) == 2
 	})
-	calledBefore := len(receiver.of(openapi.CallMessageCreated))
+	if got := len(receiver.of(openapi.CallMessageCreated)); got != calledBefore {
+		t.Errorf("%d retries were made after their day", got-calledBefore)
+	}
 	// The owner and whoever created it are told, each in a direct message of the bot, marked as the application's.
 	for _, who := range []*person{ada, mia} {
 		var notice openapi.Message
@@ -656,25 +743,50 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	if got := a.call(t, mia, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
 		t.Fatalf("enable with a wrong answer: status %d, body %q", got.status, got.body)
 	}
+	// The secret is replaced while the address is asked: the answer to the old one does not count, and the address is
+	// asked again with the new one.
+	var rotated openapi.CreatedEventSubscription
+	rotate := func(value string) string {
+		got, err := a.tryRequest(ada.client, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Id, "/secrets"), a.writing(), "")
+		receiver.mu.Lock()
+		defer receiver.mu.Unlock()
+		if err == nil && got.status == http.StatusOK {
+			_ = json.Unmarshal(got.body, &rotated)
+		}
+		receiver.challenge = func(value string) string { return value }
+		return value
+	}
 	receiver.mu.Lock()
-	receiver.challenge = func(value string) string { return value }
+	receiver.challenge = rotate
 	receiver.mu.Unlock()
 	receiver.answer(http.StatusOK)
+	challenged := len(receiver.of(openapi.CallChallenge))
 	enabled := into[openapi.EventSubscription](t, a.call(t, mia, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil), http.StatusOK)
 	if enabled.State != openapi.EventSubscriptionStateActive || enabled.DisabledAt != nil || enabled.FailingSince != nil {
 		t.Errorf("enabled = %+v", enabled)
 	}
+	receiver.mu.Lock()
+	secret := rotated.Secret
+	receiver.mu.Unlock()
+	challenges := receiver.of(openapi.CallChallenge)
+	if len(challenges) != challenged+2 || secret == "" {
+		t.Fatalf("%d challenges while the secret changed, want 2", len(challenges)-challenged)
+	}
+	signed(t, challenges[len(challenges)-1], secret)
 	resync := receiver.awaitOne(t, openapi.CallResync)
-	signed(t, resync, subscribed.Secret)
-	// The gap reaches back to when the calls began to fail.
+	signed(t, resync, secret)
+	// The gap reaches back to the earliest one the address was not told of.
 	if call := resync.call; call.ConversationId != nil || call.Message != nil || call.GapStart == nil || call.GapEnd == nil ||
-		time.Since(*call.GapStart) < 24*time.Hour || time.Since(*call.GapEnd) > time.Minute {
+		time.Since(*call.GapStart) < 29*time.Hour || time.Since(*call.GapEnd) > time.Minute {
 		t.Errorf("resync = %+v", call)
 	}
-	// The resync itself is noted once its answer is in.
+	// The resync itself is noted once its answer is in, and the gap it names is told.
 	eventually(t, "nothing waiting", func() bool {
 		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending'", subscription.Id) == 0
 	})
+	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since is null", subscription.Id); n != 1 {
+		t.Error("the gap the resync named is still noted")
+	}
 	if got := len(receiver.of(openapi.CallMessageCreated)); got != calledBefore {
 		t.Errorf("%d calls from before were made after enabling", got-calledBefore)
 	}
@@ -682,8 +794,8 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 		t.Errorf("%d audit events of enabling", n)
 	}
 
-	// A call that has failed for a day is given up, whatever its subscription. The jobs of calls finished when it was
-	// disabled may still wait for their turn, so this one is named by its delivery ID.
+	// A call whose retry comes after its day is given up without a call, whatever its subscription. The jobs of calls
+	// finished when it was disabled may still wait for their turn, so this one is named by its delivery ID.
 	receiver.answer(http.StatusServiceUnavailable)
 	a.say(t, ada, acme, general.Id, "fourth")
 	var fourth string
@@ -695,17 +807,120 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	eventually(t, "the call waiting for its retry", func() bool {
 		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'retryable' and args->>'deliveryId' = $1", fourth) == 1
 	})
+	calledBefore = len(receiver.of(openapi.CallMessageCreated))
 	a.sql(t, `update river.river_job set created_at = now() - interval '25 hours', scheduled_at = now()
 		where kind = 'event_delivery' and args->>'deliveryId' = $1`, fourth)
 	eventually(t, "the call given up", func() bool {
-		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'failed' and attempts = 2", fourth) == 1
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'failed' and attempts = 1", fourth) == 1
 	})
+	if got := len(receiver.of(openapi.CallMessageCreated)); got != calledBefore {
+		t.Error("a retry after its day was made")
+	}
 	// River notes the end of a job after the job returned; a call given up while others were delivered disables nothing.
 	eventually(t, "the job given up", func() bool {
 		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'cancelled' and args->>'deliveryId' = $1", fourth) == 1
 	})
 	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
 		t.Errorf("a call given up after a run of failures shorter than a day disabled the subscription: %+v", got)
+	}
+}
+
+// A call queued before its subscription was disabled is not made once it is enabled again, also one that disabling
+// left waiting because the change that queued it committed only afterwards: only the resync comes.
+func TestACallFromBeforeDisablingIsNotMadeAfterEnablingAgain(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+
+	// Queued while worker is not running; then disabled as worker does it, while the call still waits.
+	a.say(t, ada, acme, general.Id, "from before")
+	a.sql(t, `update event_subscriptions set disabled_at = now(), failing_since = now() - interval '25 hours',
+		generation = generation + 1, version = version + 1 where id = $1`, subscription.Id)
+	enabled := into[openapi.EventSubscription](t, a.call(t, ada, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil), http.StatusOK)
+	if enabled.State != openapi.EventSubscriptionStateActive {
+		t.Fatalf("enabled = %+v", enabled)
+	}
+	a.startWorker(t)
+	receiver.awaitOne(t, openapi.CallResync)
+	eventually(t, "the call from before dropped", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created' and state = 'dropped'", subscription.Id) == 1
+	})
+	if got := receiver.of(openapi.CallMessageCreated); len(got) != 0 {
+		t.Errorf("a call from before the subscription was disabled was made after enabling it: %+v", got[0].call)
+	}
+	// What happens from then on is told.
+	a.say(t, ada, acme, general.Id, "from now on")
+	if got := receiver.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "from now on" {
+		t.Errorf("after enabling: %+v", got)
+	}
+}
+
+// A new address starts without the failures of the old one. What an attempt came to at an address the subscription
+// no longer has counts toward neither, and the call's next attempt goes to the address it has now.
+func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	failing, healthy := a.eventReceiver(t), a.eventReceiver(t)
+	failing.answer(http.StatusServiceUnavailable)
+	subscribed := a.subscribe(t, ada, acme, bot.Id, object{"url": failing.url, "eventTypes": []string{"message.created"}})
+	target := subscriptionPath(acme, bot.Id, subscribed.Subscription.Id)
+	// retryNow makes the call that waits for its retry come at once.
+	retryNow := func(body string) {
+		t.Helper()
+		retrying := `from river.river_job where kind = 'event_delivery' and state = 'retryable' and args->>'subscriptionId' = $1`
+		eventually(t, "the retry of "+body, func() bool {
+			return a.count(t, "select count(*) "+retrying, subscribed.Subscription.Id.String()) == 1
+		})
+		a.sql(t, "update river.river_job set scheduled_at = now() where id in (select id "+retrying+")", subscribed.Subscription.Id.String())
+	}
+	a.startWorker(t)
+
+	a.say(t, ada, acme, general.Id, "first")
+	eventually(t, "the failure", func() bool {
+		return a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id).FailingSince != nil
+	})
+	current := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id)
+	moved := into[openapi.EventSubscription](t, a.call(t, ada, http.MethodPatch, target, object{"url": healthy.url}, ifMatch(current.Etag)), http.StatusOK)
+	if moved.FailingSince != nil {
+		t.Errorf("the new address keeps the failures of the old one: %v", moved.FailingSince)
+	}
+	retryNow("first")
+	if got := healthy.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "first" {
+		t.Errorf("the retry at the new address = %+v", got)
+	}
+
+	// An attempt under way while the address changes: its failure says nothing about the new address.
+	healthy.mu.Lock()
+	healthy.arrived, healthy.hold = make(chan openapi.EventCall, 1), make(chan struct{})
+	healthy.mu.Unlock()
+	healthy.answer(http.StatusServiceUnavailable)
+	a.say(t, ada, acme, general.Id, "second")
+	underWay := receive(t, "the call under way", healthy.arrived)
+	failing.answer(http.StatusOK)
+	back := into[openapi.EventSubscription](t, a.call(t, ada, http.MethodPatch, target, object{"url": failing.url}, ifMatch(moved.Etag)), http.StatusOK)
+	close(healthy.hold)
+	eventually(t, "the attempt noted", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'pending' and attempts = 1", underWay.DeliveryId) == 1
+	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id); got.FailingSince != nil || got.Etag != back.Etag {
+		t.Errorf("a failure at the address before counts toward the one now: %+v", got)
+	}
+	retryNow("second")
+	eventually(t, "the retry at the address now", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'delivered' and attempts = 2", underWay.DeliveryId) == 1
+	})
+	// Besides the first attempt of the first, before the address changed.
+	if got := failing.of(openapi.CallMessageCreated); len(got) != 2 || got[1].call.DeliveryId != underWay.DeliveryId {
+		t.Errorf("%d calls at the address now, want the first attempt of the first and the retry of the second", len(got))
 	}
 }
 
@@ -788,6 +1003,18 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 	if n := a.count(t, "select count(*) from audit_events where action = 'subscription.updated' and data->'changed' = '[\"url\", \"eventTypes\"]'::jsonb"); n != 1 {
 		t.Errorf("%d audit events of the change, want 1 naming the fields", n)
 	}
+	// A new secret while a new address is asked: the answer to the old secret does not count.
+	third := a.eventReceiver(t)
+	third.challenge = func(value string) string {
+		_, _ = a.tryRequest(ada.client, http.MethodPost, target+"/secrets", a.writing(), "")
+		return value
+	}
+	if got := a.call(t, ada, http.MethodPatch, target, object{"url": third.url}, ifMatch(updated.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("a new address asked with the secret before: status %d, body %q", got.status, got.body)
+	}
+	if got := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id); got.Url != moved.url {
+		t.Errorf("the address changed after a challenge with the old secret: %s", got.Url)
+	}
 
 	// An installation that switched outbound integrations off creates none and queues no call.
 	off := newAppFrom(t, installation.Settings{
@@ -830,15 +1057,12 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	if _, err := change.Exec(context.Background(), "select 1 from event_subscriptions where id = $1 for no key update", subscription.Id); err != nil {
 		t.Fatal(err)
 	}
-	sent := make(chan answer, 1)
-	go func() {
-		sent <- a.request(t, ada.client, http.MethodPost, conversationPath(acme, general.Id, "/messages"), a.writing(),
-			strings.NewReader(`{"clientId":"`+uuid.NewString()+`","body":"while it is locked"}`))
-	}()
+	sent := a.requestAsync(ada.client, http.MethodPost, conversationPath(acme, general.Id, "/messages"), a.writing(),
+		`{"clientId":"`+uuid.NewString()+`","body":"while it is locked"}`)
 	select {
 	case got := <-sent:
-		if got.status != http.StatusCreated {
-			t.Errorf("a message while the subscription is locked: status %d, body %q", got.status, got.body)
+		if got.err != nil || got.answer.status != http.StatusCreated {
+			t.Errorf("a message while the subscription is locked: status %d, body %q, %v", got.answer.status, got.answer.body, got.err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the message waited for the lock of the subscription")
@@ -862,15 +1086,22 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	if n := a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and args->>'type' = 'resync' and scheduled_at > now() + interval '50 seconds'"); n != 1 {
 		t.Errorf("%d resyncs after the pause, want 1", n)
 	}
+	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since = paused_until - interval '1 minute'", subscription.Id); n != 1 {
+		t.Error("the pause noted no gap from its start")
+	}
 
 	// The pause is over and the queue has drained: the resync comes first, then what happens from then on.
 	a.sql(t, "delete from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id)
 	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
 	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_delivery'")
 	a.startWorker(t)
-	if resync := receiver.awaitOne(t, openapi.CallResync).call; resync.GapStart == nil || resync.GapEnd == nil || !resync.GapEnd.After(*resync.GapStart) {
+	// The gap begins with the call that was left out, when the pause began.
+	if resync := receiver.awaitOne(t, openapi.CallResync).call; resync.GapStart == nil || resync.GapEnd == nil || resync.GapEnd.Sub(*resync.GapStart) != time.Minute {
 		t.Errorf("resync after the pause = %+v", resync)
 	}
+	eventually(t, "the gap told", func() bool {
+		return a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since is null", subscription.Id) == 1
+	})
 	a.say(t, ada, acme, general.Id, "after the pause")
 	if got := receiver.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "after the pause" {
 		t.Errorf("after the pause: %+v", got)
@@ -937,11 +1168,29 @@ func TestSubscriptionsAreManagedByWhoeverManagesBots(t *testing.T) {
 		t.Errorf("a failed test counts toward disabling: %v", got.FailingSince)
 	}
 	receiver.answer(http.StatusOK)
+	// An answer too large for the server keeps its status.
+	receiver.mu.Lock()
+	receiver.body = []byte(strings.Repeat("a", 70<<10))
+	receiver.mu.Unlock()
+	large := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, target+"/deliveries", nil), http.StatusCreated)
+	if large.State != openapi.DeliveryFailed || large.Status == nil || *large.Status != http.StatusOK || large.Error == nil || *large.Error != openapi.EventDeliveryErrorTooLarge {
+		t.Errorf("a test answered with too much = %+v", large)
+	}
+	receiver.mu.Lock()
+	receiver.body = nil
+	receiver.mu.Unlock()
 
 	// A new secret signs what comes from then on; the old one no longer does.
 	reissued := into[openapi.CreatedEventSubscription](t, a.call(t, ada, http.MethodPost, target+"/secrets", nil), http.StatusOK)
 	if reissued.Secret == first.Secret || reissued.Subscription.Id != first.Subscription.Id {
-		t.Errorf("reissued = %+v", reissued)
+		t.Errorf("reissued: the same secret %t, subscription %s", reissued.Secret == first.Secret, reissued.Subscription.Id)
+	}
+	// A new secret is a new version: a form opened before saves nothing over it.
+	if reissued.Subscription.Etag == first.Subscription.Etag {
+		t.Error("a new secret keeps the ETag")
+	}
+	if got := a.call(t, ada, http.MethodPatch, target, object{"eventTypes": []string{"bot.removed"}}, ifMatch(first.Subscription.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("a change based on the version before the new secret: status %d", got.status)
 	}
 	a.call(t, ada, http.MethodPost, target+"/deliveries", nil)
 	tests := receiver.of(openapi.CallTest)
@@ -957,14 +1206,11 @@ func TestSubscriptionsAreManagedByWhoeverManagesBots(t *testing.T) {
 	receiver.arrived, receiver.hold = make(chan openapi.EventCall, 1), make(chan struct{})
 	receiver.mu.Unlock()
 	listedBefore := len(a.deliveries(t, ada, acme, bot.Id, first.Subscription.Id))
-	tested2 := make(chan answer, 1)
-	go func() {
-		tested2 <- a.request(t, mia.client, http.MethodPost, target+"/deliveries", a.writing(), nil)
-	}()
-	<-receiver.arrived
+	tested2 := a.requestAsync(mia.client, http.MethodPost, target+"/deliveries", a.writing(), "")
+	receive(t, "the test event at the address", receiver.arrived)
 	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": false})
 	close(receiver.hold)
-	if got := <-tested2; !got.failed(t, http.StatusForbidden, "forbidden") {
+	if got := answered(t, "the test event", tested2); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("a test event of somebody who lost the right meanwhile: status %d, body %q", got.status, got.body)
 	}
 	if after := len(a.deliveries(t, ada, acme, bot.Id, first.Subscription.Id)); after != listedBefore {
