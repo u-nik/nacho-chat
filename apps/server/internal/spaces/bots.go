@@ -393,9 +393,7 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		noted.tell()
 		// Its picture went with the membership: whoever shows it shows its initials.
 		if target.AvatarID != nil {
-			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, botID, false); err != nil {
-				return err
-			}
+			noted.show(botID)
 		}
 		// The commands that answer as it no longer run (docs/specification.md 3.10).
 		return botCommandsChanged(ctx, scope, botID)

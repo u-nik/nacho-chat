@@ -88,10 +88,10 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
       {/* "Try again" gives way to the list: focus stays in the area instead of falling to the start of the page. */}
       <FocusKeeper className="gap-3">
         {/* The directory failed to reload: the choices it had stay, and the error is said next to them. */}
-        {directory.isError && !directory.isFetchNextPageError && directory.data !== undefined && (
+        {directory.isError && !directory.isFetchNextPageError && (directory.data !== undefined || shown.length > 0) && (
           <ErrorNote error={directory.error} testId="guest-channels-error" />
         )}
-        {directory.isError && !directory.isFetchNextPageError && directory.data === undefined ? (
+        {directory.isError && !directory.isFetchNextPageError && directory.data === undefined && shown.length === 0 ? (
           <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} />
         ) : shown.length === 0 ? (
           settled && (

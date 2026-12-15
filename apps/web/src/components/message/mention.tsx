@@ -126,7 +126,7 @@ interface MemberReferenceProps {
   children: ReactNode;
 }
 
-// A member the message's mentions do not name: in a channel with guests, an event names only the members of the
+// A member the message's mentions do not name: an event names only the members of the
 // conversation. The reader asks for the member: the server answers a guest for whom they see, in another conversation
 // perhaps, and with "not found" for anybody else. Then, as when the question fails, the text stays as it is.
 function MemberReference({ scope, memberId, children }: MemberReferenceProps) {
@@ -147,7 +147,7 @@ interface GroupReferenceProps {
   children: ReactNode;
 }
 
-// A group the message's mentions do not name: in a channel with guests, an event names no group. Whoever sees the
+// A group the message's mentions do not name: an event names no group. Whoever sees the
 // whole Space has its groups loaded (the sidebar keeps them) and reads the handle there; a guest has none, and for them,
 // as for a group that does not exist (any more), the text stays as it is.
 function GroupReference({ scope, groupId, children }: GroupReferenceProps) {

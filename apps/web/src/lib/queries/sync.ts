@@ -638,6 +638,15 @@ export async function reloadMember(queryClient: QueryClient, spaceId: string, me
     if (!isCancelledError(error)) {
       markFetchesStale(queryClient, spaceId);
     }
+    // Not found: the person no longer sees the member (a guest who shared a channel with somebody who went). What
+    // shows the member reloads, so that it shows them as the server does now, without the picture it may not load.
+    if (hasErrorCode(error, "not_found")) {
+      for (const query of queriesOf(queryClient, spaceId)) {
+        if (showsMember(query.state.data, memberId)) {
+          void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        }
+      }
+    }
     return;
   }
   if (cacheStamp(queryClient, member.queryKey) === fetchedBefore) {

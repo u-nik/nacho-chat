@@ -709,20 +709,13 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 	return nil
 }
 
-// narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what all
-// of them see: with guests in it, to the members of the conversation and to no group. Whoever reads the
-// message anew gets the names they may see (present).
+// narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what any
+// of them may see: the members of the conversation and no group. It does so whether or not a guest belongs
+// to the conversation now: a guest may be let in between this transaction and the publication of its event,
+// and a reaction, which locks only its message, does not wait for that (AGENTS.md). Whoever reads the message
+// anew gets the names they may see (present); the client resolves the rest from the text
+// (docs/specification.md 5.8).
 func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *openapi.Message) error {
-	if len(message.Mentions) == 0 && len(message.GroupMentions) == 0 {
-		return nil
-	}
-	guests, err := guestCounts(ctx, scope.Queries, scope.Space.ID, []uuid.UUID{message.ConversationId})
-	if err != nil {
-		return err
-	}
-	if guests[message.ConversationId] == 0 {
-		return nil
-	}
 	message.GroupMentions = []openapi.GroupRef{}
 	if len(message.Mentions) == 0 {
 		return nil

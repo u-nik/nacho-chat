@@ -34,9 +34,9 @@ export interface KnownNames {
   group: (id: string) => string | null;
 }
 
-// A message with the names its text refers to but it does not carry itself: an event in a conversation with guests
-// names only the members of the conversation and no group (specification 5.8), and the cache holds what the event
-// said. What the client knows from elsewhere fills in, so that an edit starts with names, not with IDs.
+// A message with the names its text refers to but it does not carry itself: an event names only the members of the
+// conversation and no group (specification 5.8), and the cache holds what the event said. What the client knows from
+// elsewhere fills in, so that an edit starts with names, not with IDs.
 export function withKnownNames<M extends Editable>(message: M, known: KnownNames): M {
   const mentions = [...message.mentions];
   const groupMentions = [...(message.groupMentions ?? [])];

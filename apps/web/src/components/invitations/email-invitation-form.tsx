@@ -1,6 +1,7 @@
 import { Send } from "lucide-react";
 import { FormField } from "@/components/form/form-field";
 import { ErrorNote } from "@/components/layout/error-note";
+import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -122,6 +123,11 @@ export function EmailInvitationForm({ space }: { space: Space }) {
           {texts.submit}
         </Button>
       </div>
+      {form.guestsLost && (
+        <Notice tone="warning" role="alert" title={texts.guestsLost.title} testId="invite-guests-lost">
+          {texts.guestsLost.text}
+        </Notice>
+      )}
       {form.error !== null && (
         <ErrorNote
           error={form.error}

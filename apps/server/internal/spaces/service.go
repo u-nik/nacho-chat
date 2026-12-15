@@ -110,6 +110,16 @@ func (n notedGuests) tell() {
 	chat.TellGuests(n.outbox, n.spaceID, n.guests)
 }
 
+// show is memberUpdated for a member who has gone: the space hears it, and so do the guests who shared a
+// conversation with them before they went, whom a list read now would no longer find.
+func (n notedGuests) show(member uuid.UUID) {
+	event := openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: n.spaceID, MemberId: member}
+	n.outbox.Emit(events.ToSpace(n.spaceID), event)
+	for _, guest := range n.guests {
+		n.outbox.Emit(events.ToMember(n.spaceID, guest), event)
+	}
+}
+
 // groupsChanged tells the members of a space that a group came, changed or went, or that somebody joined or
 // left one. Mentions and the pickers of channels read the groups; every browser of the space reloads them.
 // Guests do not hear it: the groups of the space are not theirs to see (docs/specification.md 3.3).

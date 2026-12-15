@@ -98,9 +98,9 @@ export function withMemberCount(list: GroupList | undefined, groupId: string, de
   };
 }
 
-// The groups a message tells about. In a conversation with guests an event names no group although its text does: it
-// is the same for everybody there, and a guest sees no group (specification 5.8). The groups then come from the text,
-// each once; a guest's own token names none, because the server lets a guest mention no group (3.3).
+// The groups a message tells about. An event names no group although its text does: it is the same for everybody in
+// the conversation, and a guest sees no group (specification 5.8). The groups then come from the text, each once; a
+// guest's own token names none, because the server lets a guest mention no group (3.3).
 export function groupsToldBy(message: {
   body: string;
   groupMentions: readonly { id: string }[];

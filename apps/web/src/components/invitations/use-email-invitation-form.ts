@@ -33,6 +33,8 @@ interface EmailInvitationForm {
   roleError: FieldErrorCode | null;
   channelsError: FieldErrorCode | null;
   untilError: FieldErrorCode | null;
+  // The person chose to invite a guest and may no longer do so: nothing goes out until they choose again.
+  guestsLost: boolean;
   error: unknown;
 }
 
@@ -46,9 +48,11 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const [channels, setChannels] = useState<GuestChannel[]>([]);
   const [until, setUntil] = useState("");
   const [checked, setChecked] = useState(false);
-  // Whoever lost the right in the meantime invites a member again.
+  // Whoever lost the right in the meantime invites a member again, but not without being told: what they filled in
+  // was for a guest.
   const role = guestsAllowed ? chosenRole : "member";
   const guest = role === "guest";
+  const guestsLost = chosenRole === "guest" && !guestsAllowed;
 
   const listed = () => void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
   // An invitation a pod of the previous release stored as one for a member, although a guest was asked for, is taken
@@ -130,6 +134,13 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     submit: (event) => {
       event.preventDefault();
       setChecked(true);
+      if (guestsLost) {
+        // Seen once; the next attempt invites a member, as the form now shows.
+        setRole("member");
+        setChannels([]);
+        setUntil("");
+        return;
+      }
       if (mutation.isPending || takeBack.isPending || Object.values(local).some((problem) => problem !== null)) {
         return;
       }
@@ -143,6 +154,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     roleError: checked && guestsAllowed ? server.role : null,
     channelsError: checked && guest ? (local.channelIds ?? server.channelIds) : null,
     untilError: checked && guest ? (local.guestUntil ?? server.guestUntil) : null,
+    guestsLost: checked && guestsLost,
     error: mutation.isError && !fieldOnly ? mutation.error : null,
   };
 }

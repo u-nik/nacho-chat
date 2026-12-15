@@ -297,9 +297,7 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	}
 	noted.tell()
 	if target.AvatarID != nil {
-		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, false); err != nil {
-			return err
-		}
+		noted.show(memberID)
 	}
 	if !leaving || !holdsOwnerRole(target.Role) {
 		return nil

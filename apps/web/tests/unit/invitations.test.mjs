@@ -36,7 +36,8 @@ test("a guest is invited into channels the inviting person sees, never into the 
     channel("d1", "", { kind: "dm" }),
     channel("c3", "alt", { archivedAt: "2026-01-01T00:00:00Z" }),
   ];
-  const browsed = [channel("c1", "allgemein", { isMain: true }), channel("c4", "Projekt"), channel("c2", "team")];
+  // The directory lists no private channel: "team" comes only from the person's own list.
+  const browsed = [channel("c1", "allgemein", { isMain: true }), channel("c4", "Projekt")];
   assert.deepEqual(
     guestChannelChoices(own, browsed, "", "de").map((entry) => entry.id),
     ["c4", "c2"],
@@ -56,7 +57,9 @@ test("the end of a guest is the start of the day after the chosen one, and it mu
   assert.equal(guestUntilProblem("2026-12-10", now), null);
   assert.equal(guestUntilProblem("2027-01-31", now), null);
   assert.equal(guestUntilProblem("2026-12-09", now), "invalid");
-  assert.equal(guestUntilProblem("2026-02-31", now), "invalid");
+  // A day that the calendar does not have is invalid, also one that would lie ahead.
+  assert.equal(guestUntilProblem("2027-02-31", now), "invalid");
+  assert.equal(guestUntilProblem("2027-13-01", now), "invalid");
   assert.equal(guestUntilProblem("0002-01-01", now), "invalid");
 });
 

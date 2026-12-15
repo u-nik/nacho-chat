@@ -28,6 +28,7 @@ import {
   sendMessage,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { createGroup, groupRow } from "./support/groups.ts";
 import { newPerson } from "./support/keycloak.ts";
 
 // Guests: invited into single channels, they see only those and whoever belongs to them.
@@ -149,6 +150,20 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(cleosPage, gil)).toBeDisabled();
   await cleosPage.keyboard.press("Escape");
+
+  // A guest belongs to no group: the group's picker lists Gil locked, and Ben selectable.
+  await createGroup(page, main.spaceId, "kunden-team", "Kunden");
+  await openView(page, "groups");
+  await groupRow(page, "kunden-team").getByTestId("group-members-open").click();
+  await expect(page.getByTestId("group-members-dialog")).toBeVisible();
+  await page.getByTestId("group-members-add").click();
+  await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  await expect(memberOption(page, gil)).toHaveAttribute("data-locked", "true");
+  await expect(memberOption(page, gil)).toBeDisabled();
+  await expect(memberOption(page, ben)).toHaveAttribute("data-locked", "false");
+  await expect(memberOption(page, ben)).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("group-members-dialog")).toBeHidden();
 
   // A channel with a guest does not become the main channel: its dialog says why instead of offering it.
   await openConversation(page, shared.name);

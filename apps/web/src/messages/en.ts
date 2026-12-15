@@ -1206,6 +1206,10 @@ export const en: Messages = {
       submit: "Invite",
       sent: (email) => `Invitation sent to ${email}`,
       guestNotInvited: "The guest was not invited: the server is being updated. Try again in a moment.",
+      guestsLost: {
+        title: "Nothing was sent",
+        text: "You may no longer invite guests. The form now invites a member: check it and send it again.",
+      },
       guestNotTakenBack:
         "The invitation was stored as one for a member and could not be taken back. Revoke it in the list.",
       role: "Invite as",

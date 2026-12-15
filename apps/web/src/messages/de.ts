@@ -1270,6 +1270,10 @@ export const de = {
         "Der Gast wurde nicht eingeladen: Der Server wird gerade aktualisiert. Versuche es gleich noch einmal.",
       guestNotTakenBack:
         "Die Einladung wurde als Einladung für ein Mitglied gespeichert und ließ sich nicht zurücknehmen. Widerrufe sie in der Liste.",
+      guestsLost: {
+        title: "Nichts wurde gesendet",
+        text: "Du darfst keine Gäste mehr einladen. Das Formular lädt jetzt ein Mitglied ein: Prüfe es und sende es noch einmal.",
+      },
       role: "Einladen als",
       roleHint: "Ein Gast sieht nur die Channels, die du für ihn auswählst, und wer ihnen angehört.",
       channels: "Channels",

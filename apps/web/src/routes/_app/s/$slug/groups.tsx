@@ -31,15 +31,16 @@ function Groups() {
       testId="groups"
       context={space.name}
     >
-      {seesWholeSpace(space.membership.role) ? (
-        <FocusKeeper testId="groups-region">
+      {/* Focus stays in the page when the role changes under it and the list gives way to the notice. */}
+      <FocusKeeper testId="groups-region">
+        {seesWholeSpace(space.membership.role) ? (
           <GroupList space={space} />
-        </FocusKeeper>
-      ) : (
-        <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
-          {messages.noAccess.groups}
-        </Notice>
-      )}
+        ) : (
+          <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
+            {messages.noAccess.groups}
+          </Notice>
+        )}
+      </FocusKeeper>
     </ContentPage>
   );
 }

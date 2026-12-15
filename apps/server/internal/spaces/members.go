@@ -472,7 +472,9 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID); err != nil {
 			return err
 		}
-		if next.DisplayName != target.DisplayName {
+		// The mark "Guest" goes with the name wherever a member is shown: a browser that shows the member loads
+		// them once, as for a new name, instead of reloading every history.
+		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest {
 			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, next.Role == string(authz.RoleGuest)); err != nil {
 				return err
 			}
@@ -598,9 +600,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		noted.tell()
 		// Their picture in the space went with the membership: whoever shows them shows that of the account.
 		if target.AvatarID != nil {
-			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, false); err != nil {
-				return err
-			}
+			noted.show(memberID)
 		}
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {

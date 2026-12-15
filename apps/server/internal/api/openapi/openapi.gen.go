@@ -3119,9 +3119,9 @@ type MessageCreate struct {
 // carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
 // the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
 // not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
-// In a conversation with guests the event names of the mentioned only those who belong to the conversation,
-// and no group (`mentions`, `groupMentions`): it is the same for everyone there. The tokens stay in the
-// text, and whoever loads the message gets every name they may see.
+// The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
+// `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
+// whoever loads the message gets every name they may see.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Message        Message            `json:"message"`

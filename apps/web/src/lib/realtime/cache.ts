@@ -158,6 +158,11 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
+  void queryClient.invalidateQueries({
+    queryKey: memberKeys.ofSpace(spaceId),
+    predicate: (query) => query.state.status === "error",
+  });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.
   void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
