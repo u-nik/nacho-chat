@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -191,7 +192,8 @@ func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
 	miaMember := a.join(t, ada, acme, mia, "member")
 	lobby := a.channel(t, ada, acme, "lobby", nil)
 	a.addTo(t, ada, acme, lobby.Id, cyMember.Id)
-	gilMember := a.guest(t, ada, acme, gil, lobby.Id)
+	invitation := into[openapi.Invitation](t, a.inviteGuest(t, ada, acme, gil.email, []uuid.UUID{lobby.Id}, object{"guestUntil": time.Now().Add(48 * time.Hour)}), http.StatusCreated)
+	gilMember := into[openapi.InvitationAcceptance](t, a.acceptAsAccount(t, gil, invitation.Id), http.StatusCreated).Member
 	deploy := a.bot(t, ada, acme, "Deploy")
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, eveMember.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
 		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
@@ -221,8 +223,13 @@ func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
 	if got := a.member(t, cy, acme, eveMember.Id); got.Email == nil || *got.Email != eve.email || got.Status != openapi.MemberStatusDeactivated {
 		t.Errorf("a member reads a deactivated member as %+v", got)
 	}
+	// The address of a guest is there for every member, the end of their membership only for those who manage
+	// the space.
 	if got := a.member(t, cy, acme, gilMember.Id); got.Email == nil || *got.Email != gil.email || got.GuestUntil != nil {
 		t.Errorf("a member reads the guest as %+v", got)
+	}
+	if got := a.member(t, ada, acme, gilMember.Id); got.Email == nil || got.GuestUntil == nil {
+		t.Errorf("the owner reads the guest as %+v", got)
 	}
 	if got := a.member(t, cy, acme, deploy.Id); got.Email != nil {
 		t.Errorf("a member reads an address of the bot: %+v", got)
@@ -256,9 +263,16 @@ func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, danMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %q", got.status, got.body)
 	}
-	// Nor once their account is deleted.
+	// Nor once their account is deleted: from the moment the deletion begins, while the job has yet to take
+	// them out of the space.
 	if deleted := a.deleteAccount(t, mia, mia.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("delete the account: status %d, body %q", deleted.status, deleted.body)
+	}
+	if got := a.member(t, cy, acme, miaMember.Id); got.Email != nil || got.Status != openapi.MemberStatusActive {
+		t.Errorf("a member reads the member whose deletion has begun as %+v", got)
+	}
+	if got := emails(ada); got["Mia"] != "" {
+		t.Errorf("the owner lists the address %q of the member whose deletion has begun", got["Mia"])
 	}
 	if err := a.finishDeletion(t, mia); err != nil {
 		t.Fatalf("finish the deletion: %v", err)

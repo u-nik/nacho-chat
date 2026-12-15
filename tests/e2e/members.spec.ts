@@ -83,7 +83,7 @@ test("roles: once appointed Admin, a member sees the settings", async ({ page, n
   // Deleting stays reserved for Owners, as does every action on an Owner.
   await expect(bensPage.getByTestId("danger-zone")).toHaveCount(0);
   await openView(bensPage, "members");
-  // As Admin, Ben has a menu on his own row; Anna's row is complete and still has none.
+  // Anna's row is complete, and an Admin gets no menu on an Owner's row either.
   await expect(memberRow(bensPage, anna).getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(ownMemberRow(bensPage).getByTestId("member-menu")).toBeVisible();
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);

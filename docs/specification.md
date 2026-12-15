@@ -12,7 +12,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 
 - Every member of a Space sees the email addresses of the other members of this Space, as in a company's directory, and nobody sees an address across Spaces (3.3, decision 43). Until now only owners and admins saw them.
 - A guest still sees only their own address, and a bot's token reads none: `members:read` gives names and roles (3.3, 3.22). The end date of a guest stays with owners, admins and the guest (3.3).
-- Whose address there is to see stays as it was: none of a removed member, a bot or a deleted account. The export, which is for owners, is unchanged (3.15). The member list of the web client shows the address wherever the API sends it, now to every member.
+- Whose address there is to see stays as it was: none of a removed member, a bot or a deleted account; an account whose deletion has begun shows none either, also while the job has yet to take it out of the Space (proposed). The export, which is for owners, is unchanged (3.15). The member list of the web client shows the address wherever the API sends it, now to every member.
 
 **v0.44** (guest access). What the issue does not say is proposed: decided during implementation, without checking back (3.3).
 
@@ -625,7 +625,7 @@ Permissions on channels and messages apply in the conversations someone sees (pr
 - Deactivating locks someone out without ending the membership: the Space is gone for the person, they stay in the member list with their role and can be reactivated. An invitation does not bring them back. Nobody deactivates themselves. A deactivated owner keeps the role but does not count as an owner: the last active owner cannot be deactivated.
 - Removing and leaving end the membership. The entry stays so that what was written keeps its author; the role lapses. Whoever comes back through a new invitation is the same member again, with the role Member.
 - Every member can leave the Space and change their display name and their picture in the Space; nobody changes them for others.
-- Every member sees the email addresses of the other members of the Space, as in a company's directory: to reach them outside the chat and to tell two people with the same name apart (since v0.48, decision 43). That includes a deactivated member and a guest; a removed member, a bot and a deleted account have none. A guest sees only their own address, and a bot none (proposed, 3.22). An address appears only as part of a member of a Space the reader belongs to: no route answers with the address of an account outside such a Space, and none says whether an address has an account.
+- Every member sees the email addresses of the other members of the Space, as in a company's directory: to reach them outside the chat and to tell two people with the same name apart (since v0.48, decision 43). That includes a deactivated member and a guest; a removed member, a bot and a deleted account have none, the account from the moment its deletion begins (proposed). A guest sees only their own address, and a bot none (proposed, 3.22). An address appears only as part of a member of a Space the reader belongs to: no route answers with the address of an account outside such a Space, and none says whether an address has an account.
 
 **Guests** (since v0.44; what is not in the issue is proposed). A guest is someone from outside who takes part in a few conversations of a Space, such as a customer in a project channel.
 
