@@ -3518,7 +3518,10 @@ export interface components {
              *     `avatarUrl` names the avatar of their account.
              */
             spaceAvatar: boolean;
-            /** @description Only set for owners and admins and in the member's own entry. */
+            /**
+             * @description The address of the member's account. Every member of the Space sees it, a guest only in their own
+             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+             */
             email?: string | null;
             /**
              * Format: date-time

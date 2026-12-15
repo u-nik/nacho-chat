@@ -64,10 +64,9 @@ test("roles: once appointed Admin, a member sees the settings", async ({ page, n
   // Anna's row is complete before the test checks what is missing from it.
   await expect(memberRow(bensPage, anna).getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
-  // A plain member does not see the addresses of others, only their own.
+  // Every member sees the addresses of the others, as in a company's directory, a plain member as well.
   await expect(ownMemberRow(bensPage).getByTestId("member-email")).toHaveText(ben.email);
-  await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveCount(0);
-  // The Owner sees both.
+  await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveText(anna.email);
   await expect(memberRow(page, ben).getByTestId("member-email")).toHaveText(ben.email);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
@@ -84,8 +83,8 @@ test("roles: once appointed Admin, a member sees the settings", async ({ page, n
   // Deleting stays reserved for Owners, as does every action on an Owner.
   await expect(bensPage.getByTestId("danger-zone")).toHaveCount(0);
   await openView(bensPage, "members");
-  // As Admin, Ben sees Anna's address; that shows her row is complete, and it still has no menu.
-  await expect(memberRow(bensPage, anna).getByTestId("member-email")).toHaveText(anna.email);
+  // As Admin, Ben has a menu on his own row; Anna's row is complete and still has none.
+  await expect(memberRow(bensPage, anna).getByTestId("member-role")).toHaveAttribute("data-role", "owner");
   await expect(ownMemberRow(bensPage).getByTestId("member-menu")).toBeVisible();
   await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
 });

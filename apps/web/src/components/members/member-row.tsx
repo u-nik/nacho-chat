@@ -46,8 +46,8 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           <BotBadge kind={member.kind} />
           {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
         </p>
-        {/* For members without an admin role, other members' address is null: then nothing appears here, not even
-            "unknown". */}
+        {/* Bots, removed members and deleted accounts have no address, and a guest sees only their own: then
+            nothing appears here, not even "unknown". */}
         {member.email != null && (
           <p className="truncate text-caption text-muted" data-testid="member-email">
             {member.email}

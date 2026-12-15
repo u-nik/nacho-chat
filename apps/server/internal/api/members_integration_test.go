@@ -176,13 +176,28 @@ func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
 	}
 }
 
-func TestEmailAddressesAreForThoseWhoManageTheSpace(t *testing.T) {
+// docs/specification.md 3.3: whoever shares a space with somebody sees their address there, as in a company's
+// directory, also that of a deactivated member and of a guest. A guest sees only their own, a bot none (3.22),
+// and a removed member and a deleted account have none. Nobody learns an address across spaces.
+func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
+	eve, gil, mia, zed := a.person(t, "eve"), a.person(t, "gil"), a.person(t, "mia"), a.person(t, "zed")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, bob, "admin")
 	cyMember := a.join(t, ada, acme, cy, "member")
 	danMember := a.join(t, ada, acme, dan, "member")
+	eveMember := a.join(t, ada, acme, eve, "member")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.addTo(t, ada, acme, lobby.Id, cyMember.Id)
+	gilMember := a.guest(t, ada, acme, gil, lobby.Id)
+	deploy := a.bot(t, ada, acme, "Deploy")
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, eveMember.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
+		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
+	}
+	// Zed shares no space with anybody in acme.
+	globex := a.space(t, zed, "globex")
 
 	emails := func(who *person) map[string]string {
 		t.Helper()
@@ -194,32 +209,88 @@ func TestEmailAddressesAreForThoseWhoManageTheSpace(t *testing.T) {
 		}
 		return seen
 	}
-	all := map[string]string{"Ada": ada.email, "Bob": bob.email, "Cy": cy.email, "Dan": dan.email}
-	for name, who := range map[string]*person{"owner": ada, "admin": bob} {
+	all := map[string]string{"Ada": ada.email, "Bob": bob.email, "Cy": cy.email, "Dan": dan.email, "Eve": eve.email, "Gil": gil.email, "Mia": mia.email}
+	for name, who := range map[string]*person{"owner": ada, "admin": bob, "member": cy} {
 		if got := emails(who); fmt.Sprint(got) != fmt.Sprint(all) {
 			t.Errorf("%s sees the addresses %v, want all of them", name, got)
 		}
 	}
-	if got := emails(cy); fmt.Sprint(got) != fmt.Sprint(map[string]string{"Cy": cy.email}) {
-		t.Errorf("a member sees the addresses %v, want only their own", got)
-	}
-	if got := a.member(t, cy, acme, danMember.Id); got.Email != nil || got.Name != "Dan" {
+	if got := a.member(t, cy, acme, danMember.Id); got.Email == nil || *got.Email != dan.email {
 		t.Errorf("a member reads another member as %+v", got)
 	}
-	if got := a.member(t, cy, acme, cyMember.Id); got.Email == nil || *got.Email != cy.email {
-		t.Errorf("a member reads their own entry as %+v", got)
+	if got := a.member(t, cy, acme, eveMember.Id); got.Email == nil || *got.Email != eve.email || got.Status != openapi.MemberStatusDeactivated {
+		t.Errorf("a member reads a deactivated member as %+v", got)
+	}
+	if got := a.member(t, cy, acme, gilMember.Id); got.Email == nil || *got.Email != gil.email || got.GuestUntil != nil {
+		t.Errorf("a member reads the guest as %+v", got)
+	}
+	if got := a.member(t, cy, acme, deploy.Id); got.Email != nil {
+		t.Errorf("a member reads an address of the bot: %+v", got)
+	}
+
+	// A guest sees whom they share a conversation with, and only their own address.
+	if got := emails(gil); fmt.Sprint(got) != fmt.Sprint(map[string]string{"Gil": gil.email}) {
+		t.Errorf("the guest sees the addresses %v, want only their own", got)
+	}
+	if got := a.member(t, gil, acme, cyMember.Id); got.Email != nil || got.Name != "Cy" {
+		t.Errorf("the guest reads a member as %+v", got)
+	}
+
+	// A token was given members:read for names and roles, not for addresses.
+	token := a.token(t, ada, acme, deploy.Id, "members:read")
+	listed := a.asBot(t, token.Secret, http.MethodGet, spacePath(acme, "/members?limit=100"), nil)
+	if items := into[openapi.MemberList](t, listed, http.StatusOK).Items; len(items) != 8 {
+		t.Errorf("the bot lists %d members, want 8", len(items))
+	}
+	read := a.asBot(t, token.Secret, http.MethodGet, memberPath(acme, danMember.Id), nil)
+	if got := into[openapi.Member](t, read, http.StatusOK); got.Name != "Dan" {
+		t.Errorf("the bot reads %+v", got)
+	}
+	for _, answer := range []answer{listed, read} {
+		if strings.Contains(string(answer.body), "@example.com") {
+			t.Errorf("the bot reads an address: %s", answer.body)
+		}
 	}
 
 	// Once somebody is removed, the space has no business with their address any more.
 	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, danMember.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %q", got.status, got.body)
 	}
+	// Nor once their account is deleted.
+	if deleted := a.deleteAccount(t, mia, mia.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("delete the account: status %d, body %q", deleted.status, deleted.body)
+	}
+	if err := a.finishDeletion(t, mia); err != nil {
+		t.Fatalf("finish the deletion: %v", err)
+	}
 	for name, who := range map[string]*person{"owner": ada, "admin": bob, "member": cy} {
-		got := a.member(t, who, acme, danMember.Id)
-		if got.Email != nil || got.Status != openapi.MemberStatusRemoved || got.Name != "Dan" || got.Role != openapi.RoleMember {
+		if got := a.member(t, who, acme, danMember.Id); got.Email != nil || got.Status != openapi.MemberStatusRemoved || got.Name != "Dan" || got.Role != openapi.RoleMember {
 			t.Errorf("%s reads the removed member as %+v", name, got)
 		}
+		if got := a.member(t, who, acme, miaMember.Id); got.Email != nil || got.Name != "" {
+			t.Errorf("%s reads the member whose account is deleted as %+v", name, got)
+		}
 	}
+
+	// Across spaces: the members of another space do not exist for Cy, and neither does Zed's address.
+	answers := []answer{a.call(t, cy, http.MethodGet, spacePath(acme, "/members?limit=100"), nil)}
+	for name, path := range map[string]string{
+		"the members of another space":         spacePath(globex, "/members"),
+		"a member of another space":            memberPath(globex, globex.Membership.MemberId),
+		"a member of another space under acme": memberPath(acme, globex.Membership.MemberId),
+	} {
+		got := a.call(t, cy, http.MethodGet, path, nil)
+		if !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+		answers = append(answers, got)
+	}
+	for _, answer := range answers {
+		if strings.Contains(string(answer.body), zed.email) {
+			t.Errorf("Cy learns the address of Zed: %s", answer.body)
+		}
+	}
+
 	if got := a.call(t, ada, http.MethodGet, memberPath(acme, uuid.New()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("a member that does not exist: status %d, body %q", got.status, got.body)
 	}
