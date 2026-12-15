@@ -7,12 +7,14 @@ import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { ChannelWorkflow, Space } from "@/types";
 
 interface ActivationTarget {
   workflowId: string;
   // The bot that joins the channel, by name: the confirmation names it.
   botName: string;
+  // How the channel's list shows it once it is switched on there; none for a draft, which that list leaves out.
+  listed: ChannelWorkflow | null;
 }
 
 interface ActivationActions {
@@ -70,6 +72,9 @@ export function useActivationActions(space: Space): ActivationActions {
             ? list
             : { ...list, items: list.items.filter((entry) => entry.conversationId !== conversationId) },
         );
+        queryClient.setQueryData(workflowQueries.inChannel(space.id, conversationId).queryKey, (list) =>
+          list === undefined ? list : { items: list.items.filter((entry) => entry.id !== workflowId) },
+        );
         changed(workflowId, conversationId);
         toast.success(texts.deactivated, { testId: "toast-workflow-deactivated" });
       },
@@ -88,7 +93,18 @@ export function useActivationActions(space: Space): ActivationActions {
       if (confirmed) {
         activation.mutate(
           { params: { path: { spaceId: space.id, workflowId: target.workflowId, conversationId } } },
-          { onSuccess: () => toast.success(texts.activated(channelName), { testId: "toast-workflow-activated" }) },
+          {
+            onSuccess: () => {
+              const { listed } = target;
+              // The channel's dialog lists it at once, by name; the reload that follows brings what the server says.
+              queryClient.setQueryData(workflowQueries.inChannel(space.id, conversationId).queryKey, (list) =>
+                list === undefined || listed === null || list.items.some((entry) => entry.id === listed.id)
+                  ? list
+                  : { items: [...list.items, listed].sort((a, b) => a.name.localeCompare(b.name)) },
+              );
+              toast.success(texts.activated(channelName), { testId: "toast-workflow-activated" });
+            },
+          },
         );
       }
     },

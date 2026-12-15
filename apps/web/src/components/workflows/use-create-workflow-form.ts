@@ -43,7 +43,7 @@ export function useCreateWorkflowForm(space: Space): CreateWorkflowForm {
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/workflows", {
     onSuccess: async (workflow) => {
-      // The editor opens on the record the answer carries.
+      // The record the answer carries is in the cache; the editor's loader still asks for the current one.
       queryClient.setQueryData(workflowQueries.detail(space.id, workflow.id).queryKey, workflow);
       void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
       // A new bot is in the list of bots and in the member list.

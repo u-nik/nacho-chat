@@ -8,7 +8,7 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { channelWorkflowRights, labelFor } from "@/lib/workflows";
+import { channelEntry, channelWorkflowRights, labelFor } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -153,7 +153,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
               onClick={() => {
                 if (selected !== undefined) {
                   actions.activate(
-                    { workflowId: selected.id, botName: selected.bot.name },
+                    { workflowId: selected.id, botName: selected.bot.name, listed: channelEntry(selected) },
                     conversation.id,
                     channelName,
                   );

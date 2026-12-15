@@ -195,7 +195,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 }}
                 onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-                onKeyDown={composer.onKeyDown}
+                onKeyDown={(event) => {
+                  dismissStart();
+                  composer.onKeyDown(event);
+                }}
                 onPaste={(event) => {
                   const clipboard = event.clipboardData;
                   const files = [...clipboard.files];
@@ -219,7 +222,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               size="iconLg"
               // What is on its way no longer changes: the field is then disabled, and so is the picker.
               disabled={locked}
-              onPick={composer.insertEmoji}
+              onPick={(emoji) => {
+                dismissStart();
+                composer.insertEmoji(emoji);
+              }}
               // The emoji is in the field: work continues there, not at the button.
               onClosed={(event) => {
                 event.preventDefault();

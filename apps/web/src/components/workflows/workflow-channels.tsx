@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { activatableChannels, reasonOf } from "@/lib/workflows";
+import { activatableChannels, channelEntry, reasonOf } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -147,7 +147,11 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
             onClick={() => {
               if (selected !== undefined) {
                 actions.activate(
-                  { workflowId: workflow.id, botName: workflow.bot.name },
+                  {
+                    workflowId: workflow.id,
+                    botName: workflow.bot.name,
+                    listed: workflow.state === "published" ? channelEntry(workflow) : null,
+                  },
                   selected.id,
                   selected.name ?? "",
                 );

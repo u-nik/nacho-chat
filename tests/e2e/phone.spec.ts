@@ -160,8 +160,8 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
   await standingStill(scope);
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
-      // What takes no pointer is not tapped: the hidden input a switch in a form carries for the form's sake.
-      .filter((element) => element.getClientRects().length > 0 && getComputedStyle(element).pointerEvents !== "none")
+      // The hidden input a switch in a form carries for the form's sake is not tapped: the switch is.
+      .filter((element) => element.getClientRects().length > 0 && !element.matches("input[aria-hidden='true']"))
       .map((element) => {
         const box = element.getBoundingClientRect();
         const area = getComputedStyle(element, "::after");

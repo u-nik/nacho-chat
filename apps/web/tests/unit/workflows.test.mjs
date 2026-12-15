@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   activatableChannels,
   allSteps,
+  channelEntry,
   channelWorkflowRights,
   createDraftChanged,
   createProblems,
@@ -429,4 +430,16 @@ test("the tree of steps is walked in full, a step before the steps it holds", ()
     [STEP_A, STEP_B],
   );
   assert.deepEqual(allSteps([]), []);
+});
+
+test("a workflow switched on in a channel is listed there as it starts, until the channel's answer says more", () => {
+  const workflow = { id: "w", name: "Gruß", emoji: "👋", description: "", trigger: MANUAL, state: "published" };
+  assert.deepEqual(channelEntry(workflow), {
+    id: "w",
+    name: "Gruß",
+    emoji: "👋",
+    description: "",
+    trigger: MANUAL,
+    startable: true,
+  });
 });

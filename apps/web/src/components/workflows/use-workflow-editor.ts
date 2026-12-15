@@ -14,6 +14,7 @@ import {
   type FieldProblem,
   mergeProblems,
   type WorkflowDraft,
+  withMentionChannel,
   workflowDraft,
   workflowUpdate,
 } from "@/lib/workflows";
@@ -151,6 +152,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       rebase: () => {
         clearErrors();
         form.rebase();
+        // The other version may have changed "May address everybody": the texts follow it, as when it is switched.
+        form.change((current) => withMentionChannel(current, current.mentionChannel));
       },
     },
     submit: (event) => {

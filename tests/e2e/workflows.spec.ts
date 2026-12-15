@@ -365,6 +365,7 @@ test("by keyboard alone a step is added, moved and removed, and focus returns to
   await expect(steps).toHaveCount(2);
   await expect(steps.nth(1)).toHaveAttribute("data-step-id", second.id);
   await expect(menuOf(second.id)).toBeFocused();
-  // Nothing is saved until the person saves.
-  await expect(editor.getByTestId("workflow-unsaved")).toBeVisible();
+  // The steps are as saved again: nothing is left to save.
+  await expect(editor.getByTestId("workflow-unsaved")).toHaveCount(0);
+  await expect(editor.getByTestId("workflow-save")).toBeDisabled();
 });

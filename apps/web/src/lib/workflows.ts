@@ -36,8 +36,8 @@ const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = 
   ],
 };
 
-// The lists of steps a step holds itself. No type holds any yet; whatever walks the steps follows them all the same, so
-// that a later type that does (branches) needs no other walk.
+// The lists of steps a step holds itself. No type holds any yet; `allSteps` and `variablesAt` follow them already, the
+// checks of a draft and the texts of `withMentionChannel` will once a type holds some.
 export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[])[] {
   switch (step.type) {
     case "send_message":
@@ -482,6 +482,15 @@ export function activatableChannels<C extends ChannelLike & { id: string; name: 
         !active.has(conversation.id),
     )
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+}
+
+// A published workflow as a channel lists it once it is switched on there: its bot joins with it, so one that starts by
+// hand can be started. The channel's own answer follows and says what holds.
+export function channelEntry(
+  workflow: Pick<Workflow, "id" | "name" | "emoji" | "description" | "trigger">,
+): Schema<"ChannelWorkflow"> {
+  const { id, name, emoji, description, trigger } = workflow;
+  return { id, name, emoji, description, trigger, startable: trigger.kind === "manual" };
 }
 
 // The workflows the composer offers to start: those that start by hand and can be started now.

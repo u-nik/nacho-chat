@@ -42,4 +42,7 @@ test("a field holding a list or an object counts by value, not by identity", () 
   assert.equal(sameValue({ a: [1] }, { a: [1] }), true);
   assert.equal(sameValue(null, {}), false);
   assert.equal(sameValue("x", "x"), true);
+  // A date or a set is no bag of keys: two different ones are not the same.
+  assert.equal(sameValue(new Date(0), new Date(1)), false);
+  assert.equal(sameValue(new Set([1]), new Set([2])), false);
 });
