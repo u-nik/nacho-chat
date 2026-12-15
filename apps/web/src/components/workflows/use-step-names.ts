@@ -1,4 +1,4 @@
-import type { SummaryNames } from "@/lib/workflows";
+import { allSteps, type SummaryNames } from "@/lib/workflows";
 import type { Space, WorkflowStep } from "@/types";
 import { useChannelNames } from "./use-channel-names";
 import { useMemberNames } from "./use-member-names";
@@ -7,7 +7,7 @@ import { useMemberNames } from "./use-member-names";
 export function useStepNames(space: Space, steps: readonly WorkflowStep[]): SummaryNames {
   const channels: string[] = [];
   const members: string[] = [];
-  for (const step of steps) {
+  for (const step of allSteps(steps)) {
     const to = step.to;
     if (to?.kind === "channel" && to.conversationId !== undefined) {
       channels.push(to.conversationId);

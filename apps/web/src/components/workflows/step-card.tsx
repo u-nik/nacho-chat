@@ -24,7 +24,8 @@ interface StepCardProps {
   context: StepContext;
   initiallyOpen: boolean;
   onChange: (step: WorkflowStep) => void;
-  onMove: (to: number) => void;
+  // One place up (-1) or down (1).
+  onMove: (offset: -1 | 1) => void;
   onRemove: () => void;
 }
 
@@ -66,9 +67,9 @@ export function StepCard({
     shownAt.current = index;
   }, [index]);
 
-  const move = (to: number) => {
+  const move = (offset: -1 | 1) => {
     movedByMenu.current = true;
-    onMove(to);
+    onMove(offset);
   };
   const remove = async () => {
     const confirm = texts.removeConfirm;
@@ -130,15 +131,11 @@ export function StepCard({
             <Ellipsis aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" data-testid="workflow-step-menu-content">
-            <DropdownMenuItem disabled={index === 0} onSelect={() => move(index - 1)} data-testid="workflow-step-up">
+            <DropdownMenuItem disabled={index === 0} onSelect={() => move(-1)} data-testid="workflow-step-up">
               <ArrowUp aria-hidden="true" />
               {texts.moveUp}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={index === count - 1}
-              onSelect={() => move(index + 1)}
-              data-testid="workflow-step-down"
-            >
+            <DropdownMenuItem disabled={index === count - 1} onSelect={() => move(1)} data-testid="workflow-step-down">
               <ArrowDown aria-hidden="true" />
               {texts.moveDown}
             </DropdownMenuItem>

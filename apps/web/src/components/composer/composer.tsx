@@ -9,6 +9,7 @@ import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
+import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
 import { useMessages } from "@/messages";
@@ -59,6 +60,13 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const workflow = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message (3.25).
   const offersWorkflows = threadRootId === null && isChannel(conversation) && conversation.membership !== null;
+  const startable = useStartableWorkflows(space, conversation.id, offersWorkflows);
+  // Whoever goes on writing has seen what the last start failed on.
+  const dismissStart = () => {
+    if (workflow.error != null) {
+      workflow.dismiss();
+    }
+  };
   const { remaining, suggestions, command, attachments, schedule, locked } = composer;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
@@ -81,6 +89,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         className="relative flex shrink-0 flex-col gap-1 px-4 pt-1 pb-4 data-[dragging=true]:bg-surface-raised md:px-6 md:pb-6"
         onSubmit={(event) => {
           event.preventDefault();
+          dismissStart();
           composer.submit();
         }}
         onDragOver={(event) => {
@@ -109,6 +118,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         data-thread={threadRootId !== null}
         data-broadcast={composer.broadcast}
         data-dragging={dragging}
+        data-workflows={offersWorkflows ? (startable.settled ? "settled" : "pending") : undefined}
       >
         {!inThread && <ScheduledNotice space={space} conversationId={conversation.id} />}
         <TypingNotice
@@ -156,10 +166,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             <AttachButton disabled={locked} onFiles={attachments.add} />
             {offersWorkflows && (
               <StartWorkflowMenu
-                space={space}
-                conversationId={conversation.id}
+                workflows={startable.workflows}
                 disabled={workflow.running}
                 onStart={workflow.start}
+                onPicked={focusInput}
               />
             )}
             <label htmlFor={id} className="sr-only">
@@ -179,7 +189,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 aria-invalid={tooLong ? true : undefined}
                 {...composer.fieldProps}
                 className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
-                onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
+                onChange={(event) => {
+                  dismissStart();
+                  composer.change(event.target.value, event.target.selectionStart);
+                }}
                 onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onKeyDown={composer.onKeyDown}

@@ -110,8 +110,8 @@ test("a workflow built in the editor, published and switched on, starts from a c
   await expect(bensPage.getByTestId("nav-members")).toBeVisible();
   await expect(bensPage.getByTestId("nav-workflows")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
-  // Nothing is switched on in the channel yet: no lightning next to the paper clip.
-  await expect(bensPage.getByTestId("composer-attach")).toBeVisible();
+  // Nothing is switched on in the channel yet: once the composer knows that, no lightning next to the paper clip.
+  await expect(bensPage.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
   await expect(bensPage.getByTestId("composer-workflows")).toHaveCount(0);
 
   await openView(page, "workflows");

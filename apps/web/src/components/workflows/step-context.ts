@@ -11,4 +11,6 @@ export interface StepContext {
   names: SummaryNames;
   // Steps in the whole tree, against the limit.
   total: number;
+  // Whether the workflow may address everybody: `@channel` in a step's text then stands for it.
+  mentionChannel: boolean;
 }

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Braces } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { FormField } from "@/components/form/form-field";
+import { ErrorNote } from "@/components/layout/error-note";
 import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +18,16 @@ import { LIMITS } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
-import { destinationOf, insertText, placeholderFor, problemAt, variableLabel, variablesAt } from "@/lib/workflows";
+import {
+  destinationOf,
+  insertText,
+  placeholderFor,
+  problemAt,
+  stepTextField,
+  storedStepText,
+  variableLabel,
+  variablesAt,
+} from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
 import type { StepContext } from "./step-context";
@@ -58,7 +68,9 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const names = messages.workflows.editor.variableNames;
   const { space, problems } = context;
   const to = step.to;
-  const text = step.text ?? "";
+  // The field shows `@channel` by name; the step stores what it stands for.
+  const text = stepTextField(step.text ?? "");
+  const store = (field: string) => onChange({ ...step, text: storedStepText(field, context.mentionChannel) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
   // Where the caret goes once the placeholder is in the field and the menu has closed.
@@ -102,7 +114,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
       placeholderFor(name),
     );
     inserted.current = at.caret;
-    onChange({ ...step, text: at.text });
+    store(at.text);
   };
   const message = (code: FieldErrorCode | null, invalid: string) =>
     code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
@@ -198,10 +210,11 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
             onToggle={(member) =>
               setTo(member.id === memberId ? { kind: "member" } : { kind: "member", memberId: member.id })
             }
-            full={memberId !== undefined}
+            full={chosen.data !== undefined}
             none={texts.noMembers}
             noneTestId="step-member-none"
           />
+          {chosen.isError && <ErrorNote error={chosen.error} testId="step-member-load-error" />}
           {memberError !== null && (
             <p
               role="alert"
@@ -232,7 +245,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
             {...control}
             ref={textRef}
             value={text}
-            onChange={(event) => onChange({ ...step, text: event.target.value })}
+            onChange={(event) => store(event.target.value)}
             rows={4}
             data-testid="step-text"
           />

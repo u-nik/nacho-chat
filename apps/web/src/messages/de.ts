@@ -1974,7 +1974,7 @@ export const de = {
         noMembers: "Niemand sonst ist im Space.",
         text: "Nachricht",
         textHint:
-          "Markdown wie in Nachrichten. {{name}} steht für eine Variable, \\{{ schreibt zwei geschweifte Klammern als Text.",
+          "Markdown wie in Nachrichten. {{name}} steht für eine Variable, \\{{ schreibt zwei geschweifte Klammern als Text. @channel und @here sprechen alle an, wenn der Workflow darf.",
         insert: "Variable einfügen",
         variables: "Verfügbare Variablen",
         types: { member: "Mitglied", channel: "Channel", time: "Zeit", text: "Text" },
@@ -2011,7 +2011,7 @@ export const de = {
       saved: "Workflow gespeichert",
       unsaved: "Ungespeicherte Änderungen",
       unsavedPublish: "Ungespeicherte Änderungen. Speichere sie, bevor du veröffentlichst.",
-      invalid: "Nicht gespeichert: Korrigiere, was unten markiert ist.",
+      invalid: "Nicht gespeichert: Korrigiere, was oben markiert ist.",
       state: "Status",
       publish: "Veröffentlichen",
       unpublish: "Zum Entwurf machen",

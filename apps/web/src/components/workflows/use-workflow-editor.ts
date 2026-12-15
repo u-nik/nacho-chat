@@ -70,9 +70,11 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       toast.success(texts.saved, { testId: "toast-workflow-saved" });
     },
     onError: async (error) => {
-      // The newer state is fetched and the input stays: the form shows the conflict and lets the person choose.
+      // The server's state applies (the bot removed meanwhile, a step's channel archived). After a conflict the input
+      // stays: the form shows the conflict once the newer state is there and lets the person choose.
+      const reloaded = queryClient.invalidateQueries({ queryKey: detail.queryKey, exact: true });
       if (hasErrorCode(error, "precondition_failed")) {
-        await queryClient.invalidateQueries({ queryKey: detail.queryKey, exact: true });
+        await reloaded;
       }
     },
   });

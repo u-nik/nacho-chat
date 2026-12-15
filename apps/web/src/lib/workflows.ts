@@ -3,6 +3,7 @@ import { INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflo
 import type { Schema } from "../types/schema.ts";
 import type { FieldErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
+import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { canAddToChannel, canManageBots } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { iconProblem } from "./validation.ts";
@@ -42,6 +43,11 @@ export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[
     case "send_message":
       return [];
   }
+}
+
+// Every step of the tree, a step before the steps it holds.
+export function allSteps(steps: readonly WorkflowStep[]): WorkflowStep[] {
+  return steps.flatMap((step) => [step, ...innerLists(step).flatMap((list) => allSteps(list))]);
 }
 
 // What a step provides to the steps that certainly run after it, as `steps.<key>.<name>`. No type does yet.
@@ -118,8 +124,7 @@ export function insertText(
   return { text: text.slice(0, from) + inserted + text.slice(to), caret: from + inserted.length };
 }
 
-// The editor's form: the whole record as `updateWorkflow` saves it. Trigger and steps keep the objects of the record
-// they came from until the person changes them: the form compares fields by identity.
+// The editor's form: the whole record as `updateWorkflow` saves it, the texts of the steps as the server stores them.
 export type WorkflowDraft = {
   name: string;
   emoji: string;
@@ -178,7 +183,7 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   if (lengthOf(storedText(draft.description)) > LIMITS.workflowDescriptionLength) {
     add("description", "too_long");
   }
-  if (draft.steps.length > LIMITS.stepsPerWorkflow) {
+  if (allSteps(draft.steps).length > LIMITS.stepsPerWorkflow) {
     add("steps", "too_long");
     return problems;
   }
@@ -251,6 +256,26 @@ function destinationProblems(
   }
 }
 
+// A step's text as its field shows it: `@channel` and `@here` by name. Other IDs stay as they are, since the field knows
+// no names for them, and go out again like that.
+export function stepTextField(stored: string): string {
+  return decodeMentions(stored, [], () => null).text;
+}
+
+// A step's text as the server stores it: `@channel` and `@here` become what they stand for where the workflow may
+// address everybody, as in the composer of somebody who may (3.25); otherwise they stay text.
+export function storedStepText(field: string, mentionChannel: boolean): string {
+  return encodeMentions(field, [], mentionChannel);
+}
+
+// "May address everybody" switched on or off: the texts of the steps follow, so that what a step says matches what the
+// workflow may do.
+export function withMentionChannel(draft: WorkflowDraft, mentionChannel: boolean): WorkflowDraft {
+  const recode = (step: WorkflowStep): WorkflowStep =>
+    step.text === undefined ? step : { ...step, text: storedStepText(stepTextField(step.text), mentionChannel) };
+  return { ...draft, mentionChannel, steps: draft.steps.map(recode) };
+}
+
 // The problem with this one field; the first, if there are several.
 export function problemAt(problems: readonly FieldProblem[], field: string): FieldErrorCode | null {
   return problems.find((problem) => problem.field === field)?.code ?? null;
@@ -297,14 +322,6 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
   }
   const rest = items.filter((_, index) => index !== from);
   return [...rest.slice(0, to), moved, ...rest.slice(to)];
-}
-
-export function removeItem<T>(items: readonly T[], index: number): T[] {
-  return items.filter((_, position) => position !== index);
-}
-
-export function replaceItem<T>(items: readonly T[], index: number, item: T): T[] {
-  return items.map((entry, position) => (position === index ? item : entry));
 }
 
 // The words a summary is built from; the language catalogs hold them.

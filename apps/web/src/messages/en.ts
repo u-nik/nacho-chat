@@ -1886,7 +1886,8 @@ export const en: Messages = {
         memberLabel: "Member",
         noMembers: "Nobody else is in the space.",
         text: "Message",
-        textHint: "Markdown as in messages. {{name}} stands for a variable; \\{{ writes two braces as text.",
+        textHint:
+          "Markdown as in messages. {{name}} stands for a variable; \\{{ writes two braces as text. @channel and @here address everybody if the workflow may.",
         insert: "Insert variable",
         variables: "Available variables",
         types: { member: "Member", channel: "Channel", time: "Time", text: "Text" },
@@ -1922,7 +1923,7 @@ export const en: Messages = {
       saved: "Workflow saved",
       unsaved: "Unsaved changes",
       unsavedPublish: "Unsaved changes. Save them before you publish.",
-      invalid: "Not saved: correct what is marked below.",
+      invalid: "Not saved: correct what is marked above.",
       state: "State",
       publish: "Publish",
       unpublish: "Make a draft",

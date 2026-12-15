@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LIMITS } from "@/constants/limits";
 import { STEP_TYPES } from "@/constants/workflows";
-import { moveItem, newStep, removeItem, replaceItem } from "@/lib/workflows";
+import { moveItem, newStep } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { StepCard } from "./step-card";
@@ -20,7 +20,9 @@ interface StepListProps {
   steps: readonly WorkflowStep[];
   // Where the list stands in the record, as the server names fields: `steps`; a list inside a step adds to it.
   path: string;
-  onChange: (steps: WorkflowStep[]) => void;
+  // Changes the list as it stands when the change happens, not as it was rendered: a confirmation takes its time, and
+  // the form may meanwhile follow a newer record.
+  onChange: (edit: (steps: readonly WorkflowStep[]) => WorkflowStep[]) => void;
   context: StepContext;
 }
 
@@ -53,9 +55,14 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
               path={`${path}[${index}]`}
               context={context}
               initiallyOpen={step.id === added}
-              onChange={(next) => onChange(replaceItem(steps, index, next))}
-              onMove={(to) => onChange(moveItem(steps, index, to))}
-              onRemove={() => onChange(removeItem(steps, index))}
+              onChange={(next) => onChange((list) => list.map((entry) => (entry.id === next.id ? next : entry)))}
+              onMove={(offset) =>
+                onChange((list) => {
+                  const from = list.findIndex((entry) => entry.id === step.id);
+                  return moveItem(list, from, from + offset);
+                })
+              }
+              onRemove={() => onChange((list) => list.filter((entry) => entry.id !== step.id))}
             />
           ))}
         </ol>
@@ -77,7 +84,7 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
                 onSelect={() => {
                   const step = newStep(type, crypto.randomUUID());
                   setAdded(step.id);
-                  onChange([...steps, step]);
+                  onChange((list) => [...list, step]);
                 }}
                 data-testid="workflow-step-type"
                 data-type={type}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activatableChannels,
+  allSteps,
   channelWorkflowRights,
   createDraftChanged,
   createProblems,
@@ -19,15 +20,16 @@ import {
   problemAt,
   proposedTimeZone,
   reasonOf,
-  removeItem,
-  replaceItem,
   runFailure,
   runOpen,
   runState,
   startableWorkflows,
   stepSummary,
+  stepTextField,
+  storedStepText,
   timeZoneOptions,
   variablesAt,
+  withMentionChannel,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -202,7 +204,7 @@ test("the draft keeps trigger and steps of the record, and the update sends the 
   });
 });
 
-test("steps are added, moved, changed and removed without changing the list they came from", () => {
+test("a new step, and moving a step without changing the list it came from", () => {
   assert.deepEqual(newStep("send_message", STEP_A), {
     id: STEP_A,
     type: "send_message",
@@ -215,8 +217,6 @@ test("steps are added, moved, changed and removed without changing the list they
   // Beyond the ends nothing moves.
   assert.deepEqual(moveItem(list, 0, -1), list);
   assert.deepEqual(moveItem(list, 2, 3), list);
-  assert.deepEqual(removeItem(list, 1), ["a", "c"]);
-  assert.deepEqual(replaceItem(list, 1, "x"), ["a", "x", "c"]);
   assert.deepEqual(list, ["a", "b", "c"]);
 });
 
@@ -396,4 +396,37 @@ test("the time zone comes from the browser where the server takes its name; UTC 
     "Asia/Tokyo",
     "Europe/Berlin",
   ]);
+});
+
+test("a step's text shows @channel by name and stores it as what it stands for only where the workflow may", () => {
+  assert.equal(stepTextField("<@channel> Achtung, {{trigger.member}}"), "@channel Achtung, {{trigger.member}}");
+  // An ID the field knows no name for stays as it is and goes out again like that.
+  assert.equal(stepTextField(`Hallo <@${MEMBER}>`), `Hallo <@${MEMBER}>`);
+  assert.equal(storedStepText("@here Achtung", true), "<@here> Achtung");
+  assert.equal(storedStepText("@here Achtung", false), "@here Achtung");
+  assert.equal(storedStepText(`Hallo <@${MEMBER}> @channel`, true), `Hallo <@${MEMBER}> <@channel>`);
+  // In code everything stays as typed.
+  assert.equal(storedStepText("`@channel`", true), "`@channel`");
+  // What the field shows is what was typed: the caret stays where it was.
+  assert.equal(stepTextField(storedStepText("@channel {{workflow.name}}", true)), "@channel {{workflow.name}}");
+});
+
+test('switching "May address everybody" makes the texts of the steps follow', () => {
+  const steps = [send(STEP_A, { kind: "run_channel" }, "@channel Hallo"), send(STEP_B, { kind: "run_channel" })];
+  const on = withMentionChannel(draft(steps), true);
+  assert.equal(on.mentionChannel, true);
+  assert.equal(on.steps[0].text, "<@channel> Hallo");
+  assert.equal(on.steps[1], steps[1]);
+  const off = withMentionChannel(on, false);
+  assert.equal(off.mentionChannel, false);
+  assert.equal(off.steps[0].text, "@channel Hallo");
+});
+
+test("the tree of steps is walked in full, a step before the steps it holds", () => {
+  const steps = [send(STEP_A), send(STEP_B)];
+  assert.deepEqual(
+    allSteps(steps).map((entry) => entry.id),
+    [STEP_A, STEP_B],
+  );
+  assert.deepEqual(allSteps([]), []);
 });

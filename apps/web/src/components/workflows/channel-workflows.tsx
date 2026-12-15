@@ -27,7 +27,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
   const rights = channelWorkflowRights(space.membership.role, space.settings, conversation);
   const query = useQuery(workflowQueries.inChannel(space.id, conversation.id));
   // What could be switched on here: the Space's published workflows, for whoever may do it.
-  const all = useInfiniteQuery({ ...workflowQueries.list(space.id), enabled: rights.activate });
+  const all = useInfiniteQuery({ ...workflowQueries.list(space.id), enabled: rights.activate, refetchOnMount: true });
   const actions = useActivationActions(space);
   const [choice, setChoice] = useState("");
   const selectId = useId();

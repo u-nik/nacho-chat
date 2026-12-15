@@ -41,8 +41,14 @@ export function useActivationActions(space: Space): ActivationActions {
     "/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}",
     {
       meta: { errorToast: texts.activateFailed, errorTexts },
-      onSuccess: (_, variables) => {
+      onSuccess: (activation, variables) => {
         const { workflowId, conversationId } = variables.params.path;
+        // The editor lists it at once, and its picker no longer offers the channel.
+        queryClient.setQueryData(workflowQueries.channels(space.id, workflowId).queryKey, (list) =>
+          list === undefined || list.items.some((entry) => entry.id === activation.id)
+            ? list
+            : { ...list, items: [...list.items, activation] },
+        );
         changed(workflowId, conversationId);
         // The bot is in the channel now.
         void queryClient.invalidateQueries({
@@ -58,7 +64,13 @@ export function useActivationActions(space: Space): ActivationActions {
     {
       meta: { errorToast: texts.deactivateFailed },
       onSuccess: (_, variables) => {
-        changed(variables.params.path.workflowId, variables.params.path.conversationId);
+        const { workflowId, conversationId } = variables.params.path;
+        queryClient.setQueryData(workflowQueries.channels(space.id, workflowId).queryKey, (list) =>
+          list === undefined
+            ? list
+            : { ...list, items: list.items.filter((entry) => entry.conversationId !== conversationId) },
+        );
+        changed(workflowId, conversationId);
         toast.success(texts.deactivated, { testId: "toast-workflow-deactivated" });
       },
       onError: (_, variables) => changed(variables.params.path.workflowId, variables.params.path.conversationId),

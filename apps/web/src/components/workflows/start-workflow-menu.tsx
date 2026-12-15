@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { Zap } from "lucide-react";
+import { useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,25 +8,22 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { workflowQueries } from "@/lib/queries/workflows";
-import { startableWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { ChannelWorkflow, Space } from "@/types";
+import type { ChannelWorkflow } from "@/types";
 
 interface StartWorkflowMenuProps {
-  space: Space;
-  conversationId: string;
+  workflows: readonly ChannelWorkflow[];
   disabled: boolean;
   onStart: (workflow: ChannelWorkflow) => void;
+  // After a start, work continues in the text field: the button is disabled while the start is on its way.
+  onPicked: () => void;
 }
 
 // The lightning in the composer box: the workflows that start by hand in this channel, each with emoji, name and
-// description. Absent where there is none, and while the list is not there: a pod that does not know the routes yet
-// answers 404, and then there is nothing to start (specification 9).
-export function StartWorkflowMenu({ space, conversationId, disabled, onStart }: StartWorkflowMenuProps) {
+// description. Absent where there is none.
+export function StartWorkflowMenu({ workflows, disabled, onStart, onPicked }: StartWorkflowMenuProps) {
   const texts = useMessages().workflows.start;
-  const { data } = useQuery(workflowQueries.inChannel(space.id, conversationId));
-  const workflows = startableWorkflows(data?.items ?? []);
+  const picked = useRef(false);
   if (workflows.length === 0) {
     return null;
   }
@@ -41,12 +38,27 @@ export function StartWorkflowMenu({ space, conversationId, disabled, onStart }: 
       >
         <Zap aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-72 max-w-xs" data-testid="composer-workflows-content">
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        className="w-72 max-w-xs"
+        onCloseAutoFocus={(event) => {
+          if (picked.current) {
+            picked.current = false;
+            event.preventDefault();
+            onPicked();
+          }
+        }}
+        data-testid="composer-workflows-content"
+      >
         <DropdownMenuLabel>{texts.menu}</DropdownMenuLabel>
         {workflows.map((workflow) => (
           <DropdownMenuItem
             key={workflow.id}
-            onSelect={() => onStart(workflow)}
+            onSelect={() => {
+              picked.current = true;
+              onStart(workflow);
+            }}
             className="items-start"
             data-testid="composer-workflow"
             data-workflow-id={workflow.id}

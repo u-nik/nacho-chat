@@ -79,6 +79,9 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // A message's reference to it shows its name, or that the person cannot see it.
   void queryClient.invalidateQueries(referencesTo(spaceId, conversationId));
+  // Whether a workflow switched on there can start depends on the channel (archived) and who belongs to it (its bot):
+  // `workflows.changed` does not say that (specification 5.8).
+  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, spread);
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;

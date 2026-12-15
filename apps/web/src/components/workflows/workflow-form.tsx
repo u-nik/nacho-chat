@@ -21,7 +21,7 @@ import { TRIGGER_KINDS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
-import { problemAt, timeZoneOptions } from "@/lib/workflows";
+import { allSteps, problemAt, timeZoneOptions, withMentionChannel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { StepList } from "./step-list";
@@ -164,7 +164,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
                 label={texts.about.mentionChannel}
                 hint={texts.about.mentionChannelHint}
                 checked={draft.mentionChannel}
-                onCheckedChange={(checked) => form.setField("mentionChannel", checked)}
+                onCheckedChange={(checked) => form.change((current) => withMentionChannel(current, checked))}
                 testId="workflow-mention-channel"
               />
             </ul>
@@ -224,14 +224,15 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
           <StepList
             steps={draft.steps}
             path="steps"
-            onChange={(steps) => form.setField("steps", steps)}
+            onChange={(edit) => form.change((current) => ({ ...current, steps: edit(current.steps) }))}
             context={{
               space,
               trigger: draft.trigger,
               root: draft.steps,
               problems,
               names,
-              total: draft.steps.length,
+              total: allSteps(draft.steps).length,
+              mentionChannel: draft.mentionChannel,
             }}
           />
         </Section>

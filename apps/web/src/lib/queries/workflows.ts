@@ -8,21 +8,31 @@ const WORKFLOW_PATH = "/api/v1/spaces/{spaceId}/workflows/{workflowId}" satisfie
 const RUNS_PATH = "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs" satisfies keyof paths;
 
 export const workflowQueries = {
-  // The workflows of a Space by name, for whoever may manage bots (3.25).
+  // The workflows of a Space by name, for whoever may manage bots (3.25). No event keeps it current: it loads whenever
+  // the list opens; the route's loader loads it, and the view does not load it a second time when it mounts.
   list: (spaceId: string) =>
-    cursorQueryOptions(
-      $api.queryOptions("get", WORKFLOWS_PATH, { params: { path: { spaceId } } }).queryKey,
-      async (cursor, signal) => {
-        const { data } = await api.GET(WORKFLOWS_PATH, {
-          params: { path: { spaceId }, query: cursorQuery(cursor) },
-          signal,
-        });
-        return data;
-      },
-    ),
-  // The whole record the editor saves with its ETag.
+    infiniteQueryOptions({
+      ...cursorQueryOptions(
+        $api.queryOptions("get", WORKFLOWS_PATH, { params: { path: { spaceId } } }).queryKey,
+        async (cursor, signal) => {
+          const { data } = await api.GET(WORKFLOWS_PATH, {
+            params: { path: { spaceId }, query: cursorQuery(cursor) },
+            signal,
+          });
+          return data;
+        },
+      ),
+      staleTime: 0,
+      refetchOnMount: false,
+    }),
+  // The whole record the editor saves with its ETag. It loads whenever the editor opens, through the route's loader,
+  // so that a save does not start from a version another tab has replaced since.
   detail: (spaceId: string, workflowId: string) =>
-    queryOptions($api.queryOptions("get", WORKFLOW_PATH, { params: { path: { spaceId, workflowId } } })),
+    queryOptions({
+      ...$api.queryOptions("get", WORKFLOW_PATH, { params: { path: { spaceId, workflowId } } }),
+      staleTime: 0,
+      refetchOnMount: false,
+    }),
   // Where the workflow is switched on. No event tells the editor about a channel that was archived or a bot that left
   // one: the list loads again whenever the editor opens.
   channels: (spaceId: string, workflowId: string) =>

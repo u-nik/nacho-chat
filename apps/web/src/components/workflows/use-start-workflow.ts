@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { $api } from "@/lib/api/client";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
+import { workflowQueries } from "@/lib/queries/workflows";
 import { useMessages } from "@/messages";
 import type { ChannelWorkflow, Space } from "@/types";
 
@@ -17,6 +19,7 @@ interface StartWorkflow {
 // first attempt: if that one arrived and only the answer did not, the server starts no second run.
 export function useStartWorkflow(space: Space, conversationId: string): StartWorkflow {
   const texts = useMessages().workflows.start;
+  const queryClient = useQueryClient();
   const attempt = useRef<CommandAttempt | null>(null);
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs", {
     onSuccess: (_, variables) => {
@@ -24,6 +27,9 @@ export function useStartWorkflow(space: Space, conversationId: string): StartWor
         attempt.current = null;
       }
     },
+    // What the start refused for (a draft, the bot gone from the channel) is what the menu should no longer offer.
+    onError: () =>
+      void queryClient.invalidateQueries({ queryKey: workflowQueries.inChannel(space.id, conversationId).queryKey }),
   });
   return {
     start: (workflow) => {
