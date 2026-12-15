@@ -159,10 +159,7 @@ func (s *Service) CreateWebhook(ctx context.Context, actor Actor, spaceID, conve
 	case body.Bot == nil && body.BotId == nil:
 		fields.Add("botId", apierror.FieldRequired)
 	case body.Bot != nil:
-		botName = fields.Line("bot.name", body.Bot.Name, 1, validate.MaxNameLength)
-		if body.Bot.Description != nil {
-			botDescription = fields.Line("bot.description", *body.Bot.Description, 0, MaxBotDescriptionLength)
-		}
+		botName, botDescription = BotFields(fields, "bot", *body.Bot)
 	}
 	if err := fields.Err(); err != nil {
 		return openapi.CreatedIncomingWebhook{}, err
@@ -186,7 +183,7 @@ func (s *Service) CreateWebhook(ctx context.Context, actor Actor, spaceID, conve
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		channel, err := chat.LockWebhookChannel(ctx, scope, conversationID)
+		channel, err := chat.LockBotChannel(ctx, scope, conversationID)
 		if err != nil {
 			return err
 		}

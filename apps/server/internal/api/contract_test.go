@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 // An operation is open exactly when the description says `security: []`. A mismatch in either direction
@@ -192,6 +193,15 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"commandsAtOncePerSpace":         commands.MaxCommandsAtOnce,
 		"commandResponseMinutes":         int(spaces.CommandResponseValidity / time.Minute),
 		"commandResponseUses":            spaces.CommandResponseUses,
+		"workflowsPerSpace":              workflows.MaxWorkflowsPerSpace,
+		"workflowNameLength":             workflows.MaxWorkflowNameLength,
+		"workflowDescriptionLength":      workflows.MaxWorkflowDescriptionLength,
+		"stepsPerWorkflow":               workflows.MaxStepsPerWorkflow,
+		"channelsPerWorkflow":            workflows.MaxChannelsPerWorkflow,
+		"workflowsPerChannel":            workflows.MaxWorkflowsPerChannel,
+		"unfinishedRunsPerWorkflow":      workflows.MaxUnfinishedRunsPerWorkflow,
+		"unfinishedRunsPerSpace":         workflows.MaxUnfinishedRunsPerSpace,
+		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

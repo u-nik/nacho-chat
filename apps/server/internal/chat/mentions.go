@@ -25,6 +25,17 @@ var (
 	channelToken  = regexp.MustCompile(`<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>`)
 )
 
+// anyToken is every token above, whichever stands first.
+var anyToken = regexp.MustCompile(memberToken.String() + "|" + everyoneToken.String() + "|" + groupToken.String() + "|" + channelToken.String())
+
+// Tokens returns where the tokens of body stand that name a member, everybody, a group or a channel: each as the
+// index of its first byte and of the byte behind its last, in the order they stand. Whoever puts text of others
+// into a message breaks the tokens in it, so that it mentions nobody (the engine of workflows,
+// docs/specification.md 3.25).
+func Tokens(body string) [][]int {
+	return anyToken.FindAllStringIndex(body, -1)
+}
+
 // channelWide is the token that addresses everybody in a conversation, here or not; <@here> addresses
 // only those who are connected. The difference shows in who is notified (docs/specification.md 3.14).
 const channelWide = "<@channel>"

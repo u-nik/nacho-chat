@@ -872,6 +872,242 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The workflows of a Space
+         * @description Only for those who may manage bots: owners and admins, and members where the Space allows it
+         *     (`membersMayManageBots`). Removed workflows do not appear. Each says whether it runs where it is switched
+         *     on and, if not, why (`inactiveReason`).
+         */
+        get: operations["listWorkflows"];
+        put?: never;
+        /**
+         * Create a workflow as a draft
+         * @description For those who may manage bots. The workflow acts as a bot of the Space, fixed from here on: an existing one
+         *     (`botId`) or one created with it (`bot`), exactly one of the two. A draft may be incomplete and never runs;
+         *     publishing checks it (`putWorkflowPublication`). With `mentionChannel`, a step may use `<@channel>` and
+         *     `<@here>` and mention a group beyond `groupMentionFreeMembers`; only whoever may do that themselves gives it
+         *     (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
+         *     (`limit_reached`).
+         */
+        post: operations["createWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /** A workflow */
+        get: operations["getWorkflow"];
+        /**
+         * Save a workflow
+         * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a
+         *     workflow that is published or switched off must pass the checks of publishing (`putWorkflowPublication`),
+         *     and its bot joins every channel a step newly names. The kind of the trigger changes only while the workflow
+         *     is a draft (`invalid_request` on `trigger.kind`). Only whoever may use `<@channel>` themselves sets
+         *     `mentionChannel` (`forbidden`); leaving it set needs no permission. The channels a published workflow is
+         *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes. A run that is
+         *     under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
+         *     removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
+         *     was created with.
+         */
+        put: operations["updateWorkflow"];
+        post?: never;
+        /**
+         * Remove a workflow
+         * @description It is switched on nowhere any more, and its runs that have not ended are cancelled. Its bot stays a bot of
+         *     the Space and in its channels, and what it wrote stays. The channels it was switched on in hear
+         *     `workflows.changed`.
+         */
+        delete: operations["deleteWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Publish a workflow
+         * @description A published workflow runs in the channels it is switched on in. Publishing checks everything
+         *     (`invalid_request`, each field by its path, such as `steps[2].text`): at least one step (`steps`), every
+         *     step complete, every channel and member a step names there for whoever publishes, and every placeholder
+         *     the name of a variable that is available at its step. The bot joins every channel a step names, so whoever
+         *     publishes must be able to add others there (`forbidden`), and an archived channel takes it not
+         *     (`conversation_archived`). Publishing a workflow the system switched off switches it on again; publishing
+         *     a published one changes nothing. A workflow whose bot was removed from the Space is published no more
+         *     (`workflow_bot_gone`). The channels it is switched on in hear `workflows.changed`.
+         */
+        put: operations["putWorkflowPublication"];
+        post?: never;
+        /**
+         * Unpublish a workflow
+         * @description The workflow is a draft again and starts no run; it stays switched on where it was, and a run that is under
+         *     way goes on. Unpublishing a draft changes nothing. The channels it is switched on in hear
+         *     `workflows.changed`.
+         */
+        delete: operations["deleteWorkflowPublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The channels a workflow is switched on in
+         * @description For those who may manage bots. The channels the member sees, each with whether the workflow runs there and,
+         *     if not, why; those in private channels the member does not belong to are a number only (`hiddenCount`).
+         */
+        get: operations["listWorkflowChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch a workflow on in a channel
+         * @description For those who may manage bots, in a channel they see and may add others to (`forbidden`): the bot of the
+         *     workflow joins the channel if it is not in it yet. A direct message takes no workflow (`forbidden`), an
+         *     archived channel no new one (`conversation_archived`). A workflow is switched on in at most
+         *     `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
+         *     A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
+         *     on what is switched on changes nothing. The channel hears `workflows.changed`.
+         */
+        put: operations["putWorkflowChannel"];
+        post?: never;
+        /**
+         * Switch a workflow off in a channel
+         * @description For those who may manage bots and see the channel. The bot stays in the channel, and a run that is under
+         *     way there goes on. Switching off what is not switched on is no error. The channel hears `workflows.changed`.
+         */
+        delete: operations["deleteWorkflowChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The runs of a workflow
+         * @description For those who may manage bots: the history, newest first. It holds no content: neither what a run sent nor
+         *     its variables. A run that has ended goes after 30 days. A run in a private channel the member does not
+         *     belong to names neither the channel nor who started it.
+         */
+        get: operations["listWorkflowRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        /** A run with its steps */
+        get: operations["getWorkflowRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel a run
+         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has sent
+         *     stays. A run that has ended comes back unchanged.
+         */
+        put: operations["putWorkflowRunCancellation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}": {
         parameters: {
             query?: never;
@@ -1323,6 +1559,64 @@ export interface paths {
          *     the new address is shown.
          */
         post: operations["createIncomingWebhookAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The workflows that are switched on in a channel
+         * @description For every person in the conversation (`forbidden` in a public channel one has not joined): the published
+         *     workflows that are switched on there, by name, and whether each can be started by hand now. A direct
+         *     message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows.
+         */
+        get: operations["listChannelWorkflows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a workflow by hand
+         * @description For every person who may write in the channel (`forbidden` in a public channel one has not joined), for a
+         *     workflow that is published, switched on there and has the trigger `manual`. `clientId` names the run: the
+         *     same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
+         *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
+         *     (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
+         *     its reason: a draft (`workflow_draft`), switched off after failing (`workflow_failing`), its bot removed
+         *     (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`). The run executes afterwards;
+         *     what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
+         *     `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
+         *     beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
+         *     `rate_limited`. `Location` names the run in the history, which those who manage bots read.
+         */
+        post: operations["createWorkflowRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2769,6 +3063,11 @@ export interface components {
             pins: components["schemas"]["ExportedOwnPin"][];
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
             scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
+            /**
+             * @description The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
+             *     Missing in a file of a server that did not know workflows yet.
+             */
+            workflowRuns?: components["schemas"]["ExportedWorkflowRun"][];
         };
         ExportedOwnPin: {
             /** Format: uuid */
@@ -2915,6 +3214,11 @@ export interface components {
             messages: components["schemas"]["ExportedMessage"][];
             /** @description The audit log, by time. */
             auditEvents: components["schemas"]["ExportedAuditEvent"][];
+            /**
+             * @description The workflows of the Space that are not removed, by ID, with the channels they are switched on in as
+             *     far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
+             */
+            workflows?: components["schemas"]["ExportedWorkflow"][];
         };
         ExportedSpace: {
             /** Format: uuid */
@@ -3006,9 +3310,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -3016,7 +3320,8 @@ export interface components {
             id: string;
             /**
              * @description The name as it is now; for an invitation by email that is still open, its address; for a user
-             *     group, its handle; for a token of a bot, its name, also once it is revoked. Empty (`""`)
+             *     group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
+             *     for 30 days after it is removed as well. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -3358,8 +3663,320 @@ export interface components {
             permalink: string;
         };
         /**
-         * @description How a message posted through an incoming webhook labels itself, next to its author and never instead
-         *     of it: a name, an emoji, or both.
+         * @description `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+         *     switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+         *     switches it on.
+         * @enum {string}
+         */
+        WorkflowState: "draft" | "published" | "disabled";
+        /**
+         * @description Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
+         *     (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
+         *     one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+         *     archived). A client that does not know a value shows the workflow as inactive.
+         * @enum {string}
+         */
+        WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived";
+        /** @description What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. */
+        WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"];
+        /**
+         * @description A person starts the workflow by hand in a channel it is switched on in (`createWorkflowRun`). It provides
+         *     the variables `trigger.member` (who started the run, a member), `trigger.channel` (the channel of the run),
+         *     `trigger.time` (when it started, a time) and, like every trigger, `workflow.name` (a text).
+         */
+        WorkflowTriggerManual: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "manual";
+        };
+        /**
+         * @description One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
+         *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
+         *     own, and a field error names a step by its path, such as `steps[2].text`.
+         */
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"];
+        /**
+         * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
+         *     may leave `to` and `text` out; publishing wants both.
+         */
+        WorkflowStepSendMessage: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "send_message";
+            to?: components["schemas"]["WorkflowDestination"];
+            /**
+             * @description 1 to `messageLength` characters in the Markdown of messages, with mentions as in `Message.body` and
+             *     placeholders: `{{name}}` stands for the variable of that name, `\{{` writes two braces as text. A
+             *     member is inserted as a mention and so notifies the person, a channel as a reference, a time as date
+             *     and time in the time zone of the workflow, a text as text: whatever a text holds, it mentions nobody.
+             *     `<@channel>` and `<@here>` need `mentionChannel` of the workflow. A text longer than `messageLength`
+             *     once its placeholders are filled fails the run (`invalid`).
+             */
+            text?: string;
+        };
+        /**
+         * @description Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
+         *     (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+         *     `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
+         *     `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowDestination: {
+            /** @enum {string} */
+            kind: "run_channel" | "channel" | "member" | "variable";
+            /** Format: uuid */
+            conversationId?: string;
+            /** Format: uuid */
+            memberId?: string;
+            variable?: string;
+        };
+        /**
+         * @description A trigger and steps that a Space sets up without code and switches on in the channels where they should
+         *     run (specification 3.25).
+         */
+        Workflow: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            /** @description 1 to `workflowNameLength` characters on one line; the label of what a run sends. */
+            name: string;
+            /** @description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said. */
+            description: string;
+            /** @description Exactly one emoji, built like the icon of a Space, or empty. */
+            emoji: string;
+            /** @description The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set. */
+            timeZone: string;
+            /** @description The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone. */
+            bot: components["schemas"]["MemberRef"];
+            trigger: components["schemas"]["WorkflowTrigger"];
+            /** @description At most `stepsPerWorkflow` steps, counted through the whole tree; a draft may have none. */
+            steps: components["schemas"]["WorkflowStep"][];
+            state: components["schemas"]["WorkflowState"];
+            /**
+             * @description Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
+             *     channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+             */
+            inactiveReason: components["schemas"]["WorkflowInactiveReason"] | null;
+            /** @description Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`. */
+            mentionChannel: boolean;
+            /** @description In how many channels the workflow is switched on, private channels the member does not see included. */
+            channelCount: number;
+            createdBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WorkflowList: {
+            items: components["schemas"]["Workflow"][];
+            nextCursor: string | null;
+        };
+        /** @description Exactly one of `botId` and `bot`. */
+        WorkflowCreate: {
+            name: string;
+            /** @description Several lines are allowed. */
+            description?: string;
+            emoji?: string;
+            /** @default UTC */
+            timeZone: string;
+            /**
+             * Format: uuid
+             * @description An existing bot of the Space.
+             */
+            botId?: string;
+            /** @description A bot created with the workflow, an ordinary bot of the Space from then on. */
+            bot?: components["schemas"]["BotCreate"];
+            trigger: components["schemas"]["WorkflowTrigger"];
+            steps?: components["schemas"]["WorkflowStep"][];
+            /** @default false */
+            mentionChannel: boolean;
+        };
+        /** @description The whole record of a workflow as its form saves it; the bot stays the one it was created with. */
+        WorkflowUpdate: {
+            name: string;
+            description: string;
+            emoji: string;
+            timeZone: string;
+            trigger: components["schemas"]["WorkflowTrigger"];
+            steps: components["schemas"]["WorkflowStep"][];
+            mentionChannel: boolean;
+        };
+        /** @description A workflow switched on in one channel. */
+        WorkflowChannel: {
+            /**
+             * Format: uuid
+             * @description The ID of the activation itself.
+             */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            activatedBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            activatedAt: string;
+            /** @description Why the workflow starts no run in this channel; `null` if it runs there. */
+            inactiveReason: components["schemas"]["WorkflowInactiveReason"] | null;
+        };
+        WorkflowChannelList: {
+            items: components["schemas"]["WorkflowChannel"][];
+            /** @description In how many private channels the member does not belong to the workflow is switched on as well. */
+            hiddenCount: number;
+        };
+        /** @description A published workflow that is switched on in a channel, as every person in the channel sees it. */
+        ChannelWorkflow: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            emoji: string;
+            description: string;
+            trigger: components["schemas"]["WorkflowTrigger"];
+            /**
+             * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+             *     its bot is in the channel, and the channel is not archived.
+             */
+            startable: boolean;
+        };
+        ChannelWorkflowList: {
+            items: components["schemas"]["ChannelWorkflow"][];
+        };
+        /**
+         * @description Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
+         *     `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
+         *     `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
+         *     large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
+         *     was no longer an active member. `invalid`: the step could not be executed as it stands, for example a text
+         *     that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
+         *     not execute the step for another reason, after several attempts. A client that does not know a value shows
+         *     it like `error`.
+         * @enum {string}
+         */
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "invalid" | "error";
+        /** @description One execution of a workflow in one channel. */
+        WorkflowRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflowId: string;
+            /**
+             * Format: uuid
+             * @description The channel of the run; `null` in the history for a private channel the member does not belong to.
+             */
+            conversationId: string | null;
+            /**
+             * @description Who started the run; `null` for a run no person started, and in the history for a run in a private
+             *     channel the member does not belong to.
+             */
+            startedBy: components["schemas"]["MemberRef"] | null;
+            /**
+             * @description `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
+             *     something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
+             *     enumeration, because later versions add states: a client shows one it does not know by its code.
+             */
+            state: string;
+            /** @description Set while `state` is `failed`. */
+            failure: components["schemas"]["WorkflowRunFailure"] | null;
+            /**
+             * Format: uuid
+             * @description The step that failed the run.
+             */
+            failedStepId: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+        };
+        WorkflowRunList: {
+            items: components["schemas"]["WorkflowRun"][];
+            nextCursor: string | null;
+        };
+        /** @description What one executed step of a run came to, without anything it sent. */
+        WorkflowRunStep: {
+            /**
+             * Format: uuid
+             * @description The `id` of the step in the workflow as it was when the run started.
+             */
+            stepId: string;
+            /** @description The `type` of the step, such as `send_message`. */
+            type: string;
+            /**
+             * @description `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
+             *     shows one it does not know by its code.
+             */
+            outcome: string;
+            failure: components["schemas"]["WorkflowRunFailure"] | null;
+            /** Format: date-time */
+            at: string;
+        };
+        WorkflowRunDetail: components["schemas"]["WorkflowRun"] & {
+            /** @description The executed steps, in the order of execution. */
+            steps: components["schemas"]["WorkflowRunStep"][];
+        };
+        WorkflowRunStart: {
+            /** Format: uuid */
+            workflowId: string;
+            /**
+             * Format: uuid
+             * @description Chosen by the client; the same one again returns the run of the first call.
+             */
+            clientId: string;
+        };
+        /** @description A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file. */
+        ExportedWorkflow: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            emoji: string;
+            timeZone: string;
+            /** Format: uuid */
+            botId: string;
+            trigger: components["schemas"]["WorkflowTrigger"];
+            steps: components["schemas"]["WorkflowStep"][];
+            state: components["schemas"]["WorkflowState"];
+            mentionChannel: boolean;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The channels it is switched on in, as far as the file carries those channels. */
+            channels: components["schemas"]["ExportedWorkflowChannel"][];
+        };
+        ExportedWorkflowChannel: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            activatedBy: string;
+            /** Format: date-time */
+            activatedAt: string;
+        };
+        /** @description A run of a workflow that the account started and that is still stored, without what it sent. */
+        ExportedWorkflowRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflowId: string;
+            workflowName: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** @description As `WorkflowRun.state`. */
+            state: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+        };
+        /**
+         * @description How a message posted through an incoming webhook or by a workflow labels itself, next to its author and
+         *     never instead of it: a name, an emoji, or both. A workflow labels its messages with its name and emoji.
          */
         MessageLabel: {
             name?: string;
@@ -3855,8 +4472,9 @@ export interface components {
             /** @description Address of the message in the web client, for copying. */
             permalink: string;
             /**
-             * @description For a message posted through an incoming webhook with `username` or `iconEmoji`; `null` otherwise
-             *     and for a deleted message. Missing in the answers and events of a pod of an earlier release.
+             * @description For a message posted through an incoming webhook with `username` or `iconEmoji`, and for every message
+             *     of a workflow; `null` otherwise and for a deleted message. Missing in the answers and events of a pod of
+             *     an earlier release.
              */
             label?: components["schemas"]["MessageLabel"] | null;
             /**
@@ -4526,6 +5144,20 @@ export interface components {
             spaceId: string;
         };
         /**
+         * @description What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
+         *     is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
+         *     description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+         *     Carries no data. Goes to the members of the conversation.
+         */
+        WorkflowsChangedEvent: {
+            /** @enum {string} */
+            type: "workflows.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+        };
+        /**
          * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
          *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
          *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
@@ -4786,6 +5418,8 @@ export interface components {
         TokenId: string;
         CommandId: string;
         WebhookId: string;
+        WorkflowId: string;
+        RunId: string;
         ConversationId: string;
         GroupId: string;
         MessageId: string;
@@ -6283,6 +6917,345 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listWorkflows: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the workflows, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCreate"];
+            };
+        };
+        responses: {
+            /** @description The workflow */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkflow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowUpdate"];
+            };
+        };
+        responses: {
+            /** @description The saved workflow */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putWorkflowPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published workflow */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkflowPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is a draft. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkflowChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The activations, the oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowChannelList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putWorkflowChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The activation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkflowChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is not switched on in the channel. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listWorkflowRuns: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Only the runs in this state (`WorkflowRun.state`). A state this server does not know matches nothing. */
+                state?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorkflowRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run and what each executed step came to */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putWorkflowRunCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getInvitation: {
         parameters: {
             query?: never;
@@ -6883,6 +7856,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedIncomingWebhook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannelWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWorkflowList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkflowRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowRunStart"];
+            };
+        };
+        responses: {
+            /** @description The run this `clientId` started before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRun"];
+                };
+            };
+            /** @description The run that was started */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRun"];
                 };
             };
             default: components["responses"]["Error"];

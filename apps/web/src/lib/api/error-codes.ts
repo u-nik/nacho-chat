@@ -30,6 +30,10 @@ export const ERROR_CODES = [
   "unknown_command",
   "upload_incomplete",
   "webhook_revoked",
+  "workflow_bot_gone",
+  "workflow_draft",
+  "workflow_failing",
+  "workflow_no_access",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

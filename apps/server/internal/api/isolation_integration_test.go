@@ -50,6 +50,10 @@ type world struct {
 	group openapi.Group
 	// channelGroup is a channel group of the member with the main channel in it.
 	channelGroup uuid.UUID
+	// workflow is published and switched on in the main channel, acting as the bot; run is a run of it that the
+	// owner started and no worker has executed.
+	workflow openapi.Workflow
+	run      uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -78,12 +82,15 @@ func (a *app) world(t *testing.T) world {
 	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
 	channelGroup := a.channelGroup(t, mia, acme, member.Id, object{"name": "Mine", "conversationId": channel.Id})
 	command := a.customCommand(t, ada, acme, object{"name": "deploy", "url": "https://hooks.example.com/deploy", "botId": bot.Id})
+	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
+	run := a.start(t, ada, acme, channel.Id, workflow.Id)
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
+		workflow: workflow, run: run.Id,
 	}
 }
 
@@ -144,6 +151,10 @@ func (w world) bodies() map[string]struct {
 		"updateChannelGroup":     {body: object{"name": "Taken over"}},
 		"putChannelGroupChannel": {body: object{}},
 		"putSidebarSection":      {body: object{"collapsed": true}},
+
+		"createWorkflow":    {body: object{"name": "Planted", "botId": w.bot.Id, "trigger": object{"kind": "manual"}}},
+		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
+		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
 	}
 }
 
@@ -169,6 +180,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{channelGroupId}", w.channelGroup.String(),
 		"{commandId}", w.command.Id.String(),
 		"{section}", "channels",
+		"{workflowId}", w.workflow.Id.String(),
+		"{runId}", w.run.String(),
 		"{position}", "0",
 	).Replace(pattern)
 }
@@ -248,6 +261,10 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'webhook ' || t::text from incoming_webhooks t
 			union all select 'command ' || t::text from custom_commands t
 			union all select 'command response ' || t::text from command_responses t
+			union all select 'workflow ' || t::text from workflows t
+			union all select 'workflow channel ' || t::text from workflow_channels t
+			union all select 'workflow run ' || t::text from workflow_runs t
+			union all select 'workflow run step ' || t::text from workflow_run_steps t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

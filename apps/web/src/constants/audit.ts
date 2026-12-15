@@ -31,6 +31,16 @@ export const AUDIT_GROUPS = {
     "command.updated",
     "command.removed",
   ],
+  workflows: [
+    "workflow.created",
+    "workflow.updated",
+    "workflow.published",
+    "workflow.unpublished",
+    "workflow.disabled",
+    "workflow.removed",
+    "workflow.activated",
+    "workflow.deactivated",
+  ],
 } as const satisfies Record<string, readonly AuditAction[]>;
 
 export type AuditGroup = keyof typeof AUDIT_GROUPS;

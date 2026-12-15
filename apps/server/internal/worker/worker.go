@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
@@ -26,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 const (
@@ -97,6 +99,9 @@ type Dependencies struct {
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
 	// previews off.
 	Previews chat.Fetcher
+	// Metrics takes what the jobs count themselves, such as the runs of workflows that end here; nil where
+	// nobody reads it.
+	Metrics prometheus.Registerer
 }
 
 const (
@@ -114,17 +119,21 @@ const (
 	// previewWorkers is how many jobs of a pod fetch link previews at once (chat.QueuePreviews): each waits
 	// for sites outside and decodes a picture of up to 40 MB.
 	previewWorkers = 2
+	// workflowWorkers is how many runs of workflows a pod executes at once (workflows.QueueRuns): a workflow
+	// that is slow holds up no other jobs.
+	workflowWorkers = 4
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
 func queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
-		river.QueueDefault: {MaxWorkers: defaultWorkers},
-		chat.QueueImages:   {MaxWorkers: imageWorkers},
-		chat.QueueScans:    {MaxWorkers: scanWorkers},
-		chat.QueueDigests:  {MaxWorkers: digestWorkers},
-		push.Queue:         {MaxWorkers: pushWorkers},
-		chat.QueuePreviews: {MaxWorkers: previewWorkers},
+		river.QueueDefault:  {MaxWorkers: defaultWorkers},
+		chat.QueueImages:    {MaxWorkers: imageWorkers},
+		chat.QueueScans:     {MaxWorkers: scanWorkers},
+		chat.QueueDigests:   {MaxWorkers: digestWorkers},
+		push.Queue:          {MaxWorkers: pushWorkers},
+		chat.QueuePreviews:  {MaxWorkers: previewWorkers},
+		workflows.QueueRuns: {MaxWorkers: workflowWorkers},
 	}
 }
 
@@ -153,6 +162,10 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		chatService.LinkPreviews(deps.Previews)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	workflowService := workflows.NewService(tenants, jobs, chatService)
+	if deps.Metrics != nil {
+		deps.Metrics.MustRegister(workflowService)
+	}
 	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
 	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
@@ -239,6 +252,12 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, web.NewAssetCleanupWorker(deps.WebAssets)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, workflows.NewRunWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
+		return nil, err
+	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema:     db.JobSchema,
 		Logger:     slog.Default(),
@@ -256,6 +275,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
 			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 			periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
+			periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
 		},
 	})
 }

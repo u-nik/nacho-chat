@@ -69,6 +69,17 @@ const (
 	CommandCreated = "command.created"
 	CommandUpdated = "command.updated"
 	CommandRemoved = "command.removed"
+	// Workflows (docs/specification.md 3.25): created, changed (data names the fields, never their content),
+	// published, unpublished, switched off by the system (data names the reason) and removed, with the workflow
+	// as the target; switched on and off in a channel, with the channel as the target and the workflow in data.
+	WorkflowCreated     = "workflow.created"
+	WorkflowUpdated     = "workflow.updated"
+	WorkflowPublished   = "workflow.published"
+	WorkflowUnpublished = "workflow.unpublished"
+	WorkflowDisabled    = "workflow.disabled"
+	WorkflowRemoved     = "workflow.removed"
+	WorkflowActivated   = "workflow.activated"
+	WorkflowDeactivated = "workflow.deactivated"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -84,6 +95,8 @@ var Actions = []string{
 	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
 	WebhookCreated, WebhookReissued, WebhookRevoked,
 	CommandCreated, CommandUpdated, CommandRemoved,
+	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
+	WorkflowActivated, WorkflowDeactivated,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.
@@ -99,6 +112,7 @@ var References = []Reference{
 	{Key: "conversation", Kind: TargetConversation},
 	{Key: "invitation", Kind: TargetInvitation},
 	{Key: "bot", Kind: TargetMember},
+	{Key: "workflow", Kind: TargetWorkflow},
 }
 
 // Kinds of objects an entry can point at.
@@ -111,6 +125,7 @@ const (
 	TargetFile         = "file"
 	TargetToken        = "token"
 	TargetGroup        = "group"
+	TargetWorkflow     = "workflow"
 )
 
 type Event struct {

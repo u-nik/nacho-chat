@@ -117,7 +117,8 @@ findings:
   belong to the member. A third list (`glimpses`) holds the callers of the queries of the owners' cleanup of private
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
-  each caller checks the right itself. The application's database user must not bypass Row-Level Security; migrations
+  each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
@@ -144,15 +145,23 @@ findings:
   share` and so waits for a removal that is in progress. This works because no path locks more than one member and none
   locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
-  for it.
+  for it. Creating, changing, publishing, switching on and removing a workflow (specification 3.25) take the lock of the
+  Space first: they count toward limits, and switching on changes who belongs to a conversation. Then come the
+  conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
+  conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
+  the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
+  or unpublishing it waits for them. The
+  engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
+  the step, which is the bot's own.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
   webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
-  return the types of the API description; the handlers in `internal/api` only translate between HTTP and these
-  calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the
-  other way around.
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
+  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
+  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+  the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
+  into channels, and `internal/spaces` for the bots themselves; neither calls it.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
