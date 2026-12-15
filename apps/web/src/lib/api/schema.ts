@@ -5274,8 +5274,8 @@ export interface components {
             challenge: string | null;
             /**
              * Format: date-time
-             * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
-             *     to fail that disabled it, or an earlier pause whose `resync` did not arrive.
+             * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the oldest call
+             *     was queued that was not made because it was disabled, or an earlier gap whose `resync` did not arrive.
              */
             gapStart: string | null;
             /**

@@ -8,8 +8,8 @@
 -- the ETag of the subscription, raised by every change of what calling it takes: address, types, secret, state.
 -- generation counts how often it was disabled: a call carries the generation it was queued in, and one from before it
 -- was disabled is not made once it is enabled again. gap_since is since when its address may have missed calls that no
--- resync it received named yet: a pause, or the failures before it was disabled; the resync after enabling it reaches
--- back that far, and one that arrives and covers it clears it.
+-- resync it received named yet: a pause, the calls not made when it was disabled, the failures of an address it had
+-- before; the resync after enabling it reaches back that far, and one that arrives and covers it clears it.
 create table event_subscriptions (
     space_id      uuid        not null references spaces (id) on delete cascade,
     id            uuid        not null,

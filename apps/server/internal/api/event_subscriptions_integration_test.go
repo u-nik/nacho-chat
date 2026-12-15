@@ -860,6 +860,66 @@ func TestACallFromBeforeDisablingIsNotMadeAfterEnablingAgain(t *testing.T) {
 	}
 }
 
+// The resync after enabling a disabled subscription reaches back to the oldest call that was not made, queued before
+// the first failure. A retry that comes after its day, after worker stood still, is given up without disabling the
+// subscription: nobody knows whether its address still fails.
+func TestTheResyncAfterEnablingReachesBackToTheOldestCallLeftOut(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	receiver.answer(http.StatusServiceUnavailable)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	// Queued while worker is not running, so both are older than the first failure.
+	a.say(t, ada, acme, general.Id, "first")
+	a.say(t, ada, acme, general.Id, "second")
+	a.startWorker(t)
+	eventually(t, "both waiting for their retry", func() bool {
+		return a.count(t, `select count(*) from river.river_job where kind = 'event_delivery' and state = 'retryable'
+			and args->>'subscriptionId' = $1`, subscription.Id.String()) == 2
+	})
+	var first, second string
+	err := a.owner.QueryRow(context.Background(), `select (array_agg(id::text order by created_at, id))[1], (array_agg(id::text order by created_at, id))[2]
+		from event_deliveries where subscription_id = $1 and event_type = 'message.created'`, subscription.Id).Scan(&first, &second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// retryLate makes the retry of a call come now, after the call's day.
+	retryLate := func(delivery string) {
+		t.Helper()
+		a.sql(t, `update river.river_job set created_at = now() - interval '25 hours', scheduled_at = now()
+			where kind = 'event_delivery' and args->>'deliveryId' = $1`, delivery)
+	}
+	// The failures began a day ago.
+	a.sql(t, "update event_subscriptions set failing_since = failing_since - interval '25 hours' where id = $1", subscription.Id)
+
+	// After a standstill: the first call's last attempt was hours ago. Given up, and nothing disabled.
+	a.sql(t, "update event_deliveries set attempted_at = attempted_at - interval '3 hours' where id = $1", first)
+	retryLate(first)
+	eventually(t, "the first given up", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'failed'", first) == 1
+	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
+		t.Fatalf("a retry after a standstill disabled the subscription: %+v", got)
+	}
+
+	// The second was queued a day ago, before the failures began, and failed just now: given up, it disables.
+	a.sql(t, "update event_deliveries set created_at = created_at - interval '25 hours 1 minute' where id = $1", second)
+	retryLate(second)
+	eventually(t, "the subscription disabled", func() bool {
+		return a.subscription(t, ada, acme, bot.Id, subscription.Id).State == openapi.EventSubscriptionStateDisabled
+	})
+	receiver.answer(http.StatusOK)
+	into[openapi.EventSubscription](t, a.call(t, ada, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil), http.StatusOK)
+	resync := receiver.awaitOne(t, openapi.CallResync).call
+	if resync.GapStart == nil || a.count(t, "select count(*) from event_deliveries where id = $1 and created_at = $2", second, *resync.GapStart) != 1 {
+		t.Errorf("the resync reaches back to %v, want when the oldest call left out was queued", resync.GapStart)
+	}
+}
+
 // A new address starts without the failures of the old one. What an attempt came to at an address the subscription
 // no longer has counts toward neither, and the call's next attempt goes to the address it has now.
 func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
@@ -892,6 +952,10 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 	moved := into[openapi.EventSubscription](t, a.call(t, ada, http.MethodPatch, target, object{"url": healthy.url}, ifMatch(current.Etag)), http.StatusOK)
 	if moved.FailingSince != nil {
 		t.Errorf("the new address keeps the failures of the old one: %v", moved.FailingSince)
+	}
+	// What the old address may have missed since they began stays a gap.
+	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since = $2", subscribed.Subscription.Id, *current.FailingSince); n != 1 {
+		t.Error("the failures of the old address left no gap")
 	}
 	retryNow("first")
 	if got := healthy.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "first" {
@@ -1106,6 +1170,23 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	if got := receiver.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "after the pause" {
 		t.Errorf("after the pause: %+v", got)
 	}
+
+	// A pause while the address was not told of an earlier gap yet: its resync names the gap from that beginning, and
+	// clears it when it arrives.
+	a.sql(t, "update event_subscriptions set gap_since = now() - interval '1 hour' where id = $1", subscription.Id)
+	a.sql(t, `insert into event_deliveries (space_id, id, subscription_id, event_type)
+		select $1, gen_random_uuid(), $2, 'message.created' from generate_series(1, 1000)`, acme.Id, subscription.Id)
+	a.say(t, ada, acme, general.Id, "too many again")
+	resyncs := `from river.river_job where kind = 'event_delivery' and args->>'type' = 'resync' and state = 'scheduled'
+		and (args->>'gapStart')::timestamptz = (select gap_since from event_subscriptions where id = $1)`
+	if n := a.count(t, "select count(*) "+resyncs, subscription.Id); n != 1 {
+		t.Fatalf("%d resyncs of the second pause name the earlier gap, want 1", n)
+	}
+	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
+	a.sql(t, "update river.river_job set scheduled_at = now() where id in (select id "+resyncs+")", subscription.Id)
+	eventually(t, "both gaps told", func() bool {
+		return a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since is null", subscription.Id) == 1
+	})
 }
 
 // Whoever may manage bots manages their subscriptions, at most five per bot, sends a test event and gives a

@@ -38,10 +38,11 @@ where space_id = @space_id
 for no key update;
 
 -- name: UpdateEventSubscription :exec
--- A new address starts without the failures of the old one: their results say nothing about it. What the address may
--- have missed stays in gap_since.
+-- A new address starts without the failures of the old one: their results say nothing about it. What the old address
+-- may have missed since they began stays in gap_since.
 update event_subscriptions
 set failing_since = case when url = @url then failing_since end,
+    gap_since     = case when url = @url then gap_since else least(gap_since, failing_since) end,
     url           = @url,
     event_types   = @event_types,
     version       = version + 1
@@ -120,9 +121,10 @@ from (select 1
       limit sqlc.arg(max_rows)::integer) pending;
 
 -- name: PauseEventSubscription :one
--- Pauses a subscription from gap_start until the given time, unless it is paused already; true if this call paused it.
--- What its address misses from then on is a gap until a resync that names it arrives. It runs in the transaction of a
--- change, which holds the subscription for key share: one that is locked for a change at the moment
+-- Pauses a subscription from gap_start until the given time, unless it is paused already, and returns since when its
+-- address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync after
+-- the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap). It runs in the
+-- transaction of a change, which holds the subscription for key share: one that is locked for a change at the moment
 -- (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction in turn.
 -- No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
 update event_subscriptions s
@@ -136,7 +138,7 @@ from (select f.id as free_id
       for no key update skip locked) free
 where s.space_id = sqlc.arg(space_id)
   and s.id = free.free_id
-returning true::boolean as paused;
+returning s.gap_since::timestamptz as gap_since;
 
 -- name: InsertEventDeliveries :exec
 insert into event_deliveries (space_id, id, subscription_id, event_type)
@@ -151,7 +153,8 @@ values (@space_id, @id, @subscription_id, @event_type, @state, 1, @status, @erro
 
 -- name: GetEventSubscriptionForDelivery :one
 -- What a call of a subscription needs, when it is made: the subscription as it is now.
-select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts,
+       d.attempted_at
 from event_subscriptions s
 join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
 where s.space_id = @space_id
@@ -254,8 +257,8 @@ where space_id = @space_id
 
 -- name: AcknowledgeEventGap :exec
 -- A resync that names the gap from gap_start to gap_end arrived: the gap its subscription noted is told, unless it
--- began before, or a pause after it began a new one. Such a gap stays, and the next resync after enabling reaches
--- back to it, if anything earlier than needed.
+-- began before, or a pause after it began a new one. The resync of that pause names the gap from its beginning
+-- (PauseEventSubscription), and clears it when it arrives.
 update event_subscriptions
 set gap_since = null
 where space_id = @space_id
@@ -266,17 +269,24 @@ where space_id = @space_id
 -- name: DisableFailingEventSubscription :one
 -- Disables a subscription whose calls have failed since before failing_before, unless it is disabled already. Its
 -- calls queued so far are of an earlier generation from then on, and its address may have missed what happened since
--- the first of those failures.
-update event_subscriptions
+-- the first of those failures, or since the oldest call it is not made any more: one that waits, and one that failed
+-- in this run of failures, queued before its first failure, if its row is kept still.
+update event_subscriptions s
 set disabled_at = now(),
     version     = version + 1,
     generation  = generation + 1,
-    gap_since   = least(gap_since, failing_since)
-where space_id = @space_id
-  and id = @id
-  and disabled_at is null
-  and failing_since <= @failing_before
-returning disabled_at::timestamptz as disabled_at;
+    gap_since   = least(gap_since, failing_since,
+                        (select min(d.created_at)
+                         from event_deliveries d
+                         where d.space_id = s.space_id
+                           and d.subscription_id = s.id
+                           and d.event_type <> 'test'
+                           and (d.state = 'pending' or (d.state = 'failed' and d.attempted_at >= s.failing_since))))
+where s.space_id = sqlc.arg(space_id)
+  and s.id = sqlc.arg(id)
+  and s.disabled_at is null
+  and s.failing_since <= sqlc.arg(failing_before)
+returning s.disabled_at::timestamptz as disabled_at;
 
 -- name: GetDisabledEventSubscription :one
 -- A subscription that was disabled at that moment and still is, with whom to tell.

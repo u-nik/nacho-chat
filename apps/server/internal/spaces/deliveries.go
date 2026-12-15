@@ -41,6 +41,9 @@ const (
 	eventDeliveryJobTimeout = 30 * time.Second
 	// noticeTimeout bounds the job that tells the owners that a subscription was disabled.
 	noticeTimeout = 2 * time.Minute
+	// expiredFailureRecent is how long ago the last attempt of a call whose retry comes too late may have failed for
+	// that failure to count toward disabling: the longest pause between attempts, and as long again for the queue.
+	expiredFailureRecent = 2 * eventRetryLongest
 )
 
 // Results of a call as the metric counts them: delivered, failed and retried, given up after EventDeliveryRetry, and
@@ -211,11 +214,11 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 }
 
 // pause stops queueing calls of a subscription from start until the given time and queues the resync it gets then,
-// naming that gap. It reports whether this transaction paused it: not where it is locked for a change or paused by
-// another change meanwhile (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing
-// goes unannounced.
+// naming the gap: from start, or from an earlier gap its address was not told of yet. It reports whether this
+// transaction paused it: not where it is locked for a change or paused by another change meanwhile
+// (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing goes unannounced.
 func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, generation int32, start, until time.Time) (bool, error) {
-	_, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{
+	gapStart, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{
 		SpaceID: spaceID, ID: subscriptionID, PausedUntil: &until, GapStart: start,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -225,7 +228,7 @@ func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, 
 		return false, fmt.Errorf("pause event subscription: %w", err)
 	}
 	slog.InfoContext(ctx, "event subscription paused", "space", spaceID, "subscription", subscriptionID)
-	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, generation, until, start)
+	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, generation, until, gapStart)
 }
 
 // queueResync queues a call that tells the address that calls were left out since gapStart, to be made at the given
@@ -356,8 +359,9 @@ type preparedCall struct {
 	address string
 	secret  []byte
 	call    openapi.EventCall
-	// retry says that the call was attempted before.
-	retry bool
+	// retry says that the call was attempted before, last at attempted.
+	retry     bool
+	attempted *time.Time
 }
 
 // deliver makes one call and notes how it went. It returns the result for the metric, empty where nothing was to be
@@ -374,8 +378,10 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 	}
 	if prepared.retry && s.now().Sub(queued) >= EventDeliveryRetry {
 		// A retry that comes after the call's time, as the last pause before it may reach beyond: it is given up without
-		// being made.
-		expired, err := s.expireCall(ctx, args)
+		// being made. Its failure tells of the address now only if it was recent: after worker stood still, nobody
+		// knows whether the address still fails.
+		recent := prepared.attempted != nil && s.now().Sub(*prepared.attempted) <= expiredFailureRecent
+		expired, err := s.expireCall(ctx, args, recent)
 		if err != nil || !expired {
 			return "", err
 		}
@@ -472,7 +478,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 		slog.WarnContext(ctx, "secret of event subscription cannot be opened", "space", args.SpaceID, "subscription", args.SubscriptionID, "error", err)
 		signingSecret = nil
 	}
-	return &preparedCall{address: row.Url, secret: signingSecret, call: call, retry: row.Attempts > 0}, false, nil
+	return &preparedCall{address: row.Url, secret: signingSecret, call: call, retry: row.Attempts > 0, attempted: row.AttemptedAt}, false, nil
 }
 
 // dropCall notes that a call is not made; it is one of the finished calls from then on. The subscription comes before
@@ -492,9 +498,9 @@ func (s *Service) dropCall(ctx context.Context, queries *dbgen.Queries, args Eve
 }
 
 // expireCall gives up a call whose retry came after EventDeliveryRetry, without making it, and reports whether it was
-// still pending. It failed before; a subscription whose calls have all failed for that long is disabled, as by a call
-// given up after its last attempt, and one with a call delivered meanwhile is left as it is.
-func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs) (bool, error) {
+// still pending. It failed before; where that was recent, a subscription whose calls have all failed for that long is
+// disabled, as by a call given up after its last attempt, and one with a call delivered meanwhile is left as it is.
+func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs, recent bool) (bool, error) {
 	expired := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		_, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
@@ -512,8 +518,10 @@ func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs) (bool,
 			return nil
 		}
 		expired = true
-		if err := s.disableIfFailing(ctx, scope, args.SubscriptionID); err != nil {
-			return err
+		if recent {
+			if err := s.disableIfFailing(ctx, scope, args.SubscriptionID); err != nil {
+				return err
+			}
 		}
 		return trimDeliveries(ctx, scope.Queries, args.SpaceID, args.SubscriptionID, s.now())
 	})

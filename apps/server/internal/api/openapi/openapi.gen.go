@@ -2364,8 +2364,8 @@ type EventCall struct {
 	// GapEnd For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
 	GapEnd *time.Time `json:"gapEnd"`
 
-	// GapStart For `resync`, since when calls may have been left out: when the subscription paused, or when the calls began
-	// to fail that disabled it, or an earlier pause whose `resync` did not arrive.
+	// GapStart For `resync`, since when calls may have been left out: when the subscription paused, or when the oldest call
+	// was queued that was not made because it was disabled, or an earlier gap whose `resync` did not arrive.
 	GapStart *time.Time `json:"gapStart"`
 
 	// Member Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`.

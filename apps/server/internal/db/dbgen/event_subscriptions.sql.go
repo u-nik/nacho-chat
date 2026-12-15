@@ -29,8 +29,8 @@ type AcknowledgeEventGapParams struct {
 }
 
 // A resync that names the gap from gap_start to gap_end arrived: the gap its subscription noted is told, unless it
-// began before, or a pause after it began a new one. Such a gap stays, and the next resync after enabling reaches
-// back to it, if anything earlier than needed.
+// began before, or a pause after it began a new one. The resync of that pause names the gap from its beginning
+// (PauseEventSubscription), and clears it when it arrives.
 func (q *Queries) AcknowledgeEventGap(ctx context.Context, arg AcknowledgeEventGapParams) error {
 	_, err := q.db.Exec(ctx, acknowledgeEventGap,
 		arg.SpaceID,
@@ -174,16 +174,22 @@ func (q *Queries) DeleteEventSubscriptionsOfBot(ctx context.Context, arg DeleteE
 }
 
 const disableFailingEventSubscription = `-- name: DisableFailingEventSubscription :one
-update event_subscriptions
+update event_subscriptions s
 set disabled_at = now(),
     version     = version + 1,
     generation  = generation + 1,
-    gap_since   = least(gap_since, failing_since)
-where space_id = $1
-  and id = $2
-  and disabled_at is null
-  and failing_since <= $3
-returning disabled_at::timestamptz as disabled_at
+    gap_since   = least(gap_since, failing_since,
+                        (select min(d.created_at)
+                         from event_deliveries d
+                         where d.space_id = s.space_id
+                           and d.subscription_id = s.id
+                           and d.event_type <> 'test'
+                           and (d.state = 'pending' or (d.state = 'failed' and d.attempted_at >= s.failing_since))))
+where s.space_id = $1
+  and s.id = $2
+  and s.disabled_at is null
+  and s.failing_since <= $3
+returning s.disabled_at::timestamptz as disabled_at
 `
 
 type DisableFailingEventSubscriptionParams struct {
@@ -194,7 +200,8 @@ type DisableFailingEventSubscriptionParams struct {
 
 // Disables a subscription whose calls have failed since before failing_before, unless it is disabled already. Its
 // calls queued so far are of an earlier generation from then on, and its address may have missed what happened since
-// the first of those failures.
+// the first of those failures, or since the oldest call it is not made any more: one that waits, and one that failed
+// in this run of failures, queued before its first failure, if its row is kept still.
 func (q *Queries) DisableFailingEventSubscription(ctx context.Context, arg DisableFailingEventSubscriptionParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, disableFailingEventSubscription, arg.SpaceID, arg.ID, arg.FailingBefore)
 	var disabled_at time.Time
@@ -388,7 +395,8 @@ func (q *Queries) GetEventSubscription(ctx context.Context, arg GetEventSubscrip
 }
 
 const getEventSubscriptionForDelivery = `-- name: GetEventSubscriptionForDelivery :one
-select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts,
+       d.attempted_at
 from event_subscriptions s
 join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
 where s.space_id = $1
@@ -403,15 +411,16 @@ type GetEventSubscriptionForDeliveryParams struct {
 }
 
 type GetEventSubscriptionForDeliveryRow struct {
-	MemberID   uuid.UUID
-	Url        string
-	Secret     []byte
-	EventTypes []string
-	DisabledAt *time.Time
-	Generation int32
-	State      string
-	EventType  string
-	Attempts   int32
+	MemberID    uuid.UUID
+	Url         string
+	Secret      []byte
+	EventTypes  []string
+	DisabledAt  *time.Time
+	Generation  int32
+	State       string
+	EventType   string
+	Attempts    int32
+	AttemptedAt *time.Time
 }
 
 // What a call of a subscription needs, when it is made: the subscription as it is now.
@@ -428,6 +437,7 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 		&i.State,
 		&i.EventType,
 		&i.Attempts,
+		&i.AttemptedAt,
 	)
 	return i, err
 }
@@ -829,7 +839,7 @@ from (select f.id as free_id
       for no key update skip locked) free
 where s.space_id = $3
   and s.id = free.free_id
-returning true::boolean as paused
+returning s.gap_since::timestamptz as gap_since
 `
 
 type PauseEventSubscriptionParams struct {
@@ -839,21 +849,22 @@ type PauseEventSubscriptionParams struct {
 	ID          uuid.UUID
 }
 
-// Pauses a subscription from gap_start until the given time, unless it is paused already; true if this call paused it.
-// What its address misses from then on is a gap until a resync that names it arrives. It runs in the transaction of a
-// change, which holds the subscription for key share: one that is locked for a change at the moment
+// Pauses a subscription from gap_start until the given time, unless it is paused already, and returns since when its
+// address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync after
+// the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap). It runs in the
+// transaction of a change, which holds the subscription for key share: one that is locked for a change at the moment
 // (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction in turn.
 // No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
-func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (bool, error) {
+func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, pauseEventSubscription,
 		arg.PausedUntil,
 		arg.GapStart,
 		arg.SpaceID,
 		arg.ID,
 	)
-	var paused bool
-	err := row.Scan(&paused)
-	return paused, err
+	var gap_since time.Time
+	err := row.Scan(&gap_since)
+	return gap_since, err
 }
 
 const recordDeliveryAttempt = `-- name: RecordDeliveryAttempt :execrows
@@ -953,6 +964,7 @@ func (q *Queries) TrimEventDeliveries(ctx context.Context, arg TrimEventDeliveri
 const updateEventSubscription = `-- name: UpdateEventSubscription :exec
 update event_subscriptions
 set failing_since = case when url = $1 then failing_since end,
+    gap_since     = case when url = $1 then gap_since else least(gap_since, failing_since) end,
     url           = $1,
     event_types   = $2,
     version       = version + 1
@@ -967,8 +979,8 @@ type UpdateEventSubscriptionParams struct {
 	ID         uuid.UUID
 }
 
-// A new address starts without the failures of the old one: their results say nothing about it. What the address may
-// have missed stays in gap_since.
+// A new address starts without the failures of the old one: their results say nothing about it. What the old address
+// may have missed since they began stays in gap_since.
 func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) error {
 	_, err := q.db.Exec(ctx, updateEventSubscription,
 		arg.Url,
