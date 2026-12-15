@@ -104,9 +104,10 @@ type guestWorld struct {
 	said   openapi.Message
 	file   uuid.UUID
 	// backroom is a public channel of ada and mia, vault a private one of ada; planned was said in the
-	// backroom, locked in the vault.
+	// backroom, locked in the vault, each with a file of its own (plan, code).
 	backroom, vault openapi.Conversation
 	planned, locked uuid.UUID
+	plan, code      uuid.UUID
 	// secrets are the names of what the guest does not see: nothing they read may carry one.
 	secrets []string
 }
@@ -124,8 +125,12 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 		t.Fatalf("add mia to the backroom: status %d, body %q", got.status, got.body)
 	}
 	planned := a.say(t, ada, w.space, backroom.Id, "the backroom plan")
+	plan := a.upload(t, ada, w.space, backroom.Id, "plan.txt", []byte("for the backroom"))
+	a.sayWith(t, ada, w.space, backroom.Id, "the plan as a file", plan.Id)
 	vault := a.channel(t, ada, w.space, "vault", object{"private": true})
 	locked := a.say(t, ada, w.space, vault.Id, "the vault code")
+	code := a.upload(t, ada, w.space, vault.Id, "code.txt", []byte("for the vault"))
+	a.sayWith(t, ada, w.space, vault.Id, "the code as a file", code.Id)
 	shared := a.channel(t, ada, w.space, "shared", nil)
 	if got := a.putInto(t, ada, w.space, shared.Id, kimMember); got.status != http.StatusCreated {
 		t.Fatalf("add kim to the shared channel: status %d, body %q", got.status, got.body)
@@ -148,11 +153,11 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 		world: w, ada: ada, kim: kim, gil: gil, adaMember: adaMember, kimMember: kimMember, gilMember: gilMember,
 		shared: a.conversation(t, ada, w.space, shared.Id), said: said, file: file.Id,
 		backroom: a.conversation(t, ada, w.space, backroom.Id), vault: a.conversation(t, ada, w.space, vault.Id), planned: planned.Id,
-		locked: locked.Id,
+		locked: locked.Id, plan: plan.Id, code: code.Id,
 		// The space's group, its bot, its own command, its workflow and a member's own channel group are among them:
 		// what the space has built for itself is not a guest's to see (docs/specification.md 3.3).
 		secrets: []string{
-			"Mia", "backroom", "vault", main.Name, "the backroom plan", "the vault code", "see the notes", "notes.txt", "invited@example.com",
+			"Mia", "backroom", "vault", main.Name, "the backroom plan", "the vault code", "plan.txt", "code.txt", "see the notes", "notes.txt", "invited@example.com",
 			"crew", "Crew", "Deploy", "deploy", "Standup", "Mine",
 		},
 	}
@@ -198,16 +203,22 @@ func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
 		return w
 	}
 	main := a.conversation(t, g.ada, g.space, g.channel.Id)
+	// The targets exist: whoever belongs where they are reads them.
+	for _, file := range []uuid.UUID{g.world.file, g.plan, g.code} {
+		if got := a.call(t, g.ada, http.MethodGet, filePath(g.space, file), nil); got.status != http.StatusOK {
+			t.Fatalf("ada reads the file %s: status %d, body %q", file, got.status, got.body)
+		}
+	}
 	hidden := []struct {
 		name               string
 		aimed              world
 		conversation, user bool
 	}{
 		{"the main channel, which has no guests", g.aimed(main, g.message, g.world.file, g.adaMember), true, false},
-		{"a public channel the guest is not in", g.aimed(g.backroom, g.planned, g.world.file, g.adaMember), true, false},
+		{"a public channel the guest is not in", g.aimed(g.backroom, g.planned, g.plan, g.adaMember), true, false},
 		// Each channel with a message of its own: what answers is the channel the guest does not see, not a message
 		// that belongs elsewhere.
-		{"a private channel", g.aimed(g.vault, g.locked, g.world.file, g.adaMember), true, false},
+		{"a private channel", g.aimed(g.vault, g.locked, g.code, g.adaMember), true, false},
 		{"a member the guest shares no conversation with", g.aimed(g.shared, g.said.Id, g.file, g.member), false, true},
 	}
 	targets := func(op api.Operation) (conversation, member bool) {
@@ -552,6 +563,48 @@ func TestAnInvitationShowsItsChannelsOnlyToWhoSeesThem(t *testing.T) {
 	if n := a.count(t, `select count(*) from audit_events where action = 'invitation.created' and target_id = $1
 	                     and data = '{"kind": "email", "role": "guest", "channels": 2}'::jsonb`, created.Id); n != 1 {
 		t.Errorf("the audit log has %d entries for the invitation as a guest into two channels, want 1", n)
+	}
+}
+
+// Whoever goes takes their picture in the space along. The guests who shared a conversation with them hear it,
+// although a list read after the removal no longer finds them.
+func TestAGuestHearsThatAMemberWhoWentTookTheirPicture(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	into[openapi.Member](t, a.setPicture(t, g.kim, memberPath(g.space, g.kimMember)+"/avatar", asPNG(t, plain(32, 32, color.NRGBA{G: 200, A: 255}))), http.StatusOK)
+	l := a.startRealtime(t)
+	gilTab := l.open(t, g.gil)
+	if got := a.call(t, g.ada, http.MethodDelete, memberPath(g.space, g.kimMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove kim: status %d, body %q", got.status, got.body)
+	}
+	if got := gilTab.awaits(t, "member.updated"); got.MemberID != g.kimMember {
+		t.Errorf("the guest heard of a new picture of %s, want kim", got.MemberID)
+	}
+}
+
+// A command of the space answers through its address as the person who ran it. Whoever has become a guest since
+// can no longer run it, nor post through the address it gave.
+func TestACommandOfTheSpaceIsGoneForWhoBecameAGuest(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	team := a.channel(t, ada, acme, "team", nil)
+	if got := a.putInto(t, ada, acme, team.Id, miaMember.Id); got.status != http.StatusCreated {
+		t.Fatalf("add mia to the team: status %d, body %q", got.status, got.body)
+	}
+	system := a.commandReceiver(t, answers(""))
+	a.customCommand(t, ada, acme, object{"name": "build", "url": system.url, "bot": object{"name": "Builder"}})
+	a.ran(t, mia, acme, team.Id, "/build")
+	address := system.last(t).call.ResponseUrl
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "guest"}); got.status != http.StatusOK {
+		t.Fatalf("make mia a guest: status %d, body %q", got.status, got.body)
+	}
+	if got := a.followUp(t, address, object{"text": "Build started"}); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the address of a member who became a guest posts: status %d, body %q", got.status, got.body)
+	}
+	if got := a.run(t, mia, acme, team.Id, "/build"); !got.failed(t, http.StatusBadRequest, "unknown_command") {
+		t.Errorf("a member who became a guest runs a command of the space: status %d, body %q", got.status, got.body)
 	}
 }
 

@@ -48,6 +48,8 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const [channels, setChannels] = useState<GuestChannel[]>([]);
   const [until, setUntil] = useState("");
   const [checked, setChecked] = useState(false);
+  // Set when a guest draft was refused because the person may no longer invite guests: it stays until they act again.
+  const [lostNotice, setLostNotice] = useState(false);
   // Whoever lost the right in the meantime invites a member again, but not without being told: what they filled in
   // was for a guest.
   const role = guestsAllowed ? chosenRole : "member";
@@ -116,6 +118,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
       if (mutation.isError) {
         mutation.reset();
       }
+      setLostNotice(false);
       set(value);
     };
 
@@ -135,12 +138,14 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
       event.preventDefault();
       setChecked(true);
       if (guestsLost) {
-        // Seen once; the next attempt invites a member, as the form now shows.
+        // Nothing goes out: the person is told, and the next attempt invites a member, as the form now shows.
+        setLostNotice(true);
         setRole("member");
         setChannels([]);
         setUntil("");
         return;
       }
+      setLostNotice(false);
       if (mutation.isPending || takeBack.isPending || Object.values(local).some((problem) => problem !== null)) {
         return;
       }
@@ -154,7 +159,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     roleError: checked && guestsAllowed ? server.role : null,
     channelsError: checked && guest ? (local.channelIds ?? server.channelIds) : null,
     untilError: checked && guest ? (local.guestUntil ?? server.guestUntil) : null,
-    guestsLost: checked && guestsLost,
+    guestsLost: lostNotice,
     error: mutation.isError && !fieldOnly ? mutation.error : null,
   };
 }

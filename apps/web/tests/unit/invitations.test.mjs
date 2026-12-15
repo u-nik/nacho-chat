@@ -57,6 +57,8 @@ test("the end of a guest is the start of the day after the chosen one, and it mu
   assert.equal(guestUntilProblem("2026-12-10", now), null);
   assert.equal(guestUntilProblem("2027-01-31", now), null);
   assert.equal(guestUntilProblem("2026-12-09", now), "invalid");
+  // The last day of a month that has it counts as any other day.
+  assert.equal(guestUntilProblem("2027-02-28", now), null);
   // A day that the calendar does not have is invalid, also one that would lie ahead.
   assert.equal(guestUntilProblem("2027-02-31", now), "invalid");
   assert.equal(guestUntilProblem("2027-13-01", now), "invalid");

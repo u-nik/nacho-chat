@@ -160,7 +160,7 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
   void queryClient.invalidateQueries({
-    queryKey: memberKeys.ofSpace(spaceId),
+    queryKey: memberKeys.detailsOf(spaceId),
     predicate: (query) => query.state.status === "error",
   });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.

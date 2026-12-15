@@ -726,8 +726,10 @@ func (s *Service) PostCommandFollowUp(ctx context.Context, response CommandRespo
 		if err != nil {
 			return fmt.Errorf("use answer address: %w", err)
 		}
-		// The address belongs to the membership the command ran in, not to a later one of the same person.
-		if target.MemberID != scope.Member.ID {
+		// The address belongs to the membership the command ran in, not to a later one of the same person. Whoever
+		// has become a guest since can no longer run the space's own commands, nor post as one of them: the
+		// address is as gone for them as the command (docs/specification.md 3.3).
+		if target.MemberID != scope.Member.ID || !scope.Member.SeesWholeSpace() {
 			return apierror.NotFound()
 		}
 		message, err := s.channels.SendForCommand(ctx, scope, target.ConversationID, target.BotID, chat.Post{

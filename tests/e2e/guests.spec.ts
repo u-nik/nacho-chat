@@ -1,5 +1,6 @@
 import {
   addMember,
+  apiError,
   confirmAlert,
   createSpace,
   expectInSpace,
@@ -19,12 +20,14 @@ import {
   createChannel,
   expectConversation,
   joinChannel,
+  call,
   mainChannel,
   memberOption,
   messageAt,
   openChannelMembers,
   openChannelSettings,
   openConversation,
+  ownMemberId,
   sendMessage,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -149,6 +152,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await cleosPage.getByTestId("member-search").fill(gil.name);
   await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(cleosPage, gil)).toBeDisabled();
+  await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription("Gäste fügen nur Owner und Admins hinzu.");
   await cleosPage.keyboard.press("Escape");
 
   // A guest belongs to no group: the group's picker lists Gil locked, and Ben selectable.
@@ -160,6 +164,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(page.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
   await expect(memberOption(page, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(page, gil)).toBeDisabled();
+  await expect(memberOption(page, gil)).toHaveAccessibleDescription("Gäste gehören keiner Gruppe an.");
   await expect(memberOption(page, ben)).toHaveAttribute("data-locked", "false");
   await expect(memberOption(page, ben)).toBeEnabled();
   await page.keyboard.press("Escape");
@@ -214,6 +219,7 @@ test("a guest sees only the channel they are invited into, and the others see th
 test("a member who may invite sees an invitation as a guest, but only owners and admins send it again", async ({
   page,
   newSession,
+  guard,
 }) => {
   const ben = newPerson();
   await signUp(page, newPerson());
@@ -227,9 +233,25 @@ test("a member who may invite sees an invitation as a guest, but only owners and
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // Anna invites Gil as a guest and may send the invitation again.
+  // A search for channels that fails keeps what is selected, and says so next to it.
   const gil = newPerson();
   await openView(page, "invitations");
+  await page.getByTestId("invite-role").selectOption("guest");
+  await page.getByTestId("guest-channel-search").fill(shared.name);
+  const sharedOption = page.locator(`[data-testid="guest-channel-option"][data-name=${JSON.stringify(shared.name)}]`);
+  await sharedOption.click();
+  await expect(sharedOption).toBeChecked();
+  const directory = /\/api\/v1\/spaces\/[^/]+\/channels\?/;
+  guard.allowStatus(400, /\/channels$/);
+  await page.route(directory, (route) => route.fulfill(apiError(400, "invalid_request")));
+  await page.getByTestId("guest-channel-search").fill("niemand-heisst-so");
+  await expect(page.getByTestId("guest-channels-error")).toBeVisible();
+  await expect(sharedOption).toBeChecked();
+  await page.unroute(directory);
+  await page.reload();
+  await expect(page.getByTestId("invite-email")).toBeVisible();
+
+  // Anna invites Gil as a guest and may send the invitation again.
   await inviteGuestByEmail(page, gil.email, [shared.name]);
   await expect(invitationRow(page, gil.email).getByTestId("invitation-resend")).toBeVisible();
 
@@ -239,6 +261,30 @@ test("a member who may invite sees an invitation as a guest, but only owners and
   await expect(invitationRow(bensPage, gil.email).getByTestId("guest-mark")).toBeVisible();
   await expect(invitationRow(bensPage, gil.email).getByTestId("invitation-revoke")).toBeVisible();
   await expect(invitationRow(bensPage, gil.email).getByTestId("invitation-resend")).toHaveCount(0);
+
+  // Ben, made an admin, starts an invitation as a guest. Made a member again before he sends it, he is told that
+  // nothing went out, instead of the form inviting a member without a word; the next attempt invites a member.
+  const spaceId = (await mainChannel(page, space)).spaceId;
+  const bensId = await ownMemberId(bensPage, space);
+  await call(page, "PATCH", `/api/v1/spaces/${spaceId}/members/${bensId}`, { role: "admin" });
+  await expect(bensPage.getByTestId("invite-role")).toBeVisible();
+  const kim = newPerson();
+  await bensPage.getByTestId("invite-email").fill(kim.email);
+  await bensPage.getByTestId("invite-role").selectOption("guest");
+  await bensPage.getByTestId("guest-channel-search").fill(shared.name);
+  const bensOption = bensPage.locator(`[data-testid="guest-channel-option"][data-name=${JSON.stringify(shared.name)}]`);
+  await bensOption.click();
+  await expect(bensOption).toBeChecked();
+  await call(page, "PATCH", `/api/v1/spaces/${spaceId}/members/${bensId}`, { role: "member" });
+  await expect(bensPage.getByTestId("invite-role")).toHaveCount(0);
+  await bensPage.getByTestId("invite-email-submit").click();
+  await expect(bensPage.getByTestId("invite-guests-lost")).toBeVisible();
+  await expect(bensPage.getByTestId("toast-invitation-sent")).toHaveCount(0);
+  await expect(invitationRow(bensPage, kim.email)).toHaveCount(0);
+  await bensPage.getByTestId("invite-email-submit").click();
+  await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
+  await expect(bensPage.getByTestId("invite-guests-lost")).toHaveCount(0);
+  await expect(invitationRow(bensPage, kim.email)).not.toHaveAttribute("data-role", "guest");
 });
 
 test("a member made a guest sees at once only whom they share a channel with, and everybody again as a member", async ({

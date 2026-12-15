@@ -81,12 +81,15 @@ export const memberQueries = {
 };
 
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/members" satisfies keyof paths;
+const MEMBER_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}" satisfies keyof paths;
 
 export const memberKeys = {
   // The member lists of all Spaces: the name from the profile appears in each.
   lists: () => ["get", MEMBERS_PATH] as const,
   // Everything loaded from a Space's members: the list and every search in it.
   ofSpace: (spaceId: string) => ["get", MEMBERS_PATH, { params: { path: { spaceId } } }] as const,
+  // Every member of a Space loaded on their own (`memberQueries.one`), by the path of that route.
+  detailsOf: (spaceId: string) => ["get", MEMBER_PATH, { params: { path: { spaceId } } }] as const,
   // The selections that offer who does not belong to a conversation yet: they hold only until the next change of its
   // members.
   outside: (spaceId: string, conversationId: string) =>
