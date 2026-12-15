@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-label="Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked." font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">
+<title>Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked.</title>
+<defs>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><rect x="7" y="7" width="2" height="2" fill="#232842"/></pattern>
+</defs>
+<path d="M12,0H948V6H954V12H960V628H954V634H948V640H12V634H6V628H0V12H6V6H12Z" fill="#141726"/>
+<path d="M12,0H948V6H954V12H960V628H954V634H948V640H12V634H6V628H0V12H6V6H12Z" fill="url(#dots)"/>
+<text x="32" y="38" font-size="12" fill="#a3abc2" font-weight="700" letter-spacing="2">AGENTIC WORKER: FROM ISSUE TO MERGE</text>
+<path d="M72,76H228V80H232V84H236V298H232V302H228V306H72V302H68V298H64V84H68V80H72Z" fill="none" stroke="#3d4566" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="76" y="98" font-size="15" fill="#eef1f7" font-weight="700">build</text>
+<text x="76" y="116" font-size="12" fill="#a3abc2">github</text>
+<text x="76" y="133" font-size="12" fill="#7ef3ff">implements the issue</text>
+<path d="M88,152H220V156H224V160H228V200H224V204H220V208H88V204H84V200H80V160H84V156H88Z" fill="#0b0d16"/>
+<path d="M84,148H216V152H220V156H224V196H220V200H216V204H84V200H80V196H76V156H80V152H84Z" fill="#1c2135" stroke="#7aa7ff" stroke-width="2"/>
+<rect x="90" y="163" width="10" height="10" fill="#7aa7ff"/>
+<text x="108" y="173" font-size="15" fill="#eef1f7" font-weight="700">Ready</text>
+<text x="108" y="192" font-size="13" fill="#a3abc2">ready</text>
+<path d="M88,240H220V244H224V248H228V288H224V292H220V296H88V292H84V288H80V248H84V244H88Z" fill="#0b0d16"/>
+<path d="M84,236H216V240H220V244H224V284H220V288H216V292H84V288H80V284H76V244H80V240H84Z" fill="#1c2135" stroke="#ffb52e" stroke-width="2"/>
+<rect x="90" y="251" width="10" height="10" fill="#ffb52e"/>
+<text x="108" y="261" font-size="15" fill="#eef1f7" font-weight="700">In Progress</text>
+<text x="108" y="280" font-size="13" fill="#a3abc2">in_progress</text>
+<polyline points="104,204 104,236" fill="none" stroke="#ffb52e" stroke-width="2"/>
+<path d="M104,235H100V233H96V231H92V241H96V239H100V237H104Z" fill="#ffb52e" transform="rotate(90 104 236)"/>
+<text x="114" y="225" font-size="12" fill="#ffb52e">claims</text>
+<path d="M296,76H452V80H456V84H460V298H456V302H452V306H296V302H292V298H288V84H292V80H296Z" fill="none" stroke="#3d4566" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="300" y="98" font-size="15" fill="#eef1f7" font-weight="700">classify</text>
+<text x="300" y="116" font-size="12" fill="#a3abc2">github/classify</text>
+<text x="300" y="133" font-size="12" fill="#7ef3ff">rates the risk</text>
+<path d="M312,152H444V156H448V160H452V200H448V204H444V208H312V204H308V200H304V160H308V156H312Z" fill="#0b0d16"/>
+<path d="M308,148H440V152H444V156H448V196H444V200H440V204H308V200H304V196H300V156H304V152H308Z" fill="#1c2135" stroke="#7aa7ff" stroke-width="2"/>
+<rect x="314" y="163" width="10" height="10" fill="#7aa7ff"/>
+<text x="332" y="173" font-size="15" fill="#eef1f7" font-weight="700">To Classify</text>
+<text x="332" y="192" font-size="13" fill="#a3abc2">ready</text>
+<path d="M312,240H444V244H448V248H452V288H448V292H444V296H312V292H308V288H304V248H308V244H312Z" fill="#0b0d16"/>
+<path d="M308,236H440V240H444V244H448V284H444V288H440V292H308V288H304V284H300V244H304V240H308Z" fill="#1c2135" stroke="#ffb52e" stroke-width="2"/>
+<rect x="314" y="251" width="10" height="10" fill="#ffb52e"/>
+<text x="332" y="261" font-size="15" fill="#eef1f7" font-weight="700">Classifying</text>
+<text x="332" y="280" font-size="13" fill="#a3abc2">in_progress</text>
+<polyline points="328,204 328,236" fill="none" stroke="#ffb52e" stroke-width="2"/>
+<path d="M328,235H324V233H320V231H316V241H320V239H324V237H328Z" fill="#ffb52e" transform="rotate(90 328 236)"/>
+<text x="338" y="225" font-size="12" fill="#ffb52e">claims</text>
+<path d="M520,76H676V80H680V84H684V298H680V302H676V306H520V302H516V298H512V84H516V80H520Z" fill="none" stroke="#3d4566" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="524" y="98" font-size="15" fill="#eef1f7" font-weight="700">review</text>
+<text x="524" y="116" font-size="12" fill="#a3abc2">github/review</text>
+<text x="524" y="133" font-size="12" fill="#7ef3ff">reviews by risk</text>
+<path d="M536,152H668V156H672V160H676V200H672V204H668V208H536V204H532V200H528V160H532V156H536Z" fill="#0b0d16"/>
+<path d="M532,148H664V152H668V156H672V196H668V200H664V204H532V200H528V196H524V156H528V152H532Z" fill="#1c2135" stroke="#7aa7ff" stroke-width="2"/>
+<rect x="538" y="163" width="10" height="10" fill="#7aa7ff"/>
+<text x="556" y="173" font-size="15" fill="#eef1f7" font-weight="700">In Review</text>
+<text x="556" y="192" font-size="13" fill="#a3abc2">ready</text>
+<path d="M536,240H668V244H672V248H676V288H672V292H668V296H536V292H532V288H528V248H532V244H536Z" fill="#0b0d16"/>
+<path d="M532,236H664V240H668V244H672V284H668V288H664V292H532V288H528V284H524V244H528V240H532Z" fill="#1c2135" stroke="#ffb52e" stroke-width="2"/>
+<rect x="538" y="251" width="10" height="10" fill="#ffb52e"/>
+<text x="556" y="261" font-size="15" fill="#eef1f7" font-weight="700">Reviewing</text>
+<text x="556" y="280" font-size="13" fill="#a3abc2">in_progress</text>
+<polyline points="552,204 552,236" fill="none" stroke="#ffb52e" stroke-width="2"/>
+<path d="M552,235H548V233H544V231H540V241H544V239H548V237H552Z" fill="#ffb52e" transform="rotate(90 552 236)"/>
+<text x="562" y="225" font-size="12" fill="#ffb52e">claims</text>
+<path d="M744,76H900V80H904V84H908V298H904V302H900V306H744V302H740V298H736V84H740V80H744Z" fill="none" stroke="#3d4566" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="748" y="98" font-size="15" fill="#eef1f7" font-weight="700">merge</text>
+<text x="748" y="116" font-size="12" fill="#a3abc2">github/merge</text>
+<text x="748" y="133" font-size="12" fill="#7ef3ff">merges risk:low</text>
+<path d="M760,152H892V156H896V160H900V200H896V204H892V208H760V204H756V200H752V160H756V156H760Z" fill="#0b0d16"/>
+<path d="M756,148H888V152H892V156H896V196H892V200H888V204H756V200H752V196H748V156H752V152H756Z" fill="#1c2135" stroke="#7aa7ff" stroke-width="2"/>
+<rect x="762" y="163" width="10" height="10" fill="#7aa7ff"/>
+<text x="780" y="173" font-size="15" fill="#eef1f7" font-weight="700">Approved</text>
+<text x="780" y="192" font-size="13" fill="#a3abc2">ready</text>
+<path d="M760,240H892V244H896V248H900V288H896V292H892V296H760V292H756V288H752V248H756V244H760Z" fill="#0b0d16"/>
+<path d="M756,236H888V240H892V244H896V284H892V288H888V292H756V288H752V284H748V244H752V240H756Z" fill="#1c2135" stroke="#ffb52e" stroke-width="2"/>
+<rect x="762" y="251" width="10" height="10" fill="#ffb52e"/>
+<text x="780" y="261" font-size="15" fill="#eef1f7" font-weight="700">Merging</text>
+<text x="780" y="280" font-size="13" fill="#a3abc2">in_progress</text>
+<polyline points="776,204 776,236" fill="none" stroke="#ffb52e" stroke-width="2"/>
+<path d="M776,235H772V233H768V231H764V241H768V239H772V237H776Z" fill="#ffb52e" transform="rotate(90 776 236)"/>
+<text x="786" y="225" font-size="12" fill="#ffb52e">claims risk:low</text>
+<polyline points="224,264 262,264 262,176 300,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M300,175H296V173H292V171H288V181H292V179H296V177H300Z" fill="#7ef3ff"/>
+<polyline points="448,264 486,264 486,176 524,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M524,175H520V173H516V171H512V181H516V179H520V177H524Z" fill="#7ef3ff"/>
+<polyline points="672,264 710,264 710,176 748,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M748,175H744V173H740V171H736V181H740V179H744V177H748Z" fill="#7ef3ff"/>
+<polyline points="612,292 612,336" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<polyline points="772,292 772,336 40,336 40,176 76,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M76,175H72V173H68V171H64V181H68V179H72V177H76Z" fill="#7ef3ff"/>
+<text x="64" y="328" font-size="12" fill="#7ef3ff">changes → Ready: blocking findings, red checks, conflicts</text>
+<polyline points="800,292 800,360 24,360 24,62 274,62 274,160 300,160" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M300,159H296V157H292V155H288V165H292V163H296V161H300Z" fill="#7ef3ff"/>
+<text x="64" y="380" font-size="12" fill="#7ef3ff">changed since its review → To Classify</text>
+<path d="M760,396H892V400H896V404H900V444H896V448H892V452H760V448H756V444H752V404H756V400H760Z" fill="#0b0d16"/>
+<path d="M756,392H888V396H892V400H896V440H892V444H888V448H756V444H752V440H748V400H752V396H756Z" fill="#1c2135" stroke="#8fe388" stroke-width="2"/>
+<rect x="762" y="407" width="10" height="10" fill="#8fe388"/>
+<text x="780" y="417" font-size="15" fill="#eef1f7" font-weight="700">Done</text>
+<text x="780" y="436" font-size="13" fill="#a3abc2">done</text>
+<polyline points="860,292 860,392" fill="none" stroke="#7ef3ff" stroke-width="2"/>
+<path d="M860,391H856V389H852V387H848V397H852V395H856V393H860Z" fill="#7ef3ff" transform="rotate(90 860 392)"/>
+<text x="868" y="380" font-size="12" fill="#7ef3ff">squash</text>
+<polyline points="896,176 932,176 932,420 896,420" fill="none" stroke="#eef1f7" stroke-width="2"/>
+<path d="M896,419H892V417H888V415H884V425H888V423H892V421H896Z" fill="#eef1f7" transform="rotate(180 896 420)"/>
+<text x="892" y="468" font-size="12" fill="#eef1f7" text-anchor="end">risk:medium, high: you merge</text>
+<text x="64" y="480" font-size="12" fill="#a3abc2" font-weight="700" letter-spacing="2">IN EVERY WORKFLOW</text>
+<path d="M76,500H220V504H224V508H228V548H224V552H220V556H76V552H72V548H68V508H72V504H76Z" fill="#0b0d16"/>
+<path d="M72,496H216V500H220V504H224V544H220V548H216V552H72V548H68V544H64V504H68V500H72Z" fill="#1c2135" stroke="#c9a8ff" stroke-width="2"/>
+<rect x="78" y="511" width="10" height="10" fill="#c9a8ff"/>
+<text x="96" y="521" font-size="15" fill="#eef1f7" font-weight="700">Needs Info</text>
+<text x="96" y="540" font-size="13" fill="#a3abc2">question</text>
+<text x="240" y="514" font-size="12" fill="#7ef3ff">the agent asks in the issue;</text>
+<text x="240" y="530" font-size="12" fill="#eef1f7">you answer and move it back</text>
+<text x="240" y="546" font-size="12" fill="#eef1f7">to the workflow&#x27;s ready status</text>
+<path d="M512,500H640V504H644V508H648V548H644V552H640V556H512V552H508V548H504V508H508V504H512Z" fill="#0b0d16"/>
+<path d="M508,496H636V500H640V504H644V544H640V548H636V552H508V548H504V544H500V504H504V500H508Z" fill="#1c2135" stroke="#ff7a8a" stroke-width="2"/>
+<rect x="514" y="511" width="10" height="10" fill="#ff7a8a"/>
+<text x="532" y="521" font-size="15" fill="#eef1f7" font-weight="700">Blocked</text>
+<text x="532" y="540" font-size="13" fill="#a3abc2">failed</text>
+<text x="660" y="514" font-size="12" fill="#7ef3ff">the agent is stuck, or</text>
+<text x="660" y="530" font-size="12" fill="#ffb52e">its session ended silently;</text>
+<text x="660" y="546" font-size="12" fill="#eef1f7">you unblock it</text>
+<rect x="64" y="600" width="24" height="2" fill="#ffb52e"/>
+<text x="96" y="606" font-size="13" fill="#a3abc2">t3aw</text>
+<rect x="168" y="600" width="24" height="2" fill="#7ef3ff"/>
+<text x="200" y="606" font-size="13" fill="#a3abc2">agent</text>
+<rect x="272" y="600" width="24" height="2" fill="#eef1f7"/>
+<text x="304" y="606" font-size="13" fill="#a3abc2">you</text>
+<text x="928" y="606" font-size="12" fill="#a3abc2" text-anchor="end">build + review: 1 session · classify: no limit · merge: 1</text>
+</svg>
