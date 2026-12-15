@@ -632,7 +632,8 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 				and args->>'subscriptionId' = $1`, subscription.Id) >= n
 		})
 	}
-	// retryNow makes the n calls that wait for their retry come at once; aged also makes them a day old.
+	// retryNow makes the n calls that wait for their retry come at once, as River's JobRetry does; aged also makes them a
+	// day old.
 	retryNow := func(n int, aged bool) {
 		t.Helper()
 		waitForRetries(n)
@@ -640,7 +641,7 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 		if aged {
 			created = "now() - interval '25 hours'"
 		}
-		a.sql(t, `update river.river_job set scheduled_at = now(), created_at = `+created+`
+		a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), created_at = `+created+`
 			where kind = 'event_delivery' and state = 'retryable' and args->>'subscriptionId' = $1`, subscription.Id)
 	}
 
@@ -808,8 +809,8 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'retryable' and args->>'deliveryId' = $1", fourth) == 1
 	})
 	calledBefore = len(receiver.of(openapi.CallMessageCreated))
-	a.sql(t, `update river.river_job set created_at = now() - interval '25 hours', scheduled_at = now()
-		where kind = 'event_delivery' and args->>'deliveryId' = $1`, fourth)
+	a.sql(t, `update river.river_job set state = 'available', created_at = now() - interval '25 hours', scheduled_at = now()
+		where kind = 'event_delivery' and state = 'retryable' and args->>'deliveryId' = $1`, fourth)
 	eventually(t, "the call given up", func() bool {
 		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'failed' and attempts = 1", fourth) == 1
 	})
@@ -890,8 +891,8 @@ func TestTheResyncAfterEnablingReachesBackToTheOldestCallLeftOut(t *testing.T) {
 	// retryLate makes the retry of a call come now, after the call's day.
 	retryLate := func(delivery string) {
 		t.Helper()
-		a.sql(t, `update river.river_job set created_at = now() - interval '25 hours', scheduled_at = now()
-			where kind = 'event_delivery' and args->>'deliveryId' = $1`, delivery)
+		a.sql(t, `update river.river_job set state = 'available', created_at = now() - interval '25 hours', scheduled_at = now()
+			where kind = 'event_delivery' and state = 'retryable' and args->>'deliveryId' = $1`, delivery)
 	}
 	// The failures began a day ago.
 	a.sql(t, "update event_subscriptions set failing_since = failing_since - interval '25 hours' where id = $1", subscription.Id)
@@ -940,7 +941,7 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 		eventually(t, "the retry of "+body, func() bool {
 			return a.count(t, "select count(*) "+retrying, subscribed.Subscription.Id.String()) == 1
 		})
-		a.sql(t, "update river.river_job set scheduled_at = now() where id in (select id "+retrying+")", subscribed.Subscription.Id.String())
+		a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id in (select id "+retrying+")", subscribed.Subscription.Id.String())
 	}
 	a.startWorker(t)
 
@@ -1157,7 +1158,7 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 	// The pause is over and the queue has drained: the resync comes first, then what happens from then on.
 	a.sql(t, "delete from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id)
 	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
-	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'event_delivery'")
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'event_delivery' and state in ('scheduled', 'retryable')")
 	a.startWorker(t)
 	// The gap begins with the call that was left out, when the pause began.
 	if resync := receiver.awaitOne(t, openapi.CallResync).call; resync.GapStart == nil || resync.GapEnd == nil || resync.GapEnd.Sub(*resync.GapStart) != time.Minute {
@@ -1183,7 +1184,7 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 		t.Fatalf("%d resyncs of the second pause name the earlier gap, want 1", n)
 	}
 	a.sql(t, "update event_subscriptions set paused_until = now() where id = $1", subscription.Id)
-	a.sql(t, "update river.river_job set scheduled_at = now() where id in (select id "+resyncs+")", subscription.Id)
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id in (select id "+resyncs+")", subscription.Id)
 	eventually(t, "both gaps told", func() bool {
 		return a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since is null", subscription.Id) == 1
 	})
