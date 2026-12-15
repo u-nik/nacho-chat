@@ -3,9 +3,10 @@ import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
 import { useMessages } from "@/messages";
 
@@ -66,6 +67,7 @@ export function ReactionMembers({ spaceId, conversationId, messageId }: Reaction
               <span className="truncate text-label">{name}</span>
               <BotBadge kind={reaction.member.kind} />
               <GuestMark guest={reaction.member.guest} />
+              <ExternalMark space={externalSpaceOf(reaction.member)} />
             </li>
           );
         })}

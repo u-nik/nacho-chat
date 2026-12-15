@@ -539,3 +539,44 @@ test("a message carries its link previews; one that cannot be read is dropped, a
     [],
   );
 });
+
+test("somebody of another space keeps their kind and the name of their space, wherever a message names them", () => {
+  const eve = { id: "m5", kind: "external", name: "Eve", avatarUrl: null, status: "active", guest: false };
+  const shown = { ...eve, externalSpace: "Acme" };
+  const named = message({
+    author: { ...eve, externalSpace: "Acme" },
+    mentions: [{ ...eve, externalSpace: "Acme" }],
+    thread: {
+      replyCount: 1,
+      lastReplySeq: 9,
+      lastReplyAt: "2030-03-05T12:01:00Z",
+      participants: [{ ...eve, externalSpace: "Acme" }],
+    },
+    pinned: { by: { ...eve, externalSpace: "Acme" }, at: "2030-03-05T12:02:00Z" },
+  });
+  const parsed = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: named })?.message;
+  assert.deepEqual(parsed?.author, shown);
+  assert.deepEqual(parsed?.mentions, [shown]);
+  assert.deepEqual(parsed?.thread?.participants, [shown]);
+  assert.deepEqual(parsed?.pinned?.by, shown);
+  // Without the name of their space they are still somebody of another space.
+  for (const externalSpace of [undefined, null, 7]) {
+    const author = parse({
+      type: "message.updated",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ author: { ...eve, externalSpace } }),
+    })?.message.author;
+    assert.deepEqual(author, { ...eve, externalSpace: null }, String(externalSpace));
+  }
+  // Everybody of this space carries no such field, even if a server sent one.
+  const ada = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      author: { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", externalSpace: "Acme" },
+    }),
+  })?.message.author;
+  assert.equal(ada !== undefined && "externalSpace" in ada, false);
+});

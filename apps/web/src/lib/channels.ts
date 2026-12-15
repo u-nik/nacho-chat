@@ -1,5 +1,5 @@
 import { LIMITS } from "../constants/limits.ts";
-import type { ChannelCreateDraft, ChannelDraft, Conversation, Schema } from "../types/index.ts";
+import type { ChannelCreateDraft, ChannelDraft, Conversation, MemberRef, Schema } from "../types/index.ts";
 import {
   type ChannelActor,
   canAddToChannel,
@@ -130,9 +130,13 @@ export interface ChannelRights {
   member: boolean;
   // Guests belong to the channel: the main channel has none, so it does not become one (`channel_has_guests`).
   guests: boolean;
+  // The channel is shared with another Space (3.27): it is neither archived nor made a default or the main channel
+  // while the connection lasts (`channel_shared`).
+  shared: boolean;
 }
 
-type ChannelFacts = Pick<Conversation, "kind" | "createdBy" | "membership"> & Partial<Pick<Conversation, "guestCount">>;
+type ChannelFacts = Pick<Conversation, "kind" | "createdBy" | "membership"> &
+  Partial<Pick<Conversation, "guestCount" | "shared">>;
 
 export function channelRights(actor: ChannelActor, channel: ChannelFacts): ChannelRights {
   const inChannel = channel.membership !== null;
@@ -142,14 +146,16 @@ export function channelRights(actor: ChannelActor, channel: ChannelFacts): Chann
     manage: canManageChannels(actor.role),
     add: canAddToChannel(actor.role, inChannel, channel.kind === "public"),
     member: inChannel,
-    // A server of the previous release does not count guests: there are none.
+    // A server of the previous release does not count guests: there are none. Nor does it share channels.
     guests: (channel.guestCount ?? 0) > 0,
+    shared: channel.shared != null,
   };
 }
 
 // Why a field cannot be used: the right is missing, the person is not a member of the channel, or the channel is
-// archived, private, a default or the main channel, or has guests, and the server therefore rejected the change.
-export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main" | "guests";
+// archived, private, a default or the main channel, has guests or is shared with another Space, and the server
+// therefore rejected the change.
+export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main" | "guests" | "shared";
 
 export type ChannelField = "name" | "topic" | "description" | "private" | "default" | "main" | "archived";
 
@@ -171,6 +177,8 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
   // What keeps a channel public and open: nobody takes away its rank as main channel, but its rank as default channel
   // can be taken away.
   const held = draft.main ? "main" : draft.default ? "default" : null;
+  // A shared channel does not become what it is not yet: archived, a default or the main channel.
+  const shared = (already: boolean): ChannelLock | null => (rights.shared && !already ? "shared" : null);
   return {
     name: gate(rights.rename, null),
     topic: gate(rights.describe, null),
@@ -178,11 +186,11 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
     // A private channel never becomes public, a default channel never private; only a member makes it private.
     private: gate(rights.rename, base.private ? "private" : rights.member ? held : "member"),
     // The main channel is always a default channel.
-    default: gate(rights.manage, draft.main ? "main" : rank),
+    default: gate(rights.manage, draft.main ? "main" : (rank ?? shared(base.default))),
     // The main channel loses its rank only to another one, and gets it only without guests.
-    main: gate(rights.manage, base.main ? "main" : (rank ?? (rights.guests ? "guests" : null))),
+    main: gate(rights.manage, base.main ? "main" : (rank ?? shared(false) ?? (rights.guests ? "guests" : null))),
     // Restoring is always possible; no default channel can be archived.
-    archived: rights.manage ? held : "right",
+    archived: rights.manage ? (held ?? shared(base.archived)) : "right",
   };
 }
 
@@ -258,6 +266,37 @@ export function channelMenu(actor: ChannelActor, conversation: MenuFacts): Chann
     leave: !member ? "absent" : conversation.isMain ? "main" : "offered",
     remove: !rights.manage ? "absent" : conversation.isMain ? "main" : conversation.isDefault ? "default" : "offered",
   };
+}
+
+// Whom "Add" in a channel's members offers: people, and groups whose members join once. In the copy of a shared channel
+// (3.27), only owners and admins add people there, one by one; no group.
+export interface ChannelAdding {
+  people: boolean;
+  groups: boolean;
+}
+
+export function channelAdding(
+  rights: Pick<ChannelRights, "add" | "manage">,
+  channel: Pick<Conversation, "archivedAt"> & Partial<Pick<Conversation, "shared">>,
+): ChannelAdding {
+  if (!rights.add || channel.archivedAt !== null) {
+    return { people: false, groups: false };
+  }
+  return channel.shared?.origin === false ? { people: rights.manage, groups: false } : { people: true, groups: true };
+}
+
+// Whether a member can be removed from a channel by someone else: owners and admins, not from the main channel (except a
+// bot, which is there only because somebody added it), and never somebody of another Space, who comes and goes with that
+// Space's copy (3.27).
+export function canRemoveFromChannel(
+  rights: Pick<ChannelRights, "manage">,
+  channel: Pick<Conversation, "isMain">,
+  member: Pick<MemberRef, "kind">,
+): boolean {
+  if (!rights.manage || member.kind === "external") {
+    return false;
+  }
+  return !channel.isMain || member.kind === "bot";
 }
 
 export type LeaveWarning = "last" | "private" | "archived" | "public";

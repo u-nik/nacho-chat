@@ -192,7 +192,8 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
-       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
+       m.external_space
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -205,18 +206,19 @@ type GetMemberParams struct {
 }
 
 type GetMemberRow struct {
-	ID           uuid.UUID
-	AccountID    *uuid.UUID
-	Role         string
-	Status       string
-	DisplayName  string
-	CreatedAt    time.Time
-	GuestUntil   *time.Time
-	AccountName  string
-	AccountEmail string
-	Kind         string
-	AvatarID     *uuid.UUID
-	SpaceAvatar  bool
+	ID            uuid.UUID
+	AccountID     *uuid.UUID
+	Role          string
+	Status        string
+	DisplayName   string
+	CreatedAt     time.Time
+	GuestUntil    *time.Time
+	AccountName   string
+	AccountEmail  string
+	Kind          string
+	AvatarID      *uuid.UUID
+	SpaceAvatar   bool
+	ExternalSpace *string
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -235,6 +237,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.Kind,
 		&i.AvatarID,
 		&i.SpaceAvatar,
+		&i.ExternalSpace,
 	)
 	return i, err
 }
@@ -507,36 +510,48 @@ const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
+       m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
-  and ($2::text = '' or m.status = $2::text)
-  and ($3::text = '' or m.role = $3::text)
-  and ($4::uuid is null
-       or m.id = $4::uuid
+  and (m.kind <> 'external'
+       or exists (select 1
+                  from conversation_members theirs
+                  join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+                  where theirs.space_id = m.space_id
+                    and theirs.member_id = m.id
+                    and ((c.kind = 'public' and $2::uuid is null)
+                         or exists (select 1 from conversation_members mine
+                                    where mine.space_id = theirs.space_id and mine.conversation_id = theirs.conversation_id
+                                      and mine.member_id = $3))))
+  and ($4::text = '' or m.status = $4::text)
+  and ($5::text = '' or m.role = $5::text)
+  and ($2::uuid is null
+       or m.id = $2::uuid
        or exists (select 1
                   from conversation_members mine
                   join conversations c on c.space_id = mine.space_id and c.id = mine.conversation_id and c.deleted_at is null
                   join conversation_members theirs
                     on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
-                  where mine.space_id = m.space_id and mine.member_id = $4::uuid and theirs.member_id = m.id))
-  and ($5::uuid is null
+                  where mine.space_id = m.space_id and mine.member_id = $2::uuid and theirs.member_id = m.id))
+  and ($6::uuid is null
        or not exists (select 1 from conversation_members cm
-                      where cm.space_id = m.space_id and cm.conversation_id = $5::uuid and cm.member_id = m.id))
-  and ($6::text = ''
-       or position(lower($6::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($7::text, $8::uuid)
+                      where cm.space_id = m.space_id and cm.conversation_id = $6::uuid and cm.member_id = m.id))
+  and ($7::text = ''
+       or position(lower($7::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($8::text, $9::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $9
+limit $10
 `
 
 type ListMembersParams struct {
 	SpaceID   uuid.UUID
+	Guest     *uuid.UUID
+	ViewerID  uuid.UUID
 	Status    string
 	Role      string
-	Guest     *uuid.UUID
 	Outside   *uuid.UUID
 	Search    string
 	AfterName string
@@ -545,19 +560,20 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID           uuid.UUID
-	AccountID    *uuid.UUID
-	Role         string
-	Status       string
-	DisplayName  string
-	CreatedAt    time.Time
-	GuestUntil   *time.Time
-	AccountName  string
-	AccountEmail string
-	Kind         string
-	AvatarID     *uuid.UUID
-	SpaceAvatar  bool
-	SortName     string
+	ID            uuid.UUID
+	AccountID     *uuid.UUID
+	Role          string
+	Status        string
+	DisplayName   string
+	CreatedAt     time.Time
+	GuestUntil    *time.Time
+	AccountName   string
+	AccountEmail  string
+	Kind          string
+	AvatarID      *uuid.UUID
+	SpaceAvatar   bool
+	ExternalSpace *string
+	SortName      string
 }
 
 // By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -567,13 +583,16 @@ type ListMembersRow struct {
 // The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 // status, if not empty, only lets through members with this status, role only those with this role;
 // outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
-// they see only themselves and whoever shares a conversation with them (specification 3.3).
+// they see only themselves and whoever shares a conversation with them (specification 3.3). An external member
+// stands for somebody of another space in what the two share (specification 3.27): whoever reads (viewer) sees them
+// only where they see a conversation the external member belongs to, a public channel or one of their own.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
+		arg.Guest,
+		arg.ViewerID,
 		arg.Status,
 		arg.Role,
-		arg.Guest,
 		arg.Outside,
 		arg.Search,
 		arg.AfterName,
@@ -600,6 +619,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.Kind,
 			&i.AvatarID,
 			&i.SpaceAvatar,
+			&i.ExternalSpace,
 			&i.SortName,
 		); err != nil {
 			return nil, err

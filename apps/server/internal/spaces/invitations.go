@@ -825,14 +825,33 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 			return none, false, fmt.Errorf("restore membership: %w", err)
 		}
 	} else {
-		if viewer.ID, err = uuid.NewV7(); err != nil {
+		// Somebody who took part in a shared channel from another space as a stand-in here becomes that member: what
+		// they wrote here keeps its author (docs/specification.md 3.27).
+		standIn, err := chat.StandInOf(ctx, queries, spaceID, account.ID)
+		if err != nil {
 			return none, false, err
 		}
-		err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
-			SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
-		})
-		if err != nil {
-			return none, false, fmt.Errorf("create membership: %w", err)
+		if standIn != nil {
+			viewer.ID = standIn.MemberID
+			err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{
+				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
+			})
+			if err != nil {
+				return none, false, fmt.Errorf("turn stand-in into membership: %w", err)
+			}
+			if err := s.channels.StandInJoined(ctx, change, *standIn); err != nil {
+				return none, false, err
+			}
+		} else {
+			if viewer.ID, err = uuid.NewV7(); err != nil {
+				return none, false, err
+			}
+			err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
+				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
+			})
+			if err != nil {
+				return none, false, fmt.Errorf("create membership: %w", err)
+			}
 		}
 	}
 	if err := queries.CountInvitationUse(ctx, dbgen.CountInvitationUseParams{SpaceID: spaceID, ID: invitationID}); err != nil {

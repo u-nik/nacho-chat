@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { showsMember, withConsequence, withMember } from "../../src/lib/members.ts";
+import { externalSpaceOf, showsMember, withConsequence, withMember } from "../../src/lib/members.ts";
 
 function ref(id, name, avatarUrl = null) {
   return { id, name, avatarUrl, status: "active" };
@@ -130,4 +130,14 @@ test("a confirmation names the private channels that go along", () => {
 test("without private channels or without a number, the confirmation stays as it is", () => {
   assert.equal(withConsequence("Remove?", 0, deletes), "Remove?");
   assert.equal(withConsequence("Remove?", undefined, deletes), "Remove?");
+});
+
+test("somebody of another space carries the name of their space; everybody of this one none", () => {
+  assert.equal(externalSpaceOf({ kind: "external", externalSpace: "Acme" }), "Acme");
+  // A server that leaves the name out still marks them as one of another space.
+  assert.equal(externalSpaceOf({ kind: "external", externalSpace: null }), "");
+  assert.equal(externalSpaceOf({ kind: "external" }), "");
+  for (const kind of ["person", "bot", undefined]) {
+    assert.equal(externalSpaceOf({ kind, externalSpace: "Acme" }), null, String(kind));
+  }
 });

@@ -32,6 +32,9 @@ const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
+// The other space of a shared channel in the audit log; an entry without its name names none.
+const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
+const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
 
 function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
@@ -64,6 +67,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       return field === "archived" ? "The main channel cannot be archived." : "The main channel stays public.";
     case "guests":
       return "A channel with guests becomes the main channel only once they have left it.";
+    case "shared":
+      if (field === "archived") {
+        return "A shared channel cannot be archived. End the sharing first.";
+      }
+      if (field === "main") {
+        return "A shared channel does not become the main channel. End the sharing first.";
+      }
+      return field === "default"
+        ? "A shared channel does not become a default channel. End the sharing first."
+        : "This is not possible while the channel is shared.";
   }
 }
 
@@ -116,6 +129,8 @@ export const en: Messages = {
     channel_has_guests: "Guests belong to this channel. It becomes the main channel only once they have left it.",
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
+    channel_shared:
+      "This channel is shared with another space. While it is, it is neither archived nor made a default or the main channel.",
     group_handle_taken: "There is already a group with this handle.",
     command_failed:
       "The system behind this command gave no usable answer. Try again later or ask whoever set up the command.",
@@ -134,6 +149,8 @@ export const en: Messages = {
     main_channel:
       "Every member belongs to the main channel, but no guest. Nobody leaves it, and guests are not added to it.",
     member_deactivated: "Your membership in this space is deactivated.",
+    member_of_other_space:
+      "This person is a member of the other space as well and takes part in the shared channel there, not here.",
     message_would_be_empty: "A message keeps text or at least one file. Delete the message instead.",
     name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",
@@ -179,6 +196,7 @@ export const en: Messages = {
     groups: "Guests do not see the groups of a space.",
     integrations: "Only owners and admins manage the bots of this space.",
     auditLog: "Only owners read the audit log of a space.",
+    sharedChannels: "Only owners and admins manage the shared channels of a space.",
   },
   loading: "Loading …",
   discard: {
@@ -293,6 +311,7 @@ export const en: Messages = {
       groups: "Groups",
       invitations: "Invitations",
       integrations: "Integrations",
+      sharedChannels: "Shared channels",
       settings: "Settings",
     },
   },
@@ -359,6 +378,7 @@ export const en: Messages = {
       failed: "Joining did not work",
     },
     gone: "This conversation no longer exists for you.",
+    sharedWith: (space) => `Shared with ${space}`,
   },
   channel: {
     name: "Name",
@@ -502,6 +522,39 @@ export const en: Messages = {
       done: (name) => `#${name} has been deleted`,
       failed: "The channel was not deleted",
     },
+    sharing: {
+      title: "Share with another space",
+      text: (count) =>
+        `An owner or admin of another space connects one of its channels with this one through a link. The link works once and for ${days(count)}. From then on, what is said in either channel is copied into the other.`,
+      create: "Create invitation link",
+      renew: "Create a new link",
+      renewHint: "A new link revokes the open one.",
+      openInvitations: "Open invitation",
+      openInvitation: "Open invitation link",
+      validUntil: (date) => `Valid until ${date}.`,
+      revoke: "Revoke",
+      revoked: "The invitation is revoked",
+      revokeFailed: "The invitation was not revoked",
+      confirmRevoke: {
+        title: "Revoke the invitation?",
+        text: "The link stops working. Nobody can connect a channel of their space with it any more.",
+        confirm: "Revoke",
+      },
+      titleShared: "Shared with another space",
+      sharedWith: (space) => `Shared with ${space}`,
+      sharedSince: (date) => `This space shared the channel on ${date}.`,
+      acceptedSince: (date) => `This space accepted the invitation on ${date}: the channel is its copy.`,
+      end: "End sharing",
+      endHint:
+        "Owners and admins of either space can end it. Each space keeps its channel with everything said until then.",
+      ended: (name) => `#${name} is no longer shared`,
+      endFailed: "The sharing was not ended",
+      confirmEnd: {
+        title: (name, space) => `End sharing #${name} with ${space}?`,
+        text: "From then on nothing is copied. Each space keeps its channel with everything said until then; the people of the other space leave it but stay the authors of what they wrote.",
+        confirm: "End sharing",
+      },
+    },
   },
   memberPicker: {
     search: "Search people",
@@ -509,6 +562,7 @@ export const en: Messages = {
     options: "People",
     searching: "Searching members …",
     noMatch: "Nobody matches the search.",
+    external: "Belongs to another space and comes with its shared channels.",
   },
   direct: {
     title: "New direct message",
@@ -517,6 +571,10 @@ export const en: Messages = {
     selected: (count, max) => `${count} of ${max} selected`,
     full: (max) => `No more than ${max} people fit into a direct message.`,
     unavailable: "At least one of the people you chose is no longer active in this space. Please choose again.",
+    externalLocks: {
+      external: "You write to somebody of another space only one to one.",
+      withExternal: "You chose somebody of another space: you write to them only one to one.",
+    },
     submit: "Open conversation",
     submitting: "Opening …",
   },
@@ -1000,6 +1058,10 @@ export const en: Messages = {
     guestUntil: (date) => `Guest until ${date}`,
     you: "You",
     bot: "Bot",
+    external: {
+      of: (space) => `Member of the space ${space}`,
+      unnamed: "Another space",
+    },
     deletedAccount: "Deleted user",
     status: {
       active: "Active",
@@ -1430,6 +1492,10 @@ export const en: Messages = {
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
+        "channel.share_invited": "Space invited into a channel",
+        "channel.share_revoked": "Invitation into a channel revoked",
+        "channel.shared": "Channel shared with a space",
+        "channel.unshared": "Sharing of a channel ended",
         "group.created": "Group created",
         "group.updated": "Group changed",
         "group.deleted": "Group deleted",
@@ -1560,6 +1626,17 @@ export const en: Messages = {
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
+      "channel.share_invited": ({ actor, target }) => `${actor} invited another space into ${target}`,
+      "channel.share_revoked": ({ actor, target }) => `${actor} revoked the invitation of another space into ${target}`,
+      // In the space that shared the channel, the system connects it once the other space has accepted.
+      "channel.shared": ({ actor, system, target, space }) =>
+        system
+          ? `${target} is now shared with ${withSpace(space)}`
+          : `${actor} shared ${target} with ${withSpace(space)}`,
+      "channel.unshared": ({ actor, target, space, by }) =>
+        by === "there"
+          ? `${theSpace(space)} ended sharing ${target}`
+          : `${actor} ended sharing ${target} with ${withSpace(space)}`,
       "group.created": ({ actor, target }) => `${actor} created the group ${target}`,
       "group.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} changed the group ${target}` : `${actor} changed the group ${target}: ${changed}`,
@@ -1847,6 +1924,70 @@ export const en: Messages = {
       copyExample: "Copy example",
       exampleCopied: "Example copied",
       done: "Done",
+    },
+  },
+  sharedChannels: {
+    title: "Shared channels",
+    description:
+      "The channels this space shares with other spaces, and the open invitations of other spaces into its channels.",
+    channels: {
+      title: "Shared channels",
+      text: "Private channels you do not belong to are not listed.",
+      empty: "This space shares no channel.",
+      with: (space) => `Shared with ${space}`,
+      since: (date) => `since ${date}`,
+      origin: "Shared by this space",
+      copy: "Invitation accepted",
+      members,
+      end: "End sharing",
+    },
+    invitations: {
+      title: "Open invitations",
+      text: (count) => `Links for one use, valid for ${days(count)}. Create a new one in the settings of a channel.`,
+      empty: "No invitation is open.",
+      validUntil: (date) => `Valid until ${date}`,
+      revoke: "Revoke",
+    },
+  },
+  channelInvitation: {
+    title: (space) => `${space} shares a channel`,
+    text: (channel) =>
+      `The space invites one of your spaces into #${channel}. If you accept, your space gets a private channel of its own, and what is said in either channel is copied into the other.`,
+    expires: (date) => `The invitation is valid until ${date}.`,
+    form: "Accept the invitation",
+    space: "Your space",
+    spaceChoose: "Choose a space",
+    spaceHint: "Only spaces you own or administer can accept.",
+    noSpace:
+      "You are not an owner or admin of any space. Send the link to an owner or admin of your space: they accept the invitation.",
+    name: "Name in your space",
+    people: "Who joins besides you",
+    peopleHint: (max) =>
+      `Active people of the space, at most ${max}. Whoever is a member of the inviting space as well takes part there.`,
+    peopleNone: "Apart from you nobody is active in this space.",
+    locks: {
+      guest: "Guests do not join a shared channel.",
+      bot: "Bots do not join a shared channel.",
+    },
+    selected: (count, max) => `${count} of ${max} selected`,
+    full: (max) => `At most ${max} people join at once. Add more afterwards.`,
+    submit: "Accept",
+    submitting: "Accepting …",
+    accepted: (name) => `#${name} is shared now`,
+    skipped: (names) =>
+      names.length === 1
+        ? `${list.format(names)} takes part through the other space and was not added.`
+        : `${list.format(names)} take part through the other space and were not added.`,
+    skippedSelf: "You take part through the other space yourself, so you do not belong to the new channel.",
+    problems: {
+      gone: {
+        title: "This invitation is no longer valid",
+        text: "It has expired, was revoked or used, or the channel is no longer available. Ask the other space for a new link.",
+      },
+      notFound: {
+        title: "Invitation not found",
+        text: "The link is incomplete or wrong. Copy it once more from the message it came with.",
+      },
     },
   },
   invitation: {

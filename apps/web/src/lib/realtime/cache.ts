@@ -14,6 +14,7 @@ import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
+import { sharedChannelKeys } from "@/lib/queries/shared-channels";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
   applyMessage,
@@ -77,6 +78,9 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // A message's reference to it shows its name, or that the person cannot see it.
   void queryClient.invalidateQueries(referencesTo(spaceId, conversationId));
+  // Sharing it with another Space begins or ends with this event (3.27): what the administration shows of it reloads.
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.invitationsOf(spaceId) });
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;

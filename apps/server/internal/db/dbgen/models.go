@@ -86,6 +86,19 @@ type ChannelGroupEntry struct {
 	Position       int32
 }
 
+type ChannelInvitation struct {
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	ConversationID  uuid.UUID
+	TokenHash       []byte
+	CreatedBy       uuid.UUID
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	RevokedAt       *time.Time
+	AcceptedAt      *time.Time
+	AcceptedBySpace *uuid.UUID
+}
+
 type CommandResponse struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID
@@ -141,6 +154,14 @@ type CustomCommand struct {
 	CreatedBy   uuid.UUID
 	CreatedAt   time.Time
 	Version     int32
+}
+
+type ExternalMember struct {
+	SpaceID       uuid.UUID
+	MemberID      uuid.UUID
+	PeerSpaceID   uuid.UUID
+	PeerMemberID  uuid.UUID
+	PeerAccountID *uuid.UUID
 }
 
 type File struct {
@@ -242,19 +263,20 @@ type MemberAvatar struct {
 }
 
 type Membership struct {
-	SpaceID     uuid.UUID
-	ID          uuid.UUID
-	AccountID   *uuid.UUID
-	Role        string
-	Status      string
-	DisplayName string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Away        bool
-	AvatarID    *uuid.UUID
-	Kind        string
-	Colors      *string
-	GuestUntil  *time.Time
+	SpaceID       uuid.UUID
+	ID            uuid.UUID
+	AccountID     *uuid.UUID
+	Role          string
+	Status        string
+	DisplayName   string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Away          bool
+	AvatarID      *uuid.UUID
+	Kind          string
+	Colors        *string
+	GuestUntil    *time.Time
+	ExternalSpace *string
 }
 
 type Mention struct {
@@ -290,6 +312,7 @@ type Message struct {
 	SearchIndexed  bool
 	LabelName      *string
 	LabelEmoji     *string
+	PeerRevision   *int32
 }
 
 type MessageSearch struct {
@@ -388,6 +411,19 @@ type Session struct {
 	IdentityProvider  string
 	KeycloakSessionID string
 	PlatformAdmin     bool
+}
+
+type SharedConversation struct {
+	SpaceID            uuid.UUID
+	ConversationID     uuid.UUID
+	PeerSpaceID        uuid.UUID
+	PeerConversationID uuid.UUID
+	PeerSpaceName      string
+	Origin             bool
+	MembersSeq         int64
+	PeerMembersSeq     int64
+	CreatedAt          time.Time
+	EndedAt            *time.Time
 }
 
 type SidebarSection struct {

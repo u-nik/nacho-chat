@@ -155,6 +155,10 @@ func (w world) bodies() map[string]struct {
 		"createWorkflow":    {body: object{"name": "Planted", "botId": w.bot.Id, "trigger": object{"kind": "manual"}}},
 		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
 		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
+
+		// The main channel is not shared; the outsiders are refused before that counts.
+		"createChannelInvitation": {body: object{"conversationId": w.channel.Id}},
+		"createSharedChannel":     {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
 
@@ -265,6 +269,9 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'workflow channel ' || t::text from workflow_channels t
 			union all select 'workflow run ' || t::text from workflow_runs t
 			union all select 'workflow run step ' || t::text from workflow_run_steps t
+			union all select 'shared conversation ' || t::text from shared_conversations t
+			union all select 'external member ' || t::text from external_members t
+			union all select 'channel invitation ' || t::text from channel_invitations t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

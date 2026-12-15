@@ -105,16 +105,24 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberKindBot is how the database marks a bot among the members of a space (docs/specification.md 3.22).
-const memberKindBot = "bot"
+// How the database marks the kinds of members of a space: a person with an account, a bot (docs/specification.md
+// 3.22), and the stand-in of somebody of another space in what the two share (3.27).
+const (
+	memberKindPerson   = "person"
+	memberKindBot      = "bot"
+	memberKindExternal = "external"
+)
 
 // memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot, role
 // what they are in the space: everybody sees who is a guest. avatar is the picture they show in the space,
 // their own there or that of their account, nil without one.
-func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID) openapi.MemberRef {
+func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, externalSpace *string) openapi.MemberRef {
 	ref := openapi.MemberRef{
 		Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status),
 		Guest: role == string(authz.RoleGuest),
+	}
+	if kind == memberKindExternal {
+		ref.ExternalSpace = externalSpace
 	}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
@@ -278,7 +286,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace))
 	}
 	return found, nil
 }
@@ -303,7 +311,11 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID]), nil
+	views := []openapi.Conversation{conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
+	if err := annotateShared(ctx, scope.Queries, scope.Space.ID, views); err != nil {
+		return openapi.Conversation{}, err
+	}
+	return views[0], nil
 }
 
 // maxNotifiedGuests bounds how many guests one change tells on their own subject. Nobody comes close; whoever

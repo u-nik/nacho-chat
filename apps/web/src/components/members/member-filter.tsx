@@ -7,12 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { describeError, hasErrorCode } from "@/lib/api/errors";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { memberQueries } from "@/lib/queries/members";
 import { stillMatching } from "@/lib/suggestions";
 import { useSettled } from "@/lib/use-settled";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { Member, Space } from "@/types";
 
 // What the filter says, from the view that uses it.
 export interface MemberFilterTexts {
@@ -41,6 +41,11 @@ interface MemberFilterProps {
 // does not find them.
 export function MemberFilter({ space, value, onChange, texts, testId }: MemberFilterProps) {
   const messages = useMessages();
+  // An option holds only text: the Space of somebody of another Space (3.27) follows the name, like the mark of a bot.
+  const externalMarkText = (member: Pick<Member, "kind" | "externalSpace">) => {
+    const external = externalSpaceOf(member);
+    return external === null ? null : ` (${external === "" ? messages.members.external.unnamed : external})`;
+  };
   const id = useId();
   const selectRef = useRef<HTMLSelectElement>(null);
   const [search, setSearch] = useState("");
@@ -88,6 +93,7 @@ export function MemberFilter({ space, value, onChange, texts, testId }: MemberFi
           <option value={value}>
             {chosen.data === undefined ? texts.unknown : memberLabel(chosen.data, messages.members.deletedAccount)}
             {chosen.data?.kind === "bot" && ` (${messages.members.bot})`}
+            {chosen.data !== undefined && externalMarkText(chosen.data)}
           </option>
         )}
         {members.map((member) => (
@@ -95,6 +101,7 @@ export function MemberFilter({ space, value, onChange, texts, testId }: MemberFi
             {memberLabel(member, messages.members.deletedAccount)}
             {/* An option holds only text: the mark of a bot follows its name. */}
             {member.kind === "bot" && ` (${messages.members.bot})`}
+            {externalMarkText(member)}
           </option>
         ))}
       </NativeSelect>

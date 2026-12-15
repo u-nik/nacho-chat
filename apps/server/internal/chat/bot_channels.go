@@ -143,7 +143,7 @@ func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[
 		return nil, fmt.Errorf("load members: %w", err)
 	}
 	for _, row := range rows {
-		refs[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID)
+		refs[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
 	}
 	return refs, nil
 }

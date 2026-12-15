@@ -78,6 +78,10 @@ const (
 	CleanUpPrivateChannels
 	// CreateGroup creates a user group.
 	CreateGroup
+	// ShareChannels invites another Space into a channel, accepts such an invitation for this Space, chooses who
+	// of this Space takes part in a channel it shares and ends the connection (docs/specification.md 3.27). It
+	// lets the people of another company read along, so it is for whoever manages the space, and never for a bot.
+	ShareChannels
 )
 
 func (m Member) manages() bool {
@@ -111,6 +115,8 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return !m.Bot && (m.manages() || (m.Role == RoleMember && settings.MembersMayManageBots))
 	case CreateGroup:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups)
+	case ShareChannels:
+		return !m.Bot && m.manages()
 	default:
 		return false
 	}

@@ -8,6 +8,12 @@ export function memberLabel(member: Pick<Member, "name">, fallback: string): str
   return member.name === "" ? fallback : member.name;
 }
 
+// The Space a member of the kind `external` belongs to (docs/specification.md 3.27), shown next to their name wherever
+// they appear; null for everybody of this Space. An empty name (a server that left it out) is still another Space.
+export function externalSpaceOf(member: { kind?: Member["kind"]; externalSpace?: string | null }): string | null {
+  return member.kind === "external" ? (member.externalSpace ?? "") : null;
+}
+
 // What a member search asks the server: at most as many characters as a name can have (the server accepts no more). A
 // longer text, such as a pasted paragraph, would not find anyone anyway.
 export function nameQuery(text: string): string {

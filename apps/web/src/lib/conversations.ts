@@ -75,7 +75,8 @@ export function neighbourConversation(
 }
 
 // The other person in a direct message between two, as long as they are an active member of the Space: the direct
-// message shows their presence. In a conversation with oneself, that is oneself.
+// message shows their presence. In a conversation with oneself, that is oneself. Somebody of another Space has no
+// status here (docs/specification.md 3.27).
 export function directPeer(
   conversation: Pick<Conversation, "kind" | "participants">,
   ownMemberId: string,
@@ -84,7 +85,7 @@ export function directPeer(
     return undefined;
   }
   const [peer] = otherParticipants(conversation, ownMemberId);
-  return peer?.status === "active" ? peer : undefined;
+  return peer?.status === "active" && peer.kind !== "external" ? peer : undefined;
 }
 
 // Whether a direct message between two is one with a bot: it carries the mark "Bot", also once the bot is removed and

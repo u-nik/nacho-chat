@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { isComposing } from "@/lib/composer";
+import { externalSpaceOf } from "@/lib/members";
 import { offeredMembers } from "@/lib/participants";
 import { memberQueries } from "@/lib/queries/members";
 import { stillMatching } from "@/lib/suggestions";
@@ -13,6 +14,7 @@ import { useSettled } from "@/lib/use-settled";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { BotBadge } from "./bot-badge";
+import { ExternalMark } from "./external-mark";
 import { RoleBadge } from "./role-badge";
 
 interface MemberPickerProps {
@@ -33,6 +35,9 @@ interface MemberPickerProps {
   noneTestId: string;
   // Why someone cannot be chosen, such as a guest whom only owners and admins add; null if they can.
   lockOf?: (member: Member) => string | null;
+  // Somebody of another Space (3.27) can be chosen: only for a direct message. Elsewhere they come and go with the
+  // shared channels and belong to no group.
+  externals?: boolean;
 }
 
 // A selection from the active members of the Space, without the person themselves unless `withSelf`. The search runs on
@@ -50,6 +55,7 @@ export function MemberPicker({
   none,
   noneTestId,
   lockOf = () => null,
+  externals = false,
 }: MemberPickerProps) {
   const messages = useMessages();
   const texts = messages.memberPicker;
@@ -127,7 +133,7 @@ export function MemberPicker({
             {shown.map((member) => {
               const checked = selected.some((entry) => entry.id === member.id);
               const optionId = `${id}-${member.id}`;
-              const lock = lockOf(member);
+              const lock = lockOf(member) ?? (member.kind === "external" && !externals ? texts.external : null);
               return (
                 <li key={member.id} className="flex items-center gap-3 px-3">
                   <Checkbox
@@ -152,7 +158,8 @@ export function MemberPicker({
                       )}
                     </span>
                     <BotBadge kind={member.kind} />
-                    <RoleBadge role={member.role} />
+                    <ExternalMark space={externalSpaceOf(member)} />
+                    {member.kind !== "external" && <RoleBadge role={member.role} />}
                   </label>
                 </li>
               );

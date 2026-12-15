@@ -105,7 +105,7 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 		}
 		for _, ref := range refs {
 			if seen[ref.ID] {
-				members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Kind, ref.Name, ref.Status, ref.Role, ref.AvatarID)
+				members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Kind, ref.Name, ref.Status, ref.Role, ref.AvatarID, ref.ExternalSpace)
 			}
 		}
 	}

@@ -15,7 +15,17 @@ export const AUDIT_GROUPS = {
     "member.left",
   ],
   invitations: ["invitation.created", "invitation.renewed", "invitation.revoked"],
-  channels: ["channel.created", "channel.updated", "channel.deleted", "channel.member_added", "channel.member_removed"],
+  channels: [
+    "channel.created",
+    "channel.updated",
+    "channel.deleted",
+    "channel.member_added",
+    "channel.member_removed",
+    "channel.share_invited",
+    "channel.share_revoked",
+    "channel.shared",
+    "channel.unshared",
+  ],
   groups: ["group.created", "group.updated", "group.deleted", "group.member_added", "group.member_removed"],
   content: ["message.deleted", "message.file_removed", "file.blocked"],
   integrations: [

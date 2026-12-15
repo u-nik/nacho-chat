@@ -200,7 +200,7 @@ returning id, kind, member_count, deleted_at;
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -214,7 +214,7 @@ limit @max_rows;
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
@@ -224,7 +224,7 @@ order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id

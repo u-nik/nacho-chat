@@ -79,6 +79,10 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
 			return err
 		}
+		// A default channel that is shared shows the newcomer in the other space's copy as well.
+		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, channel.ID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -105,6 +109,9 @@ func (s *Service) GuestJoined(ctx context.Context, change Change, memberID uuid.
 	for _, channel := range channels {
 		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: channel.Kind, LastSeq: channel.LastSeq}
 		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
+			return err
+		}
+		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, channel.ID); err != nil {
 			return err
 		}
 	}
@@ -190,6 +197,12 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 	}
 	if len(left) == 0 {
 		return nil
+	}
+	// Whoever leaves the space leaves the other spaces' copies of its shared channels as well.
+	for _, conversationID := range left {
+		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, conversationID); err != nil {
+			return err
+		}
 	}
 	channels, err := change.Queries.DecrementConversationMemberCounts(ctx, dbgen.DecrementConversationMemberCountsParams{SpaceID: change.SpaceID, Ids: left})
 	if err != nil {

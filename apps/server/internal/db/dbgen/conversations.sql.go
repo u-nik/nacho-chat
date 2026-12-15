@@ -479,7 +479,7 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 
 const getMemberRef = `-- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -492,12 +492,13 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID       uuid.UUID
-	Status   string
-	Role     string
-	Kind     string
-	AvatarID *uuid.UUID
-	Name     string
+	ID            uuid.UUID
+	Status        string
+	Role          string
+	Kind          string
+	AvatarID      *uuid.UUID
+	Name          string
+	ExternalSpace *string
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
@@ -510,6 +511,7 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.Kind,
 		&i.AvatarID,
 		&i.Name,
+		&i.ExternalSpace,
 	)
 	return i, err
 }
@@ -608,7 +610,7 @@ func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConve
 
 const listConversationMembers = `-- name: ListConversationMembers :many
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -629,14 +631,15 @@ type ListConversationMembersParams struct {
 }
 
 type ListConversationMembersRow struct {
-	ID       uuid.UUID
-	Status   string
-	Role     string
-	JoinedAt time.Time
-	Kind     string
-	AvatarID *uuid.UUID
-	Name     string
-	SortName string
+	ID            uuid.UUID
+	Status        string
+	Role          string
+	JoinedAt      time.Time
+	Kind          string
+	AvatarID      *uuid.UUID
+	Name          string
+	ExternalSpace *string
+	SortName      string
 }
 
 // The members of a conversation by the name they appear under, with their role in the Space.
@@ -663,6 +666,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
+			&i.ExternalSpace,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -896,7 +900,7 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 
 const listParticipants = `-- name: ListParticipants :many
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
@@ -918,6 +922,7 @@ type ListParticipantsRow struct {
 	Role           string
 	AvatarID       *uuid.UUID
 	Name           string
+	ExternalSpace  *string
 }
 
 // The participants of direct messages: at most eight per conversation.
@@ -938,6 +943,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.Role,
 			&i.AvatarID,
 			&i.Name,
+			&i.ExternalSpace,
 		); err != nil {
 			return nil, err
 		}

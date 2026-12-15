@@ -140,9 +140,15 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 // load the member once and show the new ones wherever they show the member; no list reloads for it. The
 // guests who share a conversation with the member hear it on their own subject, and so does the member if
 // they are a guest themselves (guest).
-func memberUpdated(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, memberID uuid.UUID, guest bool) error {
-	outbox.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
-	return chat.ShowGuestsMember(ctx, queries, outbox, spaceID, memberID, guest)
+// The copies of the conversations the member shares with other spaces show the new name or picture as well
+// (docs/specification.md 3.27).
+func (s *Service) memberUpdated(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID, guest bool) error {
+	spaceID := scope.Space.ID
+	scope.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
+	if err := chat.ShowGuestsMember(ctx, scope.Queries, scope.Outbox, spaceID, memberID, guest); err != nil {
+		return err
+	}
+	return s.channels.SharedMemberShown(ctx, scope.Tx, scope.Queries, spaceID, memberID)
 }
 
 // maxInvitationAudience bounds how many members hear that the invitations of a space have changed: as many

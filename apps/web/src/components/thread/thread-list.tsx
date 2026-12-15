@@ -6,13 +6,14 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { summarize } from "@/lib/messages";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -107,6 +108,12 @@ export function ThreadList({ space }: { space: Space }) {
                       <>
                         {" "}
                         <GuestMark guest />
+                      </>
+                    )}
+                    {root.author.kind === "external" && (
+                      <>
+                        {" "}
+                        <ExternalMark space={externalSpaceOf(root.author)} />
                       </>
                     )}
                     :{" "}

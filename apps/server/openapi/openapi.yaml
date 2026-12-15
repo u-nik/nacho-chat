@@ -134,6 +134,8 @@ x-limits:
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
   guestChannelsPerInvitation: 20
+  channelInvitationDays: 7
+  sharedChannelPeoplePerRequest: 100
   pictureBytes: 524288
   pictureSourceSide: 1024
   pictureSide: 256
@@ -200,6 +202,7 @@ tags:
   - name: groups
   - name: webhooks
   - name: workflows
+  - name: shared-channels
 paths:
   /api/version:
     get:
@@ -2458,6 +2461,233 @@ paths:
           description: The channel is deleted.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/channel-invitations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listChannelInvitations
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: Open invitations of other Spaces into channels of this one
+      description: |
+        Only for owners and admins (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
+        do those of a private channel the reader does not belong to. `conversationId` narrows to one channel.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - name: conversationId
+          in: query
+          description: Only the invitation of this channel.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The open invitations, the newest first; a channel has at most one
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createChannelInvitation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: Invite another Space into a channel
+      description: |
+        Creates a link for one use, valid for `channelInvitationDays` days, with which an owner or admin of another
+        Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
+        this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
+        channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
+        that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+      x-guest: forbidden
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, main_channel, conversation_archived, channel_shared, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelInvitationCreate"
+      responses:
+        "201":
+          description: The invitation, with its address
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInvitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/channel-invitations/{invitationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/InvitationId"
+    get:
+      operationId: getChannelInvitation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: An open invitation into a channel
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The invitation, without its address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInvitation"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteChannelInvitation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: Revoke an invitation into a channel
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The invitation is no longer valid.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/channel-invitations/{token}:
+    parameters:
+      - $ref: "#/components/parameters/InvitationToken"
+    get:
+      operationId: getChannelInvitationPreview
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: The channel behind an invitation link
+      description: |
+        Shows every signed-in account the Space and the channel an invitation link leads to, before an owner or
+        admin of another Space accepts it with `createSharedChannel`. `invitation_gone`: expired, revoked, used,
+        or the channel archived, deleted or shared meanwhile; an unknown token answers the same.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invitation_gone, forbidden, internal]
+      responses:
+        "200":
+          description: Where the invitation leads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInvitationPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/shared-channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSharedChannels
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: Channels this Space shares with other Spaces
+      description: |
+        Only for owners and admins (`forbidden` otherwise), and of the private channels only those they belong
+        to, as everywhere. By name; a Space shares few channels, and the list has no pages.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The shared channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedChannelList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSharedChannel
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: Accept an invitation into a channel of another Space
+      description: |
+        Creates a private channel of this Space, under `name`, that shares what is said with the channel the
+        invitation names: from now on every message, reply, reaction and file of either is copied into the other.
+        The people of `memberIds` join it, and so does whoever accepts. Whoever is an active member of the
+        inviting Space as well takes part there instead and is left out (`skippedMemberIds`). Only owners and
+        admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more, or if it is
+        one of this Space's own).
+      x-guest: forbidden
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, invitation_gone, channel_name_taken, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SharedChannelCreate"
+      responses:
+        "201":
+          description: The new channel and its connection
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedChannelCreated"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/shared-channels/{conversationId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getSharedChannel
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: The connection of a shared channel
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedChannel"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSharedChannel
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: End the connection of a shared channel
+      description: |
+        Either Space ends it, through its owners and admins who see the channel (`forbidden` otherwise). Nothing is
+        copied any more;
+        each Space keeps its channel with everything said so far, and the people of the other Space stay the
+        authors of what they wrote but belong to it no more. Direct messages between the two Spaces end with the
+        last channel they share.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "204":
+          description: The connection has ended.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/direct-conversations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2550,6 +2780,9 @@ paths:
         and never to the main channel, so a channel with guests becomes the main channel only once they have
         left it (`channel_has_guests`). An archived channel accepts no change except restoring
         (`conversation_archived`). Direct messages cannot be changed (`forbidden`). Guests change no channel.
+        A channel shared with another Space is neither archived nor made a default or the main channel while the
+        connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
+        (`channel_shared`).
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2563,6 +2796,7 @@ paths:
         - default_channel
         - main_channel
         - channel_has_guests
+        - channel_shared
         - conversation_archived
         - insufficient_scope
         - internal
@@ -2681,6 +2915,11 @@ paths:
         nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`). Whoever comes
         back to a channel follows no thread there
         until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
+
+        Nobody adds an external member (`forbidden`): the people of another Space come and go with its own copy of
+        a shared channel (specification 3.27). In the copy a Space created by accepting an invitation
+        (`shared.origin: false`), only owners and admins add anybody (`forbidden`), and nobody who is an active
+        member of the other Space as well: they take part there (`member_of_other_space`).
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2689,6 +2928,7 @@ paths:
         - forbidden
         - main_channel
         - conversation_archived
+        - member_of_other_space
         - insufficient_scope
         - internal
       responses:
@@ -6012,6 +6252,10 @@ components:
         - workflow.removed
         - workflow.activated
         - workflow.deactivated
+        - channel.shared
+        - channel.unshared
+        - channel.share_invited
+        - channel.share_revoked
     AuditObjectType:
       type: string
       enum: [space, member, invitation, conversation, message, file, group, token, workflow]
@@ -6225,10 +6469,12 @@ components:
       enum: [active, deactivated, removed]
     MemberKind:
       type: string
-      enum: [person, bot]
+      enum: [person, bot, external]
       description: |
         `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-        through a token (`createBot`). Clients mark a bot as such wherever it appears.
+        through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+        person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+        author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
     Member:
       type: object
       required: [id, kind, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
@@ -6274,6 +6520,10 @@ components:
           description: |
             For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
             and admins and in the guest's own entry.
+        externalSpace:
+          type: string
+          nullable: true
+          description: "With `kind: external`, the name of the Space the member belongs to; empty otherwise."
         joinedAt:
           type: string
           format: date-time
@@ -7345,6 +7595,10 @@ components:
         guest:
           type: boolean
           description: The member is a guest; everybody sees it next to their name.
+        externalSpace:
+          type: string
+          nullable: true
+          description: As on `Member`.
     ChannelGroup:
       type: object
       description: |
@@ -7545,9 +7799,157 @@ components:
             - $ref: "#/components/schemas/ConversationMembership"
           nullable: true
           description: "`null` if the requesting member does not belong to the public channel."
+        shared:
+          allOf:
+            - $ref: "#/components/schemas/ConversationShare"
+          nullable: true
+          description: |
+            The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
+            the answers of a pod of an earlier release.
         createdAt:
           type: string
           format: date-time
+    ConversationShare:
+      type: object
+      description: |
+        The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
+        is copied into the other.
+      required: [spaceName, origin, since]
+      properties:
+        spaceName:
+          type: string
+          description: The name of the other Space, as of the last copy.
+        origin:
+          type: boolean
+          description: |
+            The conversation began in this Space: the channel that was shared, or the direct message opened here.
+            `false` for the copy created by accepting an invitation.
+        since:
+          type: string
+          format: date-time
+    ChannelInvitation:
+      type: object
+      required: [id, conversationId, channelName, createdBy, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        channelName:
+          type: string
+        createdBy:
+          type: string
+          format: uuid
+          description: Member ID of who created it.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        url:
+          type: string
+          nullable: true
+          description: The invitation link; only set in the response to creating it.
+    ChannelInvitationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelInvitation"
+    ChannelInvitationCreate:
+      type: object
+      required: [conversationId]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+    ChannelInvitationPreview:
+      type: object
+      required: [spaceName, spaceIcon, channelName, expiresAt]
+      properties:
+        spaceName:
+          type: string
+        spaceIcon:
+          type: string
+          description: The emoji of the inviting Space, empty without one; its picture is not shown here.
+        channelName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    SharedChannel:
+      type: object
+      required: [conversationId, name, kind, spaceName, origin, since, memberCount]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: The name of the channel in this Space.
+        kind:
+          $ref: "#/components/schemas/ConversationKind"
+        spaceName:
+          type: string
+          description: The name of the other Space.
+        origin:
+          type: boolean
+          description: As on `ConversationShare`.
+        since:
+          type: string
+          format: date-time
+        memberCount:
+          type: integer
+          description: Members of the channel in this Space, the people of the other Space included.
+    SharedChannelList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedChannel"
+    SharedChannelCreate:
+      type: object
+      required: [token, name, memberIds]
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: The token of the invitation link.
+        name:
+          type: string
+          description: The name of the channel in this Space, with the rules of every channel name.
+        memberIds:
+          type: array
+          maxItems: 100
+          description: |
+            Members of this Space who join the channel besides whoever accepts: active people, no guests and no
+            bots, at most `sharedChannelPeoplePerRequest`.
+          items:
+            type: string
+            format: uuid
+    SharedChannelCreated:
+      type: object
+      required: [sharedChannel, conversation, skippedMemberIds]
+      properties:
+        sharedChannel:
+          $ref: "#/components/schemas/SharedChannel"
+        conversation:
+          $ref: "#/components/schemas/Conversation"
+        skippedMemberIds:
+          type: array
+          description: Who was left out because they are an active member of the other Space and take part there.
+          items:
+            type: string
+            format: uuid
     PrivateChannel:
       type: object
       description: |

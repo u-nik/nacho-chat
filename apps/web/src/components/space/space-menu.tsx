@@ -1,5 +1,5 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import { AtSign, Bot, ChevronDown, Mail, Palette, SlidersHorizontal, Users } from "lucide-react";
+import { AtSign, Bot, ChevronDown, Link2, Mail, Palette, SlidersHorizontal, Users } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,7 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { canEditSpaceSettings, canInvite, canManageBots, seesWholeSpace } from "@/lib/permissions";
+import { canEditSpaceSettings, canInvite, canManageBots, canManageChannels, seesWholeSpace } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -62,6 +62,15 @@ export function SpaceMenu({ space }: { space: Space }) {
             <Link to="/s/$slug/integrations" params={params} data-testid="nav-integrations">
               <Bot aria-hidden="true" />
               {texts.integrations}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        {/* Channels shared with other Spaces (3.27): owners and admins share, accept and end them. */}
+        {canManageChannels(role) && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/shared-channels" params={params} data-testid="nav-shared-channels">
+              <Link2 aria-hidden="true" />
+              {texts.sharedChannels}
             </Link>
           </DropdownMenuItem>
         )}

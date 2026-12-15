@@ -21,6 +21,7 @@ const (
 	CodeChannelHasGuests     Code = "channel_has_guests"
 	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChannelNameTaken     Code = "channel_name_taken"
+	CodeChannelShared        Code = "channel_shared"
 	CodeCommandFailed        Code = "command_failed"
 	CodeCommandNameTaken     Code = "command_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
@@ -37,6 +38,7 @@ const (
 	CodeLimitReached         Code = "limit_reached"
 	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeMemberOfOtherSpace   Code = "member_of_other_space"
 	CodeMessageWouldBeEmpty  Code = "message_would_be_empty"
 	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
@@ -57,10 +59,10 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
-	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
@@ -167,6 +169,19 @@ func MainChannel() *Error {
 // in the main channel.
 func ChannelHasGuests() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeChannelHasGuests, Message: "guests belong to the channel"}
+}
+
+// ChannelShared answers what a channel shared with another Space does not allow: it is shared once at a time, and
+// it is neither archived nor made a default or the main channel while the connection lasts (docs/specification.md
+// 3.27).
+func ChannelShared() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelShared, Message: "the channel is shared with another space"}
+}
+
+// MemberOfOtherSpace answers adding a person to the copy of a shared channel who is an active member of the other
+// Space as well: they take part there (docs/specification.md 3.27).
+func MemberOfOtherSpace() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMemberOfOtherSpace, Message: "the person takes part through the other space"}
 }
 
 // ConversationArchived answers a change to an archived channel or to what is said in it.

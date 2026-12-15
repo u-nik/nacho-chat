@@ -262,6 +262,10 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if err != nil {
 		return err
 	}
+	// The spaces this one shares conversations with forget the member's stand-in, before the member leaves them.
+	if err := s.channels.AccountForgotten(ctx, change, memberID); err != nil {
+		return err
+	}
 	leaving := target.Status != statusRemoved
 	if leaving {
 		err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{

@@ -230,6 +230,22 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
+	// Shared channels: each job reads one space and writes the other (docs/specification.md 5.14).
+	for _, add := range []func() error{
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedStartWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedEndWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMembersWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMemberShownWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMessageWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedDirectWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedRelinkWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedLeaveWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedForgetWorker(chatService)) },
+	} {
+		if err := add(); err != nil {
+			return nil, err
+		}
+	}
 	if err := river.AddWorkerSafely(workers, chat.NewReactionKeysWorker(chatService)); err != nil {
 		return nil, err
 	}

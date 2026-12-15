@@ -344,6 +344,12 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 			deletion = existing
 			return nil
 		}
+		// The channels it shares with other spaces end their connections, as if the space ended them itself;
+		// restoring it does not bring them back (docs/specification.md 3.27).
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+		if err := s.channels.SpaceDeleting(ctx, change); err != nil {
+			return err
+		}
 		now := s.now()
 		purgeAt := now.Add(deletionGrace)
 		space, err := scope.Queries.MarkSpaceDeleted(ctx, dbgen.MarkSpaceDeletedParams{ID: spaceID, DeletedAt: &now, PurgeAt: &purgeAt})

@@ -58,6 +58,10 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 		if slices.Contains(others, scope.Member.ID) {
 			return invalidMembers(apierror.FieldInvalid)
 		}
+		external, err := s.directPartnerOutside(ctx, scope, others)
+		if err != nil {
+			return err
+		}
 		members := append([]uuid.UUID{scope.Member.ID}, others...)
 		key := directKey(members)
 		existing := func() (bool, error) {
@@ -67,6 +71,11 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 			}
 			if err != nil {
 				return false, fmt.Errorf("look up direct conversation: %w", err)
+			}
+			if external != nil {
+				if err := s.shareDirect(ctx, scope, conversation.ID, *external); err != nil {
+					return false, err
+				}
 			}
 			own, err := membershipOf(ctx, scope.Queries, spaceID, conversation.ID, scope.Member.ID)
 			if err != nil {
@@ -117,6 +126,11 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 				return err
 			}
 		}
+		if external != nil {
+			if err := s.shareDirect(ctx, scope, conversation.ID, *external); err != nil {
+				return err
+			}
+		}
 		// A guest in it may now see somebody they did not see before.
 		if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {
 			return err
@@ -133,4 +147,71 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 		return err
 	})
 	return result, created, err
+}
+
+// directPartnerOutside returns whom an external member among those somebody wants to write to directly stands for,
+// nil if there is none. Writing to the people of another space directly is for a person, one to one, with somebody
+// they share a channel with (docs/specification.md 3.27); anything else is a member that is not there to write to.
+func (s *Service) directPartnerOutside(ctx context.Context, scope *tenant.Scope, others []uuid.UUID) (*dbgen.ListExternalMembersOfRow, error) {
+	externals, err := scope.Queries.ListExternalMembersOf(ctx, dbgen.ListExternalMembersOfParams{SpaceID: scope.Space.ID, MemberIds: others})
+	if err != nil {
+		return nil, fmt.Errorf("look for external members: %w", err)
+	}
+	if len(externals) == 0 {
+		return nil, nil
+	}
+	if len(others) != 1 || scope.Member.Bot {
+		return nil, invalidMembers(apierror.FieldInvalid)
+	}
+	external := externals[0]
+	shares, err := scope.Queries.SharesSharedChannel(ctx, dbgen.SharesSharedChannelParams{
+		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, ExternalID: external.MemberID, PeerSpaceID: external.PeerSpaceID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("look for a channel shared with the external member: %w", err)
+	}
+	if !shares {
+		return nil, invalidMembers(apierror.FieldInvalid)
+	}
+	return &external, nil
+}
+
+// shareDirect links a direct message with an external member to its copy in the other space, unless it is linked
+// already: a job creates the copy there, or finds the one there is and has this side follow it (SharedDirectWorker).
+// The lock of the conversation puts two who open it at once in a row.
+func (s *Service) shareDirect(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, external dbgen.ListExternalMembersOfRow) error {
+	if _, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID}); err != nil {
+		return fmt.Errorf("lock direct conversation: %w", err)
+	}
+	link, err := activeLink(ctx, scope.Queries, scope.Space.ID, conversationID)
+	if err != nil || link != nil {
+		return err
+	}
+	shown, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: scope.Space.ID, ID: external.MemberID})
+	if err != nil {
+		return fmt.Errorf("load external member: %w", err)
+	}
+	peerSpaceName := ""
+	if shown.ExternalSpace != nil {
+		peerSpaceName = *shown.ExternalSpace
+	}
+	copyID, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	_, err = scope.Queries.StartSharedConversation(ctx, dbgen.StartSharedConversationParams{
+		SpaceID: scope.Space.ID, ConversationID: conversationID, PeerSpaceID: external.PeerSpaceID, PeerConversationID: copyID,
+		PeerSpaceName: peerSpaceName, Origin: true,
+	})
+	if err != nil {
+		return fmt.Errorf("link direct conversation: %w", err)
+	}
+	direct := SharedDirectArgs{
+		SpaceID: external.PeerSpaceID, ConversationID: copyID, MemberID: external.PeerMemberID,
+		PeerSpaceID: scope.Space.ID, PeerConversationID: conversationID, PeerMemberID: scope.Member.ID, PeerSpaceName: scope.Space.Name,
+	}
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, direct, nil); err != nil {
+		return fmt.Errorf("queue copy of direct conversation: %w", err)
+	}
+	return nil
 }
