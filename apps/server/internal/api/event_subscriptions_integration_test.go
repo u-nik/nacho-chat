@@ -324,6 +324,53 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 	}
 }
 
+// A bot that a workflow lets into a channel hears that it was added, as when somebody adds it by hand: when the
+// workflow is switched on there, and when it is published with a step that names a channel the bot is not in yet. What
+// a run sends, from worker, reaches the other bots of the channel and not the workflow's own (docs/specification.md
+// 3.25, 3.26).
+func TestABotThatAWorkflowLetsInHearsItAndTheOtherBotsHearItsRuns(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	ops := a.channel(t, ada, acme, "ops", nil)
+	watcher := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, ops.Id, watcher.Id)
+	watching := a.eventReceiver(t)
+	a.subscribe(t, ada, acme, watcher.Id, object{"url": watching.url, "eventTypes": []string{"message.created"}})
+	standup := a.bot(t, ada, acme, "Standup")
+	own := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, standup.Id, object{"url": own.url, "eventTypes": []string{"bot.added", "message.created"}}).Subscription
+
+	workflow := a.workflow(t, ada, acme, "Standup", object{
+		"botId": standup.Id, "steps": []object{sendStep("Plans for the week?", object{"kind": "channel", "conversationId": ops.Id})},
+	})
+	a.activate(t, ada, acme, workflow.Id, general.Id)
+	if added := own.awaitOne(t, openapi.CallBotAdded).call; added.ConversationId == nil || *added.ConversationId != general.Id ||
+		added.Member == nil || added.Member.Id != standup.Id || added.ActorId == nil {
+		t.Errorf("bot.added when the workflow is switched on = %+v", added)
+	}
+	a.publish(t, ada, acme, workflow.Id)
+	eventually(t, "bot.added for the channel of the step", func() bool { return len(own.of(openapi.CallBotAdded)) == 2 })
+	if added := own.of(openapi.CallBotAdded)[1].call; added.ConversationId == nil || *added.ConversationId != ops.Id {
+		t.Errorf("bot.added when the workflow is published = %+v", added)
+	}
+
+	if run := a.ended(t, ada, acme, a.start(t, ada, acme, general.Id, workflow.Id)); run.State != "succeeded" {
+		t.Fatalf("run = %+v", run)
+	}
+	heard := watching.awaitOne(t, openapi.CallMessageCreated).call
+	if heard.Message == nil || heard.Message.Author.Id != standup.Id || heard.Message.Body != "Plans for the week?" ||
+		heard.ConversationId == nil || *heard.ConversationId != ops.Id || heard.Message.Label == nil ||
+		heard.Message.Label.Name == nil || *heard.Message.Label.Name != "Standup" {
+		t.Errorf("message.created of the run = %+v", heard)
+	}
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type = 'message.created'", subscription.Id); n != 0 {
+		t.Errorf("the bot of the workflow was told of %d messages it sent itself", n)
+	}
+}
+
 // A call that waits is made only if the bot may still read what it is about when it is made: a bot taken out of the
 // conversation in the meantime hears that it was removed, and not what was said there before.
 func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
