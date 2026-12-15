@@ -145,10 +145,10 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 }
 
 // ForgetMember removes what only the member saw of the space: the threads they followed, their
-// notifications, their scheduled messages with the files of those, and their channel groups. Whoever leaves a
-// single channel loses the threads and notifications there (forgetChannel) and the channel's place in a group,
-// and keeps the scheduled messages; whoever leaves the space has nothing to come back to, a new membership
-// starts afresh, and nothing is sent in their name any more.
+// notifications, their scheduled messages with the files of those, their channel groups and their collapsed
+// sections of the sidebar. Whoever leaves a single channel loses the threads and notifications there
+// (forgetChannel) and the channel's place in a group, and keeps the scheduled messages; whoever leaves the space
+// has nothing to come back to, a new membership starts afresh, and nothing is sent in their name any more.
 func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid.UUID) error {
 	// The scheduled messages before the threads: sending one of them as a reply locks it first and then the
 	// author's thread.

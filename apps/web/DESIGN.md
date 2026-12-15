@@ -91,25 +91,35 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
   color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color.
+  `tests/unit/contrast.test.mjs` checks this in Nacho's colors: `foreground` and `muted` at 4.5:1 on `warning/10` and
+  `danger/10` over `surface` and `surface-raised`, the border at 3:1 against it. Colors of one's own do not guarantee
+  these pairs yet (#115).
 - One color shows through another only at named levels: `/10` for the tint of a status, and three tokens in
   `globals.css`: `opacity-flash` (24 %, the accent of a permalink's flash), `opacity-tone` (55 %, the mix inside an
   avatar's tone) and `opacity-glass` (60 %, `surface-glass`). An element is hidden (`opacity-0`), dimmed (`opacity-50`:
-  disabled, muted or archived) or shown (`opacity-100`). No component writes a level of its own.
+  disabled, muted or archived) or shown (`opacity-100`). No component writes a level of its own; only the keyframes of
+  the typing indicator pulse its dots between 0.35 and 1.
 - Initials avatars and Space icons sit on a tone: a gradient from `avatar-1` … `avatar-6` to the tone mixed with
   `surface`, with the text in `foreground` (`avatar-tone`, `data-tone`). The tone comes from `avatarTone(id)` in
   `src/lib/avatar-tone.ts`, a hash of the ID modulo 6: a member has the same tone in every view of their Space, a Space
   the same icon color everywhere, and the account's own avatar in the rail takes the account's ID. A picture or an emoji
   is shown as it is, on the neutral surface; so are the initials of a Space without an ID yet (a Space being created,
-  the Space of an invitation).
+  the Space of an invitation). How many initials an avatar holds follows from its size (`avatarLetters` in
+  `src/lib/avatar.ts`): none at 16 px, one at 24 px, two from 32 px on.
 - Whether a member is present is shown by `PresenceIcon` with shape and color at once: a filled circle in `success` for
   online, a moon in `warning` for away, an empty circle in `muted` for offline, plus the status as text for screen
-  readers and as a tooltip.
+  readers and as a tooltip. At the corner of an avatar (`badge`) it is a disc of 14 px in `surface`, 4 px over the
+  avatar's edge, with a mark of 10 px: a filled dot in `success`, a filled moon in `warning`, a ring with a 2 px stroke
+  in `muted`.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
-  only makes it quicker to find.
+  only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
+  card names the group in `text-heading`, with "@handle · n members" in `caption` below it, and lists its members with
+  one-letter avatars and their presence at the end of the row; oneself is marked "(you)".
 - Counters are the `Badge` variants `count` and `mention`: unread messages a pill on `surface` with a border, mentions
   on `gradient-primary` (the utility of the same name) in `accent-foreground` with an `@` before the number, both at
-  weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. The number is hidden from screen
+  weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. In the sidebar the unread count
+  comes first, then the mentions ("5 @2", `sidebarCounters` in `src/lib/conversations.ts`, `SidebarCounters`). The number is hidden from screen
   readers; a text next to it says what it counts. The variant `new` is "New" on the divider and "n new" on a thread, on
   `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
@@ -244,7 +254,7 @@ Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not ex
 
 | Size                      | Usage                                                              |
 | ------------------------- | ------------------------------------------------------------------ |
-| 24 px (`size-6`)          | The participants in a thread's summary (avatar `xs`)               |
+| 24 px (`size-6`)          | The participants in a thread's summary (avatar `xs`, one letter)   |
 | 32 px (`h-8`, `size-8`)   | Compact controls in rows and notices; small icon of a Space        |
 | 36 px (`h-9`)             | Items in navigation and menus                                      |
 | 40 px (`h-10`, `size-10`) | Controls (icon only: `iconLg`); avatar and icon of a Space         |
@@ -275,18 +285,37 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
-- The sidebar's header shows the Space icon (32 px), the name as the button of the Space menu (Members, Groups,
-  Invitations, Integrations and Settings as far as the role allows, then the colors of one's own), and below it the
-  role, a dot and one's own status as a toggle. The switcher field is 36 px on `surface-glass` with a border.
+- At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
+  the account's avatar with one's presence in the open Space on its disc.
+- The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
+  name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations and Settings as far as
+  the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
+  touch screen the name and the status grow their area for a finger, not their box, so that the status stays right
+  below the name: the name's upward (`touch-target-up`), the status's downward (`touch-target-down`), so that the two
+  do not overlap. The list below is positioned and keeps its own taps, also scrolled: the status's area ends with the
+  header, short of 44 px, since the designs put the switcher right below it. The switcher field is 36 px on
+  `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
-  (`nav-current`). A direct message shows its counterpart's avatar (24 px, one letter) with the presence at its corner,
-  a group two avatars of 16 px, one over the other; a counterpart who is no longer active is gray (`grayscale`) and
-  dimmed like the name.
-- A channel group of one's own (`channel-group-section.tsx`) has a header like a section's heading in `caption` and
-  `muted`: a chevron that points down while it is open, the name, and when collapsed the sum of its channels as
-  counters. Its menu ("…") shows on hover or focus, and always with `pointer-coarse`. Dragging a channel over a group or
-  "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between two
-  entries or before the text of an empty group.
+  (`nav-current`). The name takes the free width, so that the icons for muted, archived, a bot and somebody no longer
+  active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
+  letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
+  longer active is gray (`grayscale`) and dimmed like the name.
+- Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
+  (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
+  the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
+  shows the sum of what the list holds as counters. A group's actions ("+" and "…") show on hover, with keyboard focus
+  or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
+  share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
+  the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
+  section's buttons always show. Dragging a channel over a group or "Channels" tints it with `surface-glass`, and a 2 px
+  line in `accent` marks where the channel goes, between two entries or before the text of an empty group.
+- The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
+  an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
+  (`rounded-control`).
+- A list of the sidebar that does not load shows a note with a border in `danger` on `danger/10`, in `caption` with the
+  warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button (`outline`, a border in
+  `control`), here on `surface`, as is "Create channel" in an empty "Channels". The emoji button of the group form is
+  `outline` too.
 
 The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
 on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
@@ -313,25 +342,55 @@ A confirmation prompt (AlertDialog) stays a card in the middle: it asks one ques
 sideways from 320 px on.
 
 In the history, a message is a row of the 40 px avatar, a 12 px gap and the text, at most `max-w-3xl` wide; the author
-is at 600, and the first row of a group has 12 px more above it. A hovered row is `surface-raised`. The day divider puts
-its date between two fading lines, the "New" divider a `new` badge after an accent line. A thread's summary is a 32 px
-row: participants of 24 px side by side, the number of replies at 600, "n new" and the last reply; hovered
-it gets `surface` with an inset border. File cards are 320 px wide with a 40 px type icon. "New messages" and "Jump to
-latest" are one pill at the bottom center of the history, on `gradient-primary` while it counts something new. In front
-of "Anna is typing …" three dots stand for it, hidden from screen readers: the text says it.
+is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its
+time in the avatar's place only while it is hovered, has focus or has its menu open, with any pointer. A hovered row is
+`surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
+accent line. The history begins with "This is where the conversation begins." in `text-heading`; an empty conversation
+shows its icon in a 48 px circle on `surface-raised` above its title and text.
+
+A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
+by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
+narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. Reaction chips
+are `text-caption` at 600; one's own leads with a check mark. "(edited)" ends the text's last line in `caption` and
+`muted`. A code block has 8 × 12 px padding and `text-code` on every line, `<pre>` included; a quote has a 4 px bar in
+`border`. A link preview is a row at most 480 px wide with 12 px padding: the text, and on its right the picture as an
+80 px square.
+
+File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
+file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
+slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`, as in
+the designs. A message on its way says "sending …" with a spinner in its meta line next to the name; one that failed
+says "Not sent." in `danger`, then its reason in `muted`, with "Try again" as an outline button with `RotateCcw` (the
+variant `outline`: a border in `control`, no surface of its own).
+
+"New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
+and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
+`gradient-primary` (the look of `mention`, without the `@`). In front of "Anna is typing …" three dots stand for it,
+hidden from screen readers: the text says it. Its line is 24 px tall, whether someone types or not.
 
 With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, as a floating pill
 (`rounded-surface`, `shadow-raised`, 4 px padding) at the top right of its row and halfway above it, so that they cover
-no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next
-to the text. On a touch screen in the narrow layout, only the menu button stays there, at the top right of a row at
-least 44 px tall; react and reply are in the menu, which a long press on the message also opens and which in the
-narrow layout is a sheet from the bottom. Nothing depends on hover. On a touch screen, suggestions at the composer are
-48 px rows. With any pointer, the selected one has a 4 px bar in `foreground` at its start: the color alone would not
-say so.
+no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next to
+the text, in the same pill without its shadow. On a touch screen in the narrow layout, only the menu button stays there,
+at the top right of a row at least 44 px tall; react and reply are in the menu, which a long press on the message also
+opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover.
+
+Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
+since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
+empty, so that the names line up.
+
+The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
+with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
+left edge, over its full height: the color alone would not say so. On a touch screen the rows are 48 px. A member shows
+their presence at the corner of the avatar; what was typed is bold (`font-bold`: `bolder` on a label at 550 would be
+900). A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
+the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
 The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, the
 field, the emoji and Send with "Send later" as a split button. That button is `muted` on `surface-raised` while the
-message cannot be sent, and on `gradient-primary` once it can (`sendLook`).
+message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
+channel with its "#"; in the narrow layout it is only "Write a message". Editing a message is the same box with its
+files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
@@ -366,24 +425,25 @@ Tailwind's other radii and shadows are disabled.
 | What                                      | How                                                                               | Time                   |
 | ----------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
 | A message that arrives live               | rises 8 px and fades in (`animate-rise`), never when loading or scrolling         | `dur-3`, `ease-out`    |
-| A counter                                 | pops and springs back when what it shows changes (`usePop`), not at first         | `dur-3`, `ease-spring` |
+| A counter                                 | grows from 0.6 and fades in when what it shows changes (`usePop`), not at first   | `dur-3`, `ease-spring` |
 | A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back             | `dur-2`, `ease-out`    |
 | Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once         | `dur-2`, `ease-out`    |
 | Dialogs                                   | open the same way from their center; close at once                                | `dur-2`, `ease-out`    |
-| Pressing a button, reaction or Space icon | gives way to 0.96; a hovered Space icon rises 2 px; the Space icon springs        | `dur-1`, `ease-out`    |
+| Pressing a button or reaction             | gives way to 0.96                                                                 | `dur-1`, `ease-out`    |
+| A Space icon when hovered or when pressed | rises 2 px, gives way to 0.96, and springs                                        | `dur-2`, `ease-spring` |
 | Thread or pins column                     | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
 | Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in                      | `dur-3`, `ease-out`    |
 | Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
-| A channel group collapsing                | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
-| Typing indicator                          | three dots rise one after another (`typing-dots`)                                 | a loop of 1.2 s        |
+| A channel group or section collapsing     | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
+| Typing indicator                          | three dots light up from 0.35 and rise 3 px, 0.15 s apart (`typing-dots`)         | a loop of 1.2 s        |
 | Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color         | a loop of 1.4 s        |
-| Permalink                                 | the row flashes in `accent` at 24 % over `surface` and fades back                 | 2 s                    |
+| Permalink                                 | `accent` at 24 % over `surface` and a 2 px inner ring hold for a quarter, then go | 2 s                    |
 
 - Whether a message arrived live, the history knows from the realtime event (`src/lib/live-messages.ts`), not from the
   DOM; one's own message does not rise, it shows at once as it is sent. A row that renders again later stays put.
-- A counter pops on a change of what it shows: past "99+" it no longer does. The counters of the open conversation, of
-  its Space in the rail and of the threads while a thread is open do not pop: whoever reads at the end would see them
-  pop and vanish with every message, until the read state comes back.
+- A counter pops (grows into place) on a change of what it shows: past "99+" it no longer does. The counters of the open
+  conversation, of its Space in the rail and of the threads while a thread is open do not pop: whoever reads at the end
+  would see them pop and vanish with every message, until the read state comes back.
 - `prefers-reduced-motion: reduce`: no animations, and transitions only for `color`, `background-color` and
   `border-color` (an unlayered rule at the end of `globals.css`). Scaling and rising are written `motion-safe:`, so that
   nothing grows or shrinks. Instead of the flash, the permalink's row is normal at once and takes focus, once, when

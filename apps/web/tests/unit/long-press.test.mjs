@@ -4,11 +4,18 @@ import { LONG_PRESS_SLOP_PX } from "../../src/constants/chat.ts";
 import { pressable, stillHolding } from "../../src/lib/long-press.ts";
 
 test("a finger that moves a little still holds; one that moves further scrolls", () => {
-  const start = { x: 100, y: 200 };
+  const start = { x: 100, y: 200, pointerId: 2 };
   assert.equal(stillHolding(start, start), true);
-  assert.equal(stillHolding(start, { x: 100 + LONG_PRESS_SLOP_PX, y: 200 }), true);
-  assert.equal(stillHolding(start, { x: 100, y: 200 - LONG_PRESS_SLOP_PX - 1 }), false);
-  assert.equal(stillHolding(start, { x: 108, y: 208 }), false);
+  assert.equal(stillHolding(start, { x: 100 + LONG_PRESS_SLOP_PX, y: 200, pointerId: 2 }), true);
+  assert.equal(stillHolding(start, { x: 100, y: 200 - LONG_PRESS_SLOP_PX - 1, pointerId: 2 }), false);
+  assert.equal(stillHolding(start, { x: 108, y: 208, pointerId: 2 }), false);
+});
+
+test("only the finger that holds can end the hold", () => {
+  const start = { x: 100, y: 200, pointerId: 2 };
+  // The mouse, reported where it last was after the layout changed (WebKit), or a second finger.
+  assert.equal(stillHolding(start, { x: 296, y: 274, pointerId: 1 }), true);
+  assert.equal(stillHolding(start, { x: 296, y: 274, pointerId: 2 }), false);
 });
 
 test("links and controls keep their own long press", () => {

@@ -1,4 +1,4 @@
-import { ArrowDown, Bell, BellRing, LoaderCircle } from "lucide-react";
+import { ArrowDown, Bell, Check, LoaderCircle } from "lucide-react";
 import { useMemo } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Composer } from "@/components/composer/composer";
@@ -129,7 +129,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           data-testid="thread-follow"
           data-following={thread.following}
         >
-          {thread.following ? <BellRing aria-hidden="true" /> : <Bell aria-hidden="true" />}
+          {thread.following ? <Check aria-hidden="true" /> : <Bell aria-hidden="true" />}
           {thread.following ? texts.following : texts.follow}
         </Button>
       </ThreadHeader>

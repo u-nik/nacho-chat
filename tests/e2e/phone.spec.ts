@@ -137,10 +137,11 @@ async function expectZoomable(target: Locator): Promise<void> {
   expect(blocking).toEqual([]);
 }
 
-/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
-async function expectTouchTargets(scope: Locator): Promise<void> {
-  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less. What
-  // moves for as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+/**
+ * Waits until the area stands still: while the drawer slides in, what is in it is not where it will be. What moves for
+ * as long as it shows (a placeholder's shimmer) does not end and moves nothing.
+ */
+async function standingStill(scope: Locator): Promise<void> {
   await scope.evaluate((root) =>
     Promise.all(
       root
@@ -150,6 +151,12 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
         .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
+}
+
+/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
+async function expectTouchTargets(scope: Locator): Promise<void> {
+  // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less.
+  await standingStill(scope);
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
       .filter((element) => element.getClientRects().length > 0)
@@ -185,6 +192,19 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("message-body")).toHaveText("Frage");
   await expectZoomable(question.getByTestId("message-body"));
   await expectZoomable(mainInput(page));
+  // The field is too narrow for the conversation's name: its placeholder is short.
+  await expect(mainInput(page)).toHaveAttribute("placeholder", "Nachricht schreiben");
+
+  // A message right after one's own joins its row without a time; without hover, the time shows only while focus is
+  // in the row (or its menu is open).
+  const followUp = await sendByButton(page, "Noch etwas");
+  await expect(followUp).toHaveAttribute("data-grouped", "true");
+  const groupTime = followUp.getByTestId("message-group-time");
+  await expect(groupTime).toHaveCSS("opacity", "0");
+  await followUp.getByTestId("message-menu").focus();
+  await expect(groupTime).toHaveCSS("opacity", "1");
+  await mainInput(page).focus();
+  await expect(groupTime).toHaveCSS("opacity", "0");
 
   // Suggestions rise from the composer as a sheet. With little room above it, as with the on-screen keyboard open, it
   // stays below the top of the column (its list scrolls).
@@ -256,6 +276,9 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
   await expect(mainInput(page)).toHaveValue("Entwurf");
   await expect(question.getByTestId("thread-summary")).toBeVisible();
+  // The summary stays on one line: without the time of the last reply.
+  await expect(question.getByTestId("thread-participants")).toBeVisible();
+  await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
   // A long press opens the menu, and the picker comes up from the bottom.
   await longPress(page, question.getByTestId("message-body"));
@@ -471,6 +494,18 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   await createSpaceOnPhone(page);
 
   const drawer = await openDrawer(page);
+  // One's status takes a finger downward only as far as the header: right below it, the finger reaches the list.
+  await standingStill(drawer);
+  const below = await drawer.getByTestId("space-sidebar").evaluate((sidebar) => {
+    const header = sidebar.querySelector("header")?.getBoundingClientRect();
+    const status = sidebar.querySelector('[data-testid="own-status"]')?.getBoundingClientRect();
+    if (header === undefined || status === undefined) {
+      return null;
+    }
+    const hit = document.elementFromPoint(status.left + status.width / 2, header.bottom + 2);
+    return { list: hit?.closest("nav") != null, status: hit?.closest('[data-testid="own-status"]') != null };
+  });
+  expect(below).toEqual({ list: true, status: false });
   // The Space menu sits in the drawer too.
   await drawer.getByTestId("space-menu").tap();
   await page.getByTestId("nav-members").tap();

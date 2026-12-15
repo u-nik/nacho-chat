@@ -1173,6 +1173,24 @@ func (e SearchLanguage) Valid() bool {
 	}
 }
 
+// Defines values for SidebarSectionName.
+const (
+	Channels SidebarSectionName = "channels"
+	Directs  SidebarSectionName = "directs"
+)
+
+// Valid indicates whether the value is a known member of the SidebarSectionName enum.
+func (e SidebarSectionName) Valid() bool {
+	switch e {
+	case Channels:
+		return true
+	case Directs:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SpaceChangedEventType.
 const (
 	CommandsChanged SpaceChangedEventType = "commands.changed"
@@ -1650,6 +1668,10 @@ type ChannelGroupEntry struct {
 type ChannelGroupList struct {
 	// Items All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`.
 	Items []ChannelGroup `json:"items"`
+
+	// Sections Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
+	// of the previous release leaves the field out: then neither is collapsed.
+	Sections *[]SidebarSection `json:"sections,omitempty"`
 }
 
 // ChannelGroupUpdate Only what is named changes.
@@ -1662,7 +1684,8 @@ type ChannelGroupUpdate struct {
 }
 
 // ChannelGroupsChangedEvent The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-// or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+// or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
+// expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
 // Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
 // the client reloads the groups with `conversations.changed` as well.
 type ChannelGroupsChangedEvent struct {
@@ -2427,6 +2450,9 @@ type ExportedMembership struct {
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
 	Role     Role               `json:"role"`
+
+	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
+	SidebarSections []SidebarSection `json:"sidebarSections"`
 }
 
 // ExportedMessage A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
@@ -3577,6 +3603,26 @@ type SearchResultList struct {
 	NextCursor *string        `json:"nextCursor"`
 }
 
+// SidebarSection Whether the sidebar shows one of its sections collapsed (specification 3.24). It belongs to the membership,
+// like a channel group: nobody else sees it.
+type SidebarSection struct {
+	// Collapsed Whether the sidebar shows the section collapsed, on every device of the member.
+	Collapsed bool `json:"collapsed"`
+
+	// Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
+	// messages".
+	Section SidebarSectionName `json:"section"`
+}
+
+// SidebarSectionName A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
+// messages".
+type SidebarSectionName string
+
+// SidebarSectionUpdate defines model for SidebarSectionUpdate.
+type SidebarSectionUpdate struct {
+	Collapsed *bool `json:"collapsed"`
+}
+
 // Space defines model for Space.
 type Space struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -3953,6 +3999,10 @@ type PreviewPosition = int
 
 // ScheduledMessageId defines model for ScheduledMessageId.
 type ScheduledMessageId = openapi_types.UUID
+
+// Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
+// messages".
+type Section = SidebarSectionName
 
 // SpaceId defines model for SpaceId.
 type SpaceId = openapi_types.UUID
@@ -4425,6 +4475,9 @@ type UpdateChannelGroupJSONRequestBody = ChannelGroupUpdate
 // PutChannelGroupChannelJSONRequestBody defines body for PutChannelGroupChannel for application/json ContentType.
 type PutChannelGroupChannelJSONRequestBody = ChannelGroupEntry
 
+// PutSidebarSectionJSONRequestBody defines body for PutSidebarSection for application/json ContentType.
+type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
+
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
 
@@ -4823,6 +4876,9 @@ type ServerInterface interface {
 	// PutChannelGroupChannel Put a channel into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
+	// PutSidebarSection Collapse or expand a section of the sidebar
+	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section})
+	PutSidebarSection(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, section Section)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
@@ -10149,6 +10205,50 @@ func (siw *ServerInterfaceWrapper) PutChannelGroupChannel(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// PutSidebarSection operation middleware
+func (siw *ServerInterfaceWrapper) PutSidebarSection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "section" -------------
+	var section Section
+
+	err = runtime.BindStyledParameterWithOptions("simple", "section", r.PathValue("section"), &section, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutSidebarSection(w, r, spaceId, memberId, section)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchMessages operation middleware
 func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -10919,6 +11019,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}", wrapper.UpdateChannelGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.DeleteChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.PutChannelGroupChannel)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}", wrapper.PutSidebarSection)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.ListCustomCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.CreateCustomCommand)
@@ -16931,6 +17032,48 @@ func (response PutChannelGroupChanneldefaultJSONResponse) VisitPutChannelGroupCh
 	return err
 }
 
+type PutSidebarSectionRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	MemberId MemberId `json:"memberId"`
+	Section  Section  `json:"section"`
+	Body     *PutSidebarSectionJSONRequestBody
+}
+
+type PutSidebarSectionResponseObject interface {
+	VisitPutSidebarSectionResponse(w http.ResponseWriter) error
+}
+
+type PutSidebarSection200JSONResponse SidebarSection
+
+func (response PutSidebarSection200JSONResponse) VisitPutSidebarSectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSidebarSectiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutSidebarSectiondefaultJSONResponse) VisitPutSidebarSectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  SearchMessagesParams
@@ -17742,6 +17885,9 @@ type StrictServerInterface interface {
 	// PutChannelGroupChannel Put a channel into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(ctx context.Context, request PutChannelGroupChannelRequestObject) (PutChannelGroupChannelResponseObject, error)
+	// PutSidebarSection Collapse or expand a section of the sidebar
+	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section})
+	PutSidebarSection(ctx context.Context, request PutSidebarSectionRequestObject) (PutSidebarSectionResponseObject, error)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
@@ -21591,6 +21737,41 @@ func (sh *strictHandler) PutChannelGroupChannel(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutChannelGroupChannelResponseObject); ok {
 		if err := validResponse.VisitPutChannelGroupChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutSidebarSection operation middleware
+func (sh *strictHandler) PutSidebarSection(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, section Section) {
+	var request PutSidebarSectionRequestObject
+
+	request.SpaceId = spaceId
+	request.MemberId = memberId
+	request.Section = section
+
+	var body PutSidebarSectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutSidebarSection(ctx, request.(PutSidebarSectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutSidebarSection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutSidebarSectionResponseObject); ok {
+		if err := validResponse.VisitPutSidebarSectionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

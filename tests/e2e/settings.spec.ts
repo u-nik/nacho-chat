@@ -160,8 +160,8 @@ test("once members may no longer create channels, the button disappears for them
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeHidden();
   // Focus goes to what Tab reaches first in the sidebar's conversations instead of the button, not to the start of the
-  // document: "New channel group" next to it.
-  await expect(bensPage.getByTestId("create-channel-group")).toBeFocused();
+  // document: the heading of "Channels", which collapses the section.
+  await expect(bensPage.getByTestId("channel-list-toggle")).toBeFocused();
   // The Owner can still create channels.
   await expect(page.getByTestId("create-channel")).toBeVisible();
 

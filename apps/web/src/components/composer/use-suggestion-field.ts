@@ -8,6 +8,10 @@ import { useSuggestions } from "./use-suggestions";
 // The suggestion list above or below a field, as long as something at the caret opens it.
 export interface OpenSuggestions {
   kind: Trigger["kind"];
+  // What was typed after the trigger: the list sets it in bold where it occurs.
+  query: string;
+  // The Space the list's members belong to, for their presence.
+  spaceId: string;
   items: Suggestion[];
   activeKey: string | null;
   setActiveKey: (key: string) => void;
@@ -119,6 +123,8 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
       open && trigger !== null
         ? {
             kind: trigger.kind,
+            query: trigger.query,
+            spaceId: space.id,
             items,
             activeKey: active,
             setActiveKey,

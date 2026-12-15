@@ -26,7 +26,7 @@ export function TypingNotice({ place, ownMemberId }: TypingNoticeProps) {
   return (
     <p
       aria-live="polite"
-      className="flex min-h-5 min-w-0 items-center text-caption text-muted"
+      className="flex min-h-6 min-w-0 items-center text-caption text-muted"
       data-testid="typing-notice"
       data-typing={notice !== null}
     >

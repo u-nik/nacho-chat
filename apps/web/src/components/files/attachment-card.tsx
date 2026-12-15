@@ -13,7 +13,8 @@ interface AttachmentCardProps {
 }
 
 // A file on a message: name, kind and size. It can be fetched only once it is cleared; until then, and for a blocked
-// one, the card says in words what the reason is.
+// one, the card says in words what the reason is. The icon's slot shows the state too: a spinner while the file is
+// checked, a shield for a blocked one, a warning sign for one that was not checked, each card tinted in its color.
 export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
   const texts = useMessages();
   const locale = useLocale();
@@ -21,20 +22,34 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
   const size = formatFileSize(locale, file.size);
   const blocked = file.status === "blocked";
   const waiting = file.status === "scanning" || file.status === "uploading";
+  const unscanned = file.status === "released" && file.unscanned;
   return (
     <div
       className={cn(
         "flex w-80 max-w-full items-center gap-3 rounded-surface border px-3 py-2",
-        blocked ? "border-danger bg-danger/10" : "border-border bg-surface",
+        blocked
+          ? "border-danger bg-danger/10"
+          : unscanned
+            ? "border-warning bg-warning/10"
+            : "border-border bg-surface",
       )}
       data-testid="attachment-card"
       data-file-id={file.id}
       data-status={file.status}
       data-unscanned={file.unscanned}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-surface-raised">
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-control",
+          blocked || unscanned ? "bg-surface" : "bg-surface-raised",
+        )}
+      >
         {blocked ? (
           <ShieldAlert aria-hidden="true" className="size-4 text-danger" />
+        ) : unscanned ? (
+          <TriangleAlert aria-hidden="true" className="size-4 text-warning" />
+        ) : waiting ? (
+          <LoaderCircle aria-hidden="true" className="size-4 text-muted" />
         ) : (
           <FileIcon aria-hidden="true" className="size-4 text-muted" />
         )}
@@ -43,11 +58,16 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
         <span className="truncate text-label" title={file.name} data-testid="attachment-name">
           {file.name}
         </span>
-        <span className="flex flex-wrap items-center gap-x-2 text-caption text-muted">
+        {/* On a card tinted as a notice the whole line is `foreground`, as in the designs. */}
+        <span
+          className={cn(
+            "flex flex-wrap items-center gap-x-2 text-caption",
+            blocked || unscanned ? "text-foreground" : "text-muted",
+          )}
+        >
           <span>{extension === null ? size : `${extension} · ${size}`}</span>
           {waiting && (
-            <span role="status" className="flex items-center gap-1" data-testid="attachment-scanning">
-              <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+            <span role="status" data-testid="attachment-scanning">
               {texts.files.scanning}
             </span>
           )}
@@ -56,9 +76,8 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
               {texts.files.blocked}
             </span>
           )}
-          {file.status === "released" && file.unscanned && (
-            <span className="flex items-center gap-1 text-foreground" data-testid="attachment-unscanned">
-              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+          {unscanned && (
+            <span className="text-foreground" data-testid="attachment-unscanned">
               {texts.files.unscanned}
             </span>
           )}

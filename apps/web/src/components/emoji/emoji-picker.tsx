@@ -26,7 +26,7 @@ interface EmojiPickerProps {
   // The button's icon.
   children: ReactNode;
   className?: string;
-  variant?: "ghost" | "secondary";
+  variant?: "ghost" | "secondary" | "outline";
   size?: "icon" | "iconLg";
   disabled?: boolean;
   // Where focus goes after closing, if not back to the button: into the field that the emoji went into.

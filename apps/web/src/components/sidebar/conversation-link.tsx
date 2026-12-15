@@ -1,13 +1,12 @@
 import { Link, useParams } from "@tanstack/react-router";
 import { Archive, Ban, BellOff, Bot } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
-import { Badge } from "@/components/ui/badge";
-import { usePop } from "@/components/ui/use-pop";
-import { inactiveParticipants, isMuted, reportedUnread, unreadBadge, withBot } from "@/lib/conversations";
+import { inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationAvatar } from "./conversation-avatar";
+import { SidebarCounters } from "./sidebar-counters";
 import { SIDEBAR_LINK, SIDEBAR_UNREAD } from "./sidebar-link";
 import { endChannelDrag, startChannelDrag } from "./use-channel-drop";
 
@@ -20,8 +19,9 @@ interface ConversationLinkProps {
 }
 
 // A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
-// counter, mentions in a separate counter before it; archived channels, direct messages without an active counterpart
-// and muted conversations carry an icon. A muted one does not signal unread messages, but it does signal mentions.
+// counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart
+// and muted conversations carry an icon at the right edge, before the counters. A muted one does not signal unread
+// messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -33,8 +33,6 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
   // message, until the read state comes back.
   const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
-  const mentionPop = usePop(unreadBadge(mentions), !open);
-  const unreadPop = usePop(unreadBadge(unread), !open);
   return (
     <Link
       to="/s/$slug/c/$conversationId"
@@ -63,7 +61,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
       {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
       {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
       <span
-        className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}
+        className={cn("min-w-0 flex-1 truncate", (archived || inactive.length > 0) && "opacity-50")}
         data-testid="conversation-link-name"
       >
         {name}
@@ -94,35 +92,12 @@ export function ConversationLink({ space, conversation, name, draggable = false 
           </span>
         </>
       )}
-      {/* Mentions sit separately before the counter: they are addressed to the person. */}
-      {mentions > 0 && (
-        <>
-          <Badge
-            key={mentionPop}
-            aria-hidden="true"
-            variant="mention"
-            className={cn("ml-auto", mentionPop > 0 && "animate-pop")}
-            data-testid="mention-count"
-          >
-            @{unreadBadge(mentions)}
-          </Badge>
-          <span className="sr-only">{messages.sidebar.mentions(mentions)}</span>
-        </>
-      )}
-      {unread > 0 && (
-        <>
-          <Badge
-            key={unreadPop}
-            aria-hidden="true"
-            variant="count"
-            className={cn(mentions === 0 && "ml-auto", unreadPop > 0 && "animate-pop")}
-            data-testid="unread-count"
-          >
-            {unreadBadge(unread)}
-          </Badge>
-          <span className="sr-only">{messages.sidebar.unread(unread)}</span>
-        </>
-      )}
+      {/* Mentions sit separately after the counter: they are addressed to the person. */}
+      <SidebarCounters
+        counts={{ unread, mentions }}
+        pop={!open}
+        testIds={{ unread: "unread-count", mentions: "mention-count" }}
+      />
     </Link>
   );
 }

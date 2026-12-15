@@ -10,6 +10,8 @@ export const buttonVariants = cva(
       variant: {
         primary: "bg-accent text-accent-foreground hover:bg-accent-hover",
         secondary: "border border-border bg-surface text-foreground hover:bg-surface-raised",
+        // Beside a primary action, or a way out of a failure: a border in `control`, no surface of its own.
+        outline: "border border-control text-foreground hover:bg-surface-raised",
         ghost: "text-foreground hover:bg-surface-raised",
         danger: "bg-danger text-danger-foreground hover:bg-danger-hover",
         dangerGhost: "text-danger hover:bg-danger/10",

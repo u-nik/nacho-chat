@@ -18,6 +18,7 @@ import {
   pinned,
   reportedCount,
   reportedUnread,
+  sidebarCounters,
   spaceCounts,
   spaceMentions,
   spaceMuted,
@@ -194,6 +195,13 @@ test("the counter of a Space is the sum of its conversations and caps at 99+", (
   assert.equal(unreadBadge(1), "1");
   assert.equal(unreadBadge(99), "99");
   assert.equal(unreadBadge(100), "99+");
+});
+
+test("the counters of the sidebar show the unread messages first, then the mentions, and none at 0", () => {
+  assert.deepEqual(sidebarCounters({ unread: 5, mentions: 2 }), ["unread", "mentions"]);
+  assert.deepEqual(sidebarCounters({ unread: 0, mentions: 2 }), ["mentions"]);
+  assert.deepEqual(sidebarCounters({ unread: 5, mentions: 0 }), ["unread"]);
+  assert.deepEqual(sidebarCounters({ unread: 0, mentions: 0 }), []);
 });
 
 function state(data, id = "c1") {

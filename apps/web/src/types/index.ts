@@ -21,7 +21,7 @@ export type {
   EventType,
   IncomingWebhook,
 } from "./bot";
-export type { ChannelGroup, ChannelGroupList } from "./channel-group";
+export type { ChannelGroup, ChannelGroupList, SidebarSection, SidebarSectionName } from "./channel-group";
 export type {
   ChannelCreateDraft,
   ChannelDraft,

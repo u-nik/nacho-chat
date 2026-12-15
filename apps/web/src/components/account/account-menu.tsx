@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Download, Keyboard, LogOut, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
 import {
@@ -19,8 +20,8 @@ import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
 // The account menu at the foot of the Space rail: profile, keyboard shortcuts, installing the app where the browser
-// offers it, and sign out.
-export function AccountMenu() {
+// offers it, and sign out. `badge` sits at the avatar's corner: the rail puts one's presence there.
+export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
   const messages = useMessages();
   const account = useSignedInAccount();
   const { signOut, busy, error } = useSignOut();
@@ -31,11 +32,12 @@ export function AccountMenu() {
       <DropdownMenuTrigger
         aria-label={messages.shell.account}
         title={messages.shell.account}
-        className="touch-target rounded-full"
+        className="relative touch-target rounded-full"
         data-testid="account-menu"
         data-email={account.email}
       >
         <Avatar id={account.id} name={account.name} src={account.avatarUrl} />
+        {badge}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" className="w-64" data-testid="account-menu-content">
         <DropdownMenuLabel className="flex flex-col">

@@ -106,3 +106,18 @@ func (s *Server) DeleteChannelGroupChannel(ctx context.Context, request openapi.
 	}
 	return openapi.DeleteChannelGroupChannel204Response{}, nil
 }
+
+func (s *Server) PutSidebarSection(ctx context.Context, request openapi.PutSidebarSectionRequestObject) (openapi.PutSidebarSectionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	section, err := s.chat.PutSidebarSection(ctx, who.AccountID, request.SpaceId, request.MemberId, request.Section, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutSidebarSection200JSONResponse(section), nil
+}

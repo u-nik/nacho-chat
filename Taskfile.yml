@@ -273,6 +273,20 @@ tasks:
         | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
       # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
       - dev/scripts/keycloak-version.sh check
+      # The chart carries the version in release-please's manifest, both times at the marker by which release-please
+      # raises it in its release pull request (.github/release-please-config.json, specification 7.5).
+      - |
+        want=$(sed -n -E 's/^  "\.": "([^"]+)"$/\1/p' .github/release-please-manifest.json)
+        chart=$(sed -n -E 's/^version: ([^ ]+) # x-release-please-version$/\1/p' .infra/Chart.yaml)
+        app=$(sed -n -E 's/^appVersion: "([^"]+)" # x-release-please-version$/\1/p' .infra/Chart.yaml)
+        if [ -z "$want" ] || [ "$chart" != "$want" ] || [ "$app" != "$want" ]; then
+          echo "release-please's manifest names '$want', .infra/Chart.yaml version '$chart' and appVersion '$app' (each needs the marker x-release-please-version)" >&2
+          exit 1
+        fi
+        if ! grep -q -F '{ "type": "generic", "path": ".infra/Chart.yaml" }' .github/release-please-config.json; then
+          echo ".github/release-please-config.json does not update .infra/Chart.yaml at its markers (extra-files)" >&2
+          exit 1
+        fi
       # kind's node images are those of the oldest and the newest version the chart is validated against.
       - |
         minor() { sed -E 's/.*kindest\/node:v([0-9]+\.[0-9]+)\..*/\1/'; }

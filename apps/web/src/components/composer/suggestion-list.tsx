@@ -3,13 +3,19 @@ import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
+import { MemberPresence } from "@/components/members/member-presence";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
+import { Dotted } from "@/components/ui/dotted";
 import type { Trigger } from "@/lib/mentions";
-import { type Suggestion, suggestionKey } from "@/lib/suggestions";
+import { markMatch, type Suggestion, suggestionKey } from "@/lib/suggestions";
 import { useMessages } from "@/messages";
 
 interface SuggestionListProps {
   kind: Trigger["kind"];
+  // What was typed after the trigger.
+  query: string;
+  // The Space of the members in the list.
+  spaceId: string;
   items: readonly Suggestion[];
   // The entry that Enter or Tab inserts.
   activeKey: string | null;
@@ -19,37 +25,70 @@ interface SuggestionListProps {
   onPick: (suggestion: Suggestion) => void;
 }
 
-function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
+// A name with what was typed in bold, where it occurs. Bold, not `bolder`: on a label at 550 that would be 900.
+function Marked({ text, query }: { text: string; query: string }) {
+  const { before, match, after } = markMatch(text, query);
+  return (
+    <>
+      {before}
+      {match !== "" && <b className="font-bold">{match}</b>}
+      {after}
+    </>
+  );
+}
+
+// The circle in place of an avatar, for a group or for everyone.
+const MARK = "flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface-raised";
+
+function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggestion; query: string; spaceId: string }) {
   const texts = useMessages().composer.suggestions;
   switch (suggestion.kind) {
     case "member":
       return (
         <>
-          <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
-          <span className="truncate">{suggestion.name}</span>
+          <span className="relative flex shrink-0">
+            <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
+            {/* At the avatar's corner, as everywhere (`badge`). The row sizes its icons at 16 px; the moon for away keeps
+                its 10 px (`>` outranks it, being later). */}
+            <MemberPresence
+              spaceId={spaceId}
+              memberId={suggestion.id}
+              badge
+              className="absolute -right-1 -bottom-1 [&>svg]:size-2.5"
+            />
+          </span>
+          <span className="truncate">
+            <Marked text={suggestion.name} query={query} />
+          </span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
         </>
       );
     case "group":
+      // Members have no handle; a group is typed by its handle and gets a second line.
       return (
         <>
-          <span className="flex size-8 shrink-0 items-center justify-center">
+          <span className={MARK}>
             <UsersRound aria-hidden="true" />
           </span>
-          {/* The handle is what gets inserted: it keeps its room before the description does. */}
-          <span className="max-w-2/3 shrink-0 truncate">@{suggestion.handle}</span>
-          <span className="min-w-0 truncate text-caption text-muted">
-            {texts.group(suggestion.name, suggestion.memberCount)}
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">
+              @<Marked text={suggestion.handle} query={query} />
+            </span>
+            <span className="truncate text-caption text-muted" data-testid="suggestion-detail">
+              <Dotted parts={texts.group(suggestion.name, suggestion.memberCount)} />
+            </span>
           </span>
         </>
       );
     case "broadcast":
       return (
         <>
-          <span className="flex size-8 shrink-0 items-center justify-center">
+          <span className={MARK}>
             <AtSign aria-hidden="true" />
           </span>
-          <span>@{suggestion.scope}</span>
+          <span>
+            @<Marked text={suggestion.scope} query={query} />
+          </span>
           <span className="truncate text-caption text-muted">{texts.broadcast[suggestion.scope]}</span>
         </>
       );
@@ -57,7 +96,9 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
       return (
         <>
           <ConversationIcon kind={suggestion.private ? "private" : "public"} />
-          <span className="truncate">{suggestion.name}</span>
+          <span className="truncate">
+            <Marked text={suggestion.name} query={query} />
+          </span>
         </>
       );
     case "emoji":
@@ -74,9 +115,11 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
         <span className="flex min-w-0 flex-col py-1">
           <span className="truncate font-mono text-code">{suggestion.usage}</span>
           <span className="truncate text-caption text-muted">
-            {suggestion.bot === null
-              ? suggestion.description
-              : texts.commandBot(suggestion.description, suggestion.bot)}
+            {suggestion.bot === null ? (
+              suggestion.description
+            ) : (
+              <Dotted parts={texts.commandBot(suggestion.description, suggestion.bot)} />
+            )}
           </span>
         </span>
       );
@@ -85,7 +128,16 @@ function SuggestionContent({ suggestion }: { suggestion: Suggestion }) {
 
 // The suggestion list above the composer. Focus stays in the text field: arrow keys, Enter and Tab come from there; the
 // list only shows what is selected and takes clicks.
-export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onPick }: SuggestionListProps) {
+export function SuggestionList({
+  kind,
+  query,
+  spaceId,
+  items,
+  activeKey,
+  onActiveKey,
+  onIds,
+  onPick,
+}: SuggestionListProps) {
   const texts = useMessages().composer.suggestions;
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -109,22 +161,31 @@ export function SuggestionList({ kind, items, activeKey, onActiveKey, onIds, onP
       data-testid="suggestions"
       data-kind={kind}
     >
+      {/* The list has its name already; the heading shows it. */}
+      <p
+        aria-hidden="true"
+        className="px-4 pt-2 pb-1 text-caption font-semibold text-muted"
+        data-testid="suggestions-heading"
+      >
+        {texts.heading[kind]}
+      </p>
       {/* cmdk sets the list's name from `label`; an `aria-label` would override it. */}
-      <CommandList ref={listRef} label={texts.label[kind]}>
+      <CommandList ref={listRef} label={texts.label[kind]} className="p-0 pb-1">
         {items.map((suggestion) => {
           const key = suggestionKey(suggestion);
           return (
             <CommandItem
               key={key}
               value={key}
-              // Above the keyboard the rows are 48 px; the selected one also carries a bar, with any pointer.
-              className="pointer-coarse:min-h-12 data-[selected=true]:before:absolute data-[selected=true]:before:inset-y-2 data-[selected=true]:before:left-1 data-[selected=true]:before:w-1 data-[selected=true]:before:rounded-full data-[selected=true]:before:bg-foreground"
+              // The rows reach from edge to edge, 48 px tall above the keyboard; the selected one also carries a bar at
+              // the left edge, over its full height, with any pointer.
+              className="gap-3 rounded-none px-4 py-1 pointer-coarse:min-h-12 data-[selected=true]:before:absolute data-[selected=true]:before:inset-y-0 data-[selected=true]:before:left-0 data-[selected=true]:before:w-1 data-[selected=true]:before:bg-foreground"
               onSelect={() => onPick(suggestion)}
               data-testid="suggestion"
               data-kind={suggestion.kind}
               data-key={key}
             >
-              <SuggestionContent suggestion={suggestion} />
+              <SuggestionContent suggestion={suggestion} query={query} spaceId={spaceId} />
             </CommandItem>
           );
         })}

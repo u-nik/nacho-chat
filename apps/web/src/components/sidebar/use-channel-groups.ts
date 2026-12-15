@@ -2,16 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { fieldErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { type ChannelGroupChange, expectedGroups, withCreatedGroup } from "@/lib/channel-groups";
+import { type ChannelGroupChange, expectedList, sectionCollapsed, withCreatedGroup } from "@/lib/channel-groups";
 import { channelGroupKeys, channelGroupQueries } from "@/lib/queries/channel-groups";
 import { reportMutationError } from "@/lib/queries/client";
 import { useMessages } from "@/messages";
-import type { ChannelGroup, ChannelGroupList, Space } from "@/types";
+import type { ChannelGroup, ChannelGroupList, SidebarSectionName, Space } from "@/types";
 
 const LIST_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups" satisfies keyof paths;
 const GROUP_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}" satisfies keyof paths;
 const CHANNEL_PATH =
   "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}" satisfies keyof paths;
+const SECTION_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}" satisfies keyof paths;
 
 // Whether the server took a name; if not, its error, which the form shows at the field where it belongs there.
 export type SaveResult = { saved: true } | { saved: false; error: unknown };
@@ -25,6 +26,10 @@ export interface ChannelGroups {
   loading: boolean;
   // Loading failed, other than at an older server: the sidebar says so and offers to try again.
   failed: boolean;
+  // Which of "Channels" and "Direct messages" are collapsed; null where they cannot be collapsed: while the groups
+  // load, when they could not be loaded, and where the server does not know the sections yet (a pod of the previous
+  // release leaves them out of the list). Then both stay open.
+  sections: Record<SidebarSectionName, boolean> | null;
   retry: () => void;
   create: (name: string, conversationId?: string) => Promise<SaveResult>;
   rename: (group: ChannelGroup, name: string) => Promise<SaveResult>;
@@ -33,10 +38,12 @@ export interface ChannelGroups {
   remove: (group: ChannelGroup) => void;
   place: (conversationId: string, groupId: string, position?: number) => void;
   release: (conversationId: string, groupId: string) => void;
+  toggleSection: (section: SidebarSectionName) => void;
 }
 
-// The person's channel groups in the Space and what changes them (specification 3.24). Every change shows at once and
-// goes back if the server refuses it; the event about it brings the other tabs along.
+// The person's channel groups in the Space, whether their sections are collapsed, and what changes both (specification
+// 3.24). Every change shows at once and goes back if the server refuses it; the event about it brings the other tabs
+// along.
 export function useChannelGroups(space: Space): ChannelGroups {
   const messages = useMessages();
   const texts = messages.sidebar.groups;
@@ -79,13 +86,19 @@ export function useChannelGroups(space: Space): ChannelGroups {
             params: { path: { ...path, channelGroupId: change.groupId, conversationId: change.conversationId } },
           });
           return null;
+        case "section":
+          await api.PUT(SECTION_PATH, {
+            params: { path: { ...path, section: change.section } },
+            body: { collapsed: change.collapsed },
+          });
+          return null;
       }
     },
     onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey: key, exact: true });
       const before = queryClient.getQueryData<ChannelGroupList | null>(key);
       if (before !== undefined && before !== null) {
-        queryClient.setQueryData<ChannelGroupList>(key, { items: expectedGroups(before.items, change) });
+        queryClient.setQueryData<ChannelGroupList>(key, expectedList(before, change));
       }
       return { before };
     },
@@ -93,7 +106,9 @@ export function useChannelGroups(space: Space): ChannelGroups {
       // The new group shows with the answer, not only once the list has loaded again.
       if (created !== null) {
         queryClient.setQueryData<ChannelGroupList | null>(key, (current) =>
-          current === undefined || current === null ? current : { items: withCreatedGroup(current.items, created) },
+          current === undefined || current === null
+            ? current
+            : { ...current, items: withCreatedGroup(current.items, created) },
         );
       }
     },
@@ -104,7 +119,7 @@ export function useChannelGroups(space: Space): ChannelGroups {
       // A name the server refuses shows at the field of the form (ChannelGroupForm); everything else as a notice.
       const atName = "name" in change && change.name !== undefined && fieldErrorCode(error, "name") !== null;
       if (!atName) {
-        reportMutationError(texts.failed, error);
+        reportMutationError(change.kind === "section" ? messages.sidebar.sectionFailed : texts.failed, error);
       }
     },
     onSettled: () => {
@@ -124,10 +139,18 @@ export function useChannelGroups(space: Space): ChannelGroups {
     }
   };
 
+  const data = list.data ?? null;
   return {
-    groups: list.data?.items ?? null,
+    groups: data?.items ?? null,
     loading: list.isPending && list.failureCount === 0 && !retrying,
     failed: list.isError || retrying,
+    sections:
+      data?.sections === undefined
+        ? null
+        : {
+            channels: sectionCollapsed(data.sections, "channels"),
+            directs: sectionCollapsed(data.sections, "directs"),
+          },
     retry: () => void list.refetch(),
     create: (name, conversationId) =>
       run({ kind: "create", name, ...(conversationId === undefined ? {} : { conversationId }) }),
@@ -138,5 +161,7 @@ export function useChannelGroups(space: Space): ChannelGroups {
     place: (conversationId, groupId, position) =>
       void run({ kind: "place", conversationId, groupId, ...(position === undefined ? {} : { position }) }),
     release: (conversationId, groupId) => void run({ kind: "release", conversationId, groupId }),
+    toggleSection: (section) =>
+      void run({ kind: "section", section, collapsed: !sectionCollapsed(data?.sections, section) }),
   };
 }

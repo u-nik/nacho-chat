@@ -167,6 +167,12 @@ export function unreadBadge(count: number): string {
   return count > UNREAD_BADGE_MAX ? `${UNREAD_BADGE_MAX}+` : String(count);
 }
 
+// The counters of an entry in the sidebar, or of a collapsed group or section there, in the order they show: what is
+// unread first, then the mentions ("5 @2"); a counter at 0 does not show.
+export function sidebarCounters(counts: ListCounts): (keyof ListCounts)[] {
+  return (["unread", "mentions"] as const).filter((kind) => counts[kind] > 0);
+}
+
 // The sum of a Space's conversation list.
 export interface ListCounts {
   unread: number;

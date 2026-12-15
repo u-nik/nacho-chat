@@ -2227,6 +2227,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                section: components["parameters"]["Section"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Collapse or expand a section of the sidebar
+         * @description Whether the sidebar shows "Channels" (`channels`) or "Direct messages" (`directs`) collapsed, on every
+         *     device of the member (specification 3.24). It is stored like a channel group's `collapsed` and comes back
+         *     with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an active one; a
+         *     section other than these two is `invalid_request`. The last change wins; the member's tabs learn of it
+         *     through `channel-groups.changed`, and the same state again tells nobody.
+         */
+        put: operations["putSidebarSection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/commands": {
         parameters: {
             query?: never;
@@ -2957,6 +2985,8 @@ export interface components {
             colors: components["schemas"]["ThemeColors"] | null;
             /** @description The groups the account sorts its channels into in the Space, in its order. */
             channelGroups: components["schemas"]["ChannelGroup"][];
+            /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
+            sidebarSections: components["schemas"]["SidebarSection"][];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -3639,6 +3669,11 @@ export interface components {
         ChannelGroupList: {
             /** @description All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`. */
             items: components["schemas"]["ChannelGroup"][];
+            /**
+             * @description Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
+             *     of the previous release leaves the field out: then neither is collapsed.
+             */
+            sections?: components["schemas"]["SidebarSection"][];
         };
         ChannelGroupCreate: {
             name: string;
@@ -3654,6 +3689,24 @@ export interface components {
             collapsed?: boolean;
             /** @description The group's place among the member's groups, counted from 0; beyond the end, it goes last. */
             position?: number;
+        };
+        /**
+         * @description A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
+         *     messages".
+         * @enum {string}
+         */
+        SidebarSectionName: "channels" | "directs";
+        /**
+         * @description Whether the sidebar shows one of its sections collapsed (specification 3.24). It belongs to the membership,
+         *     like a channel group: nobody else sees it.
+         */
+        SidebarSection: {
+            section: components["schemas"]["SidebarSectionName"];
+            /** @description Whether the sidebar shows the section collapsed, on every device of the member. */
+            collapsed: boolean;
+        };
+        SidebarSectionUpdate: {
+            collapsed: boolean;
         };
         ChannelGroupEntry: {
             /**
@@ -4835,7 +4888,8 @@ export interface components {
         };
         /**
          * @description The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-         *     or deleted, or a channel went into a group or out of one. The client reloads them (`listChannelGroups`).
+         *     or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
+         *     expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
          *     Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
          *     the client reloads the groups with `conversations.changed` as well.
          */
@@ -5099,6 +5153,7 @@ export interface components {
         SpaceId: string;
         MemberId: string;
         ChannelGroupId: string;
+        Section: components["schemas"]["SidebarSectionName"];
         InvitationId: string;
         /** @description The member ID of the bot. */
         BotId: string;
@@ -8554,6 +8609,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSidebarSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                memberId: components["parameters"]["MemberId"];
+                section: components["parameters"]["Section"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidebarSectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The section as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidebarSection"];
+                };
             };
             default: components["responses"]["Error"];
         };

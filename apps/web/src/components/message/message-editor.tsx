@@ -44,9 +44,9 @@ interface MessageEditorProps {
   onCancel: () => void;
 }
 
-// Editing in place: Enter saves (on a touch screen without a keyboard, the button does), Escape cancels. `@`, `#` and
-// `:` open the composer's suggestion lists; an edit is never a command, so `/` opens nothing. While saving, the field
-// stays as it is.
+// Editing in place, in one box with the message's files: Enter saves (on a touch screen without a keyboard, the button
+// does), Escape cancels. `@`, `#` and `:` open the composer's suggestion lists; an edit is never a command, so `/` opens
+// nothing. While saving, the field stays as it is.
 export function MessageEditor({
   space,
   conversation,
@@ -122,57 +122,60 @@ export function MessageEditor({
       <label htmlFor={id} className="sr-only">
         {texts.editLabel}
       </label>
-      <SuggestionPopover suggestions={field.suggestions} inputRef={inputRef} onIds={field.onIds} side="bottom">
-        <PopoverAnchor asChild>
-          <Textarea
-            ref={inputRef}
-            id={id}
-            rows={1}
-            value={text}
-            readOnly={saving}
-            aria-describedby={hintId}
-            aria-invalid={remaining !== null && remaining < 0 ? true : undefined}
-            {...field.fieldProps}
-            className="max-h-60 min-h-10 resize-none pointer-coarse:min-h-touch"
-            onChange={(event) => {
-              field.changed(event.target.selectionStart);
-              onChange(event.target.value, event.target.selectionStart);
-            }}
-            onCopy={(event) => onCopy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-            onCut={(event) => onCopy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-            onKeyDown={(event) => {
-              // During a composition (IME), Escape discards only its selection, not the editing; the list waits too.
-              if (isComposing(event.nativeEvent) || field.listKey(event)) {
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                // The change is on its way: cancelling would not take it back.
-                if (!saving) {
-                  onCancel();
+      {/* Focus in the field rings the whole box; a too-long text marks it (the field has no border). */}
+      <div className="focus-box flex flex-col gap-2 rounded-surface border border-control bg-surface px-3 py-2 shadow-raised has-aria-invalid:border-danger has-[textarea:read-only]:bg-surface-raised">
+        <SuggestionPopover suggestions={field.suggestions} inputRef={inputRef} onIds={field.onIds} side="bottom">
+          <PopoverAnchor asChild>
+            <Textarea
+              ref={inputRef}
+              id={id}
+              rows={1}
+              value={text}
+              readOnly={saving}
+              aria-describedby={hintId}
+              aria-invalid={remaining !== null && remaining < 0 ? true : undefined}
+              {...field.fieldProps}
+              className="max-h-60 min-h-6 resize-none border-0 bg-transparent p-0 read-only:bg-transparent pointer-coarse:min-h-touch"
+              onChange={(event) => {
+                field.changed(event.target.selectionStart);
+                onChange(event.target.value, event.target.selectionStart);
+              }}
+              onCopy={(event) => onCopy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
+              onCut={(event) => onCopy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
+              onKeyDown={(event) => {
+                // During a composition (IME), Escape discards only its selection, not the editing; the list waits too.
+                if (isComposing(event.nativeEvent) || field.listKey(event)) {
+                  return;
                 }
-              } else if (isSubmitKey(event.nativeEvent, enterSaves)) {
-                event.preventDefault();
-                save();
-              }
-            }}
-            data-testid="message-editor-input"
-          />
-        </PopoverAnchor>
-      </SuggestionPopover>
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  // The change is on its way: cancelling would not take it back.
+                  if (!saving) {
+                    onCancel();
+                  }
+                } else if (isSubmitKey(event.nativeEvent, enterSaves)) {
+                  event.preventDefault();
+                  save();
+                }
+              }}
+              data-testid="message-editor-input"
+            />
+          </PopoverAnchor>
+        </SuggestionPopover>
+        <EditableAttachments attachments={attachments} locked={saving} onRemove={onRemoveFile} />
+      </div>
       {remaining !== null && <CharacterCounter remaining={remaining} testId="message-editor-counter" />}
-      <EditableAttachments attachments={attachments} locked={saving} onRemove={onRemoveFile} />
       {error != null && <ErrorNote error={error} testId="message-editor-error" />}
       <div className="flex flex-wrap items-center gap-2">
+        <p id={hintId} className="min-w-0 flex-1 text-caption text-muted">
+          {enterSaves ? texts.editHint : texts.editHintTouch}
+        </p>
+        <Button variant="outline" size="sm" disabled={saving} onClick={onCancel} data-testid="message-editor-cancel">
+          {messages.common.cancel}
+        </Button>
         <Button type="submit" size="sm" disabled={!canSave} data-testid="message-editor-save">
           {saving ? messages.common.saving : messages.common.save}
         </Button>
-        <Button variant="ghost" size="sm" disabled={saving} onClick={onCancel} data-testid="message-editor-cancel">
-          {messages.common.cancel}
-        </Button>
-        <p id={hintId} className="text-caption text-muted">
-          {enterSaves ? texts.editHint : texts.editHintTouch}
-        </p>
       </div>
     </form>
   );
