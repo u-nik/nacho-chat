@@ -234,6 +234,7 @@ where i.id = $1
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $3 and m.status = 'active')
@@ -322,36 +323,46 @@ func (q *Queries) InvitationIsFor(ctx context.Context, arg InvitationIsForParams
 	return exists, err
 }
 
-const listInvitationChannelIDs = `-- name: ListInvitationChannelIDs :many
-select ic.invitation_id, ic.conversation_id
+const listInvitationChannels = `-- name: ListInvitationChannels :many
+select ic.invitation_id, ic.conversation_id,
+       (c.kind = 'public' or exists (select 1
+                                     from conversation_members cm
+                                     where cm.space_id = c.space_id
+                                       and cm.conversation_id = c.id
+                                       and cm.member_id = $1))::boolean as visible
 from invitation_channels ic
 join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id and c.deleted_at is null
-where ic.space_id = $1
-  and ic.invitation_id = any ($2::uuid[])
+where ic.space_id = $2
+  and ic.invitation_id = any ($3::uuid[])
 order by ic.invitation_id, ic.conversation_id
 `
 
-type ListInvitationChannelIDsParams struct {
+type ListInvitationChannelsParams struct {
+	MemberID      uuid.UUID
 	SpaceID       uuid.UUID
 	InvitationIds []uuid.UUID
 }
 
-type ListInvitationChannelIDsRow struct {
+type ListInvitationChannelsRow struct {
 	InvitationID   uuid.UUID
 	ConversationID uuid.UUID
+	Visible        bool
 }
 
-// The channels of the given invitations that still exist, for whoever manages invitations.
-func (q *Queries) ListInvitationChannelIDs(ctx context.Context, arg ListInvitationChannelIDsParams) ([]ListInvitationChannelIDsRow, error) {
-	rows, err := q.db.Query(ctx, listInvitationChannelIDs, arg.SpaceID, arg.InvitationIds)
+// The channels of the given invitations that still exist, for whoever manages invitations, each with whether the
+// reader sees it: a public channel, or one they belong to. A private channel of others stays invisible to them
+// (specification 3.3): the caller counts it and hands on nothing else of it. A test in internal/tenant pins who
+// calls this.
+func (q *Queries) ListInvitationChannels(ctx context.Context, arg ListInvitationChannelsParams) ([]ListInvitationChannelsRow, error) {
+	rows, err := q.db.Query(ctx, listInvitationChannels, arg.MemberID, arg.SpaceID, arg.InvitationIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListInvitationChannelIDsRow
+	var items []ListInvitationChannelsRow
 	for rows.Next() {
-		var i ListInvitationChannelIDsRow
-		if err := rows.Scan(&i.InvitationID, &i.ConversationID); err != nil {
+		var i ListInvitationChannelsRow
+		if err := rows.Scan(&i.InvitationID, &i.ConversationID, &i.Visible); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

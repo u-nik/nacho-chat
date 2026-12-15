@@ -26,6 +26,12 @@ import (
 // guest sees the authors of what they read, but of the mentioned only whom they see otherwise as well: for
 // them, the mention of anybody else stays text, and so does the mention of a group, none of which they see.
 func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) ([]openapi.Message, error) {
+	return s.presentTo(ctx, scope, messages, !scope.Member.SeesWholeSpace())
+}
+
+// presentTo is present for a reader who sees only part of the space (narrowed, a guest), or for everybody: an
+// event about a message goes to the whole conversation, whoever caused it (emitMessage).
+func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message, narrowed bool) ([]openapi.Message, error) {
 	views := make([]openapi.Message, 0, len(messages))
 	if len(messages) == 0 {
 		return views, nil
@@ -66,9 +72,15 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	if err != nil {
 		return nil, fmt.Errorf("load members of messages: %w", err)
 	}
-	seen, err := seenMembers(ctx, scope, memberIDs)
-	if err != nil {
-		return nil, err
+	seen := make(map[uuid.UUID]bool, len(memberIDs))
+	if narrowed {
+		if seen, err = seenMembers(ctx, scope, memberIDs); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, id := range memberIDs {
+			seen[id] = true
+		}
 	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
@@ -81,7 +93,7 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar)
 	}
 	groups := map[uuid.UUID]openapi.GroupRef{}
-	if len(groupIDs) > 0 && scope.Member.SeesWholeSpace() {
+	if len(groupIDs) > 0 && !narrowed {
 		refs, err := scope.Queries.ListGroupRefs(ctx, dbgen.ListGroupRefsParams{SpaceID: scope.Space.ID, Ids: groupIDs})
 		if err != nil {
 			return nil, fmt.Errorf("load groups of messages: %w", err)
@@ -655,7 +667,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	if err := emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{}); err != nil {
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{}); err != nil {
 		return openapi.Message{}, false, err
 	}
 	if root != nil {
@@ -668,7 +680,20 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message
 // is to the acting member alone (their own reactions) stays out of it.
-func emitMessage(ctx context.Context, scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) error {
+func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) error {
+	if !scope.Member.SeesWholeSpace() {
+		// What a guest gets back names only whom they see. The event is everybody's in the conversation, and
+		// their browsers put it in place of what they hold: it is built anew, as nobody in particular reads it.
+		row, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: scope.Space.ID, ConversationID: message.ConversationId, ID: message.Id})
+		if err != nil {
+			return fmt.Errorf("load message for its event: %w", err)
+		}
+		views, err := s.presentTo(ctx, scope, []dbgen.Message{row}, false)
+		if err != nil {
+			return err
+		}
+		message = views[0]
+	}
 	reactions := make([]openapi.Reaction, 0, len(message.Reactions))
 	for _, entry := range message.Reactions {
 		reactions = append(reactions, openapi.Reaction{Emoji: entry.Emoji, Count: entry.Count})
@@ -819,7 +844,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		if err := emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{}); err != nil {
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{}); err != nil {
 			return err
 		}
 		if err := s.renotify(ctx, scope, message, before, named); err != nil {
@@ -925,7 +950,7 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 		if err != nil {
 			return err
 		}
-		if err := emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin}); err != nil {
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin}); err != nil {
 			return err
 		}
 		return nil

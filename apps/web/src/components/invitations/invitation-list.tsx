@@ -50,10 +50,12 @@ export function InvitationList({ space }: { space: Space }) {
             const Icon = byEmail ? Mail : Link2;
             const expires = texts.expires(formatDate(locale, invitation.expiresAt));
             const guest = invitation.role === "guest";
+            // Of a private channel the person does not belong to, the invitation says only that it is one more.
+            const channelCount = invitation.channelCount;
             // A guest invitation says into how many channels and until when; the expiry concerns the link itself.
             const guestTerms = guest
               ? [
-                  texts.channels(invitation.channelIds.length),
+                  texts.channels(channelCount),
                   ...(invitation.guestUntil == null
                     ? []
                     : [messages.members.guestUntil(formatDate(locale, guestLastDay(invitation.guestUntil)))]),
@@ -70,7 +72,7 @@ export function InvitationList({ space }: { space: Space }) {
                 data-uses={invitation.uses}
                 data-max-uses={invitation.maxUses ?? undefined}
                 data-role={invitation.role}
-                data-channels={guest ? invitation.channelIds.length : undefined}
+                data-channels={guest ? channelCount : undefined}
                 data-guest-until={invitation.guestUntil ?? undefined}
               >
                 <span

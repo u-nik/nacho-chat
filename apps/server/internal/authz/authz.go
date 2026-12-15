@@ -116,12 +116,6 @@ func (m Member) Can(action Action, settings Settings) bool {
 	}
 }
 
-// IsGuest reports whether m is a guest. What follows from it is answered by the methods below; callers ask
-// this only to tell others, as in the mark next to a name.
-func (m Member) IsGuest() bool {
-	return m.Role == RoleGuest
-}
-
 // SeesWholeSpace answers whether m sees what is everybody's in the space: all of its members, its user
 // groups, the slash commands and workflows it has built for itself, and the events that go to the whole
 // space. A guest sees only the conversations they belong to and whoever belongs to one of them as well, and

@@ -119,10 +119,10 @@ func TestGuestsSeeOnlyWhatTheyBelongTo(t *testing.T) {
 	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest} {
 		guest := role == authz.RoleGuest
 		actor := member(role)
-		if actor.IsGuest() != guest || actor.SeesWholeSpace() == guest || actor.BrowsesChannels() == guest ||
-			actor.CanJoinChannels() == guest || authz.JoinsDefaultChannels(role) == guest || authz.JoinsGroups(role) == guest {
-			t.Errorf("%s: guest = %t, sees the whole space = %t, browses channels = %t, joins default channels = %t, joins groups = %t",
-				role, actor.IsGuest(), actor.SeesWholeSpace(), actor.BrowsesChannels(), authz.JoinsDefaultChannels(role), authz.JoinsGroups(role))
+		if actor.SeesWholeSpace() == guest || actor.BrowsesChannels() == guest || actor.CanJoinChannels() == guest ||
+			authz.JoinsDefaultChannels(role) == guest || authz.JoinsGroups(role) == guest {
+			t.Errorf("%s: sees the whole space = %t, browses channels = %t, joins channels = %t, joins default channels = %t, joins groups = %t",
+				role, actor.SeesWholeSpace(), actor.BrowsesChannels(), actor.CanJoinChannels(), authz.JoinsDefaultChannels(role), authz.JoinsGroups(role))
 		}
 	}
 }

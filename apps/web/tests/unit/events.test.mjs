@@ -470,16 +470,6 @@ test("file.blocked names the file and, where it still exists, the conversation",
   }
 });
 
-test("member.updated names the Space and the member that changed", () => {
-  const event = { type: "member.updated", spaceId: "s1", memberId: "m2" };
-  assert.deepEqual(parse({ ...event, name: "Bo", role: "admin" }), event);
-  for (const field of ["spaceId", "memberId"]) {
-    assert.equal(parse({ ...event, [field]: undefined }), null, field);
-    assert.equal(parse({ ...event, [field]: "" }), null, field);
-    assert.equal(parse({ ...event, [field]: 5 }), null, field);
-  }
-});
-
 test("events of a Space name it", () => {
   for (const type of [
     "conversations.changed",

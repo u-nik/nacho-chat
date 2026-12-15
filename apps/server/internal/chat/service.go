@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -407,6 +408,9 @@ func GuestsSharingWith(ctx context.Context, queries *dbgen.Queries, spaceID uuid
 	if err != nil {
 		return nil, fmt.Errorf("list guests who share a conversation: %w", err)
 	}
+	if len(guests) == maxNotifiedGuests {
+		slog.WarnContext(ctx, "more guests share a conversation with a member than hear of a change", "spaceId", spaceID)
+	}
 	return guests, nil
 }
 
@@ -446,6 +450,9 @@ func guestsOf(ctx context.Context, queries *dbgen.Queries, conversation dbgen.Co
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list guests of conversation: %w", err)
+	}
+	if len(guests) == maxNotifiedGuests {
+		slog.WarnContext(ctx, "conversation has more guests than hear of a change", "spaceId", conversation.SpaceID, "conversationId", conversation.ID)
 	}
 	return guests, nil
 }

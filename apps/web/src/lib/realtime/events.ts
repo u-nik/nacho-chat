@@ -15,7 +15,6 @@ export type RealtimeEvent =
   | Schemas["MemberUpdatedEvent"]
   | Schemas["InvitationsChangedEvent"]
   | Schemas["MembershipsChangedEvent"]
-  | Schemas["MemberUpdatedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
   | Schemas["NotificationEvent"]

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { type PictureControl, usePictureControl } from "@/components/picture/use-picture-control";
 import { $api, pictureBody } from "@/lib/api/client";
 import { spaceQueries } from "@/lib/queries/spaces";
-import { withSpace } from "@/lib/spaces";
+import { withKnownUsage, withSpace } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -16,7 +16,7 @@ export function useSpaceIconControl(spaceId: string): PictureControl {
   const path = { params: { path: { spaceId } } };
 
   const changed = (saved: Space, text: string, testId: string) => {
-    queryClient.setQueryData(detail.queryKey, saved);
+    queryClient.setQueryData(detail.queryKey, (previous) => withKnownUsage(previous, saved));
     // The icon is also in the list of Spaces, which the rail and navigation depend on.
     queryClient.setQueryData(spaceQueries.list().queryKey, (list) => withSpace(list, saved));
     toast.success(text, { testId });

@@ -158,6 +158,8 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  // The numbers of the Space count its members and guests: the settings reload them if they are open.
+  void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
   // loaded: they reload spread out, like the conversations.
   groupsChanged(queryClient, spaceId);
@@ -193,6 +195,8 @@ function membershipsChanged(queryClient: QueryClient): void {
     for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: conversationKeys.memberListsOf(space.id) });
+      // The Space's own commands are a member's to run, not a guest's: the composer's list follows the role.
+      void queryClient.invalidateQueries({ queryKey: commandQueries.list(space.id).queryKey, exact: true });
     }
   })();
 }

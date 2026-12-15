@@ -260,7 +260,7 @@ func (s *Service) RemoveLinkPreview(ctx context.Context, who tenant.Principal, s
 		if result, err = s.show(ctx, scope, touched); err != nil {
 			return err
 		}
-		return emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{})
+		return s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{})
 	})
 	return result, err
 }
@@ -581,7 +581,7 @@ func (w *LinkPreviewWorker) note(ctx context.Context, args LinkPreviewArgs, link
 		if err != nil {
 			return err
 		}
-		return emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{})
+		return w.service.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{})
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil

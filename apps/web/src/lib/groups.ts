@@ -1,6 +1,7 @@
 import { LIMITS } from "../constants/limits.ts";
 import type { Group, GroupDraft, GroupList, Schema } from "../types/index.ts";
 import { channelNameProblem } from "./channels.ts";
+import { splitMentions } from "./mentions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { nameProblem } from "./validation.ts";
 
@@ -95,6 +96,26 @@ export function withMemberCount(list: GroupList | undefined, groupId: string, de
       entry.id === groupId ? { ...entry, memberCount: Math.max(entry.memberCount + delta, 0) } : entry,
     ),
   };
+}
+
+// The groups a message tells about. In a conversation with guests an event names no group although its text does: it
+// is the same for everybody there, and a guest sees no group (specification 5.8). The groups then come from the text,
+// each once; a guest's own token names none, because the server lets a guest mention no group (3.3).
+export function groupsToldBy(message: {
+  body: string;
+  groupMentions: readonly { id: string }[];
+  author: { guest?: boolean };
+}): readonly { id: string }[] {
+  if (message.groupMentions.length > 0 || message.author.guest === true) {
+    return message.groupMentions;
+  }
+  const ids = new Set<string>();
+  for (const part of splitMentions(message.body)) {
+    if (part.kind === "group") {
+      ids.add(part.id);
+    }
+  }
+  return [...ids].map((id) => ({ id }));
 }
 
 // Whether a new message mentions the person through one of its groups, as far as the groups of the Space are known:

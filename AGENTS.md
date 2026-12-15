@@ -236,9 +236,11 @@ findings:
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
 - Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
-  answers, and whom a guest sees is decided by `chat.SeesMember` alone. A test goes through every operation as a
-  guest, so a new operation is decided when it enters the description; what the Space has built for itself (groups,
-  bots, webhooks, its own commands, workflows) is closed to guests (specification 3.3, 5.4).
+  answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
+  queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
+  operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
+  own commands, workflows) is closed to guests. An event about a message is built for everybody in the conversation,
+  never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
   Keycloak appear only in the log under the `requestId`, never in a response.

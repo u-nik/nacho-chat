@@ -24,9 +24,17 @@ insert into invitation_channels (space_id, invitation_id, conversation_id)
 select @space_id, @invitation_id, unnest(@conversation_ids::uuid[])
 on conflict do nothing;
 
--- name: ListInvitationChannelIDs :many
--- The channels of the given invitations that still exist, for whoever manages invitations.
-select ic.invitation_id, ic.conversation_id
+-- name: ListInvitationChannels :many
+-- The channels of the given invitations that still exist, for whoever manages invitations, each with whether the
+-- reader sees it: a public channel, or one they belong to. A private channel of others stays invisible to them
+-- (specification 3.3): the caller counts it and hands on nothing else of it. A test in internal/tenant pins who
+-- calls this.
+select ic.invitation_id, ic.conversation_id,
+       (c.kind = 'public' or exists (select 1
+                                     from conversation_members cm
+                                     where cm.space_id = c.space_id
+                                       and cm.conversation_id = c.id
+                                       and cm.member_id = @member_id))::boolean as visible
 from invitation_channels ic
 join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id and c.deleted_at is null
 where ic.space_id = @space_id
@@ -132,6 +140,7 @@ where i.id = @id
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = @account_id and m.status = 'active');

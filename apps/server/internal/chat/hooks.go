@@ -141,6 +141,11 @@ func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.
 	if removed == 0 {
 		return nil
 	}
+	// As for whoever leaves a channel: the threads they followed there and their notifications from it go, so
+	// that a guest who becomes a member again starts afresh in it (forgetChannel).
+	if err := forgetChannel(ctx, change.Queries, change.SpaceID, main.ID, memberID); err != nil {
+		return err
+	}
 	if err := countMembers(ctx, change.Queries, &main, -1); err != nil {
 		return err
 	}

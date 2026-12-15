@@ -94,6 +94,9 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			if err != nil {
 				return fmt.Errorf("list contacts of guest: %w", err)
 			}
+			if len(contacts) == maxGuestContacts {
+				slog.WarnContext(ctx, "guest sees more members than a connection hears the status of", "spaceId", member.SpaceID)
+			}
 			members[i].Contacts = contacts
 			return nil
 		})

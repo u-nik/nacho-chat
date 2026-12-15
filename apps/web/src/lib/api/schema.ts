@@ -3387,18 +3387,21 @@ export interface components {
              *
              *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
              *       `settings.…`).
-             *     - `member.joined`: `invitation`, the invitation that was used.
+             *     - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+             *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
+             *       no actor.
              *     - `member.role_changed`: `from` and `to`, the roles.
              *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
              *       account was deleted.
-             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
+             *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
              *       `default`, `main`).
              *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
              *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
-             *       added at once.
+             *       added at once. With `invitation`, a guest joined the channel through that invitation.
              *     - `channel.member_removed`: `member`.
              *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
              *     - `group.member_added`, `group.member_removed`: `member`.
@@ -4040,8 +4043,17 @@ export interface components {
             id: string;
             kind: components["schemas"]["InvitationKind"];
             role: components["schemas"]["InvitedRole"];
-            /** @description With `role: guest`, the channels the guest joins that still exist; empty otherwise. */
+            /**
+             * @description With `role: guest`, the channels the guest joins that still exist and that the reader sees: the
+             *     public ones and those the reader belongs to. Empty otherwise.
+             */
             channelIds: string[];
+            /**
+             * @description With `role: guest`, how many channels the guest joins that still exist, private channels the
+             *     reader does not belong to included: of those the reader learns the number and nothing else. 0
+             *     otherwise.
+             */
+            channelCount: number;
             /**
              * Format: date-time
              * @description With `role: guest`, the end date the membership gets.
@@ -4082,15 +4094,15 @@ export interface components {
              */
             role?: components["schemas"]["InvitedRole"];
             /**
-             * @description "Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+             * @description Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
              *     each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
-             *     the inviting person does not see `invalid`."
+             *     the inviting person does not see `invalid`.
              */
             channelIds?: string[];
             /**
              * Format: date-time
-             * @description "Only with `role: guest`, and in the future: from then on, the membership of the guest is
-             *     deactivated. None without a value."
+             * @description Only with `role: guest`, and in the future: from then on, the membership of the guest is
+             *     deactivated. None without a value.
              */
             guestUntil?: string;
         };
@@ -5101,6 +5113,9 @@ export interface components {
          *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
          *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
          *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+         *     In a conversation with guests the event names of the mentioned only those who belong to the conversation,
+         *     and no group (`mentions`, `groupMentions`): it is the same for everyone there. The tokens stay in the
+         *     text, and whoever loads the message gets every name they may see.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -5295,7 +5310,7 @@ export interface components {
          *     `members.changed` only on their own devices and only when whom they see has changed: somebody who
          *     shares a conversation with them joined or left the Space or one of these conversations, or changed
          *     role or status, or they themselves were put into a conversation or taken out of one, a channel of
-         *     theirs was deleted, or everybody was put into it. `groups.changed` and `commands.changed` do not
+         *     theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
          *     reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
          *     connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
          *     name also comes as `member.updated`; from the next release on, only that way.

@@ -10,6 +10,7 @@ import { channelSearch } from "@/lib/channels";
 import { isComposing } from "@/lib/composer";
 import { type GuestChannel, guestChannelChoices } from "@/lib/invitations";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { useSettled } from "@/lib/use-settled";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -35,11 +36,14 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
   const [text, setText] = useState("");
   // null: no channel can have this name; the directory is not asked then.
   const search = channelSearch(text);
+  // The directory is asked once the typing rests; until then the list shows of the previous matches what still matches.
+  const asked = useSettled(search);
+  const waiting = asked !== search;
   // Read only: the space's layout loads the person's own conversations.
   const own = useQuery({ ...conversationQueries.list(space.id), enabled: false }).data?.items ?? [];
   const directory = useInfiniteQuery({
-    ...conversationQueries.channels(space.id, search ?? ""),
-    enabled: search !== null,
+    ...conversationQueries.channels(space.id, asked ?? ""),
+    enabled: asked !== null,
     placeholderData: keepPreviousData,
   });
   const browsed = directory.data?.pages.flatMap((page) => page.items) ?? [];
@@ -47,7 +51,7 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
   const choices = search === null ? [] : guestChannelChoices(own, browsed, search, locale);
   const shown = [...selected, ...choices.filter((channel) => !selected.some((entry) => entry.id === channel.id))];
   const full = selected.length >= max;
-  const settled = search === null || (directory.isSuccess && !directory.isPlaceholderData);
+  const settled = search === null || (!waiting && directory.isSuccess && !directory.isPlaceholderData);
   const describedBy = [error === null ? null : `${id}-error`, `${id}-hint`].filter(Boolean).join(" ");
 
   return (

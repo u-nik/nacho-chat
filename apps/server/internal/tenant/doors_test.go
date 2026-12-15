@@ -117,6 +117,11 @@ var glimpses = map[string][]string{
 	"GetRunOfWorkflow": {
 		"internal/workflows/runs.go: showRunDetail",
 	},
+	// The channels a guest invitation names, for whoever manages invitations (docs/specification.md 3.4): with
+	// whether the reader sees each, and the caller only counts the ones they do not.
+	"ListInvitationChannels": {
+		"internal/spaces/invitations.go: invitationViews",
+	},
 	// How many private channels go with a member who is removed or deactivated, for the member detail; only
 	// for whoever may remove that member.
 	"CountPrivateChannelsLeftBehind": {

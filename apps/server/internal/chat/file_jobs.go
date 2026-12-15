@@ -88,7 +88,7 @@ func (s *Service) fileChanged(ctx context.Context, spaceID, fileID uuid.UUID) er
 		if err != nil {
 			return err
 		}
-		if err := emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{}); err != nil {
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{}); err != nil {
 			return err
 		}
 		return nil

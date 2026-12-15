@@ -475,6 +475,7 @@ export const en: Messages = {
         added: (count) => `${members(count)} added`,
         failed: "Not everyone was added",
         guestLocked: "Only owners and admins add guests.",
+        guestMainLocked: "The main channel has no guests.",
         groups: "Groups",
         groupsHint: "Their active members are added once. Later changes to the group do not change the channel.",
         noGroups: "There are no groups in this space.",
@@ -1183,6 +1184,7 @@ export const en: Messages = {
       adding: {
         title: "Add members",
         none: "All active members of the space already belong to the group.",
+        guestLocked: "Guests belong to no group.",
         submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,

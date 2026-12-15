@@ -322,6 +322,10 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 			return err
 		}
 		conversationMembersChanged(scope.Outbox, conversation)
+		// The guests of the channel see whoever came from now on, as when somebody is added alone.
+		if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {
+			return err
+		}
 		// Last: each connection listens to the channel before its browser asks (docs/specification.md 5.8).
 		for _, memberID := range joined {
 			conversationsChanged(scope.Outbox, spaceID, memberID)

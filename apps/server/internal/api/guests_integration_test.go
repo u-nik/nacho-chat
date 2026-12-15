@@ -484,6 +484,47 @@ func TestAGuestUsesNothingTheSpaceBuiltForItself(t *testing.T) {
 	}
 }
 
+// An invitation shows the channels it puts its guest into only to who sees them: of a private channel of
+// others, whoever manages invitations learns that there is one more, and nothing else.
+func TestAnInvitationShowsItsChannelsOnlyToWhoSeesThem(t *testing.T) {
+	a := newApp(t)
+	g := a.guestWorld(t)
+	if got := a.call(t, g.ada, http.MethodPatch, memberPath(g.space, g.kimMember), object{"role": "admin"}); got.status != http.StatusOK {
+		t.Fatalf("make kim an admin: status %d, body %q", got.status, got.body)
+	}
+	invited := a.inviteGuest(t, g.ada, g.space, "client@example.com", []uuid.UUID{g.shared.Id, g.vault.Id}, nil)
+	created := into[openapi.Invitation](t, invited, http.StatusCreated)
+	if !sameIDs(created.ChannelIds, []uuid.UUID{g.shared.Id, g.vault.Id}) || created.ChannelCount != 2 {
+		t.Errorf("ada, who is in both channels, gets back %v of %d", created.ChannelIds, created.ChannelCount)
+	}
+	find := func(who *person) openapi.Invitation {
+		t.Helper()
+		for _, invitation := range a.invitations(t, who, g.space) {
+			if invitation.Id == created.Id {
+				return invitation
+			}
+		}
+		t.Fatalf("%s does not find the invitation", who.name)
+		return openapi.Invitation{}
+	}
+	if got := find(g.ada); !sameIDs(got.ChannelIds, []uuid.UUID{g.shared.Id, g.vault.Id}) || got.ChannelCount != 2 {
+		t.Errorf("ada lists the channels %v of %d", got.ChannelIds, got.ChannelCount)
+	}
+	// Kim manages invitations and is not in the vault.
+	if got := find(g.kim); !sameIDs(got.ChannelIds, []uuid.UUID{g.shared.Id}) || got.ChannelCount != 2 {
+		t.Errorf("an admin outside the private channel lists the channels %v of %d", got.ChannelIds, got.ChannelCount)
+	}
+	one := a.call(t, g.kim, http.MethodGet, spacePath(g.space, "/invitations/", created.Id.String()), nil)
+	if got := into[openapi.Invitation](t, one, http.StatusOK); !sameIDs(got.ChannelIds, []uuid.UUID{g.shared.Id}) || got.ChannelCount != 2 || strings.Contains(string(one.body), g.vault.Id.String()) {
+		t.Errorf("an admin outside the private channel reads the invitation %q", one.body)
+	}
+	// The audit log keeps that it is one as a guest and into how many channels, not which.
+	if n := a.count(t, `select count(*) from audit_events where action = 'invitation.created' and target_id = $1
+	                     and data->>'role' = 'guest' and data->>'channels' = '2'`, created.Id); n != 1 {
+		t.Errorf("the audit log has %d entries for the invitation as a guest into two channels, want 1", n)
+	}
+}
+
 // The mark of a guest: nobody addresses a whole channel as a guest unless the space allows it to members
 // and, on top, to guests.
 func TestAGuestAddressesAWholeChannelOnlyWhenBothSwitchesAllowIt(t *testing.T) {
@@ -635,12 +676,25 @@ func TestAGuestBecomesAMemberAndBack(t *testing.T) {
 	role := func(who *person, role string) answer {
 		return a.call(t, who, http.MethodPatch, memberPath(acme, samMember), object{"role": role})
 	}
+	// Sam follows a thread in the main channel: it goes with the channel when he becomes a guest, so that he
+	// starts afresh there as a member again, like anybody who comes back to a channel.
+	root := a.say(t, ada, acme, main.Id, "who is in?")
+	a.reply(t, sam, acme, main.Id, root.Id, "me")
+	followed := func() int {
+		return a.count(t, "select count(*) from thread_subscriptions where member_id = $1 and root_id = $2", samMember, root.Id)
+	}
+	if followed() != 1 {
+		t.Fatal("whoever replies does not follow the thread")
+	}
 	for _, next := range []string{"admin", "owner"} {
 		if got := role(ada, "guest"); got.status != http.StatusOK {
 			t.Fatalf("make a guest: status %d, body %q", got.status, got.body)
 		}
 		if got := role(ada, next); !got.failed(t, http.StatusForbidden, "forbidden") {
 			t.Errorf("a guest becomes %s: status %d, body %q", next, got.status, got.body)
+		}
+		if followed() != 0 {
+			t.Error("a member who became a guest still follows a thread of the main channel")
 		}
 		if got := role(ada, "member"); got.status != http.StatusOK {
 			t.Fatalf("make a member again: status %d, body %q", got.status, got.body)
@@ -736,6 +790,27 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 	}
 	if author(g.kim).AvatarUrl == nil || reactor(g.kim).AvatarUrl == nil {
 		t.Error("a member no longer gets the picture of ada")
+	}
+
+	// What the guest does to the message tells everybody in the channel, and their browsers put the event in
+	// place of what they hold: it carries what they read, not what the guest gets back.
+	l := a.startRealtime(t)
+	kimTab := l.open(t, g.kim)
+	own := a.call(t, g.gil, http.MethodPut, reactionPath(g.space, g.shared.Id, g.said.Id, "🎉"), nil)
+	if got := into[openapi.Message](t, own, http.StatusOK); got.Author.AvatarUrl != nil || len(got.Mentions) != 2 {
+		t.Errorf("the guest gets back the author %+v and %d mentions", got.Author, len(got.Mentions))
+	}
+	heard := kimTab.hears(t, "message.updated")[0].Message
+	if heard == nil || heard.Author.AvatarUrl == nil {
+		t.Fatalf("the event of the guest's reaction carries the author %+v", heard)
+	}
+	// Of the mentioned, the event names who belongs to the channel: the guest and kim, not ada and mia.
+	var named []uuid.UUID
+	for _, ref := range heard.Mentions {
+		named = append(named, ref.Id)
+	}
+	if !sameIDs(named, []uuid.UUID{g.gilMember, g.kimMember}) {
+		t.Errorf("the event of the guest's reaction mentions %v", heard.Mentions)
 	}
 }
 
@@ -950,6 +1025,16 @@ func TestAGuestHearsWhenWhomTheySeeChanges(t *testing.T) {
 	}
 	gilTab.hears(t, "members.changed", "conversations.changed")
 	l.quiet(t, gilTab, kimTab)
+	// A group is put into the guest's channel, and a bot is let in: the guest sees them from now on, as when
+	// somebody is added alone.
+	if got := a.call(t, g.ada, http.MethodPost, conversationPath(g.space, lobby.Id, "/members"), object{"groupId": g.group.Id}); got.status != http.StatusOK {
+		t.Fatalf("add the group to the lobby: status %d, body %q", got.status, got.body)
+	}
+	gilTab.hears(t, "conversation.changed", "members.changed")
+	l.quiet(t, gilTab)
+	a.webhook(t, g.ada, g.space, lobby.Id, object{"botId": g.bot.Id})
+	gilTab.hears(t, "conversation.changed", "members.changed")
+	l.quiet(t, gilTab)
 	fresh := a.conversation(t, g.ada, g.space, lobby.Id)
 	if got := a.patchChannel(t, g.ada, g.space, fresh, object{"default": true, "addExistingMembers": true}); got.status != http.StatusOK {
 		t.Fatalf("make the lobby a default for everybody: status %d, body %q", got.status, got.body)

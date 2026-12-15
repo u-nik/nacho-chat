@@ -513,6 +513,7 @@ export const de = {
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
         guestLocked: "Gäste fügen nur Owner und Admins hinzu.",
+        guestMainLocked: "Der Haupt-Channel hat keine Gäste.",
         groups: "Gruppen",
         groupsHint:
           "Ihre aktiven Mitglieder kommen einmal dazu. Spätere Änderungen an der Gruppe ändern am Channel nichts.",
@@ -1243,6 +1244,7 @@ export const de = {
       adding: {
         title: "Mitglieder hinzufügen",
         none: "Alle aktiven Mitglieder des Space gehören der Gruppe schon an.",
+        guestLocked: "Gäste gehören keiner Gruppe an.",
         submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
