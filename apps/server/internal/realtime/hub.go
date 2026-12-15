@@ -98,7 +98,10 @@ func carriesRegroups(subject string) bool {
 }
 
 // regroups reports whether an event changes what its receivers listen to. Conversations never carry one,
-// so what is said in them is handed on unread.
+// so what is said in them is handed on unread. members.changed regroups only on the subject of a member:
+// there it goes to a guest and says that whom they see, and so whose status they may hear, has changed. On
+// the subject of the space it concerns everybody and regroups nobody, or every connection of the space
+// would ask the database at once (docs/specification.md 5.8).
 func regroups(subject string, payload []byte) bool {
 	if !carriesRegroups(subject) {
 		return false
@@ -109,7 +112,13 @@ func regroups(subject string, payload []byte) bool {
 	if err := json.Unmarshal(payload, &head); err != nil {
 		return false
 	}
-	return head.Type == string(openapi.ConversationsChanged) || head.Type == string(openapi.MembershipsChanged)
+	switch head.Type {
+	case string(openapi.ConversationsChanged), string(openapi.MembershipsChanged):
+		return true
+	case string(openapi.MembersChanged):
+		return events.IsMember(subject)
+	}
+	return false
 }
 
 // later runs do within spread, at a moment of its own, or at once without one.

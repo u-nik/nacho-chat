@@ -28,6 +28,8 @@ type Operation struct {
 	// Public is true for `security: []`.
 	Public     bool
 	ErrorCodes []string
+	// Guest is x-guest: what a guest may do with the operation (docs/specification.md 3.3).
+	Guest string
 	// Scope is what a bot's token needs for the operation (x-scope); Token is "forbidden" for an operation
 	// closed to tokens (x-token). An operation that needs a session has exactly one of the two.
 	Scope string
@@ -87,6 +89,7 @@ func LoadDescription(t *testing.T) Description {
 				OperationID string                 `yaml:"operationId"`
 				Security    *[]map[string][]string `yaml:"security"`
 				ErrorCodes  []string               `yaml:"x-error-codes"`
+				Guest       string                 `yaml:"x-guest"`
 				Scope       string                 `yaml:"x-scope"`
 				Token       string                 `yaml:"x-token"`
 				Stability   string                 `yaml:"x-stability"`
@@ -103,6 +106,7 @@ func LoadDescription(t *testing.T) Description {
 				Path:       path,
 				Public:     op.Security != nil && len(*op.Security) == 0,
 				ErrorCodes: op.ErrorCodes,
+				Guest:      op.Guest,
 				Scope:      op.Scope,
 				Token:      op.Token,
 				Internal:   op.Stability == "internal",

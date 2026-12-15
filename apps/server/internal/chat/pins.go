@@ -65,7 +65,7 @@ func (s *Service) pin(ctx context.Context, who tenant.Principal, spaceID, conver
 			if err != nil {
 				return err
 			}
-			emitMessage(scope, openapi.MessageUpdated, result, messageChange{pin: pin})
+			return s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{pin: pin})
 		}
 		return nil
 	})

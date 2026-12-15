@@ -8,6 +8,8 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -20,7 +22,18 @@ import (
 func (s *Service) noteMemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, picture *uuid.UUID, change func(*dbgen.Queries) error) (openapi.Member, error) {
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		target, err := lockMember(ctx, scope, memberID)
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		// A guest learns nothing about whom they do not see, not even that the picture is not theirs to set.
+		seen, err := chat.SeesMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			return apierror.NotFound()
+		}
+		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
 		}
@@ -39,7 +52,9 @@ func (s *Service) noteMemberAvatar(ctx context.Context, actor Actor, spaceID, me
 		if err := change(scope.Queries); err != nil {
 			return err
 		}
-		memberUpdated(scope.Outbox, spaceID, memberID)
+		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, target.Role == string(authz.RoleGuest)); err != nil {
+			return err
+		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
 		return err
 	})
@@ -94,10 +109,17 @@ func forgetMemberAvatar(ctx context.Context, scope *tenant.Scope, target dbgen.L
 
 // MemberAvatar returns the picture a member shows in the space, for the members of the space: their own there,
 // otherwise the one of their account. A member that has been removed keeps showing the latter: messages keep
-// pointing at them.
+// pointing at them. A guest gets the picture only of whom they see (chat.SeesMember).
 func (s *Service) MemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		seen, err := chat.SeesMember(ctx, scope, memberID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			return apierror.NotFound()
+		}
 		row, err := scope.Queries.GetMemberAvatar(ctx, dbgen.GetMemberAvatarParams{SpaceID: spaceID, MemberID: memberID})
 		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
 		return err

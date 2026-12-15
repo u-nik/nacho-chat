@@ -4,6 +4,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
 import { Button } from "@/components/ui/button";
@@ -90,6 +91,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                     {memberLabel(message.author, messages.members.deletedAccount)}
                   </span>
                   <BotBadge kind={message.author.kind} />
+                  <GuestMark guest={message.author.guest} />
                   <MessageLabel label={message.label} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
                 </span>

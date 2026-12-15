@@ -57,7 +57,19 @@ func groupView(group dbgen.UserGroup, memberCount int32, belongs bool) openapi.G
 	}
 }
 
+// seesGroups refuses whoever does not see what is everybody's in the space: for a guest its groups do not
+// exist, neither to read nor to belong to (docs/specification.md 3.3).
+func seesGroups(scope *tenant.Scope) error {
+	if !scope.Member.SeesWholeSpace() {
+		return apierror.Forbidden()
+	}
+	return nil
+}
+
 func loadGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (openapi.Group, error) {
+	if err := seesGroups(scope); err != nil {
+		return openapi.Group{}, err
+	}
 	row, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: scope.Space.ID, ID: groupID, MemberID: scope.Member.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return openapi.Group{}, apierror.NotFound()
@@ -73,6 +85,9 @@ func loadGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (ope
 // rights are checked after it: whoever may not manage the group gets forbidden.
 func lockGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (dbgen.UserGroup, error) {
 	if err := scope.Lock(ctx); err != nil {
+		return dbgen.UserGroup{}, err
+	}
+	if err := seesGroups(scope); err != nil {
 		return dbgen.UserGroup{}, err
 	}
 	group, err := scope.Queries.LockGroup(ctx, dbgen.LockGroupParams{SpaceID: scope.Space.ID, ID: groupID})
@@ -103,7 +118,8 @@ type groupCursor struct {
 	ID     uuid.UUID `json:"i"`
 }
 
-// ListGroups returns a page of the groups of a space, by handle. Every member sees every group.
+// ListGroups returns a page of the groups of a space, by handle. Every member sees every group; a guest sees
+// none (seesGroups).
 func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.GroupList, error) {
 	list := openapi.GroupList{Items: []openapi.Group{}}
 	size, err := page.Limit(limit)
@@ -119,6 +135,9 @@ func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := seesGroups(scope); err != nil {
+			return err
+		}
 		rows, err := scope.Queries.ListGroups(ctx, dbgen.ListGroupsParams{
 			SpaceID: spaceID, MemberID: scope.Member.ID, AfterHandle: position.Handle, AfterID: position.ID, MaxRows: int32(size + 1),
 		})
@@ -352,9 +371,11 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 		if _, err := lockGroup(ctx, scope, groupID); err != nil {
 			return err
 		}
-		// The lock of the space holds the status of the member as well: deactivating and removing take it.
+		// The lock of the space holds the status and the role of the member as well: deactivating, removing
+		// and turning somebody into a guest take it. A guest belongs to no group: for the groups of the space
+		// they are not there, as the groups are not there for them (docs/specification.md 3.3).
 		target, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: spaceID, ID: memberID})
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && target.Status != statusActive) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (target.Status != statusActive || !authz.JoinsGroups(authz.Role(target.Role)))) {
 			return apierror.NotFound()
 		}
 		if err != nil {

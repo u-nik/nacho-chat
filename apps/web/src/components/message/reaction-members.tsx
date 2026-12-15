@@ -3,6 +3,7 @@ import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
@@ -64,6 +65,7 @@ export function ReactionMembers({ spaceId, conversationId, messageId }: Reaction
               <Avatar id={reaction.member.id} name={reaction.member.name} src={reaction.member.avatarUrl} size="sm" />
               <span className="truncate text-label">{name}</span>
               <BotBadge kind={reaction.member.kind} />
+              <GuestMark guest={reaction.member.guest} />
             </li>
           );
         })}

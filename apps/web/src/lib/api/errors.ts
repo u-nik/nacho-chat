@@ -17,6 +17,7 @@ interface ErrorPolicy {
 
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  channel_has_guests: { tone: "warning", retryable: false },
   channel_has_members: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
   // The system behind a custom command did not answer in time or not usably; running it again is the person's choice.

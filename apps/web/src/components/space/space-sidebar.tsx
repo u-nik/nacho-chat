@@ -7,6 +7,7 @@ import { SearchLink } from "@/components/sidebar/search-link";
 import { SidebarFailure } from "@/components/sidebar/sidebar-failure";
 import { SwitcherButton } from "@/components/sidebar/switcher-button";
 import { ThreadsLink } from "@/components/sidebar/threads-link";
+import { seesWholeSpace } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -20,8 +21,9 @@ export function SpaceSidebar({ space }: { space: Space }) {
   const messages = useMessages();
   const role = space.membership.role;
   // The groups of the Space stay loaded while it is open: whether a new message mentions the person through a group
-  // decides its counter (specification 3.21). Without them, the counters ask the server.
-  useQuery(groupQueries.list(space.id));
+  // decides its counter (specification 3.21). Without them, the counters ask the server. A guest sees no group and is
+  // in none (3.3): nothing to load.
+  useQuery({ ...groupQueries.list(space.id), enabled: seesWholeSpace(role) });
   return (
     <aside className="nav-scope flex min-h-0 flex-1 flex-col" data-testid="space-sidebar" data-role={role}>
       <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 pt-3 pb-1">

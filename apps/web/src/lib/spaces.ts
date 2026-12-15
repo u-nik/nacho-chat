@@ -21,6 +21,12 @@ export function shownSpace(spaces: readonly Space[], slug: string | null): Space
   return space === null || space.deletion != null ? null : space;
 }
 
+// A Space as an action answered with it, in place of the one loaded before. Only loading the Space names its numbers
+// (`usage`, for owners and admins): the answer of a change keeps the ones known, which it did not change.
+export function withKnownUsage(previous: Space | undefined, saved: Space): Space {
+  return saved.usage === undefined && previous?.usage !== undefined ? { ...saved, usage: previous.usage } : saved;
+}
+
 // Enters an action's response into the list of Spaces: replaces the Space with the same ID; a new one goes at the end.
 export function withSpace(list: SpaceList | undefined, space: Space): SpaceList | undefined {
   if (list === undefined) {

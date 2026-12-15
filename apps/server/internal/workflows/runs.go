@@ -115,8 +115,9 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		return run, false, err
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		// A bot starts no workflow: without this, a run could start a run.
-		if scope.Member.Bot {
+		// A bot starts no workflow: without this, a run could start a run. Neither does a guest, who uses
+		// nothing the space has built for itself (docs/specification.md 3.3).
+		if scope.Member.Bot || !scope.Member.SeesWholeSpace() {
 			return apierror.Forbidden()
 		}
 		// One after the other per space: the caps and the client id hold for both of two at once.

@@ -41,12 +41,12 @@ test("the list marks where the typed text occurs in a name, case-insensitively, 
 
 test("only whoever is active and has a name can be mentioned", () => {
   const members = [
-    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada" },
-    { id: "2", name: "Ben", status: "deactivated", avatarUrl: null },
-    { id: "3", name: "", status: "active", avatarUrl: null },
+    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada", role: "member" },
+    { id: "2", name: "Ben", status: "deactivated", avatarUrl: null, role: "member" },
+    { id: "3", name: "", status: "active", avatarUrl: null, role: "member" },
   ];
   assert.deepEqual(memberSuggestions(members), [
-    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false },
+    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false, guest: false },
   ]);
 });
 
@@ -61,6 +61,17 @@ test("a bot can be mentioned like anybody, and the list marks it", () => {
       ["Ada", false],
       ["Deploy", true],
     ],
+  );
+});
+
+test("a guest can be mentioned like anybody and is marked as a guest", () => {
+  const members = [
+    { id: "1", name: "Ada", status: "active", avatarUrl: null, role: "owner" },
+    { id: "2", name: "Gil", status: "active", avatarUrl: null, role: "guest" },
+  ];
+  assert.deepEqual(
+    memberSuggestions(members).map((suggestion) => suggestion.guest),
+    [false, true],
   );
 });
 

@@ -46,6 +46,7 @@ var doors = map[string][]string{
 		"internal/chat/search.go: SearchIndexWorker.Work",
 		"internal/chat/search.go: indexSpace",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
@@ -82,6 +83,7 @@ var doors = map[string][]string{
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/commands.go: VerifyCommandResponse",
 		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
+		"internal/spaces/guest_expiry.go: GuestExpiryWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/webhooks.go: VerifyHook",
@@ -114,6 +116,11 @@ var glimpses = map[string][]string{
 	},
 	"GetRunOfWorkflow": {
 		"internal/workflows/runs.go: showRunDetail",
+	},
+	// The channels a guest invitation names, for whoever manages invitations (docs/specification.md 3.4): with
+	// whether the reader sees each, and the caller only counts the ones they do not.
+	"ListInvitationChannels": {
+		"internal/spaces/invitations.go: invitationViews",
 	},
 	// How many private channels go with a member who is removed or deactivated, for the member detail; only
 	// for whoever may remove that member.

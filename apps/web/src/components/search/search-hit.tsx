@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MessagesSquare, Paperclip } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { MessageBody } from "@/components/message/message-body";
 import { MessageLabel } from "@/components/message/message-label";
 import { formatDateTime, formatRecent } from "@/lib/format";
@@ -49,6 +50,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             {memberLabel(message.author, messages.members.deletedAccount)}
           </span>
           <BotBadge kind={message.author.kind} />
+          <GuestMark guest={message.author.guest} />
           <MessageLabel label={message.label} />
           <time dateTime={message.createdAt} title={formatDateTime(locale, message.createdAt)}>
             {formatRecent(locale, message.createdAt, now)}

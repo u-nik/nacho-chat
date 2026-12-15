@@ -242,8 +242,7 @@ func addBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID, name, des
 	if err != nil {
 		return err
 	}
-	membersChanged(scope.Outbox, spaceID)
-	return nil
+	return membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, botID)
 }
 
 // UpdateBot changes name and description of a bot, based on the state the caller has read.
@@ -310,11 +309,15 @@ func (s *Service) UpdateBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err != nil {
 			return err
 		}
-		membersChanged(scope.Outbox, spaceID)
+		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, botID); err != nil {
+			return err
+		}
 		// Whoever shows the bot next to its messages shows its new name (docs/specification.md 5.8), and so does
 		// the input next to the commands that answer as it.
 		if next.Name != current.Name {
-			memberUpdated(scope.Outbox, spaceID, botID)
+			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, botID, false); err != nil {
+				return err
+			}
 			if err := botCommandsChanged(ctx, scope, botID); err != nil {
 				return err
 			}
@@ -350,6 +353,11 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err != nil {
 			return err
 		}
+		// The guests who share a channel with the bot hear that it is gone; who they are is read before it goes.
+		noted, err := noteGuests(ctx, scope.Queries, scope.Outbox, spaceID, botID)
+		if err != nil {
+			return err
+		}
 		// Its picture belongs to the membership, as a person's own one in the space does (forgetMemberAvatar).
 		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
 			return err
@@ -382,10 +390,10 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err := leaveGroups(ctx, scope, botID); err != nil {
 			return err
 		}
-		membersChanged(scope.Outbox, spaceID)
+		noted.tell()
 		// Its picture went with the membership: whoever shows it shows its initials.
 		if target.AvatarID != nil {
-			memberUpdated(scope.Outbox, spaceID, botID)
+			noted.show(botID)
 		}
 		// The commands that answer as it no longer run (docs/specification.md 3.10).
 		return botCommandsChanged(ctx, scope, botID)
@@ -429,8 +437,12 @@ func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botI
 			return err
 		}
 		// The list of the bots shows the picture, and so does whatever shows the bot as a member.
-		membersChanged(scope.Outbox, spaceID)
-		memberUpdated(scope.Outbox, spaceID, botID)
+		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, botID); err != nil {
+			return err
+		}
+		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, botID, false); err != nil {
+			return err
+		}
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)
 		view = botView(spaceID, row)
 		return err

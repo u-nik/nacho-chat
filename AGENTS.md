@@ -132,7 +132,8 @@ findings:
   5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
   member. A member is locked with `for no key update`: whoever is writing references the member's row and must not wait
   for it. A job that cleans up across all Spaces locks no Space: it skips rows that someone holds (`for update skip
-  locked`) and checks its condition on the locked row. The search index jobs and the job that gives reactions their key
+  locked`) and checks its condition on the locked row. A job that changes members (`guest_expiry`) is no cleanup: it
+  locks the Space like anybody who does, in a transaction per member. The search index jobs and the job that gives reactions their key
   (`reaction_keys`) lock messages without their conversation, several at once in the order of their ID and with `for no
   key update`. This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
   for each other cannot arise this way. The link preview job likewise locks one message without its conversation, and
@@ -233,6 +234,13 @@ findings:
   `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
   both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
+  `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
+  answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
+  queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
+  operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
+  own commands, workflows) is closed to guests. An event about a message is built for everybody in the conversation,
+  never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
   Keycloak appear only in the log under the `requestId`, never in a response.

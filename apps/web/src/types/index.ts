@@ -32,7 +32,7 @@ export type {
 } from "./conversation";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
-export type { Invitation, InvitationKind, InvitationPreview } from "./invitation";
+export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
   Command,
@@ -66,5 +66,6 @@ export type {
   SpaceList,
   SpaceSettings,
   SpaceSettingsDraft,
+  SpaceUsage,
   ThemeColors,
 } from "./space";

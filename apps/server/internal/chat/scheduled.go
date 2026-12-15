@@ -76,7 +76,7 @@ func scheduledChanged(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
 }
 
 // presentScheduled turns stored scheduled messages into what the API hands out: with the names of whom they
-// mention and their files.
+// mention and their files. A guest gets the names only of whom they see, as in a message (present).
 func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, rows []dbgen.ScheduledMessage) ([]openapi.ScheduledMessage, error) {
 	views := make([]openapi.ScheduledMessage, 0, len(rows))
 	if len(rows) == 0 {
@@ -99,8 +99,14 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 		if err != nil {
 			return nil, fmt.Errorf("load mentioned members: %w", err)
 		}
+		seen, err := seenMembers(ctx, scope, memberIDs)
+		if err != nil {
+			return nil, err
+		}
 		for _, ref := range refs {
-			members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Kind, ref.Name, ref.Status, ref.AvatarID)
+			if seen[ref.ID] {
+				members[ref.ID] = memberRef(scope.Space.ID, ref.ID, ref.Kind, ref.Name, ref.Status, ref.Role, ref.AvatarID)
+			}
 		}
 	}
 	files, err := scope.Queries.ListFilesOfScheduledMessages(ctx, dbgen.ListFilesOfScheduledMessagesParams{
@@ -248,7 +254,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 		if !isNoRows(err) {
 			return fmt.Errorf("look up scheduled message of client: %w", err)
 		}
-		if err := mayMention(ctx, scope, conversation, ready.named, nil); err != nil {
+		if _, err := mayMention(ctx, scope, conversation, ready.named, nil); err != nil {
 			return err
 		}
 		if conversation.ArchivedAt != nil {
@@ -469,7 +475,8 @@ func (s *Service) checkScheduledText(ctx context.Context, scope *tenant.Scope, r
 	if err != nil {
 		return fmt.Errorf("load conversation: %w", err)
 	}
-	return mayMention(ctx, scope, conversation, mentionsIn(text), nil)
+	_, err = mayMention(ctx, scope, conversation, mentionsIn(text), nil)
+	return err
 }
 
 // DeleteScheduledMessage deletes one's own scheduled message with its files.

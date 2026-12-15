@@ -586,6 +586,24 @@ func (e InvitationsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for InvitedRole.
+const (
+	InvitedRoleGuest  InvitedRole = "guest"
+	InvitedRoleMember InvitedRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the InvitedRole enum.
+func (e InvitedRole) Valid() bool {
+	switch e {
+	case InvitedRoleGuest:
+		return true
+	case InvitedRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Locale.
 const (
 	LocaleAuto Locale = "auto"
@@ -874,6 +892,7 @@ func (e ResyncEventType) Valid() bool {
 // Defines values for Role.
 const (
 	RoleAdmin  Role = "admin"
+	RoleGuest  Role = "guest"
 	RoleMember Role = "member"
 	RoleOwner  Role = "owner"
 )
@@ -882,6 +901,8 @@ const (
 func (e Role) Valid() bool {
 	switch e {
 	case RoleAdmin:
+		return true
+	case RoleGuest:
 		return true
 	case RoleMember:
 		return true
@@ -1417,6 +1438,9 @@ type AccountInvitation struct {
 	// InvitedBy Name of the inviting person in the Space.
 	InvitedBy string `json:"invitedBy"`
 
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
+
 	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
 }
@@ -1480,18 +1504,21 @@ type AuditEvent struct {
 	//
 	// - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
 	//   `settings.…`).
-	// - `member.joined`: `invitation`, the invitation that was used.
+	// - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+	// - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
+	//   no actor.
 	// - `member.role_changed`: `from` and `to`, the roles.
 	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
 	//   account was deleted.
-	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
+	//   also `role` and `channels`, how many channels it names.
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
 	//   `default`, `main`).
 	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
 	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
-	//   added at once.
+	//   added at once. With `invitation`, a guest joined the channel through that invitation.
 	// - `channel.member_removed`: `member`.
 	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
 	// - `group.member_added`, `group.member_removed`: `member`.
@@ -1811,13 +1838,16 @@ type Conversation struct {
 
 	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
 	// the data it belongs to and returns it as `If-Match`.
-	Etag ETag               `json:"etag"`
-	Id   openapi_types.UUID `json:"id"`
+	Etag ETag `json:"etag"`
 
-	// IsDefault Default channel that new members of the Space join automatically.
+	// GuestCount How many of the members of the conversation are guests; they count in `memberCount` as well.
+	GuestCount int                `json:"guestCount"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// IsDefault Default channel that new members of the Space join automatically; guests do not.
 	IsDefault bool `json:"isDefault"`
 
-	// IsMain The main channel of the Space, which every person belongs to; a bot only where added.
+	// IsMain The main channel of the Space, which every person belongs to except guests; a bot only where added.
 	IsMain bool `json:"isMain"`
 
 	// Kind Public or private channel, direct message between two or as a group.
@@ -1839,8 +1869,8 @@ type Conversation struct {
 }
 
 // ConversationChangedEvent A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
-// public channel itself changes, the event goes to all members of the Space, otherwise to those of the
-// conversation. Only the members of the conversation learn who joins and leaves, even for a public
+// public channel itself changes, the event goes to all members of the Space and to the guests of the
+// channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
 // channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
 // channel. If a member changes how much they want to hear from the conversation
 // (`putNotificationLevel`), the event goes only to this member, on all devices.
@@ -1868,7 +1898,10 @@ type ConversationMember struct {
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
-	Role   Role      `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // ConversationMemberList defines model for ConversationMemberList.
@@ -2259,7 +2292,10 @@ type ExportedMember struct {
 	Kind MemberKind `json:"kind"`
 
 	// Name As with `Member`; empty for a deleted account.
-	Name   string       `json:"name"`
+	Name string `json:"name"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
 }
@@ -2280,7 +2316,10 @@ type ExportedMembership struct {
 
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
-	Role     Role               `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 
 	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
 	SidebarSections []SidebarSection `json:"sidebarSections"`
@@ -2588,7 +2627,10 @@ type GroupMember struct {
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
-	Role   Role      `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // GroupMemberList defines model for GroupMemberList.
@@ -2692,19 +2734,33 @@ type IncomingWebhookPosted struct {
 
 // Invitation defines model for Invitation.
 type Invitation struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// ChannelCount With `role: guest`, how many channels the guest joins that still exist, private channels the
+	// reader does not belong to included: of those the reader learns the number and nothing else. 0
+	// otherwise.
+	ChannelCount int `json:"channelCount"`
+
+	// ChannelIds With `role: guest`, the channels the guest joins that still exist and that the reader sees: the
+	// public ones and those the reader belongs to. Empty otherwise.
+	ChannelIds []openapi_types.UUID `json:"channelIds"`
+	CreatedAt  time.Time            `json:"createdAt"`
 
 	// CreatedBy Member ID of the inviting person.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 
 	// Email The invited address with `kind: email`.
-	Email     *string            `json:"email"`
-	ExpiresAt time.Time          `json:"expiresAt"`
-	Id        openapi_types.UUID `json:"id"`
-	Kind      InvitationKind     `json:"kind"`
+	Email     *string   `json:"email"`
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// GuestUntil With `role: guest`, the end date the membership gets.
+	GuestUntil *time.Time         `json:"guestUntil"`
+	Id         openapi_types.UUID `json:"id"`
+	Kind       InvitationKind     `json:"kind"`
 
 	// MaxUses Upper limit of an invitation link; unlimited without a value.
 	MaxUses *int `json:"maxUses"`
+
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
 
 	// Url The invitation link; only set in the response to creating a link.
 	Url  *string `json:"url"`
@@ -2719,15 +2775,28 @@ type InvitationAcceptance struct {
 
 // InvitationCreate defines model for InvitationCreate.
 type InvitationCreate struct {
+	// ChannelIds Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+	// each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
+	// the inviting person does not see `invalid`.
+	ChannelIds *[]openapi_types.UUID `json:"channelIds,omitempty"`
+
 	// Email Required with `kind: email`, otherwise not allowed. At most 255 bytes (UTF-8).
 	Email *string `json:"email,omitempty"`
 
 	// ExpiresInDays Only with `kind: link`; 7 days without a value.
-	ExpiresInDays *int           `json:"expiresInDays,omitempty"`
-	Kind          InvitationKind `json:"kind"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// GuestUntil Only with `role: guest`, and in the future: from then on, the membership of the guest is
+	// deactivated. None without a value.
+	GuestUntil *time.Time     `json:"guestUntil,omitempty"`
+	Kind       InvitationKind `json:"kind"`
 
 	// MaxUses Only with `kind: link`; unlimited without a value.
 	MaxUses *int `json:"maxUses,omitempty"`
+
+	// Role `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+	// the same address again replaces role, channels and end date.
+	Role *InvitedRole `json:"role,omitempty"`
 }
 
 // InvitationKind defines model for InvitationKind.
@@ -2745,6 +2814,9 @@ type InvitationPreview struct {
 	AlreadyMember bool           `json:"alreadyMember"`
 	ExpiresAt     time.Time      `json:"expiresAt"`
 	Kind          InvitationKind `json:"kind"`
+
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
 
 	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
@@ -2764,6 +2836,9 @@ type InvitationsChangedEvent struct {
 
 // InvitationsChangedEventType defines model for InvitationsChangedEvent.Type.
 type InvitationsChangedEventType string
+
+// InvitedRole The role an invitation gives.
+type InvitedRole string
 
 // InvitedSpace What someone sees of a Space they are invited to.
 type InvitedSpace struct {
@@ -2821,9 +2896,13 @@ type Member struct {
 	DisplayName string `json:"displayName"`
 
 	// Email Only set for owners and admins and in the member's own entry.
-	Email    *string            `json:"email"`
-	Id       openapi_types.UUID `json:"id"`
-	JoinedAt time.Time          `json:"joinedAt"`
+	Email *string `json:"email"`
+
+	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
+	// and admins and in the guest's own entry.
+	GuestUntil *time.Time         `json:"guestUntil"`
+	Id         openapi_types.UUID `json:"id"`
+	JoinedAt   time.Time          `json:"joinedAt"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
 	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
@@ -2844,7 +2923,10 @@ type Member struct {
 	// owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
 	// member. A number without names.
 	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
-	Role                        Role `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 
 	// SpaceAvatar Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
 	// `avatarUrl` names the avatar of their account.
@@ -2883,8 +2965,11 @@ type MemberReaction struct {
 // MemberRef A member as shown next to a message or in a list.
 type MemberRef struct {
 	// AvatarUrl As on `Member`.
-	AvatarUrl *string            `json:"avatarUrl"`
-	Id        openapi_types.UUID `json:"id"`
+	AvatarUrl *string `json:"avatarUrl"`
+
+	// Guest The member is a guest; everybody sees it next to their name.
+	Guest bool               `json:"guest"`
+	Id    openapi_types.UUID `json:"id"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
 	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
@@ -2908,9 +2993,12 @@ type MemberUpdate struct {
 	Colors ColorsUpdate `json:"colors,omitempty"`
 
 	// DisplayName Empty resets it to the name of the account.
-	DisplayName *string             `json:"displayName,omitempty"`
-	Role        *Role               `json:"role,omitempty"`
-	Status      *MemberUpdateStatus `json:"status,omitempty"`
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role   *Role               `json:"role,omitempty"`
+	Status *MemberUpdateStatus `json:"status,omitempty"`
 }
 
 // MemberUpdateStatus defines model for MemberUpdate.Status.
@@ -2918,9 +3006,10 @@ type MemberUpdateStatus string
 
 // MemberUpdatedEvent The name or the picture of a member has changed: their display name or their picture in the Space,
 // or the name or the avatar of their account, which applies in every Space where they are an active
-// member and have none of their own. Goes to all members of the Space, once per Space of the account. A client that holds the
-// member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
-// name and picture wherever it shows them; it reloads no list for it.
+// member and have none of their own. Goes to all members of the Space, once per Space of the account; to
+// a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
+// that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
+// and replaces name and picture wherever it shows them; it reloads no list for it.
 type MemberUpdatedEvent struct {
 	MemberId openapi_types.UUID     `json:"memberId"`
 	SpaceId  openapi_types.UUID     `json:"spaceId"`
@@ -2931,9 +3020,10 @@ type MemberUpdatedEvent struct {
 type MemberUpdatedEventType string
 
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there or changed its colors there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
-// restored, every active member of it hears this, whoever restored it at once and the others shortly
-// after through a job.
+// itself away there or changed its colors there; the client reloads its Spaces, and in those it still
+// belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
+// Goes only to this account. If a deleted Space is restored, every active member of it hears this,
+// whoever restored it at once and the others shortly after through a job.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -3029,6 +3119,9 @@ type MessageCreate struct {
 // carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
 // the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
 // not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+// The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
+// `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
+// whoever loads the message gets every name they may see.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Message        Message            `json:"message"`
@@ -3363,7 +3456,8 @@ type ResyncEvent struct {
 // ResyncEventType defines model for ResyncEvent.Type.
 type ResyncEventType string
 
-// Role defines model for Role.
+// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+// guest becomes a member and back, and nothing else.
 type Role string
 
 // ScheduledChangedEvent One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
@@ -3530,6 +3624,10 @@ type Space struct {
 
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
+
+	// Usage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+	// separately from members.
+	Usage *SpaceUsage `json:"usage,omitempty"`
 }
 
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
@@ -3539,7 +3637,12 @@ type Space struct {
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
 // channels come and go as well, and direct messages show the names and status of their participants, and
 // the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
-// Goes to all members of the Space. Restoring a deleted Space reports no `space.changed`: nobody is
+// Goes to all members of the Space except its guests. A guest hears `space.changed`, and
+// `members.changed` only on their own devices and only when whom they see has changed: somebody who
+// shares a conversation with them joined or left the Space or one of these conversations, or changed
+// role or status, or they themselves were put into a conversation or taken out of one, a channel of
+// theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
+// reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
 // connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
 // name also comes as `member.updated`; from the next release on, only that way.
 type SpaceChangedEvent struct {
@@ -3621,11 +3724,17 @@ type SpaceMembership struct {
 	// pod of an earlier release; a client then takes it as `null`.
 	Colors   *ThemeColors       `json:"colors"`
 	MemberId openapi_types.UUID `json:"memberId"`
-	Role     Role               `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // SpaceSettings defines model for SpaceSettings.
 type SpaceSettings struct {
+	// GuestsMayMentionChannel Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
+	GuestsMayMentionChannel bool `json:"guestsMayMentionChannel"`
+
 	// InvitationLinksEnabled When switched off, invitation links can be neither created nor accepted.
 	InvitationLinksEnabled bool `json:"invitationLinksEnabled"`
 
@@ -3655,6 +3764,7 @@ type SpaceSettings struct {
 
 // SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
 type SpaceSettingsUpdate struct {
+	GuestsMayMentionChannel  *bool `json:"guestsMayMentionChannel,omitempty"`
 	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
 	LinkPreviews             *bool `json:"linkPreviews,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
@@ -3674,6 +3784,16 @@ type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
 	Name     *string              `json:"name,omitempty"`
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
+}
+
+// SpaceUsage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+// separately from members.
+type SpaceUsage struct {
+	// Guests Active guests.
+	Guests int `json:"guests"`
+
+	// Members Active members of every role except guest; a bot counts as neither.
+	Members int `json:"members"`
 }
 
 // ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so
@@ -4456,6 +4576,9 @@ type ListMembersParams struct {
 
 	// Status Only members with this status.
 	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Role Only members with this role.
+	Role *Role `form:"role,omitempty" json:"role,omitempty"`
 
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
 	// `not_found`, as with the conversation itself.
@@ -9597,6 +9720,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
 		}
 		return
 	}

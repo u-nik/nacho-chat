@@ -79,6 +79,19 @@ test("a Member gets the display name as well, a MemberRef does not get one", () 
   assert.equal("displayName" in next[0], false);
 });
 
+test("the mark of a guest follows the role where a reference carries it", () => {
+  const author = { ...ref("m2", "Bob"), guest: false };
+  const cached = history(message("n1", author));
+  // Bob became a guest: the message shows the mark from now on.
+  const marked = withMember(cached, { ...BOB, name: "Bob", avatarUrl: null, role: "guest" });
+  assert.equal(marked.pages[0].items[0].author.guest, true);
+  // A look without the role (from somewhere that does not say it) leaves the mark as it was.
+  assert.equal(withMember(marked, { ...BOB, name: "Bob", avatarUrl: null }), marked);
+  // A reference of a server that does not mark guests gets no mark either.
+  const plain = history(message("n1", ref("m2", "Bob")));
+  assert.equal(withMember(plain, { ...BOB, name: "Bob", avatarUrl: null, role: "guest" }), plain);
+});
+
 test("a Member also learns whether the picture is one of their own in the Space, a MemberRef does not", () => {
   const member = { id: "m2", role: "member", status: "active", name: "Robert", displayName: "", spaceAvatar: false };
   const own = { ...BOB, avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=p3", spaceAvatar: true };

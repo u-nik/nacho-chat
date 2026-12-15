@@ -3,11 +3,12 @@ import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
-import { directPeer, inactiveParticipants, isChannel, withBot } from "@/lib/conversations";
+import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
@@ -22,8 +23,8 @@ interface ConversationHeaderProps {
   pins: PinsControl;
 }
 
-// A conversation's header: name, member count and topic, what is special about it, for its members the pinned messages
-// and the notification level, and for channels the menu. It sets the window title.
+// A conversation's header: name, member count, how many of them are guests, and topic, what is special about it, for its
+// members the pinned messages and the notification level, and for channels the menu. It sets the window title.
 export function ConversationHeader({ space, conversation, actions, pins }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
@@ -35,6 +36,7 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
   const menu = channelMenu(space.membership, conversation);
   const counted = conversation.kind !== "dm";
   const topic = conversation.topic !== "";
+  const guests = conversation.guestCount ?? 0;
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
@@ -52,6 +54,9 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
           </span>
           {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
+          {conversation.kind === "dm" && (
+            <GuestMark guest={otherParticipants(conversation, space.membership.memberId)[0]?.guest} />
+          )}
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">
               <Archive aria-hidden="true" />
@@ -70,6 +75,15 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
             <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
               {texts.members(conversation.memberCount)}
             </span>
+          )}
+          {/* "12 members · 2 guests": a server of the previous release does not count guests, there are none. */}
+          {counted && guests > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0" data-testid="conversation-guests" data-count={guests}>
+                {texts.guests(guests)}
+              </span>
+            </>
           )}
           {/* "12 members · Topic": the dot only separates, screen readers read the two one after the other. */}
           {counted && topic && (

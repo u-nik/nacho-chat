@@ -55,6 +55,7 @@ export function AccountInvitationList({ onAccepted }: AccountInvitationListProps
               className="flex items-center gap-3 p-3"
               data-testid="account-invitation"
               data-space-name={invitation.space.name}
+              data-role={invitation.role}
             >
               <SpaceIcon
                 id={null}
@@ -67,6 +68,11 @@ export function AccountInvitationList({ onAccepted }: AccountInvitationListProps
                 <p className="truncate text-caption text-muted">
                   {texts.invitedBy(invitation.invitedBy)} · {texts.expires(formatDate(locale, invitation.expiresAt))}
                 </p>
+                {invitation.role === "guest" && (
+                  <p className="truncate text-caption text-muted" data-testid="account-invitation-guest">
+                    {texts.asGuest}
+                  </p>
+                )}
               </div>
               <Button
                 size="sm"

@@ -8,6 +8,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} mention` : `${count} mentions`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+const guests = (count: number) => (plural.select(count) === "one" ? `${count} guest` : `${count} guests`);
+const channels = (count: number) => (plural.select(count) === "one" ? `${count} channel` : `${count} channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} group` : `${count} groups`);
 const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
@@ -60,6 +62,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
         return "It stays the main channel until you make another one the main channel.";
       }
       return field === "archived" ? "The main channel cannot be archived." : "The main channel stays public.";
+    case "guests":
+      return "A channel with guests becomes the main channel only once they have left it.";
   }
 }
 
@@ -109,6 +113,7 @@ export const en: Messages = {
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
+    channel_has_guests: "Guests belong to this channel. It becomes the main channel only once they have left it.",
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     group_handle_taken: "There is already a group with this handle.",
@@ -126,7 +131,8 @@ export const en: Messages = {
     invitation_not_for_you: "This invitation is for a different email address.",
     last_owner: "A space needs at least one owner. Appoint another one first.",
     limit_reached: "A limit has been reached. Please try again later.",
-    main_channel: "Everyone belongs to the main channel. It cannot be left.",
+    main_channel:
+      "Every member belongs to the main channel, but no guest. Nobody leaves it, and guests are not added to it.",
     member_deactivated: "Your membership in this space is deactivated.",
     message_would_be_empty: "A message keeps text or at least one file. Delete the message instead.",
     name_required: "Please enter your name first.",
@@ -169,6 +175,8 @@ export const en: Messages = {
     title: "No access",
     settings: "Only owners and admins change the settings of a space.",
     invitations: "Only owners and admins invite people to this space.",
+    channels: "Guests only see the channels they belong to.",
+    groups: "Guests do not see the groups of a space.",
     integrations: "Only owners and admins manage the bots of this space.",
     auditLog: "Only owners read the audit log of a space.",
   },
@@ -336,6 +344,7 @@ export const en: Messages = {
       group_dm: "Group direct message",
     },
     members,
+    guests,
     archived: "Archived",
     inactive: "Not everyone is still active in the space",
     archivedNotice: {
@@ -465,6 +474,8 @@ export const en: Messages = {
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,
         failed: "Not everyone was added",
+        guestLocked: "Only owners and admins add guests.",
+        guestMainLocked: "The main channel has no guests.",
         groups: "Groups",
         groupsHint: "Their active members are added once. Later changes to the group do not change the channel.",
         noGroups: "There are no groups in this space.",
@@ -974,10 +985,19 @@ export const en: Messages = {
     owner: "Owner",
     admin: "Admin",
     member: "Member",
+    guest: "Guest",
   },
   members: {
     title: "Members",
     description: "Who belongs to this space and which role each person has.",
+    descriptionGuest: "Who shares a conversation with you.",
+    filter: {
+      label: "Show",
+      all: "All",
+      guests: "Guests only",
+    },
+    noGuests: "This space has no guests.",
+    guestUntil: (date) => `Guest until ${date}`,
     you: "You",
     bot: "Bot",
     deletedAccount: "Deleted user",
@@ -1015,6 +1035,11 @@ export const en: Messages = {
       title: (role) => `Lower your own role to ${role}?`,
       text: "You give up permissions in this space and cannot give them back to yourself.",
       confirm: "Lower my role",
+    },
+    confirmGuest: {
+      title: (name) => `Make ${name} a guest?`,
+      text: "The person leaves the main channel and from then on sees only the conversations they belong to and who is in them. They keep their other channels and direct messages.",
+      confirm: "Make guest",
     },
     roleChanged: (name, role) => `${name} is now ${role}`,
     deactivated: (name) => `${name} is deactivated`,
@@ -1159,6 +1184,7 @@ export const en: Messages = {
       adding: {
         title: "Add members",
         none: "All active members of the space already belong to the group.",
+        guestLocked: "Guests belong to no group.",
         submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,
@@ -1179,6 +1205,36 @@ export const en: Messages = {
       invalid: "Please enter a valid email address.",
       submit: "Invite",
       sent: (email) => `Invitation sent to ${email}`,
+      guestNotInvited: "The guest was not invited: the server is being updated. Try again in a moment.",
+      guestsLost: {
+        title: "Nothing was sent",
+        text: "You may no longer invite guests. The form now invites a member: check it and send it again.",
+      },
+      guestNotTakenBack:
+        "The invitation was stored as one for a member and could not be taken back. Revoke it in the list.",
+      role: "Invite as",
+      roleHint: "A guest sees only the channels you choose for them and who belongs to them.",
+      channels: "Channels",
+      channelsHint: (max) => `The guest joins them, at most ${max}. No guest sees the main channel.`,
+      channelSearch: "Search channels",
+      channelSearchPlaceholder: "Part of the name",
+      channelOptions: "Channels for the guest",
+      channelsSelected: (count, max) => `${count} of ${max} selected`,
+      channelsNone: "There is no channel you can invite a guest into.",
+      channelsNoMatch: "No channel matches the search.",
+      channelsSearching: "Searching channels …",
+      channelErrors: (max) => ({
+        required: "Please choose at least one channel.",
+        too_short: "Please choose at least one channel.",
+        too_long: `At most ${max} channels.`,
+        invalid: "At least one of the channels is archived or no longer visible to you. Please choose again.",
+        reserved: "At least one of the channels cannot be chosen. Please choose again.",
+        not_allowed: "No guest sees the main channel. Please choose other channels.",
+      }),
+      until: "Guest until",
+      untilHint:
+        "Up to and including this day. After that the guest is deactivated. Without a date they stay until someone deactivates them.",
+      untilInvalid: "Please choose today or a later day.",
     },
     link: {
       title: "Invitation link",
@@ -1215,6 +1271,7 @@ export const en: Messages = {
       link: "Invitation link",
       expires: (date) => `Valid until ${date}`,
       uses: (used, max) => (max === null ? `Used ${times(used)}` : `${used} of ${max} used`),
+      channels,
       resend: "Send again",
       resent: "Invitation sent again",
       resendFailed: "The invitation was not sent again",
@@ -1238,7 +1295,7 @@ export const en: Messages = {
     slugHint: "The address has been fixed since the space was created.",
     picture: "Picture as icon",
     pictureHint: "Takes precedence over the emoji. Nacho crops it to a square.",
-    rights: "Member permissions",
+    rights: "Permissions of members and guests",
     messages: "Messages",
     switches: {
       membersMayInvite: {
@@ -1269,6 +1326,16 @@ export const en: Messages = {
         label: "Members may manage bots",
         hint: "Otherwise only owners and admins create and remove bots and give them tokens.",
       },
+      guestsMayMentionChannel: {
+        label: "Guests may use @channel and @here",
+        hint: "Only together with the switch for members. In direct messages everybody may.",
+      },
+    },
+    guestsMentionLock: "This applies only once members may use @channel and @here as well.",
+    usage: {
+      title: "Members and guests",
+      members: "Active members",
+      guests: "Active guests",
     },
     search: {
       title: "Search",
@@ -1785,6 +1852,8 @@ export const en: Messages = {
   invitation: {
     title: (space) => `Invitation to ${space}`,
     text: "You have been invited to join this space.",
+    textGuest:
+      "You have been invited as a guest: you see only the channels you are invited into and who belongs to them.",
     expires: (date) => `The invitation is valid until ${date}.`,
     join: "Join",
     joining: "Joining …",
@@ -1847,6 +1916,7 @@ export const en: Messages = {
     description: "Invitations sent to your email address.",
     empty: "There is no invitation for you at the moment.",
     invitedBy: (name) => `Invited by ${name}`,
+    asGuest: "As a guest",
     expires: (date) => `Valid until ${date}`,
     accept: "Join",
     acceptSpace: (space) => `Join ${space}`,

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closedEdit, editedBody, pickedEdit, startedEdit, typedEdit } from "../../src/lib/message-edit.ts";
+import {
+  closedEdit,
+  editedBody,
+  pickedEdit,
+  startedEdit,
+  typedEdit,
+  withKnownNames,
+} from "../../src/lib/message-edit.ts";
 
 const ANNA = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";
@@ -98,4 +105,33 @@ test("the response to the save closes only the edit of its message", () => {
   const other = type(startedEdit(B, unknown), "m-b", "halb getippt");
   assert.equal(closedEdit(other, "m-a"), other);
   assert.equal(closedEdit(null, "m-a"), null);
+});
+
+test("names an event left out come from what the client knows, so that an edit starts with names", () => {
+  const bo = "22222222-2222-4222-8222-222222222222";
+  const mia = "33333333-3333-4333-8333-333333333333";
+  const crew = "44444444-4444-4444-8444-444444444444";
+  const gone = "55555555-5555-4555-8555-555555555555";
+  // In a channel with guests the event names only who belongs to it, and no group.
+  const message = {
+    id: "n1",
+    body: `<@${bo}> ask <@${mia}> or <@&${crew}>, not <@&${gone}>`,
+    mentions: [{ id: bo, name: "Bo" }],
+    groupMentions: [],
+  };
+  const known = {
+    member: (id) => (id === mia ? "Mia" : null),
+    group: (id) => (id === crew ? "crew" : null),
+  };
+  const filled = withKnownNames(message, known);
+  assert.deepEqual(filled.mentions, [
+    { id: bo, name: "Bo" },
+    { id: mia, name: "Mia" },
+  ]);
+  assert.deepEqual(filled.groupMentions, [{ id: crew, handle: "crew" }]);
+  assert.equal(startedEdit(filled, () => null).text, `@Bo ask @Mia or @crew, not <@&${gone}>`);
+  // Nothing to fill in: the message stays the one it was.
+  const nothing = { member: () => null, group: () => null };
+  assert.equal(withKnownNames(message, nothing), message);
+  assert.equal(withKnownNames({ ...message, body: "plain" }, known).mentions.length, 1);
 });

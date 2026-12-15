@@ -5,6 +5,7 @@ import { SWITCHER_GROUP_MAX } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { requestComposerFocus } from "@/lib/composer-focus";
 import { conversationName } from "@/lib/conversations";
+import { seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -52,9 +53,12 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
     // While typing continues, the previous matches stay until the new ones are there.
     placeholderData: keepPreviousData,
   });
+  // A guest has no directory of channels: the server would list their own, which the person's list holds already.
+  const browses = space !== null && seesWholeSpace(space.membership.role);
+  const browsing = searching && browses;
   const channelSearch = useInfiniteQuery({
     ...conversationQueries.channels(spaceId, asked),
-    enabled: space !== null && asked !== "",
+    enabled: space !== null && asked !== "" && browses,
     placeholderData: keepPreviousData,
   });
   const members = memberSearch.data?.items;
@@ -68,7 +72,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
         {
           conversations: space === null ? [] : (own ?? []),
           nameOf: (conversation) => conversationName(conversation, ownMemberId ?? "", locale, deletedAccount),
-          channels: searching ? (channels ?? []) : [],
+          channels: browsing ? (channels ?? []) : [],
           members: searching ? (members ?? []) : [],
           spaces: spaces ?? [],
           activeSpaceId: space?.id ?? null,
@@ -78,7 +82,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
         locale,
         SWITCHER_GROUP_MAX,
       ),
-    [space, own, channels, members, spaces, searching, ownMemberId, wanted, locale, deletedAccount],
+    [space, own, channels, members, spaces, searching, browsing, ownMemberId, wanted, locale, deletedAccount],
   );
 
   const open = async (spaceSlug: string, conversationId: string) => {
@@ -100,8 +104,8 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
   return {
     groups,
     busy: direct.isPending,
-    searching: searching && (waiting || memberSearch.isFetching || channelSearch.isFetching),
-    error: searching ? (memberSearch.error ?? channelSearch.error) : null,
+    searching: searching && (waiting || memberSearch.isFetching || (browses && channelSearch.isFetching)),
+    error: searching ? (memberSearch.error ?? (browses ? channelSearch.error : null)) : null,
     pick: (item) => {
       if (item.kind === "space") {
         // The Space's route decides in which conversation the Space opens; keyboard work continues there.

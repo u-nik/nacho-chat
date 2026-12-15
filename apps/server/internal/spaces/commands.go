@@ -500,13 +500,17 @@ type OfferedCommand struct {
 }
 
 // OfferedCommands returns the commands of a space that run, by name, for every member: none where the installation
-// switched outbound integrations off, and none that a built-in command took or whose bot was removed.
+// switched outbound integrations off, and none that a built-in command took or whose bot was removed. A guest is
+// offered none: what the space has built for itself is not theirs to see or to run (docs/specification.md 3.3).
 func (s *Service) OfferedCommands(ctx context.Context, actor Actor, spaceID uuid.UUID) ([]OfferedCommand, error) {
 	var offered []OfferedCommand
 	if !s.commands.enabled {
 		return offered, nil
 	}
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.SeesWholeSpace() {
+			return nil
+		}
 		rows, err := scope.Queries.ListCustomCommands(ctx, dbgen.ListCustomCommandsParams{SpaceID: spaceID, MaxRows: MaxCustomCommandsPerSpace})
 		if err != nil {
 			return fmt.Errorf("list commands: %w", err)
@@ -575,6 +579,10 @@ func (s *Service) PrepareCommandCall(ctx context.Context, actor Actor, spaceID, 
 		if err := chat.CheckVisible(ctx, scope, conversationID); err != nil {
 			return err
 		}
+		// For a guest the commands of the space do not exist: the name is as unknown as any other.
+		if !scope.Member.SeesWholeSpace() {
+			return apierror.UnknownCommand()
+		}
 		row, err := scope.Queries.CustomCommandByName(ctx, dbgen.CustomCommandByNameParams{SpaceID: spaceID, Name: name})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierror.UnknownCommand()
@@ -633,6 +641,11 @@ func commandClientID(call CommandCall, clientID uuid.UUID) uuid.UUID {
 func (s *Service) PostCommandAnswer(ctx context.Context, actor Actor, call CommandCall, clientID uuid.UUID, text string) (openapi.Message, error) {
 	var message openapi.Message
 	err := s.tenants.InSpace(ctx, actor.Principal(), call.spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Whoever has become a guest while the system answered can no longer run the space's own commands: its
+		// answer is not posted in their name (docs/specification.md 3.3).
+		if !scope.Member.SeesWholeSpace() {
+			return apierror.UnknownCommand()
+		}
 		botID, err := scope.Queries.CustomCommandBot(ctx, dbgen.CustomCommandBotParams{SpaceID: call.spaceID, ID: call.ID})
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && botID != call.botID) {
 			return apierror.NotFound()
@@ -718,8 +731,10 @@ func (s *Service) PostCommandFollowUp(ctx context.Context, response CommandRespo
 		if err != nil {
 			return fmt.Errorf("use answer address: %w", err)
 		}
-		// The address belongs to the membership the command ran in, not to a later one of the same person.
-		if target.MemberID != scope.Member.ID {
+		// The address belongs to the membership the command ran in, not to a later one of the same person. Whoever
+		// has become a guest since can no longer run the space's own commands, nor post as one of them: the
+		// address is as gone for them as the command (docs/specification.md 3.3).
+		if target.MemberID != scope.Member.ID || !scope.Member.SeesWholeSpace() {
 			return apierror.NotFound()
 		}
 		message, err := s.channels.SendForCommand(ctx, scope, target.ConversationID, target.BotID, chat.Post{
