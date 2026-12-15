@@ -390,8 +390,9 @@ The composer is one floating box: a border in `control`, `rounded-surface`, `sha
 channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send with "Send later" as a
 split button. That button is `muted` on `surface-raised` while the
 message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
-channel with its "#"; in the narrow layout it is only "Write a message". Editing a message is the same box with its
-files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
+channel with its "#"; in the narrow layout it is only "Write a message", next to the lightning only "Message". Editing
+a message is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save"
+(`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

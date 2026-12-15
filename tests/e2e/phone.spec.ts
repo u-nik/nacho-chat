@@ -563,6 +563,8 @@ test("on a phone, the workflows, their editor and the start menu fit the window 
   const composer = mainComposer(page);
   await expect(composer.getByTestId("composer-workflows")).toBeVisible();
   await expectTouchTargets(composer.getByTestId("composer-box"));
+  // The field stays one line high next to it: its placeholder is shorter there.
+  expect((await mainInput(page).boundingBox())?.height ?? 0).toBeLessThanOrEqual(48);
   await composer.getByTestId("composer-workflows").tap();
   const menu = page.getByTestId("composer-workflows-content");
   await expect(menu).toBeVisible();

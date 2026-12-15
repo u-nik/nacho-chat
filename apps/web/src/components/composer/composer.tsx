@@ -82,7 +82,13 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   // column; next to it, it is a popover at the caret's line.
   const sheet = !useWideLayout();
   // There the placeholder is short, so that it fits on one line; the label keeps the name.
-  const placeholder = sheet && threadRootId === null ? texts.placeholderNarrow : label;
+  const placeholder =
+    sheet && threadRootId === null
+      ? // Next to the lightning the field is narrower still.
+        startable.workflows.length > 0
+        ? texts.placeholderShort
+        : texts.placeholderNarrow
+      : label;
   return (
     <>
       <form

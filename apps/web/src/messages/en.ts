@@ -866,6 +866,7 @@ export const en: Messages = {
     label: (name) => `Message to ${name}`,
     channelLabel: (name) => `Message to #${name}`,
     placeholderNarrow: "Write a message",
+    placeholderShort: "Message",
     hint: "Enter sends, Shift+Enter starts a new line.",
     hintTouch: "Enter starts a new line, “Send” sends.",
     send: "Send",
