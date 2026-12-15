@@ -6,6 +6,7 @@ import {
   invitationRow,
   inviteGuestByEmail,
   memberRow,
+  openSpaceMenu,
   openView,
   roleOption,
   signUp,
@@ -77,7 +78,14 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(conversationLink(gilsPage, elsewhere.name)).toHaveCount(0);
   await expect(gilsPage.getByTestId("nav-channels")).toHaveCount(0);
   await expect(gilsPage.getByTestId("create-channel")).toHaveCount(0);
+  // The Space menu offers him the members and nothing of what the Space has built for itself.
+  await openSpaceMenu(gilsPage);
+  await expect(gilsPage.getByTestId("nav-members")).toBeVisible();
   await expect(gilsPage.getByTestId("nav-invitations")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("nav-groups")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("nav-integrations")).toHaveCount(0);
+  await gilsPage.keyboard.press("Escape");
+  await expect(gilsPage.getByTestId("space-menu-content")).toBeHidden();
 
   // In the channel's member list: Anna, who created it, Ben and Gil himself, marked as a guest; Cleo is not there.
   await openChannelMembers(gilsPage);
