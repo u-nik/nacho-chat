@@ -578,6 +578,33 @@ func TestAGuestHearsOnlyWhomTheySee(t *testing.T) {
 	nothingHanded(t, member, "after the member who became a guest stopped seeing ada")
 }
 
+// A watch that is still asking the store when whom a guest sees shrinks answers without whoever they stopped
+// seeing: the answer is what the connection may hear at the moment it is handed over.
+func TestAGuestsPendingWatchLeavesOutWhomTheyStoppedSeeing(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	// Ada and Linus are online at another pod: this one knows nothing of them until it asks the store.
+	other, _ := w.pod()
+	ada, linus, gil := uuid.New(), uuid.New(), uuid.New()
+	for _, member := range []uuid.UUID{ada, linus} {
+		other.active(w.connection(other, member), 0)
+	}
+	w.clock.advance(joinDelay)
+	step(other)
+
+	watching := newClient(uuid.New())
+	asGuest := func(contacts ...uuid.UUID) {
+		pod.attach(watching, []events.Member{{SpaceID: w.space, ID: gil, Guest: true, Contacts: contacts}})
+	}
+	asGuest(ada, linus)
+	// While the store is asked, the guest stops sharing a conversation with Linus.
+	w.store.beforeNextGet(func() { asGuest(ada) })
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{ada, linus})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Online {
+		t.Fatalf("the answer = %v, want only ada", got)
+	}
+}
+
 func TestNoMoreThanTheLimitOfMembersIsWatched(t *testing.T) {
 	w := newWorld(t)
 	pod, _ := w.pod()

@@ -1,7 +1,9 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -83,52 +85,59 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
         className="max-w-sm"
         data-testid="guest-channel-search"
       />
-      {directory.isError && !directory.isFetchNextPageError && directory.data === undefined ? (
-        <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} />
-      ) : shown.length === 0 ? (
-        settled && (
-          <p
-            className="rounded-surface border border-border p-4 text-center text-muted"
-            data-testid="guest-channels-empty"
+      {/* "Try again" gives way to the list: focus stays in the area instead of falling to the start of the page. */}
+      <FocusKeeper className="gap-3">
+        {/* The directory failed to reload: the choices it had stay, and the error is said next to them. */}
+        {directory.isError && !directory.isFetchNextPageError && directory.data !== undefined && (
+          <ErrorNote error={directory.error} testId="guest-channels-error" />
+        )}
+        {directory.isError && !directory.isFetchNextPageError && directory.data === undefined ? (
+          <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} />
+        ) : shown.length === 0 ? (
+          settled && (
+            <p
+              className="rounded-surface border border-border p-4 text-center text-muted"
+              data-testid="guest-channels-empty"
+            >
+              {text.trim() === "" ? texts.channelsNone : texts.channelsNoMatch}
+            </p>
+          )
+        ) : (
+          <ul
+            aria-label={texts.channelOptions}
+            className={cn(
+              "flex max-h-64 flex-col divide-y divide-border overflow-y-auto rounded-surface border border-border",
+              error !== null && "border-danger",
+            )}
+            data-testid="guest-channel-options"
           >
-            {text.trim() === "" ? texts.channelsNone : texts.channelsNoMatch}
-          </p>
-        )
-      ) : (
-        <ul
-          aria-label={texts.channelOptions}
-          className={cn(
-            "flex max-h-64 flex-col divide-y divide-border overflow-y-auto rounded-surface border border-border",
-            error !== null && "border-danger",
-          )}
-          data-testid="guest-channel-options"
-        >
-          {shown.map((channel) => {
-            const checked = selected.some((entry) => entry.id === channel.id);
-            const optionId = `${id}-${channel.id}`;
-            return (
-              <li key={channel.id} className="flex items-center gap-3 px-3">
-                <Checkbox
-                  id={optionId}
-                  checked={checked}
-                  onCheckedChange={() => onToggle(channel)}
-                  disabled={disabled || (full && !checked)}
-                  data-testid="guest-channel-option"
-                  data-channel-id={channel.id}
-                  data-name={channel.name}
-                />
-                <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 py-2">
-                  <ConversationIcon kind={channel.kind} className="size-4 shrink-0 text-muted" />
-                  <span className="truncate text-label">{channel.name}</span>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {directory.isFetchNextPageError && (
-        <ErrorPanel error={directory.error} onRetry={() => void directory.fetchNextPage()} />
-      )}
+            {shown.map((channel) => {
+              const checked = selected.some((entry) => entry.id === channel.id);
+              const optionId = `${id}-${channel.id}`;
+              return (
+                <li key={channel.id} className="flex items-center gap-3 px-3">
+                  <Checkbox
+                    id={optionId}
+                    checked={checked}
+                    onCheckedChange={() => onToggle(channel)}
+                    disabled={disabled || (full && !checked)}
+                    data-testid="guest-channel-option"
+                    data-channel-id={channel.id}
+                    data-name={channel.name}
+                  />
+                  <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 py-2">
+                    <ConversationIcon kind={channel.kind} className="size-4 shrink-0 text-muted" />
+                    <span className="truncate text-label">{channel.name}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {directory.isFetchNextPageError && (
+          <ErrorPanel error={directory.error} onRetry={() => void directory.fetchNextPage()} />
+        )}
+      </FocusKeeper>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-caption text-muted" data-testid="guest-channels-count" data-count={selected.length}>
           {texts.channelsSelected(selected.length, max)}

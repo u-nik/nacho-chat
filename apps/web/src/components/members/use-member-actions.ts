@@ -54,6 +54,8 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   // server's state.
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: membersKey });
+    // The list of guests gains whoever became one: a response can only replace or remove a row it already has.
+    void queryClient.invalidateQueries({ queryKey: guestsKey });
     void queryClient.invalidateQueries({ queryKey: spacesKey });
   };
 

@@ -181,9 +181,18 @@ export async function inviteByEmail(page: Page, email: string): Promise<string> 
  * Invites an address as a guest into these channels in the "Invitations" view and returns the link from the email. The
  * form finds each channel through its search, by its name.
  */
-export async function inviteGuestByEmail(page: Page, email: string, channelNames: string[]): Promise<string> {
+export async function inviteGuestByEmail(
+  page: Page,
+  email: string,
+  channelNames: string[],
+  until?: string,
+): Promise<string> {
   await page.getByTestId("invite-email").fill(email);
   await page.getByTestId("invite-role").selectOption("guest");
+  if (until !== undefined) {
+    // The last day as a guest, as a date field holds it (YYYY-MM-DD).
+    await page.getByTestId("invite-guest-until").fill(until);
+  }
   for (const name of channelNames) {
     await page.getByTestId("guest-channel-search").fill(name);
     const option = page.locator(`[data-testid="guest-channel-option"][data-name=${JSON.stringify(name)}]`);

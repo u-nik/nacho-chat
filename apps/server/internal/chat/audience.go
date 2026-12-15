@@ -67,11 +67,14 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			// The rows of a space follow one another.
 			if row.SpaceID != space {
 				space = row.SpaceID
-				whole := events.ToSpace(space)
-				if guestIn[space] {
-					whole = events.ToGuests(space)
+				// What goes to a whole space is for who is known not to be a guest there. A space beyond the
+				// memberships that were read has no role here: its connection hears nothing meant for everybody.
+				if guest, known := guestIn[space]; known && guest {
+					subjects = append(subjects, events.ToGuests(space))
+				} else if known {
+					subjects = append(subjects, events.ToSpace(space))
 				}
-				subjects = append(subjects, whole, events.ToMember(space, row.MemberID))
+				subjects = append(subjects, events.ToMember(space, row.MemberID))
 			}
 			if row.ConversationID != nil {
 				subjects = append(subjects, events.ToConversation(space, *row.ConversationID))

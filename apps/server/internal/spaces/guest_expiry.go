@@ -58,7 +58,7 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 	}
 	expired := 0
 	var failed []error
-	for _, guest := range due {
+	for i, guest := range due {
 		done, err := w.expire(ctx, guest.SpaceID, guest.MemberID)
 		switch {
 		case errors.Is(err, tenant.ErrSpaceGone):
@@ -70,7 +70,11 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 			expired++
 		}
 		if ctx.Err() != nil {
-			// Timed out or shutting down: the rest would fail alike; the next run takes them.
+			// Timed out or shutting down: the rest would fail alike, and the next run takes them. This one did not
+			// finish, and says so: guests who are due keep their access until then.
+			if left := len(due) - i - 1; left > 0 {
+				failed = append(failed, fmt.Errorf("stopped with %d guests left: %w", left, ctx.Err()))
+			}
 			break
 		}
 	}

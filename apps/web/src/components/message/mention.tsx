@@ -127,12 +127,11 @@ interface MemberReferenceProps {
 }
 
 // A member the message's mentions do not name: in a channel with guests, an event names only the members of the
-// conversation. Whoever sees the whole Space asks for the member; a guest would only get "not found", and for them, as
-// when the question fails, the text stays as it is.
+// conversation. The reader asks for the member: the server answers a guest for whom they see, in another conversation
+// perhaps, and with "not found" for anybody else. Then, as when the question fails, the text stays as it is.
 function MemberReference({ scope, memberId, children }: MemberReferenceProps) {
   const { data } = useQuery({
     ...memberQueries.one(scope.spaceId, memberId),
-    enabled: scope.seesWholeSpace,
     staleTime: REFERENCE_STALE_MS,
     retry: false,
     // Whatever was asked for once in vain, the next row with the same mention does not ask for again.

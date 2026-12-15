@@ -10,6 +10,7 @@ import {
   openView,
   roleOption,
   signUp,
+  spacePath,
 } from "./support/app.ts";
 import {
   bodyAt,
@@ -19,8 +20,10 @@ import {
   expectConversation,
   joinChannel,
   mainChannel,
+  memberOption,
   messageAt,
   openChannelMembers,
+  openChannelSettings,
   openConversation,
   sendMessage,
 } from "./support/chat.ts";
@@ -28,6 +31,14 @@ import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
 // Guests: invited into single channels, they see only those and whoever belongs to them.
+
+/** A day in the calendar of the browser, `days` from today, as a date field holds it. */
+function dayFromNow(days: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+}
 
 test("a guest sees only the channel they are invited into, and the others see them as a guest", async ({
   page,
@@ -55,11 +66,11 @@ test("a guest sees only the channel they are invited into, and the others see th
   await addMember(page, cleosPage, space);
   await joinChannel(cleosPage, space, elsewhere);
 
-  // Anna invites Gil by email as a guest into "shared" only.
+  // Anna invites Gil by email as a guest into "shared" only, until a day a month from now.
   const gilsPage = await newSession();
   await signUp(gilsPage, gil);
   await openView(page, "invitations");
-  const link = await inviteGuestByEmail(page, gil.email, [shared.name]);
+  const link = await inviteGuestByEmail(page, gil.email, [shared.name], dayFromNow(30));
   await expect(invitationRow(page, gil.email).getByTestId("guest-mark")).toBeVisible();
 
   // The invitation says that Gil joins as a guest; after accepting, he lands in "shared".
@@ -104,6 +115,14 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(memberRow(gilsPage, ben)).toBeVisible();
   await expect(memberRow(gilsPage, cleo)).toHaveCount(0);
   await expect(gilsPage.getByTestId("member-filter-guests")).toHaveCount(0);
+  // He reads until when he is a guest.
+  await expect(memberRow(gilsPage, gil).getByTestId("member-guest-until")).toBeVisible();
+
+  // The directory of channels and the groups of the Space are not his: their pages say so instead of asking.
+  await gilsPage.goto(spacePath(space.slug, "channels"));
+  await expect(gilsPage.getByTestId("no-access")).toBeVisible();
+  await gilsPage.goto(spacePath(space.slug, "groups"));
+  await expect(gilsPage.getByTestId("no-access")).toBeVisible();
 
   // Ben writes in "shared", and Gil reads it.
   await openConversation(gilsPage, shared.name);
@@ -122,13 +141,59 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(bodyAt(bensPage, gilsSeq)).toHaveText("Danke!");
   await expect(messageAt(bensPage, gilsSeq).getByTestId("guest-mark")).toBeVisible();
 
-  // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains.
+  // Cleo, a member, adds others to her channel, but no guest: Gil is listed and locked for her.
+  await openConversation(cleosPage, elsewhere.name);
+  await openChannelMembers(cleosPage);
+  await cleosPage.getByTestId("channel-members-add").click();
+  await cleosPage.getByTestId("member-search").fill(gil.name);
+  await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
+  await expect(memberOption(cleosPage, gil)).toBeDisabled();
+  await cleosPage.keyboard.press("Escape");
+
+  // A channel with a guest does not become the main channel: its dialog says why instead of offering it.
+  await openConversation(page, shared.name);
+  await openChannelSettings(page);
+  await expect(page.getByTestId("channel-setting-main")).toBeDisabled();
+  await expect(page.getByTestId("channel-setting-main-lock")).toHaveAttribute("data-lock", "guests");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+
+  // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains, with his last day.
   await openView(page, "members");
   await page.getByTestId("member-filter-guests").click();
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "guest");
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
   await expect(memberRow(page, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+  await expect(memberRow(page, gil).getByTestId("member-guest-until")).toBeVisible();
+  // Ben, a member, sees that Gil is a guest and not until when.
+  await openView(bensPage, "members");
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(memberRow(bensPage, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
+  await expect(memberRow(bensPage, gil).getByTestId("member-guest-until")).toHaveCount(0);
+
+  // The settings count members and guests apart, and keep the numbers when they are saved.
+  await openView(page, "settings");
+  await expect(page.getByTestId("space-usage-members")).toHaveAttribute("data-count", "3");
+  await expect(page.getByTestId("space-usage-guests")).toHaveAttribute("data-count", "1");
+  // Guests address a whole channel only where members may: without that, their switch is locked.
+  const membersMay = page.getByTestId("setting-membersMayMentionChannel");
+  const guestsMay = page.getByTestId("setting-guestsMayMentionChannel");
+  if ((await membersMay.getAttribute("aria-checked")) === "true") {
+    await membersMay.click();
+  }
+  await expect(guestsMay).toBeDisabled();
+  await expect(page.getByTestId("setting-guestsMayMentionChannel-lock")).toHaveAttribute(
+    "data-lock",
+    "membersMayMentionChannel",
+  );
+  await membersMay.click();
+  await expect(guestsMay).toBeEnabled();
+  await expect(page.getByTestId("setting-guestsMayMentionChannel-lock")).toHaveCount(0);
+  await guestsMay.click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await expect(page.getByTestId("space-usage-guests")).toHaveAttribute("data-count", "1");
 });
 
 test("a member who may invite sees an invitation as a guest, but only owners and admins send it again", async ({

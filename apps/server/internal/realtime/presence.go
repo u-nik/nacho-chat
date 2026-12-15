@@ -694,8 +694,18 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		// and asks again within a minute. Every list is answered, be it with nobody.
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		// Whom a guest sees may have shrunk while the store was asked (attach): the answer leaves out whoever
+		// the connection may no longer hear, as the watch itself does from then on.
+		var seen map[uuid.UUID]struct{}
+		restricted := false
+		if conn := p.conns[c]; conn != nil {
+			seen, restricted = conn.seen[spaceID]
+		}
 		statuses := make(map[uuid.UUID]openapi.PresenceStatus, len(members))
 		for id := range members {
+			if _, visible := seen[id]; restricted && !visible {
+				continue
+			}
 			if heard, ok := p.known[memberKey{spaceID, id}]; ok {
 				statuses[id] = heard.status
 			}
