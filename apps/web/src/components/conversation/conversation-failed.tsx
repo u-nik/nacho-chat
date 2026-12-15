@@ -1,4 +1,5 @@
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { NavigationBar } from "@/components/layout/navigation-bar";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { describeError } from "@/lib/api/errors";
 import { useMessages } from "@/messages";
@@ -15,5 +16,10 @@ interface ConversationFailedProps {
 export function ConversationFailed({ space, error, onRetry }: ConversationFailedProps) {
   const messages = useMessages();
   usePageTitle(describeError(error, messages.errors).title, space.name);
-  return <ErrorPanel error={error} onRetry={onRetry} />;
+  return (
+    <>
+      <NavigationBar />
+      <ErrorPanel error={error} onRetry={onRetry} />
+    </>
+  );
 }

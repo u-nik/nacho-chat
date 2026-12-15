@@ -1,11 +1,12 @@
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { HotkeyScope } from "./hotkey-scope";
 
+// 8 px to the sides, in every menu (DESIGN.md, Spacing and sizes).
 const ITEM =
-  "relative flex min-h-9 cursor-default items-center gap-2 rounded-control px-3 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
+  "relative flex min-h-9 cursor-default pointer-coarse:min-h-touch items-center gap-2 rounded-control px-2 text-label select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
 
 export function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -29,7 +30,8 @@ export function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-surface border border-border bg-surface p-1 text-foreground shadow-raised",
+          // It opens from its trigger and closes at once (DESIGN.md, Focus and motion).
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 origin-(--radix-dropdown-menu-content-transform-origin) overflow-y-auto rounded-surface border border-border bg-surface p-1 text-foreground shadow-raised data-[state=open]:animate-open",
           className,
         )}
         {...props}
@@ -70,15 +72,16 @@ export function DropdownMenuRadioItem({
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      className={cn(ITEM, "pr-8", className)}
+      className={cn(ITEM, "pl-8", className)}
       {...props}
     >
-      {children}
-      <span className="pointer-events-none absolute right-3 flex size-4 items-center justify-center">
+      {/* The check mark leads, in a slot of 16 px that stays empty while the entry is not the chosen one. */}
+      <span className="pointer-events-none absolute left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check aria-hidden="true" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
+      {children}
     </DropdownMenuPrimitive.RadioItem>
   );
 }
@@ -87,7 +90,7 @@ export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      className={cn("px-3 py-2 text-caption text-muted", className)}
+      className={cn("px-2 py-2 text-caption text-muted", className)}
       {...props}
     />
   );
@@ -100,5 +103,49 @@ export function DropdownMenuSeparator({ className, ...props }: ComponentProps<ty
       className={cn("-mx-1 my-1 h-px bg-border", className)}
       {...props}
     />
+  );
+}
+
+// A menu within the menu, for a choice among several targets ("Move to group"): it opens beside its entry, by pointer,
+// by tap and with the arrow key, and like the menu without animation when it closes.
+export function DropdownMenuSub(props: ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
+}
+
+export function DropdownMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>) {
+  return (
+    <DropdownMenuPrimitive.SubTrigger
+      data-slot="dropdown-menu-sub-trigger"
+      className={cn(ITEM, "data-[state=open]:bg-surface-raised", className)}
+      {...props}
+    >
+      {children}
+      <ChevronRight aria-hidden="true" className="ml-auto" />
+    </DropdownMenuPrimitive.SubTrigger>
+  );
+}
+
+export function DropdownMenuSubContent({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
+        className={cn(
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 origin-(--radix-dropdown-menu-content-transform-origin) overflow-y-auto rounded-surface border border-border bg-surface p-1 text-foreground shadow-raised data-[state=open]:animate-open",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   );
 }

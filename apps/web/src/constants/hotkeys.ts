@@ -1,12 +1,12 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
 // The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
-export const HOTKEY_GROUPS = ["navigation", "help"] as const;
+export const HOTKEY_GROUPS = ["navigation", "emoji", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
 // Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
-// ID is also the key under which a custom binding is stored on the device: renaming it discards that binding. Shortcuts
-// with Alt also work in the composer; otherwise they would never be reachable while writing.
+// ID is also the key under which a custom binding is stored on the device: renaming it discards that binding. The
+// shortcuts of the page with Alt also work in the composer; otherwise they would never be reachable while writing.
 export const HOTKEYS = defineAppHotkeys({
   "switcher.open": { hotkey: "Mod+K", meta: { group: "navigation" } },
   "conversation.previous": {
@@ -31,6 +31,10 @@ export const HOTKEYS = defineAppHotkeys({
   },
   "threads.open": { hotkey: "Mod+Shift+Y", meta: { group: "navigation" } },
   "search.open": { hotkey: "Mod+Shift+F", meta: { group: "navigation" } },
+  // In the emoji picker, for the emoji that has focus: what a right click offers with a mouse. Not in its search field.
+  "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },
+  // Not Mod+Shift+P: Firefox keeps that for a private window.
+  "pins.toggle": { hotkey: "Mod+Shift+L", meta: { group: "navigation" } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
 });
 

@@ -1,3 +1,4 @@
+import { LIMITS } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
 
@@ -24,6 +25,11 @@ export function canExportSpace(role: Role): boolean {
   return role === "owner";
 }
 
+// The audit log is the owners', like the export that contains it as well.
+export function canReadAuditLog(role: Role): boolean {
+  return role === "owner";
+}
+
 export function canInvite(role: Role, settings: { membersMayInvite: boolean }): boolean {
   return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
 }
@@ -34,9 +40,16 @@ export function canInviteGuests(role: Role): boolean {
 }
 
 // A guest sees only the conversations they belong to and whoever shares one of them: no channel directory (and so no
-// joining on their own), not every member, no event for the whole Space.
+// joining on their own), not every member, no event for the whole Space, and nothing the Space has built for itself:
+// its user groups, its own slash commands and its workflows (3.3).
 export function seesWholeSpace(role: Role): boolean {
   return role !== "guest";
+}
+
+// Bots and their tokens (3.22): owners and admins, members only with the Space's setting. A pod of the previous release
+// does not name the setting; then only owners and admins.
+export function canManageBots(role: Role, settings: { membersMayManageBots?: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageBots === true);
 }
 
 // `@channel` and `@here`: owners and admins always, members only with the Space's setting, guests only if members may
@@ -98,6 +111,8 @@ export interface MemberTarget {
   id: string;
   role: Role;
   status: MemberStatus;
+  // A pod of the previous release does not name it: a person.
+  kind?: components["schemas"]["MemberKind"];
 }
 
 export interface MemberActions {
@@ -113,7 +128,8 @@ export interface MemberActions {
 // Only the server knows whether the last owner is affected (`last_owner`): the list arrives page by page.
 export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
   const self = actor.memberId === target.id;
-  if (target.status === "removed") {
+  // A bot is managed under "Integrations", by whoever may manage bots; the member list only shows it.
+  if (target.status === "removed" || target.kind === "bot") {
     return { roles: [], setStatus: false, remove: false, rename: false, leave: false };
   }
   const manages = canManageMember(actor.role, target.role);
@@ -143,6 +159,11 @@ export function canEditMessage(actor: MessageActor, authorId: string): boolean {
 
 export function canDeleteMessage(actor: MessageActor, authorId: string): boolean {
   return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
+}
+
+// A file goes from a sent message the way the message itself goes: whoever may delete it removes the file.
+export function canRemoveFile(actor: MessageActor, authorId: string): boolean {
+  return canDeleteMessage(actor, authorId);
 }
 
 // Channels (apps/server/internal/authz): owners and admins may always create them, members only if the Space allows it.
@@ -184,4 +205,38 @@ export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolea
     return canManageChannels(role) && (inChannel || isPublic);
   }
   return inChannel || (isPublic && canManageChannels(role));
+}
+
+// Groups (3.21): owners and admins create and manage every group; members create groups, and manage the ones they
+// created, only while the Space allows it.
+export function canCreateGroup(role: Role, settings: { membersMayManageGroups: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageGroups);
+}
+
+export interface GroupActor {
+  memberId: string;
+  role: Role;
+}
+
+export function canManageGroup(
+  actor: GroupActor,
+  settings: { membersMayManageGroups: boolean },
+  createdBy: string,
+): boolean {
+  return (
+    actor.role === "owner" ||
+    actor.role === "admin" ||
+    (actor.role === "member" && settings.membersMayManageGroups && createdBy === actor.memberId)
+  );
+}
+
+// Mentioning a group: in a channel, one with more active members than `groupMentionFreeMembers` is a broadcast and needs
+// the right for `@channel`; below that and in a direct message, anybody may.
+export function canMentionGroup(
+  role: Role,
+  settings: { membersMayMentionChannel: boolean },
+  kind: components["schemas"]["ConversationKind"],
+  memberCount: number,
+): boolean {
+  return memberCount <= LIMITS.groupMentionFreeMembers || canMentionChannel(role, settings, kind);
 }

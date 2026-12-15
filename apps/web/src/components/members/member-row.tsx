@@ -7,6 +7,7 @@ import { memberLabel } from "@/lib/members";
 import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
+import { BotBadge } from "./bot-badge";
 import { MemberMenu } from "./member-menu";
 import { MemberPresence } from "./member-presence";
 import { RoleBadge } from "./role-badge";
@@ -35,13 +36,14 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
       data-self={self}
       data-status={member.status}
     >
-      <Avatar name={member.name} src={member.avatarUrl} />
+      <Avatar id={member.id} name={member.name} src={member.avatarUrl} />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="flex items-center gap-2 text-label">
           <span className="truncate" data-testid="member-name">
             {name}
           </span>
           {self && <Badge variant="accent">{texts.you}</Badge>}
+          <BotBadge kind={member.kind} />
           {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
         </p>
         {/* For members without an admin role, other members' address is null: then nothing appears here, not even

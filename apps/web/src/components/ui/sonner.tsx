@@ -3,6 +3,8 @@ import { Toaster as Sonner, type ToasterProps } from "sonner";
 // As a file instead of the <style> element that sonner otherwise inserts itself: the CSP allows only styles from the
 // same origin (vite.config.ts).
 import "sonner/dist/styles.css";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "./button";
 
 // At the top center: at the bottom right, pages end with their buttons, and a toast covered them there.
 export function Toaster(props: ToasterProps) {
@@ -23,6 +25,8 @@ export function Toaster(props: ToasterProps) {
           content: "flex min-w-0 flex-col gap-1",
           title: "text-label",
           description: "text-caption whitespace-pre-line text-muted",
+          // A toast's one way onward, such as into the view it reports on.
+          actionButton: cn(buttonVariants({ variant: "secondary", size: "sm" }), "ml-auto shrink-0 self-center"),
         },
       }}
       {...props}

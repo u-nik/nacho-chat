@@ -37,7 +37,7 @@ const pushSubscriptionPath = "/api/v1/session/push-subscription"
 func (a *app) told(t *testing.T) {
 	t.Helper()
 	eventually(t, "the notifications of what was said", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'message_notify' and state <> 'completed'") == 0
+		return a.count(t, "select count(*) from river.river_job where kind in ('message_notify', 'message_notify_named') and state <> 'completed'") == 0
 	})
 }
 
@@ -509,6 +509,74 @@ func TestNotificationsAreListedAcrossSpacesInPages(t *testing.T) {
 	}
 }
 
+func uuidOrder(left, right uuid.UUID) int {
+	return bytes.Compare(left[:], right[:])
+}
+
+// The installed app counts on its icon the direct messages and mentions only: the list gives just these
+// kinds when asked, across pages, and refuses a kind it does not know.
+func TestNotificationsAreListedByKind(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	a.leveled(t, bob, acme, general.Id, "all")
+
+	plain := a.say(t, ada, acme, general.Id, "good morning")
+	named := a.say(t, ada, acme, general.Id, "ping "+mention(bobMember.Id))
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	whispered := a.say(t, ada, acme, direct.Id, "psst")
+	a.told(t)
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{
+		plain.Id: openapi.NotificationKindMessage, named.Id: openapi.NotificationKindMention, whispered.Id: openapi.NotificationKindDirect,
+	})
+
+	listed := func(query string) []uuid.UUID {
+		t.Helper()
+		var ids []uuid.UUID
+		path := "/api/v1/notifications?limit=1&" + query
+		for {
+			list := into[openapi.NotificationRefList](t, a.call(t, bob, http.MethodGet, path, nil), http.StatusOK)
+			for _, item := range list.Items {
+				ids = append(ids, item.MessageId)
+			}
+			if list.NextCursor == nil {
+				return ids
+			}
+			path = "/api/v1/notifications?limit=1&" + query + "&cursor=" + *list.NextCursor
+		}
+	}
+	for query, want := range map[string][]uuid.UUID{
+		"kind=direct&kind=mention": {whispered.Id, named.Id},
+		"kind=message":             {plain.Id},
+		"kind=thread":              nil,
+		// The same kind twice is the kind once.
+		"kind=mention&kind=mention":                         {named.Id},
+		"kind=direct&kind=mention&kind=thread&kind=message": {whispered.Id, named.Id, plain.Id},
+	} {
+		// The list is in the order of the jobs, which ran for the messages in any order.
+		got := listed(query)
+		slices.SortFunc(got, uuidOrder)
+		slices.SortFunc(want, uuidOrder)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: listed %v, want %v", query, got, want)
+		}
+	}
+	for _, query := range []string{"?kind=everything", "?kind=direct&kind=mention&kind=thread&kind=message&kind=direct"} {
+		got := a.call(t, bob, http.MethodGet, "/api/v1/notifications"+query, nil)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"kind: invalid"}) {
+			t.Errorf("%s: status %d, body %q", query, got.status, got.body)
+		}
+	}
+	// Somebody else's notifications are not in it, whatever the kind.
+	if got := into[openapi.NotificationRefList](t, a.call(t, ada, http.MethodGet, "/api/v1/notifications?kind=direct&kind=mention", nil), http.StatusOK); len(got.Items) != 0 {
+		t.Errorf("ada sees %d notifications of bob", len(got.Items))
+	}
+}
+
 // What a notification shows is written for the one who was told: who wrote where, and the beginning of
 // the text with names in place of ids.
 func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
@@ -541,6 +609,10 @@ func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
 		got.ConversationId != general.Id || got.MessageId != named.Id || got.CreatedAt.IsZero() {
 		t.Errorf("notification = %+v", got)
 	}
+	// Marking it as read sets the read state of the conversation up to the message. Ada has no picture yet.
+	if got.Seq != named.Seq || got.ThreadRootId != nil || got.AvatarUrl != nil {
+		t.Errorf("seq %d (want %d), thread %v, picture %v", got.Seq, named.Seq, got.ThreadRootId, got.AvatarUrl)
+	}
 
 	// A long text is cut, an action reads as a sentence, files stand in for a text there is not.
 	long := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" "+strings.Repeat("ä", 300))
@@ -566,6 +638,17 @@ func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
 	}
 	if got := shown(bob, answer.Id); got.Title != "Ada in a thread in #"+general.Name+" (Acme)" || got.Body != "an answer" || got.Kind != openapi.NotificationKindThread {
 		t.Errorf("an answer: %+v", got)
+	}
+	// For a reply, the read state of its thread applies, counted there.
+	if got := shown(bob, answer.Id); got.Seq != answer.Seq || got.ThreadRootId == nil || *got.ThreadRootId != root.Id {
+		t.Errorf("an answer has seq %d (want %d) in the thread %v (want %s)", got.Seq, answer.Seq, got.ThreadRootId, root.Id)
+	}
+	// The notification shows the picture of whoever wrote, as next to the message.
+	into[openapi.Account](t, a.setPicture(t, ada, "/api/v1/account/avatar", pngOf(t, 64, 64)), http.StatusOK)
+	pictured := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" with a picture")
+	a.told(t)
+	if got := shown(bob, pictured.Id).AvatarUrl; got == nil || pictured.Author.AvatarUrl == nil || *got != *pictured.Author.AvatarUrl {
+		t.Errorf("the picture of the notification is %v, next to the message %v", got, pictured.Author.AvatarUrl)
 	}
 
 	// The language is the one the account chose, otherwise the one of the browser.

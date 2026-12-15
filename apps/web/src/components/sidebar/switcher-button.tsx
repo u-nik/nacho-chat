@@ -5,6 +5,9 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { SIDEBAR_LINK } from "./sidebar-link";
 
+// A Mac's symbols stand together in the field, "⌘K": the label puts a space after each modifier.
+const AFTER_MODIFIER = /(?<=[⌘⌥⇧⌃]) /gu;
+
 // The way to the quick switcher for everyone who does not know its keyboard shortcut; the shortcut is shown next to it.
 export function SwitcherButton() {
   const texts = useMessages().switcher;
@@ -12,15 +15,18 @@ export function SwitcherButton() {
   return (
     <button
       type="button"
-      className={cn(SIDEBAR_LINK, "w-full shrink-0 border border-border")}
+      className={cn(SIDEBAR_LINK, "mb-2 w-full shrink-0 border border-border bg-surface-glass hover:bg-surface")}
       onClick={() => showOverlay("switcher")}
       data-testid="switcher-open"
     >
       <Search aria-hidden="true" />
       <span className="truncate">{texts.open}</span>
       {keys !== null && (
-        <kbd className="ml-auto hidden font-mono text-code text-muted md:inline" data-testid="switcher-keys">
-          {keys}
+        <kbd
+          className="ml-auto hidden rounded-control border border-border px-1 text-caption text-muted md:inline"
+          data-testid="switcher-keys"
+        >
+          {keys.replace(AFTER_MODIFIER, "")}
         </kbd>
       )}
     </button>

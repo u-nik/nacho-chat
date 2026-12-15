@@ -1,4 +1,5 @@
-import { createSpace, expectShell, memberRow, openProfile, openView, signUp } from "./support/app.ts";
+import { countReads, createSpace, expectShell, memberRow, openProfile, openView, signUp } from "./support/app.ts";
+import { messageAt, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
@@ -48,6 +49,27 @@ test("a new name in the profile applies in the person's Spaces", async ({ page }
   await expect(page).toHaveTitle(`Mitglieder · ${space.name} · Nacho`);
   await page.getByTestId("account-menu").click();
   await expect(page.getByTestId("account-name")).toHaveText(renamed.name);
+});
+
+test("a new name in the profile changes a message that another person already has on screen", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, bensPage } = await spaceWithTwo(page, newSession);
+  await sendMessage(page, "Hallo Ben");
+  const author = messageAt(bensPage, 1).getByTestId("message-author");
+  await expect(author).toHaveText(anna.name);
+  // Ben's page fetches only Anna again, neither the history nor the list of members.
+  const lists = countReads(bensPage, /^\/api\/v1\/spaces\/[^/]+\/(members|conversations\/[^/]+\/messages)$/);
+
+  await openProfile(page);
+  const renamed = `${anna.name} neu`;
+  await page.getByTestId("profile-name").fill(renamed);
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
+
+  await expect(author).toHaveText(renamed);
+  expect(lists()).toBe(0);
 });
 
 test("an empty name shows as an error at the field only after saving", async ({ page }) => {

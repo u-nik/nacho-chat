@@ -1,4 +1,4 @@
-import { isCancelledError, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { isCancelledError, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
@@ -6,6 +6,7 @@ import {
   levelled,
   mentionTotal,
   mutedTotal,
+  pinned,
   spaceMentions,
   spaceMuted,
   spaceUnread,
@@ -13,17 +14,23 @@ import {
   withConversation,
   withNotificationLevel,
   withoutConversation,
+  withPinCount,
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
+import { mentionedThroughGroups } from "@/lib/groups";
+import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
+import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
-import { cacheStamp, isObserved, noteChange, reloadAfterFetch } from "./changes";
+import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
-import { memberKeys } from "./members";
-import { messageQueries } from "./messages";
+import { groupQueries } from "./groups";
+import { memberKeys, memberQueries } from "./members";
+import { isHistoryKey, messageQueries } from "./messages";
+import { pinQueries } from "./pins";
 import { ownMemberIdIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
@@ -31,16 +38,6 @@ import { unreadQueries } from "./unread";
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
 // client's own calls and for events (src/lib/realtime). Both arrive in any order and therefore run through the same
 // code.
-
-// A write by hand removes a query's "stale" mark. If the mark stood for a reload that is still pending (nobody is
-// showing the query right now), it stays that way.
-function writeKeepingStale(queryClient: QueryClient, queryKey: QueryKey, write: () => void): void {
-  const stale = queryClient.getQueryState(queryKey)?.isInvalidated ?? false;
-  write();
-  if (stale) {
-    void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
-  }
-}
 
 // A Space's list counts only while someone shows it: then events and fetches keep it complete.
 function shownList(queryClient: QueryClient, spaceId: string): ConversationList | undefined {
@@ -144,7 +141,17 @@ function applyReply(
   own: boolean,
 ): void {
   const conversationId = message.conversationId;
-  placeInto(queryClient, threadQueries.replies(spaceId, conversationId, rootId).queryKey, message, created, null);
+  // How far the thread reached before this reply, as far as somebody has it open: a slice that ends earlier (opened
+  // at a linked reply) is not missing anything then, paging loads the rest.
+  const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
+  const knownLastSeq = thread === undefined ? null : (thread.root.thread?.lastReplySeq ?? 0);
+  placeInto(
+    queryClient,
+    threadQueries.replies(spaceId, conversationId, rootId).queryKey,
+    message,
+    created,
+    knownLastSeq,
+  );
   if (own) {
     settleOutgoing(queryClient, threadQueries.outbox(spaceId, conversationId, rootId).queryKey, message.clientId);
   }
@@ -179,8 +186,56 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
   }
 }
 
+// The followed threads of a conversation, from which its history marks unread replies, are no longer what the server
+// would say. Whoever shows them reloads them; otherwise they are dropped instead of marking the wrong messages for a
+// moment the next time the conversation opens.
+export function reloadThreadsOf(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, conversationId).queryKey);
+}
+
+// A changed message may be listed among its conversation's pins.
+function applyPinned(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const listKey = pinQueries.list(spaceId, message.conversationId).queryKey;
+  const listed = queryClient.getQueryData(listKey);
+  const next = withPinnedMessage(listed, message);
+  if (next !== undefined && next !== listed) {
+    writeKeepingStale(queryClient, listKey, () => queryClient.setQueryData(listKey, next));
+    reloadAfterFetch(queryClient, listKey);
+  }
+}
+
+// What is pinned has changed: the list reloads where shown, otherwise the next time it is.
+export function pinsChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
+}
+
+// A pin event (`MessageEvent.pin`): the header takes the conversation's new number, and its list reloads.
+export function applyPinCount(queryClient: QueryClient, spaceId: string, conversationId: string, count: number): void {
+  const list = shownList(queryClient, spaceId);
+  if (list === undefined) {
+    forgetList(queryClient, spaceId);
+  } else {
+    const next = withPinCount(list, conversationId, count);
+    if (next !== undefined && next !== list) {
+      const listKey = conversationQueries.list(spaceId).queryKey;
+      writeKeepingStale(queryClient, listKey, () => queryClient.setQueryData(listKey, next));
+      reloadAfterFetch(queryClient, listKey);
+    }
+  }
+  const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
+  if (queryClient.getQueryData(detailKey) !== undefined) {
+    writeKeepingStale(queryClient, detailKey, () =>
+      queryClient.setQueryData(detailKey, (conversation) =>
+        conversation === undefined ? conversation : pinned(conversation, count),
+      ),
+    );
+    reloadAfterFetch(queryClient, detailKey);
+  }
+  pinsChanged(queryClient, spaceId, conversationId);
+}
+
 // The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the
-// "Threads" view and the Space's counter.
+// "Threads" view, the marks in the conversation's history and the Space's counter.
 export function adoptThread(queryClient: QueryClient, spaceId: string, thread: Thread): void {
   const detailKey = threadQueries.detail(spaceId, thread.root.conversationId, thread.root.id).queryKey;
   queryClient.setQueryData(detailKey, (current) =>
@@ -188,10 +243,12 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   );
   reloadAfterFetch(queryClient, detailKey);
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadThreadsOf(queryClient, spaceId, thread.root.conversationId);
   reloadUnread(queryClient);
 }
 
-// The person no longer follows the thread; the response to that carries nothing.
+// The person no longer follows the thread; the response to that carries nothing. What notified them there through a
+// group goes with following (the server marks it read).
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,
@@ -200,7 +257,7 @@ export function dropThreadFollow(
 ): void {
   const thread = queryClient.getQueryData(threadQueries.detail(spaceId, conversationId, rootId).queryKey);
   if (thread !== undefined) {
-    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0 });
+    adoptThread(queryClient, spaceId, { ...thread, following: false, unreadCount: 0, noticeSeq: null });
   }
 }
 
@@ -241,8 +298,12 @@ export function applyMessage(
   change?: ReactionChange,
 ): void {
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
-  const message = withOwnChange(incoming, change, ownMemberId);
+  const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
+  const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
+  if (!created) {
+    applyPinned(queryClient, spaceId, message);
+  }
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
     return;
@@ -261,7 +322,22 @@ export function applyMessage(
     applyRoot(queryClient, spaceId, message);
     return;
   }
-  const mentioned = message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId);
+  // A group mention counts as a mention of its members (specification 3.21); without the Space's groups as they are now,
+  // only the server knows whether the person is one of them.
+  const groupsKey = groupQueries.list(spaceId).queryKey;
+  const throughGroup = own
+    ? false
+    : mentionedThroughGroups(
+        queryClient.getQueryData(groupsKey),
+        message.groupMentions,
+        queryClient.getQueryState(groupsKey)?.isInvalidated ?? false,
+      );
+  const mentioned =
+    message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
+  if (throughGroup === null && !mentioned) {
+    void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+    reloadUnreadSoon(queryClient);
+  }
   const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
   const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted);
   switch (counted.kind) {
@@ -480,12 +556,91 @@ export function dropConversation(queryClient: QueryClient, spaceId: string, conv
   changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
   forgetThreads(queryClient, spaceId);
   queryClient.removeQueries({ queryKey: conversationQueries.detail(spaceId, conversationId).queryKey, exact: true });
+  // Whoever leaves follows nothing there any more: the threads followed there are dropped, or left stale for as long
+  // as the history still shows them.
+  queryClient.removeQueries({
+    queryKey: threadQueries.inConversation(spaceId, conversationId).queryKey,
+    exact: true,
+    type: "inactive",
+  });
   const stale = [
     messageQueries.history(spaceId, conversationId).queryKey,
     conversationQueries.members(spaceId, conversationId).queryKey,
+    threadQueries.inConversation(spaceId, conversationId).queryKey,
   ];
   for (const queryKey of stale) {
     void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
   }
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
+}
+
+// The Space a query belongs to: `$api` puts the parameters of the path into the key, and every route that shows the
+// Space's members has it there.
+function spaceOfKey(queryKey: QueryKey): string | null {
+  const init: unknown = queryKey[2];
+  const params = typeof init === "object" && init !== null && "params" in init ? init.params : null;
+  const path = typeof params === "object" && params !== null && "path" in params ? params.path : null;
+  return typeof path === "object" && path !== null && "spaceId" in path && typeof path.spaceId === "string"
+    ? path.spaceId
+    : null;
+}
+
+function queriesOf(queryClient: QueryClient, spaceId: string): Query[] {
+  return queryClient.getQueryCache().findAll({ predicate: (query) => spaceOfKey(query.queryKey) === spaceId });
+}
+
+// Whether the cache shows the member anywhere in the Space: in a history or thread, among who reacted, in a list of
+// members or as a participant of a direct message.
+export function cachesMember(queryClient: QueryClient, spaceId: string, memberId: string): boolean {
+  return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
+}
+
+// A member of the Space has a new name or picture. A fetch in flight may bring the old ones, also one that shows the
+// member for the first time (a history loading for the first time, an older page): its query counts as stale
+// afterwards, and a page of a history fetched by hand sees from the cache's state that it may be older.
+export function markFetchesStale(queryClient: QueryClient, spaceId: string): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    if (isHistoryKey(query.queryKey)) {
+      noteChange(queryClient, query.queryKey);
+    }
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
+}
+
+// The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
+// list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
+export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
+  for (const query of queriesOf(queryClient, spaceId)) {
+    const shown = query.state.data;
+    const next = withMember(shown, member);
+    if (next !== shown) {
+      writeKeepingStale(queryClient, query.queryKey, () => queryClient.setQueryData(query.queryKey, next));
+    }
+  }
+  markFetchesStale(queryClient, spaceId);
+}
+
+// Loads a member the cache shows anew and replaces their name and picture there.
+export async function reloadMember(queryClient: QueryClient, spaceId: string, memberId: string): Promise<void> {
+  const member = memberQueries.one(spaceId, memberId);
+  // A fetch that started before the change may not know about it.
+  await queryClient.cancelQueries({ queryKey: member.queryKey, exact: true });
+  const fetchedBefore = cacheStamp(queryClient, member.queryKey);
+  let fetched: MemberLook;
+  try {
+    fetched = await queryClient.fetchQuery({ ...member, staleTime: 0 });
+  } catch (error) {
+    // Superseded by a later call, which writes the result. Or failed: what is shown gets the new name the next time it
+    // loads, and so does what is being fetched right now.
+    if (!isCancelledError(error)) {
+      markFetchesStale(queryClient, spaceId);
+    }
+    return;
+  }
+  if (cacheStamp(queryClient, member.queryKey) === fetchedBefore) {
+    // A later call has superseded this one: the cancelled fetch returns what was in the cache before. That later call
+    // writes the result.
+    return;
+  }
+  applyMember(queryClient, spaceId, fetched);
 }

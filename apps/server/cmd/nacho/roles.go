@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -24,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
@@ -35,6 +39,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 const (
@@ -175,7 +180,7 @@ func runAPI(ctx context.Context) error {
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, assets)
+	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations}, assets)
 	if err != nil {
 		return err
 	}
@@ -187,7 +192,22 @@ func runAPI(ctx context.Context) error {
 	// Until the bucket exists, it tries again.
 	go site.Publish(ctx)
 	chatService := chat.NewService(tenants, jobs, public, store)
+	if cfg.LinkPreviews {
+		// api notes which links wait for their preview; worker fetches them.
+		chatService.LinkPreviews(nil)
+	}
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
+	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
+	// guard checks their addresses also where the installation switched the calls off.
+	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
+	registry.MustRegister(calls)
+	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
+	var caller commands.Caller
+	if cfg.OutboundIntegrations {
+		caller = calls
+	} else {
+		slog.Info("outbound integrations switched off")
+	}
 	// api only hands out the public key and checks addresses; worker sends.
 	pusher, err := pushSender(cfg.Push, public)
 	if err != nil {
@@ -204,7 +224,10 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, public, limits, accounts.NewService(pool, pusher, cfg.Installation.SpaceCreation), spaceService, chatService)
+	// api starts the runs of workflows and counts those it cancels; worker executes them.
+	workflowService := workflows.NewService(tenants, jobs, chatService)
+	registry.MustRegister(workflowService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -253,12 +276,13 @@ func runRealtime(ctx context.Context) error {
 	defer nats.Close()
 
 	// realtime only reads: it never emits, so its way into tenant data has no publisher.
-	audience := chat.NewAudience(tenant.New(pool, nil))
+	tenants := tenant.New(pool, nil)
+	audience := chat.NewAudience(tenants)
 	listener := events.NewListener(nats)
 	defer listener.Close()
 	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
 	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
-	connections := realtime.NewServer(auth.NewStore(pool), audience, listener, presence, urls.New(cfg.PublicURL), registry)
+	connections := realtime.NewServer(auth.NewStore(pool), auth.NewBotTokens(tenants), audience, listener, presence, urls.New(cfg.PublicURL), registry)
 	connections.SetConnectionLimit(cfg.MaxConnections)
 	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
 	listener.OnGap(connections.Resync)
@@ -339,6 +363,14 @@ func runWorker(ctx context.Context) error {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
 	store := objectStore(cfg.ObjectStore)
+	var previews chat.Fetcher
+	if cfg.LinkPreviews {
+		caller := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
+		registry.MustRegister(caller)
+		previews = caller
+	} else {
+		slog.Info("link previews switched off")
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
@@ -353,6 +385,8 @@ func runWorker(ctx context.Context) error {
 		Push:         pusher,
 		Scanner:      scanner,
 		Installation: cfg.Installation,
+		Previews:     previews,
+		Metrics:      registry,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
 			Port:     cfg.Mail.Port,
@@ -376,6 +410,23 @@ func runWorker(ctx context.Context) error {
 	group.Go(func() error { return httpx.Serve(groupCtx, internal, shutdownGrace) })
 	group.Go(func() error { return worker.Run(groupCtx, client) })
 	return group.Wait()
+}
+
+// outboundClient is how a role calls addresses from users: worker the pages of links, api the custom commands of
+// a Space. The installation itself is never one of them: neither the application nor its object storage nor its
+// Keycloak (docs/specification.md 3.10, 3.20).
+func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL, issuerURL string) *outbound.Client {
+	own := []string{publicURL.Hostname(), filesURL.Hostname()}
+	if issuer, err := url.Parse(issuerURL); err == nil && issuer.Hostname() != "" {
+		own = append(own, issuer.Hostname())
+	}
+	return outbound.New(outbound.Config{
+		AllowHosts:    cfg.AllowHosts,
+		DenyHosts:     append(slices.Clone(cfg.DenyHosts), own...),
+		InternalHosts: cfg.InternalHosts,
+		BlockedRanges: cfg.BlockedRanges,
+		Proxy:         cfg.Proxy,
+	})
 }
 
 func runMigrate(ctx context.Context) error {

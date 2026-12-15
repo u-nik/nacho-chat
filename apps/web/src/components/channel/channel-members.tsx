@@ -5,6 +5,7 @@ import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { BotBadge } from "@/components/members/bot-badge";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useMessages } from "@/messages";
-import type { Conversation, Member, Space } from "@/types";
+import type { Conversation, Member, MemberRef, Space } from "@/types";
 import { AddChannelMembers } from "./add-channel-members";
 import { useChannelMemberActions } from "./use-channel-member-actions";
 
@@ -32,14 +33,20 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const actions = useChannelMemberActions(space, conversation);
   // null: the list. Otherwise the selection of those who are to be added.
   const [selected, setSelected] = useState<Member[] | null>(null);
+  // The groups whose members are to be added.
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
   const id = useId();
-  useFormDialogGuard({ dirty: selected !== null && selected.length > 0, busy: actions.busy });
+  useFormDialogGuard({
+    dirty: selected !== null && (selected.length > 0 || selectedGroups.length > 0),
+    busy: actions.busy,
+  });
 
   const rights = channelRights(space.membership, conversation);
   const ownId = space.membership.memberId;
-  // Everyone belongs to the main channel: nobody is added there and nobody is removed.
-  const mayAdd = rights.add && conversation.archivedAt === null && !conversation.isMain;
-  const mayRemove = rights.manage && !conversation.isMain;
+  // Every person belongs to the main channel: none of them is added there or removed. A bot is only where somebody
+  // added it (3.22), so the selection of the main channel offers only bots.
+  const mayAdd = rights.add && conversation.archivedAt === null;
+  const mayRemove = (member: MemberRef) => rights.manage && (!conversation.isMain || member.kind === "bot");
 
   if (selected !== null) {
     return (
@@ -48,14 +55,22 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         conversation={conversation}
         selected={selected}
         onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
-        onAdd={async (memberIds) => {
-          const left = await actions.add(memberIds);
-          setSelected((current) => {
-            const rest = current?.filter((member) => left.includes(member.id)) ?? [];
-            return rest.length === 0 ? null : rest;
-          });
+        selectedGroups={selectedGroups}
+        onToggleGroup={(group) =>
+          setSelectedGroups((current) =>
+            current.includes(group.id) ? current.filter((entry) => entry !== group.id) : [...current, group.id],
+          )
+        }
+        onAdd={async (memberIds, groupIds) => {
+          const left = await actions.add(memberIds, groupIds);
+          const rest = selected.filter((member) => left.memberIds.includes(member.id));
+          setSelectedGroups([...left.groupIds]);
+          setSelected(rest.length === 0 && left.groupIds.length === 0 ? null : rest);
         }}
-        onBack={() => setSelected(null)}
+        onBack={() => {
+          setSelected(null);
+          setSelectedGroups([]);
+        }}
         busy={actions.busy}
       />
     );
@@ -102,10 +117,11 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
               data-self={self}
               data-status={member.status}
             >
-              <Avatar name={member.name} src={member.avatarUrl} size="sm" />
+              <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
               <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
                 <span className="truncate">{name}</span>
                 {self && <Badge variant="accent">{messages.members.you}</Badge>}
+                <BotBadge kind={member.kind} />
               </p>
               {member.status !== "active" && (
                 <Badge variant="warning" data-testid="channel-member-status">
@@ -114,7 +130,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 </Badge>
               )}
               <RoleBadge role={role} />
-              {mayRemove && !self && (
+              {mayRemove(member) && !self && (
                 <Button
                   variant="dangerGhost"
                   size="icon"

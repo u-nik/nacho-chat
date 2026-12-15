@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ContentPage } from "@/components/layout/content-page";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
-import { MemberFilter } from "@/components/members/member-filter";
+import { GuestFilter } from "@/components/members/guest-filter";
 import { MemberList } from "@/components/members/member-list";
 import { useSpace } from "@/components/space/use-active-space";
 import { seesWholeSpace } from "@/lib/permissions";
@@ -11,9 +11,11 @@ import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
 import type { Role, Space } from "@/types";
 
-// The filter is in the URL: it survives a reload and can be shared. Whatever is not a known filter counts as none.
+// `role`: the filter is in the URL, where it survives a reload and can be shared; whatever is not a known filter counts
+// as none. `profile`: "Your profile in this space" is open at its colors, where the Space's header in the sidebar leads.
 const searchSchema = z.object({
   role: z.enum(["guest"]).optional().catch(undefined),
+  profile: z.literal("colors").optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_app/s/$slug/members")({
@@ -49,7 +51,7 @@ function Members() {
       context={space.name}
     >
       {wholeSpace && (
-        <MemberFilter
+        <GuestFilter
           value={filter}
           onChange={(next) => void navigate({ search: next === undefined ? {} : { role: next }, replace: true })}
         />

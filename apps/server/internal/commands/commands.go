@@ -1,7 +1,8 @@
 // Package commands runs what somebody types after a slash in the input of a conversation
 // (docs/specification.md 3.10). A command is a second way to something a route does already: each one
 // calls the entry point of the package that owns the action, which checks the rights of the acting member
-// as it does for the route. Nothing here touches the database itself.
+// as it does for the route. Nothing here touches the database itself. The custom commands of a space are the
+// exception: they call a system of the space, outside of every transaction (custom.go).
 package commands
 
 import (
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -44,10 +46,15 @@ type Service struct {
 	accounts *accounts.Service
 	spaces   *spaces.Service
 	chat     *chat.Service
+	// caller calls the systems of custom commands; nil where the installation switched outbound integrations
+	// off, and then no custom command runs.
+	caller  Caller
+	running running
+	now     func() time.Time
 }
 
-func NewService(accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service) *Service {
-	return &Service{accounts: accountService, spaces: spaceService, chat: chatService}
+func NewService(accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller Caller) *Service {
+	return &Service{accounts: accountService, spaces: spaceService, chat: chatService, caller: caller, now: time.Now}
 }
 
 // call is one command as somebody sent it.
@@ -138,7 +145,8 @@ func (s *Service) language(ctx context.Context, actor spaces.Actor) (string, err
 	return locale.Resolve(string(account.Locale), actor.Language), nil
 }
 
-// List returns the commands of a space as its input offers them, in the language of the account.
+// List returns the commands of a space as its input offers them, in the language of the account: the built-in ones,
+// then those of the space by name.
 func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUID) (openapi.CommandList, error) {
 	list := openapi.CommandList{Items: []openapi.Command{}}
 	// Commands belong to a space, so that a space can have its own later: only its members see them.
@@ -152,27 +160,36 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 	for _, known := range builtin {
 		list.Items = append(list.Items, openapi.Command{
 			Name: known.name, Usage: known.usage[language], Description: known.description[language],
-			Mentions: known.args == mentionArgs,
+			Mentions: known.args == mentionArgs, Source: openapi.Builtin,
 		})
 	}
+	customs, err := s.customs(ctx, actor, spaceID)
+	if err != nil {
+		return list, err
+	}
+	list.Items = append(list.Items, customs...)
 	return list, nil
 }
 
 func invalidText(code string) error {
-	return apierror.InvalidFields([]apierror.FieldError{{Field: "text", Code: code}})
+	return invalidField("text", code)
 }
 
-// parse splits the input into the name of the command and what follows it.
-func parse(text string) (name, args string, err error) {
+func invalidField(field, code string) error {
+	return apierror.InvalidFields([]apierror.FieldError{{Field: field, Code: code}})
+}
+
+// parse splits the input in field into the name of the command and what follows it.
+func parse(field, text string) (name, args string, err error) {
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	if utf8.RuneCountInString(text) > MaxCommandLength {
-		return "", "", invalidText(apierror.FieldTooLong)
+		return "", "", invalidField(field, apierror.FieldTooLong)
 	}
 	rest, ok := strings.CutPrefix(text, "/")
 	if !ok {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	// The name ends at the first white space, also when that is the end of a line.
 	name = rest
@@ -180,30 +197,49 @@ func parse(text string) (name, args string, err error) {
 		name, args = rest[:end], rest[end:]
 	}
 	if name == "" {
-		return "", "", invalidText(apierror.FieldInvalid)
+		return "", "", invalidField(field, apierror.FieldInvalid)
 	}
 	return strings.ToLower(name), strings.TrimSpace(args), nil
 }
 
 // Run executes the command in text for the acting member, in the conversation whose input it was typed
 // into. A command that does not exist is refused; it is never stored as a message.
+//
+// The input comes twice where the client sends both: text with ids in place of the members and channels
+// chosen in it, plainText with their names, as the field shows them. The command decides which one it
+// reads, so that the client need not know the list of commands to send one (docs/specification.md 3.10).
 func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversationID uuid.UUID, body openapi.CommandRun) (openapi.CommandResult, error) {
-	name, args, err := parse(body.Text)
+	name, args, err := parse("text", body.Text)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
 	// Who cannot see the conversation learns nothing about commands either.
-	conversation, err := s.chat.GetConversation(ctx, actor.AccountID, spaceID, conversationID)
+	conversation, err := s.chat.GetConversation(ctx, actor.Principal(), spaceID, conversationID)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
 	known, ok := find(name)
 	if !ok {
-		return openapi.CommandResult{}, apierror.UnknownCommand()
+		return s.runCustom(ctx, actor, spaceID, conversation, name, args, body)
 	}
-	if known.args == noArgs && args != "" {
+	// What the list calls `mentions` decides: whatever reads no ids reads the input as typed. A command that
+	// reads ids leaves plainText aside, also its length: a name can be longer than the id in its place.
+	read := args
+	if known.args != mentionArgs && body.PlainText != nil {
+		var typedName string
+		if typedName, read, err = parse("plainText", *body.PlainText); err != nil {
+			return openapi.CommandResult{}, err
+		}
+		// Both texts are the same input: one that names another command is no such pair.
+		if typedName != name {
+			return openapi.CommandResult{}, invalidField("plainText", apierror.FieldInvalid)
+		}
+	}
+	// Wrong arguments are a mistake in the text of the command, whichever of the two brings them.
+	if known.args == noArgs && (args != "" || read != "") {
 		return openapi.CommandResult{}, invalidText(apierror.FieldInvalid)
 	}
+	args = read
 	space, err := s.spaces.Get(ctx, actor, spaceID)
 	if err != nil {
 		return openapi.CommandResult{}, err
@@ -282,7 +318,7 @@ func oneNamed(args string) (uuid.UUID, error) {
 }
 
 func (c call) send(ctx context.Context, s *Service, conversationID uuid.UUID, kind openapi.MessageKind, body string, root *uuid.UUID) (openapi.CommandResult, error) {
-	message, _, err := s.chat.Send(ctx, c.actor.AccountID, c.spaceID, conversationID, chat.Post{
+	message, _, err := s.chat.Send(ctx, c.actor.Principal(), c.spaceID, conversationID, chat.Post{
 		ClientID: c.clientID, Body: body, Kind: kind, ThreadRootID: root,
 	})
 	if err != nil {
@@ -311,7 +347,7 @@ func runDM(ctx context.Context, s *Service, c call) (openapi.CommandResult, erro
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	direct, _, err := s.chat.OpenDirectConversation(ctx, c.actor.AccountID, c.spaceID, openapi.DirectConversationOpen{MemberIds: members})
+	direct, _, err := s.chat.OpenDirectConversation(ctx, c.actor.Principal(), c.spaceID, openapi.DirectConversationOpen{MemberIds: members})
 	if err != nil {
 		return openapi.CommandResult{}, asText(err)
 	}
@@ -337,20 +373,20 @@ func runJoin(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 		}
 		channelID = id
 	} else {
-		channel, err := s.chat.ChannelByName(ctx, c.actor.AccountID, c.spaceID, strings.TrimPrefix(c.args, "#"))
+		channel, err := s.chat.ChannelByName(ctx, c.actor.Principal(), c.spaceID, strings.TrimPrefix(c.args, "#"))
 		if err != nil {
 			return openapi.CommandResult{}, err
 		}
 		channelID = channel.Id
 	}
-	if _, _, err := s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, channelID, c.memberID); err != nil {
+	if _, _, err := s.chat.AddConversationMember(ctx, c.actor.Principal(), c.spaceID, channelID, c.memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	return openapi.CommandResult{ConversationId: &channelID}, nil
 }
 
 func runLeave(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
-	if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, c.memberID); err != nil {
+	if err := s.chat.RemoveConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, c.memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	left := true
@@ -362,7 +398,7 @@ func runInvite(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	_, _, err = s.chat.AddConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID)
+	_, _, err = s.chat.AddConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, memberID)
 	return openapi.CommandResult{}, err
 }
 
@@ -371,7 +407,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	if err := s.chat.RemoveConversationMember(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, memberID); err != nil {
+	if err := s.chat.RemoveConversationMember(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, memberID); err != nil {
 		return openapi.CommandResult{}, err
 	}
 	result := openapi.CommandResult{}
@@ -387,7 +423,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 // the one thing a command does differently from the route (AGENTS.md).
 func (c call) change(ctx context.Context, s *Service, update openapi.ConversationUpdate) (openapi.CommandResult, error) {
 	etag := c.conversation.Etag
-	_, err := s.chat.UpdateConversation(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, &etag, update)
+	_, err := s.chat.UpdateConversation(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, &etag, update)
 	return openapi.CommandResult{}, asText(err)
 }
 
@@ -422,7 +458,7 @@ func runActive(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 }
 
 func (c call) notify(ctx context.Context, s *Service, level openapi.NotificationLevel) (openapi.CommandResult, error) {
-	_, err := s.chat.SetNotificationLevel(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, openapi.NotificationLevelUpdate{Level: level})
+	_, err := s.chat.SetNotificationLevel(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, openapi.NotificationLevelUpdate{Level: level})
 	return openapi.CommandResult{}, err
 }
 
@@ -453,7 +489,7 @@ func mention(id uuid.UUID) string {
 
 func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	size := whoShown
-	members, err := s.chat.ListConversationMembers(ctx, c.actor.AccountID, c.spaceID, c.conversation.Id, nil, &size)
+	members, err := s.chat.ListConversationMembers(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, nil, &size)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
@@ -467,10 +503,41 @@ func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, err
 	return openapi.CommandResult{Reply: &reply}, nil
 }
 
-func runHelp(_ context.Context, _ *Service, c call) (openapi.CommandResult, error) {
+// codeSpan writes text as inline code in Markdown: between more backticks than the text has in a row, so that a usage
+// hint with backticks stays one span.
+func codeSpan(text string) string {
+	longest, run := 0, 0
+	for _, r := range text {
+		if r != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest == 0 {
+		return fence + text + fence
+	}
+	return fence + " " + text + " " + fence
+}
+
+func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	var body strings.Builder
 	for _, known := range builtin {
 		body.WriteString("- `" + known.usage[c.language] + "` – " + known.description[c.language] + "\n")
+	}
+	// Then the space's own commands that run, as the list of commands has them (docs/specification.md 3.10).
+	customs, err := s.customs(ctx, c.actor, c.spaceID)
+	if err != nil {
+		return openapi.CommandResult{}, err
+	}
+	for _, command := range customs {
+		line := "- " + codeSpan(command.Usage)
+		if command.Description != "" {
+			line += " – " + command.Description
+		}
+		body.WriteString(line + "\n")
 	}
 	body.WriteString("\n" + helpHint(c.language))
 	return openapi.CommandResult{Reply: &openapi.CommandReply{Body: body.String(), Mentions: []openapi.MemberRef{}}}, nil

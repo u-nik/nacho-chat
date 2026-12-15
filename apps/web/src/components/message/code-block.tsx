@@ -23,12 +23,13 @@ export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
   return (
     <pre
       ref={ref}
-      className="overflow-x-auto rounded-control border border-border bg-surface-raised p-3"
+      // The role sits on the block itself: every line is 13/20, the block's own line height included.
+      className="overflow-x-auto rounded-control border border-border bg-surface-raised px-3 py-2 font-mono text-code"
       data-testid="code-block"
       data-language={language ?? ""}
       data-highlighted={lines !== undefined}
     >
-      <code className="font-mono text-code">
+      <code>
         {lines === undefined
           ? text
           : lines.map((line) => (

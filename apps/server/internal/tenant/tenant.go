@@ -46,6 +46,8 @@ type Scope struct {
 	// Outbox takes the events of the change (Emit).
 	Outbox *Outbox
 	access Access
+	// who is whom the transaction was opened for; Lock reads their membership again.
+	who Principal
 }
 
 // Emit notes an event that goes out when the transaction is committed.
@@ -69,7 +71,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 	if s.Member.ID == uuid.Nil {
 		return nil
 	}
-	membership, err := s.Queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: space.ID, AccountID: &s.Member.AccountID})
+	membership, err := s.who.membership(ctx, s.Queries, space.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apierror.NotFound()
 	}
@@ -78,6 +80,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 	}
 	s.Member.Role = authz.Role(membership.Role)
 	s.Member.Away = membership.Away
+	s.Member.Colors = membership.Colors
 	if !admits(space, s.Member, s.access) {
 		return apierror.NotFound()
 	}
@@ -91,7 +94,57 @@ func (s *Scope) Settings() authz.Settings {
 		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
 		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
 		GuestsMayMentionChannel:  s.Space.GuestsMayMentionChannel,
+		MembersMayManageBots:     s.Space.MembersMayManageBots,
+		MembersMayManageGroups:   s.Space.MembersMayManageGroups,
 	}
+}
+
+// Principal is who acts in a space: a person through the account of their session, or a bot through one
+// of its tokens (docs/specification.md 3.22). A bot has no account; its member ID names it, and it is a
+// member of one space only.
+type Principal struct {
+	// AccountID is the account of a person; uuid.Nil for a bot.
+	AccountID uuid.UUID
+	// Bot is the member ID of a bot; uuid.Nil for a person.
+	Bot uuid.UUID
+}
+
+// Person is a principal acting through the account of their session.
+func Person(accountID uuid.UUID) Principal {
+	return Principal{AccountID: accountID}
+}
+
+// Bot is a principal acting through a token of the bot with this member ID.
+func Bot(memberID uuid.UUID) Principal {
+	return Principal{Bot: memberID}
+}
+
+// IsBot reports whether the principal is a bot.
+func (p Principal) IsBot() bool {
+	return p.Bot != uuid.Nil
+}
+
+// membershipRow is what InSpace and Lock read about the membership of whoever acts.
+type membershipRow struct {
+	ID   uuid.UUID
+	Role string
+	Away bool
+	// A bot has no colors of its own.
+	Colors *string
+}
+
+// membership reads the active membership of the principal in the space: a person's by their account, a
+// bot's by its member ID. A bot is never anything but a bot, whatever ID it is given.
+func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID) (membershipRow, error) {
+	if p.IsBot() {
+		row, err := queries.GetActiveBotMembership(ctx, dbgen.GetActiveBotMembershipParams{SpaceID: spaceID, ID: p.Bot})
+		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away}, err
+	}
+	if p.AccountID == uuid.Nil {
+		return membershipRow{}, pgx.ErrNoRows
+	}
+	row, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &p.AccountID})
+	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
 }
 
 type Tenants struct {
@@ -155,6 +208,10 @@ type Account struct {
 // AsAccount runs fn in a transaction that knows who acts, but no space: for what an account sees across
 // spaces (its memberships, invitations addressed to it) and for the steps that lead into a space (Enter).
 func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(work *Account) error) error {
+	// A bot has no account and sees nothing across spaces; whatever asks this without one asks by mistake.
+	if accountID == uuid.Nil {
+		return apierror.Unauthenticated()
+	}
 	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setAccount(ctx, tx, accountID); err != nil {
 			return err
@@ -169,7 +226,8 @@ func Enter(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
 	return setSpace(ctx, tx, spaceID)
 }
 
-// PresentInvitationToken lets the transaction see the invitation with this token and the space it leads to.
+// PresentInvitationToken lets the transaction see the invitation with this token and, while the invitation
+// is open, the space it leads to with the picture that is its icon.
 func PresentInvitationToken(ctx context.Context, tx pgx.Tx, tokenHash []byte) error {
 	if _, err := tx.Exec(ctx, "select set_config('nacho.invitation_token', encode($1, 'hex'), true)", tokenHash); err != nil {
 		return fmt.Errorf("present invitation token: %w", err)
@@ -199,23 +257,27 @@ func admits(space dbgen.Space, member authz.Member, access Access) bool {
 	return space.DeletedAt == nil || access == OwnPart || (access == IncludingDeleted && member.SeesDeletedSpace())
 }
 
-// InSpace runs fn in a transaction bound to the space, after it has made sure that the account is an
-// active member. Whoever is not gets the same answer as for a space that does not exist: nothing reveals
-// that the space is there. This is the central check for access to a space (docs/specification.md 5.3).
-func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
+// InSpace runs fn in a transaction bound to the space, after it has made sure that who acts is an active
+// member: a person through their account, a bot through its member ID. Whoever is not gets the same answer
+// as for a space that does not exist: nothing reveals that the space is there. This is the central check for
+// access to a space (docs/specification.md 5.3). A bot's transaction knows no account, so that whatever the
+// schema shows an account across spaces stays hidden from it.
+func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
 	var options pgx.TxOptions
 	if access == OwnPart {
 		options.AccessMode = pgx.ReadOnly
 	}
 	return t.inTxWith(ctx, options, func(tx pgx.Tx, outbox *Outbox) error {
-		if err := setAccount(ctx, tx, accountID); err != nil {
-			return err
+		if !who.IsBot() {
+			if err := setAccount(ctx, tx, who.AccountID); err != nil {
+				return err
+			}
 		}
 		if err := setSpace(ctx, tx, spaceID); err != nil {
 			return err
 		}
 		queries := dbgen.New(tx)
-		membership, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &accountID})
+		membership, err := who.membership(ctx, queries, spaceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apierror.NotFound()
 		}
@@ -229,11 +291,14 @@ func (t *Tenants) InSpace(ctx context.Context, accountID, spaceID uuid.UUID, acc
 		if err != nil {
 			return fmt.Errorf("load space: %w", err)
 		}
-		member := authz.Member{ID: membership.ID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(membership.Role), Away: membership.Away}
+		member := authz.Member{
+			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID, Role: authz.Role(membership.Role),
+			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
+		}
 		if !admits(space, member, access) {
 			return apierror.NotFound()
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access})
+		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access, who: who})
 	})
 }
 

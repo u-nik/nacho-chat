@@ -4,12 +4,16 @@ import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
 import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
+import { reloadBadgeSoon } from "@/lib/queries/notifications";
 import { forgetSession } from "@/lib/queries/session";
+import { ownMemberIdIn } from "@/lib/queries/spaces";
+import { arrivedLive } from "./arrivals";
 import { recheckBlocked, tellBlocked } from "./blocked-file";
 import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
+import { tellScheduledFailures } from "./scheduled";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
 import { useTypingStore } from "./typing-store";
@@ -51,6 +55,10 @@ export function useRealtime(): void {
 
     let greeted = false;
 
+    const stopTelling = tellScheduledFailures(
+      queryClient,
+      (slug) => void navigate({ to: "/s/$slug/scheduled", params: { slug } }),
+    );
     const stop = connectRealtime(SOCKET_PATH, {
       onStatus: (status) => {
         setStatus(status);
@@ -73,6 +81,10 @@ export function useRealtime(): void {
         }
         if (event.type === "notification.created") {
           announce(queryClient, event);
+          // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
+          reloadBadgeSoon(queryClient);
+          // A notice in a thread the person does not follow reaches the open thread through the cache.
+          applyEvent(queryClient, event);
           return;
         }
         if (event.type === "file.blocked") {
@@ -82,6 +94,10 @@ export function useRealtime(): void {
         if (event.type === "message.created") {
           const { message } = event;
           useTypingStore.getState().sent(message.conversationId, message.threadRootId, message.author.id);
+          // Before the cache has it, so that its row rises. One's own message shows at once as it is sent.
+          if (message.author.id !== ownMemberIdIn(queryClient, event.spaceId)) {
+            arrivedLive(message.id);
+          }
         }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);
@@ -116,6 +132,7 @@ export function useRealtime(): void {
     });
     return () => {
       stop();
+      stopTelling();
       signals.disconnected();
     };
   }, [queryClient, navigate, router, setStatus, setServerBuild]);

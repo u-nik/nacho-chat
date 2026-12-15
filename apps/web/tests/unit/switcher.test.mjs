@@ -79,7 +79,9 @@ test("people: active ones with a name, not oneself and not whoever already has a
   const groups = switcherGroups(SOURCES, "b", "de", 6);
   assert.deepEqual(names(groups.conversations), ["bau", "Ben", "neubau"]);
   // The target carries the image URL so that the list shows it.
-  assert.deepEqual(groups.people, [{ kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea" }]);
+  assert.deepEqual(groups.people, [
+    { kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea", bot: false },
+  ]);
   assert.deepEqual(switcherGroups(SOURCES, "cy", "de", 6).people, []);
   assert.deepEqual(switcherGroups(SOURCES, "ada", "de", 6).people, []);
 });
@@ -91,4 +93,24 @@ test("every group shows at most as many targets as given", () => {
 test("a target can be recognized by kind and ID", () => {
   assert.equal(switcherKey({ kind: "member", id: "m-bea", name: "Bea" }), "member:m-bea");
   assert.equal(switcherKey({ kind: "space", id: "s2", slug: "bauhof", name: "Bauhof", icon: "B" }), "space:s2");
+});
+
+test("a bot and a direct message with one carry the mark of a bot", () => {
+  const deploy = { id: "m-deploy", kind: "bot", name: "Deploy", status: "active", avatarUrl: null };
+  const sources = {
+    ...SOURCES,
+    conversations: [...SOURCES.conversations, conversation("d-deploy", "dm", "", 0, [ADA, deploy])],
+    nameOf: (entry) => (entry.id === "d-deploy" ? "Deploy" : SOURCES.nameOf(entry)),
+    members: [...SOURCES.members, { ...deploy, id: "m-deploy-2", name: "Deployer" }],
+  };
+  const groups = switcherGroups(sources, "depl", "de", 6);
+  assert.deepEqual(
+    groups.conversations.map((item) => [item.name, item.bot]),
+    [["Deploy", true]],
+  );
+  assert.deepEqual(
+    groups.people.map((item) => [item.name, item.bot]),
+    [["Deployer", true]],
+  );
+  assert.equal(switcherGroups(sources, "ben", "de", 6).conversations[0].bot, false);
 });

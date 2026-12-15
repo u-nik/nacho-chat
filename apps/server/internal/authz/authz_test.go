@@ -16,7 +16,10 @@ func member(role authz.Role) authz.Member {
 func TestActionsOnTheSpace(t *testing.T) {
 	open := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true}
 	closed := authz.Settings{}
-	everything := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true}
+	everything := authz.Settings{
+		MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true,
+		MembersMayManageBots: true, MembersMayManageGroups: true,
+	}
 	cases := []struct {
 		name                        string
 		action                      authz.Action
@@ -26,6 +29,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"change settings", authz.UpdateSpace, everything, true, true, false, false},
 		{"delete the space", authz.DeleteSpace, everything, true, false, false, false},
 		{"export the space", authz.ExportSpace, everything, true, false, false, false},
+		{"read the audit log", authz.ReadAuditLog, everything, true, false, false, false},
 		{"invite, members may", authz.Invite, open, true, true, true, false},
 		{"invite, members may not", authz.Invite, closed, true, true, false, false},
 		{"create a channel, members may", authz.CreateChannel, open, true, true, true, false},
@@ -33,11 +37,16 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false, false},
 		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false, false},
 		{"manage channels", authz.ManageChannels, everything, true, true, false, false},
+		{"clean up private channels of others", authz.CleanUpPrivateChannels, everything, true, false, false, false},
 		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true, false},
 		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false, false},
 		{"address a whole channel, members and guests may", authz.MentionChannel, everything, true, true, true, true},
 		// The switch for guests widens the one for members and does nothing without it.
 		{"address a whole channel, only guests may", authz.MentionChannel, authz.Settings{GuestsMayMentionChannel: true}, true, true, false, false},
+		{"create a group, members may", authz.CreateGroup, everything, true, true, true, false},
+		{"create a group, members may not", authz.CreateGroup, open, true, true, false, false},
+		{"manage bots, members may", authz.ManageBots, everything, true, true, true, false},
+		{"manage bots, members may not", authz.ManageBots, open, true, true, false, false},
 		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {
@@ -110,9 +119,10 @@ func TestGuestsSeeOnlyWhatTheyBelongTo(t *testing.T) {
 	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest} {
 		guest := role == authz.RoleGuest
 		actor := member(role)
-		if actor.IsGuest() != guest || actor.SeesWholeSpace() == guest || actor.CanJoinChannels() == guest || authz.JoinsDefaultChannels(role) == guest {
-			t.Errorf("%s: guest = %t, sees the whole space = %t, joins channels = %t, joins default channels = %t",
-				role, actor.IsGuest(), actor.SeesWholeSpace(), actor.CanJoinChannels(), authz.JoinsDefaultChannels(role))
+		if actor.IsGuest() != guest || actor.SeesWholeSpace() == guest || actor.BrowsesChannels() == guest ||
+			actor.CanJoinChannels() == guest || authz.JoinsDefaultChannels(role) == guest || authz.JoinsGroups(role) == guest {
+			t.Errorf("%s: guest = %t, sees the whole space = %t, browses channels = %t, joins default channels = %t, joins groups = %t",
+				role, actor.IsGuest(), actor.SeesWholeSpace(), actor.BrowsesChannels(), authz.JoinsDefaultChannels(role), authz.JoinsGroups(role))
 		}
 	}
 }
@@ -284,5 +294,47 @@ func TestMessagesAreEditedByTheirAuthorAndDeletedByManagersToo(t *testing.T) {
 		if got := actor.CanDeleteMessage(other); got != manages {
 			t.Errorf("%q deletes a message of somebody else: allowed = %t, want %t", role, got, manages)
 		}
+	}
+}
+
+// Owners and admins manage every group; a member only one of their own, and only while the space lets members
+// manage groups (docs/specification.md 3.21).
+func TestManagingAGroup(t *testing.T) {
+	open := authz.Settings{MembersMayManageGroups: true}
+	closed := authz.Settings{}
+	mia := member(authz.RoleMember)
+	cases := []struct {
+		name      string
+		who       authz.Member
+		createdBy uuid.UUID
+		settings  authz.Settings
+		want      bool
+	}{
+		{"an owner, a group of somebody else", member(authz.RoleOwner), uuid.New(), closed, true},
+		{"an admin, a group of somebody else", member(authz.RoleAdmin), uuid.New(), closed, true},
+		{"a member, their own group, members may", mia, mia.ID, open, true},
+		{"a member, their own group, members may not", mia, mia.ID, closed, false},
+		{"a member, a group of somebody else", mia, uuid.New(), open, false},
+		{"a role v1 never assigns, their own group", authz.Member{ID: mia.ID, Role: "guest"}, mia.ID, open, false},
+	}
+	for _, tc := range cases {
+		if got := tc.who.CanManageGroup(tc.createdBy, tc.settings); got != tc.want {
+			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A bot sees only the conversations it belongs to; a person browses the public channels whatever their role,
+// unless they are a guest (TestGuestsSeeOnlyWhatTheyBelongTo).
+func TestABotDoesNotBrowseChannels(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember} {
+		if !member(role).BrowsesChannels() {
+			t.Errorf("%q does not browse channels", role)
+		}
+	}
+	bot := member(authz.RoleMember)
+	bot.Bot = true
+	if bot.BrowsesChannels() {
+		t.Error("a bot browses channels")
 	}
 }

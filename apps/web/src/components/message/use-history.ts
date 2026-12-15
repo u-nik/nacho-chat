@@ -1,7 +1,15 @@
 import { useQuery, useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
-import { type HistoryRow, historyMessages, historyRows, startParam } from "@/lib/messages";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+  type HistoryRow,
+  historyMessages,
+  historyRows,
+  latestPage,
+  type History as Slice,
+  startParam,
+} from "@/lib/messages";
 import { isSending, type OutgoingMessage, pendingOutgoing } from "@/lib/outbox";
+import { trimUnlessShown } from "@/lib/queries/changes";
 import { reportMutationError } from "@/lib/queries/client";
 import { messageQueries, showHistoryAt } from "@/lib/queries/messages";
 import { useMessages } from "@/messages";
@@ -89,6 +97,14 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
     () => historyRows(messages, outgoing, { unreadAfterSeq, ownMemberId }),
     [messages, outgoing, unreadAfterSeq, ownMemberId],
   );
+
+  // With the view, the pages go that only scrolling needed: the newest stays, where the history opens again. A slice
+  // that no longer reaches the end has none of use there.
+  const shed = useEffectEvent(() => {
+    const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
+    void trimUnlessShown<Slice>(queryClient, historyKey, (slice) => (atEnd ? latestPage(slice) : null));
+  });
+  useEffect(() => () => shed(), []);
 
   const { fetchPreviousPage, fetchNextPage, refetch, isFetching, isError } = query;
   const loadOlder = useCallback(() => void fetchPreviousPage(), [fetchPreviousPage]);

@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -436,6 +437,82 @@ func TestChannelsToBrowseAreListedByNameWithSearch(t *testing.T) {
 		"a limit out of range":     "/channels?limit=101",
 	} {
 		if got := a.call(t, bob, http.MethodGet, spacePath(acme, path), nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+}
+
+func TestReferencesToChannelsAreLookedUpTogetherAndShowOnlyWhatIsPublic(t *testing.T) {
+	a := newApp(t)
+	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	globex := a.space(t, eve, "globex")
+	design := a.channel(t, ada, acme, "design", nil)
+	old := a.channel(t, ada, acme, "old", nil)
+	if got := a.patchChannel(t, ada, acme, old, object{"archived": true}); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d, body %q", got.status, got.body)
+	}
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	shared := a.channel(t, ada, acme, "shared", object{"private": true})
+	if got := a.call(t, ada, http.MethodPut, conversationMemberPath(acme, shared.Id, bobMember.Id), nil); got.status != http.StatusCreated {
+		t.Fatalf("add bob to the private channel: status %d, body %q", got.status, got.body)
+	}
+	gone := a.channel(t, ada, acme, "gone", nil)
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, gone.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %q", got.status, got.body)
+	}
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	elsewhere := a.channel(t, eve, globex, "elsewhere", nil)
+
+	lookup := func(who *person, space openapi.Space, ids ...uuid.UUID) answer {
+		t.Helper()
+		query := url.Values{}
+		for _, id := range ids {
+			query.Add("id", id.String())
+		}
+		return a.call(t, who, http.MethodGet, spacePath(space, "/channels?"+query.Encode()), nil)
+	}
+	// Of everything a text can name, bob gets the public channels, archived ones too; whatever is private,
+	// deleted, a direct conversation, in another space or nothing at all is missing alike.
+	found := into[openapi.ConversationList](t, lookup(bob, acme, secret.Id, design.Id, gone.Id, old.Id, shared.Id, direct.Id, elsewhere.Id, uuid.New()), http.StatusOK)
+	if got := channelNames(found.Items); !slices.Equal(got, []string{"design", "old"}) || found.NextCursor != nil {
+		t.Errorf("bob looks up references and gets %v, next %v", got, found.NextCursor)
+	}
+	for _, channel := range found.Items {
+		if channel.Membership != nil {
+			t.Errorf("%s: bob is shown as member", channel.Name)
+		}
+	}
+	// The ids narrow whatever else the list is asked for, and page like it.
+	if got := channelNames(into[openapi.ConversationList](t, a.call(t, bob, http.MethodGet,
+		spacePath(acme, "/channels?query=des&id="+design.Id.String()+"&id="+old.Id.String()), nil), http.StatusOK).Items); !slices.Equal(got, []string{"design"}) {
+		t.Errorf("ids with a query = %v", got)
+	}
+	if got := channelNames(a.browse(t, bob, acme, "&id="+design.Id.String()+"&id="+old.Id.String())); !slices.Equal(got, []string{"design", "old"}) {
+		t.Errorf("ids page by page = %v", got)
+	}
+	// The other space's member learns nothing about acme's channels, not even through her own space.
+	if got := lookup(eve, acme, design.Id); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("an outsider looks up references: status %d, body %q", got.status, got.body)
+	}
+	if got := into[openapi.ConversationList](t, lookup(eve, globex, design.Id, elsewhere.Id), http.StatusOK); !slices.Equal(channelNames(got.Items), []string{"elsewhere"}) {
+		t.Errorf("acme's channel through globex: %v", channelNames(got.Items))
+	}
+
+	many := make([]uuid.UUID, 101)
+	for i := range many {
+		many[i] = uuid.New()
+	}
+	if got := into[openapi.ConversationList](t, lookup(bob, acme, many[:100]...), http.StatusOK); len(got.Items) != 0 {
+		t.Errorf("a page of unknown ids found %v", channelNames(got.Items))
+	}
+	for name, got := range map[string]answer{
+		"more ids than a page holds": lookup(bob, acme, many...),
+		"an id that is none":         a.call(t, bob, http.MethodGet, spacePath(acme, "/channels?id=design"), nil),
+	} {
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") {
 			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
 		}
 	}

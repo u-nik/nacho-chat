@@ -41,9 +41,10 @@ func (a *app) startRealtime(t *testing.T) *live {
 	conn := testenv.NATS(t)
 	bus := events.NewListener(conn)
 	t.Cleanup(bus.Close)
-	audience := chat.NewAudience(tenant.New(a.database.Pool, nil))
+	tenants := tenant.New(a.database.Pool, nil)
+	audience := chat.NewAudience(tenants)
 	store := events.NewPresenceStore(conn, 1)
-	server := realtime.NewServer(auth.NewStore(a.database.Pool), audience, bus, store, a.public, prometheus.NewRegistry())
+	server := realtime.NewServer(auth.NewStore(a.database.Pool), auth.NewBotTokens(tenants), audience, bus, store, a.public, prometheus.NewRegistry())
 	bus.OnGap(server.Resync)
 	// The tests wait for single events.
 	server.SetSpread(0, 0)
@@ -74,6 +75,7 @@ type event struct {
 	// MessageID names the root of a thread in threads.changed.
 	MessageID uuid.UUID               `json:"messageId"`
 	Reaction  *openapi.ReactionChange `json:"reaction"`
+	Pin       *openapi.PinChange      `json:"pin"`
 	Marker    int                     `json:"marker"`
 	// Member, ThreadRootID and Stopped belong to typing, Members to presence.
 	Member       *openapi.TypingMember    `json:"member"`
@@ -456,9 +458,9 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 
 	// Somebody joins: the space hears of a new member, once and not again for every default channel that
 	// grew; the one who came hears that they belong somewhere new, on a connection that was open before,
-	// and listens.
+	// and listens. The owner also hears of the link that was created and used for it.
 	bobMember := a.join(t, ada, acme, bob, "member")
-	adaTab.hears(t, "members.changed")
+	adaTab.hears(t, "invitations.changed", "invitations.changed", "members.changed")
 	cyTab.hears(t, "members.changed")
 	bobTab.hears(t, "memberships.changed")
 	said("welcome bob", adaTab, bobTab, cyTab)

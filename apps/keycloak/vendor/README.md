@@ -2,7 +2,8 @@
 
 This directory holds what the image contains apart from Keycloak itself and the theme: the registration captcha
 (`docs/specification.md`, section 5.3). The files are in the repository so that the build depends on no third-party
-server and the review shows what goes into the image.
+server and the review shows what goes into the image. The theme itself uses a few icons of Lucide (ISC, the icon set
+of the web client); they are in `themes/nacho/login/resources/img/icons/` together with Lucide's license.
 
 | File                        | What                                            | Version | Source                                                      | License                         |
 | --------------------------- | ----------------------------------------------- | ------- | ----------------------------------------------------------- | ------------------------------- |
@@ -27,10 +28,17 @@ aborts if a file does not match.
 3. Replace the files here (version in the file name), and update the file names and checksums in the `Dockerfile`, this
    table and sections 5.3 and 6 of the specification.
 
-## Registration template
+## Copied templates
 
-The theme ships its own `register.ftl` (`themes/nacho/login/register.ftl`): the Keycloak template, extended with the
-captcha. It comes from `theme/keycloak.v2/login/register.ftl` in the themes JAR of Keycloak 26.8.2 (SHA-256 of the
-template: `75661cb29cd3139aa7b8bcfed5bad9192cb3a2f4788f88c98777f0888725dc24`). The build verifies the checksum of the
-themes JAR: with a new Keycloak version it fails until someone has compared the new template with the copy, re-applied
-the two changes and updated the checksum in the `Dockerfile`.
+The theme ships two of Keycloak's templates as its own copies, each with three changes that its header comment names:
+
+| Copy                               | Why                                                        | Original in the themes JAR of Keycloak 26.8.2 | SHA-256 of the original                                            |
+| ---------------------------------- | ---------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------ |
+| `themes/nacho/login/register.ftl`  | The captcha, and the note under the email address          | `theme/keycloak.v2/login/register.ftl`        | `75661cb29cd3139aa7b8bcfed5bad9192cb3a2f4788f88c98777f0888725dc24` |
+| `themes/nacho/login/login-otp.ftl` | Title, line of text and way back of the one-time code page | `theme/keycloak.v2/login/login-otp.ftl`       | `532012d21d929bf6207af8550b44cff6de1e0dd55a4e16a5ff18541e8f15a085` |
+
+The build verifies the checksum of the themes JAR: with a new Keycloak version it fails until someone has compared the
+new templates with the copies, re-applied the changes and updated the checksum in the `Dockerfile`. The stylesheet
+`themes/nacho/login/resources/css/nacho.css` relies on keycloak.v2's markup too (classes, IDs, the order of elements):
+before updating the checksum, look at the sign-in pages in light, in dark and on a phone, with the new Keycloak and with
+the oldest one an existing installation may run (`keycloakMinimumVersion` in `.infra/Chart.yaml`).

@@ -56,13 +56,19 @@ func checkChannelName(fields *validate.Fields, field, value string) string {
 	return value
 }
 
+// CheckHandle checks the handle of a user group and returns it without surrounding space: a handle follows the
+// rules of a channel name (docs/specification.md 3.21).
+func CheckHandle(fields *validate.Fields, field, value string) string {
+	return checkChannelName(fields, field, value)
+}
+
 type conversationCursor struct {
 	ID uuid.UUID `json:"i"`
 }
 
 // ListConversations returns a page of the conversations the member belongs to: channels and direct
 // messages, each with the read state.
-func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ConversationList, error) {
+func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -72,7 +78,7 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 	if err := page.Decode(cursor, &position); err != nil {
 		return list, err
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListConversationsOfMember(ctx, dbgen.ListConversationsOfMemberParams{
 			SpaceID:  spaceID,
 			MemberID: scope.Member.ID,
@@ -103,10 +109,14 @@ func (s *Service) ListConversations(ctx context.Context, accountID, spaceID uuid
 		if err != nil {
 			return err
 		}
+		pins, err := pinCounts(ctx, scope.Queries, spaceID, ids)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], guests[id]))
+			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], pins[id], guests[id]))
 		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
@@ -124,13 +134,23 @@ type channelCursor struct {
 }
 
 // ListChannels returns a page of the public channels of a space by name, for browsing: also archived
-// ones and those the member has not joined. query narrows the list to names that contain it. A guest has no
-// such directory.
-func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int, query *string) (openapi.ConversationList, error) {
+// ones and those the member has not joined. query narrows the list to names that contain it, ids to those
+// channels: whoever reads references to channels learns this way, in one call, which of them they can see.
+// A private channel is missing from the answer like one that does not exist (docs/specification.md 3.5). A
+// bot and a guest have no such directory: they get only the channels they belong to (3.3, 3.22).
+func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int, query *string, ids *[]uuid.UUID) (openapi.ConversationList, error) {
 	list := openapi.ConversationList{Items: []openapi.Conversation{}}
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
+	}
+	only := []uuid.UUID{}
+	if ids != nil {
+		// As many as a page holds: more would be a list that pages by what the client asked for.
+		if len(*ids) > page.MaxLimit {
+			return list, apierror.InvalidFields([]apierror.FieldError{{Field: "id", Code: apierror.FieldInvalid}})
+		}
+		only = *ids
 	}
 	var position channelCursor
 	if err := page.Decode(cursor, &position); err != nil {
@@ -149,25 +169,29 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		// Names are lower case; whoever searches need not think of it.
 		search = strings.ToLower(strings.TrimSpace(*query))
 	}
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if !scope.Member.SeesWholeSpace() {
-			return apierror.Forbidden()
-		}
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
-			SpaceID:   spaceID,
-			MemberID:  scope.Member.ID,
-			Search:    search,
-			AfterName: position.Name,
-			AfterID:   position.ID,
-			MaxRows:   int32(size + 1),
+			SpaceID:    spaceID,
+			MemberID:   scope.Member.ID,
+			Search:     search,
+			ChannelIds: only,
+			// A bot sees only the channels it belongs to (visible).
+			JoinedOnly: !scope.Member.BrowsesChannels(),
+			AfterName:  position.Name,
+			AfterID:    position.ID,
+			MaxRows:    int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list channels: %w", err)
 		}
 		rows, more := page.Next(rows, size)
 		ids := make([]uuid.UUID, 0, len(rows))
+		joined := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
 			ids = append(ids, row.Conversation.ID)
+			if row.JoinedAt != nil {
+				joined = append(joined, row.Conversation.ID)
+			}
 		}
 		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, ids)
 		if err != nil {
@@ -177,13 +201,18 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 		if err != nil {
 			return err
 		}
+		// Only members see the pins of a channel.
+		pins, err := pinCounts(ctx, scope.Queries, spaceID, joined)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
 			if row.LastReadSeq != nil && row.JoinedAt != nil {
 				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel}
 			}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], guests[id]))
+			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
 		}
 		if more {
 			last := rows[len(rows)-1].Conversation
@@ -197,9 +226,9 @@ func (s *Service) ListChannels(ctx context.Context, accountID, spaceID uuid.UUID
 }
 
 // GetConversation returns a conversation the member can see.
-func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID) (openapi.Conversation, error) {
+func (s *Service) GetConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.Conversation, error) {
 	var result openapi.Conversation
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, own, err := find(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -212,7 +241,7 @@ func (s *Service) GetConversation(ctx context.Context, accountID, spaceID, conve
 
 // ChannelByName returns the channel of that name as the acting member sees it. A private channel is there
 // only for its members; whoever is not one gets the answer for a name nobody has.
-func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
+func (s *Service) ChannelByName(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, name string) (openapi.Conversation, error) {
 	var result openapi.Conversation
 	// Checked before the case is folded: folding turns bytes that are no text into a character that is.
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxChannelNameLength {
@@ -223,7 +252,7 @@ func (s *Service) ChannelByName(ctx context.Context, accountID, spaceID uuid.UUI
 	if !validChannelName(name) {
 		return result, apierror.NotFound()
 	}
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := scope.Queries.GetChannelByName(ctx, dbgen.GetChannelByNameParams{SpaceID: spaceID, Name: name})
 		own, err := visible(ctx, scope, conversation, err)
 		if err != nil {
@@ -280,7 +309,7 @@ func recordChannel(ctx context.Context, scope *tenant.Scope, action string, conv
 }
 
 // CreateChannel makes a channel and its creator the first member.
-func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUID, body openapi.ChannelCreate) (openapi.Conversation, error) {
+func (s *Service) CreateChannel(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.ChannelCreate) (openapi.Conversation, error) {
 	fields := &validate.Fields{}
 	name := checkChannelName(fields, "name", body.Name)
 	topic, description := "", ""
@@ -303,7 +332,7 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 	}
 
 	var result openapi.Conversation
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -347,7 +376,7 @@ func (s *Service) CreateChannel(ctx context.Context, accountID, spaceID uuid.UUI
 			return err
 		}
 		conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
-		result = conversationView(conversation, own, nil, 0, 0)
+		result = conversationView(conversation, own, nil, 0, 0, 0)
 		return nil
 	})
 	return result, err
@@ -502,7 +531,7 @@ func (s *Service) next(conversation dbgen.Conversation, update channelUpdate) (d
 
 // UpdateConversation changes a channel, based on the state the caller has read. Whoever sends a field
 // needs the right to change it, whether or not the value differs from what is stored.
-func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, ifMatch *string, body openapi.ConversationUpdate) (openapi.Conversation, error) {
+func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, ifMatch *string, body openapi.ConversationUpdate) (openapi.Conversation, error) {
 	update, err := readChannelUpdate(body)
 	if err != nil {
 		return openapi.Conversation{}, err
@@ -513,7 +542,7 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 	}
 
 	var result openapi.Conversation
-	err = s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -590,6 +619,10 @@ func (s *Service) UpdateConversation(ctx context.Context, accountID, spaceID, co
 		}
 		var added int64
 		if addEveryone {
+			// Whoever comes back this way follows nothing in the channel either (forgetChannel).
+			if err := forgetLeftBehind(ctx, scope.Queries, spaceID, conversationID); err != nil {
+				return err
+			}
 			added, err = scope.Queries.AddActiveMembersToConversation(ctx, dbgen.AddActiveMembersToConversationParams{
 				SpaceID: spaceID, ConversationID: conversationID, LastReadSeq: updated.LastSeq,
 			})
@@ -646,10 +679,13 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 }
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
-// together with what was said in it.
-func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, conversationID uuid.UUID) error {
+// together with what was said in it. What was to be sent there later goes at once; its authors hear of it.
+func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	if err := queries.MarkConversationDeleted(ctx, dbgen.MarkConversationDeletedParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return fmt.Errorf("delete channel: %w", err)
+	}
+	if err := dropScheduledOfConversation(ctx, queries, outbox, spaceID, conversationID); err != nil {
+		return err
 	}
 	if _, err := s.jobs.InsertTx(ctx, tx, PurgeArgs{SpaceID: spaceID, ConversationID: conversationID}, nil); err != nil {
 		return fmt.Errorf("queue removal of channel: %w", err)
@@ -658,8 +694,8 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 }
 
 // DeleteConversation deletes a channel.
-func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, conversationID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+func (s *Service) DeleteConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -673,7 +709,7 @@ func (s *Service) DeleteConversation(ctx context.Context, accountID, spaceID, co
 		if conversation.IsDefault {
 			return apierror.DefaultChannel()
 		}
-		if err := s.discard(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+		if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 			return err
 		}
 		if err := recordChannel(ctx, scope, audit.ChannelDeleted, conversationID, nil); err != nil {

@@ -2,7 +2,7 @@ import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
-import { mentionToken, splitMentions } from "@/lib/mentions";
+import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -42,11 +42,11 @@ const COMPONENTS: Components = {
     </mark>
   ),
   code: ({ children }) => (
-    <code className="rounded-control bg-surface-raised px-1 font-mono text-code">{children}</code>
+    <code className="rounded-control border border-border bg-surface-raised px-1 font-mono text-code">{children}</code>
   ),
   pre: CodeBlock,
   blockquote: ({ children }) => (
-    <blockquote className="flex flex-col gap-2 border-l-2 border-control pl-3 text-muted">{children}</blockquote>
+    <blockquote className="flex flex-col gap-2 border-l-4 border-border pl-3 text-muted">{children}</blockquote>
   ),
   ul: ({ children }) => <ul className="list-disc pl-6">{children}</ul>,
   ol: ({ children, start }) => (
@@ -57,6 +57,7 @@ const COMPONENTS: Components = {
 };
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
+const NO_GROUPS: MentionScope["groupMentions"] = [];
 const NO_MATCHES: readonly string[] = [];
 
 // A text that cannot be rendered as Markdown or is still being read (useMarkdownReading): it appears as it was typed,
@@ -90,6 +91,8 @@ interface MessageBodyProps {
   // Whom the text mentions (Message.mentions); for a message that is still on its way, the picks from the composer.
   mentions?: MentionScope["mentions"];
   mentionsAll?: boolean;
+  // Which groups the text mentions (Message.groupMentions); for a message on its way, the picks from the composer.
+  groupMentions?: MentionScope["groupMentions"];
   // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
   className?: string;
@@ -102,6 +105,7 @@ export const MessageBody = memo(function MessageBody({
   space,
   mentions = NO_MENTIONS,
   mentionsAll = false,
+  groupMentions = NO_GROUPS,
   matches = NO_MATCHES,
   className,
 }: MessageBodyProps) {
@@ -109,9 +113,10 @@ export const MessageBody = memo(function MessageBody({
   const slug = space.slug;
   const ownMemberId = space.membership.memberId;
   const wholeSpace = seesWholeSpace(space.membership.role);
+  const channels = useMemo(() => referencedChannels(body), [body]);
   const scope = useMemo<MentionScope>(
-    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, seesWholeSpace: wholeSpace }),
-    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace],
+    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, seesWholeSpace: wholeSpace, channels, groupMentions }),
+    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions],
   );
   const plugins = useMemo(
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),

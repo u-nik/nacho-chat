@@ -30,6 +30,12 @@ type Member struct {
 	// Away says that the member has set themselves away by hand (docs/specification.md 3.13). No right
 	// depends on it; it is here because it is part of how members see their own membership.
 	Away bool
+	// Bot says that the member is a bot acting through a token (docs/specification.md 3.22). Its role is
+	// Member, and it has the rights of one; what only a person may do never reaches it.
+	Bot bool
+	// Colors are the member's colors of their own in the space as stored, nil without (3.16). Like Away, no
+	// right depends on them.
+	Colors *string
 }
 
 // Settings are the parts of a space that widen or narrow what plain members and guests may do.
@@ -39,6 +45,8 @@ type Settings struct {
 	MembersMayMentionChannel bool
 	// GuestsMayMentionChannel counts only together with MembersMayMentionChannel.
 	GuestsMayMentionChannel bool
+	MembersMayManageBots    bool
+	MembersMayManageGroups  bool
 }
 
 type Action int
@@ -50,6 +58,9 @@ const (
 	DeleteSpace
 	// ExportSpace takes everything in the space the member can read with them as a file.
 	ExportSpace
+	// ReadAuditLog reads who changed what in the space. The export contains the log as well, so it is for
+	// whoever may export.
+	ReadAuditLog
 	// Invite creates, lists, renews and revokes invitations.
 	Invite
 	// CreateChannel creates a public or private channel.
@@ -57,8 +68,16 @@ const (
 	// ManageChannels archives and deletes channels, makes them default or main channels and takes members
 	// out of them.
 	ManageChannels
-	// MentionChannel addresses everybody in a channel at once, with @channel or @here.
+	// MentionChannel addresses everybody in a channel at once, with @channel or @here, or through a large group.
 	MentionChannel
+	// ManageBots creates, changes and removes bots and their tokens.
+	ManageBots
+	// CleanUpPrivateChannels lists the private channels the member does not belong to, without anything said
+	// in them, and deletes those without an active member. It reaches past the promise of a private channel,
+	// so it is for as few people as possible: owners only (docs/specification.md 3.5).
+	CleanUpPrivateChannels
+	// CreateGroup creates a user group.
+	CreateGroup
 )
 
 func (m Member) manages() bool {
@@ -70,7 +89,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)
@@ -87,6 +106,11 @@ func (m Member) Can(action Action, settings Settings) bool {
 		default:
 			return m.manages()
 		}
+	case ManageBots:
+		// A bot never manages bots, whatever the space allows its members: no token creates another.
+		return !m.Bot && (m.manages() || (m.Role == RoleMember && settings.MembersMayManageBots))
+	case CreateGroup:
+		return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups)
 	default:
 		return false
 	}
@@ -98,16 +122,25 @@ func (m Member) IsGuest() bool {
 	return m.Role == RoleGuest
 }
 
-// SeesWholeSpace answers whether m sees what is everybody's in the space: its public channels, all of its
-// members, and the events that go to the whole space. A guest sees only the conversations they belong to
-// and whoever belongs to one of them as well (docs/specification.md 3.3).
+// SeesWholeSpace answers whether m sees what is everybody's in the space: all of its members, its user
+// groups, the slash commands and workflows it has built for itself, and the events that go to the whole
+// space. A guest sees only the conversations they belong to and whoever belongs to one of them as well, and
+// uses none of the rest (docs/specification.md 3.3). Which channels m sees is BrowsesChannels.
 func (m Member) SeesWholeSpace() bool {
 	return m.Role != RoleGuest
 }
 
-// CanJoinChannels answers whether m may join a public channel on their own.
+// CanJoinChannels answers whether m may put themselves into a public channel: everybody except a guest, whom
+// only whoever manages the space puts into one. A channel a guest or a bot is not in does not exist for them
+// (BrowsesChannels); this answers for the one they are in already.
 func (m Member) CanJoinChannels() bool {
 	return m.Role != RoleGuest
+}
+
+// JoinsGroups answers whether somebody with the role role can belong to a user group: everybody except
+// guests, for whom the groups of the space do not exist.
+func JoinsGroups(role Role) bool {
+	return role != RoleGuest
 }
 
 // JoinsDefaultChannels answers whether somebody with the role role belongs to the default channels and the
@@ -186,9 +219,17 @@ func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 	return m.manages() || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
 }
 
+// BrowsesChannels answers whether m sees the public channels they do not belong to, and may join one on their
+// own. A bot does not: it sees only the conversations it belongs to, and somebody adds it
+// (docs/specification.md 3.22). Neither does a guest, whom only whoever manages the space puts into a
+// channel (3.3).
+func (m Member) BrowsesChannels() bool {
+	return !m.Bot && m.Role != RoleGuest
+}
+
 // CanAddToChannel answers whether m may add somebody else to a channel: its members, and for a public
 // channel also whoever manages the space. A guest adds nobody, and only whoever manages the space adds a
-// guest: it widens what the guest sees. Joining a public channel oneself needs no right but CanJoinChannels.
+// guest: it widens what the guest sees. Joining a public channel oneself needs no right but BrowsesChannels.
 func (m Member) CanAddToChannel(inChannel, public, guest bool) bool {
 	if m.Role == RoleGuest {
 		return false
@@ -203,6 +244,12 @@ func (m Member) CanAddToChannel(inChannel, public, guest bool) bool {
 // space, and its members except guests.
 func (m Member) CanDescribeChannel(inChannel bool) bool {
 	return m.manages() || (inChannel && m.Role != RoleGuest)
+}
+
+// CanManageGroup answers whether m may change a group, delete it and add or take out its members: whoever
+// manages the space, and a member the group of their own while the space lets members manage groups.
+func (m Member) CanManageGroup(createdBy uuid.UUID, settings Settings) bool {
+	return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups && createdBy == m.ID)
 }
 
 // CanEditMessage answers whether m may change the text of a message: only its author.

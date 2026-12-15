@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 )
 
@@ -28,6 +29,8 @@ type outgoing struct {
 // client is one connection as the hub sees it.
 type client struct {
 	accountID uuid.UUID
+	// bot is the token of a bot's connection, nil for a person's; then accountID is empty.
+	bot *auth.Token
 	// out takes the events for the browser; the loop of the connection writes them.
 	out chan outgoing
 	// slow is closed once the browser has fallen too far behind.
@@ -95,8 +98,10 @@ func carriesRegroups(subject string) bool {
 }
 
 // regroups reports whether an event changes what its receivers listen to. Conversations never carry one,
-// so what is said in them is handed on unread. member.updated goes to guests only and may change whose
-// status they hear.
+// so what is said in them is handed on unread. members.changed regroups only on the subject of a member:
+// there it goes to a guest and says that whom they see, and so whose status they may hear, has changed. On
+// the subject of the space it concerns everybody and regroups nobody, or every connection of the space
+// would ask the database at once (docs/specification.md 5.8).
 func regroups(subject string, payload []byte) bool {
 	if !carriesRegroups(subject) {
 		return false
@@ -108,8 +113,10 @@ func regroups(subject string, payload []byte) bool {
 		return false
 	}
 	switch head.Type {
-	case string(openapi.ConversationsChanged), string(openapi.MembershipsChanged), string(openapi.MemberUpdated):
+	case string(openapi.ConversationsChanged), string(openapi.MembershipsChanged):
 		return true
+	case string(openapi.MembersChanged):
+		return events.IsMember(subject)
 	}
 	return false
 }

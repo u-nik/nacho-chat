@@ -7,12 +7,15 @@ import {
   MESSAGE_HIGHLIGHT_MS,
   USER_SCROLL_WINDOW_MS,
 } from "@/constants/chat";
-import { type HistoryRow, openingRow, type Prepend, prependOf } from "@/lib/messages";
+import { focusPermalink } from "@/lib/focus";
+import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
 
 interface ScrollOptions {
   rows: readonly HistoryRow[];
   // The message at which a permalink opens the history.
   anchorId: string | null;
+  // Whether that message takes focus without motion: not when the permalink is a reply's, which takes it in the thread.
+  focusAnchor: boolean;
   hasOlder: boolean;
   atEnd: boolean;
   idle: boolean;
@@ -42,13 +45,18 @@ interface HistoryScroll {
 // The keys with which someone scrolls the history; Tab and the keys of the menus are not among them.
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
-// The position of the history: it opens at its spot, keeps it when more is loaded at the top, and follows new messages
-// at the bottom end. The virtualizer does the calculating (`anchorTo`, `followOnAppend`).
+// The position of the history: it opens at its spot, keeps it when more is loaded at one end and a page is dropped at
+// the other, and follows new messages at the bottom end. The virtualizer does the calculating (`anchorTo`,
+// `followOnAppend`): when rows come or go at an edge, it holds on to the row at the top of the view, with the heights
+// it knew before the change.
 export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
-  const { rows, anchorId, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } = options;
+  const { rows, anchorId, focusAnchor, hasOlder, atEnd, idle, landed, loadOlder, loadNewer, showLatest, onUserScroll } =
+    options;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const count = rows.length;
   const [opening] = useState(() => openingRow(rows, anchorId));
+  // Fixed on opening as well: closing the thread later does not move focus to the history.
+  const [focusOpening] = useState(focusAnchor);
   const [positioned, setPositioned] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
@@ -66,15 +74,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const measured = useRef(new Set<VirtualItem["key"]>());
   // The first row and whatever was put in front of it at the last load.
   const edge = useRef<{ first: HistoryRow | null; prepend: Prepend | null }>({ first: null, prepend: null });
-
-  // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
-  // that is, before any other effect.
-  useInsertionEffect(() => {
-    const first = rows[0] ?? null;
-    if (first?.key !== edge.current.first?.key) {
-      edge.current = { first, prepend: prependOf(edge.current.first, rows) };
-    }
-  });
+  // The rows of the last render: against them it shows what a dropped page changed.
+  const shown = useRef(rows);
 
   const virtualizer = useVirtualizer({
     count,
@@ -84,8 +85,43 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     overscan: HISTORY_LOAD_MARGIN_ROWS,
     paddingEnd: 12,
     anchorTo: "end",
-    followOnAppend: true,
+    // Only what makes the range reach the end of the conversation: new messages, or the page that completes a jump to
+    // the end that arrived a message short. Whoever reaches the bottom of a range that stops earlier reads the page that
+    // comes from where they are, like in a thread.
+    followOnAppend: atEnd,
     scrollEndThreshold: HISTORY_END_THRESHOLD_PX,
+  });
+
+  // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
+  // that is, before any other effect.
+  useInsertionEffect(() => {
+    const former = shown.current;
+    shown.current = rows;
+    const first = rows[0] ?? null;
+    if (first?.key === edge.current.first?.key && rows.length >= former.length) {
+      return;
+    }
+    if (first?.key !== edge.current.first?.key) {
+      // The row a dropped page left as the first gains date and header: its next height counts like a first one.
+      const resized = resizedByTrim(former, rows);
+      if (resized !== null) {
+        measured.current.delete(resized);
+      }
+      edge.current = { first, prepend: prependOf(edge.current.first, rows) };
+    }
+    // Rows are gone: so are their heights, here and in the virtualizer, which keeps them by key for as long as it
+    // lives. A row that comes back is measured anew.
+    const kept = new Set<VirtualItem["key"]>(rows.map((row) => row.key));
+    for (const key of measured.current) {
+      if (!kept.has(key)) {
+        measured.current.delete(key);
+      }
+    }
+    for (const key of virtualizer.itemSizeCache.keys()) {
+      if (!kept.has(key)) {
+        virtualizer.itemSizeCache.delete(key);
+      }
+    }
   });
 
   const opened = useRef(false);
@@ -204,6 +240,16 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       scroller.removeEventListener("pointerdown", onPointerDown);
     };
   }, [virtualizer]);
+
+  // Once the history is at the permalink's message: without motion, focus shows where it is.
+  useEffect(() => {
+    if (positioned && focusOpening && opening?.align === "center") {
+      const row = scrollerRef.current?.querySelector<HTMLElement>('[data-anchor="true"]');
+      if (row !== null && row !== undefined) {
+        focusPermalink(row);
+      }
+    }
+  }, [positioned, focusOpening, opening]);
 
   useEffect(() => {
     if (!highlighted) {

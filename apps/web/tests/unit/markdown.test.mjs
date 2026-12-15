@@ -117,6 +117,19 @@ test("IDs in the text become their own elements, with the ID as content", () => 
   ]);
 });
 
+test("a group's ID becomes an element of its own, so that the rendering shows its handle", () => {
+  const group = "44444444-4444-4444-8444-444444444444";
+  const tree = {
+    type: "root",
+    children: [{ type: "paragraph", children: [{ type: "text", value: `An <@&${group}>` }] }],
+  };
+  markMentions()(tree);
+  assert.deepEqual(tree.children[0].children, [
+    { type: "text", value: "An " },
+    mention({ dataMention: "group", dataId: group }, `<@&${group}>`),
+  ]);
+});
+
 test("in code an ID stays what was typed", () => {
   const tree = {
     type: "root",

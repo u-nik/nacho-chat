@@ -13,6 +13,11 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     membersMayMentionChannel: space.settings.membersMayMentionChannel,
     // A server of the previous release does not know the switch: guests may not.
     guestsMayMentionChannel: space.settings.guestsMayMentionChannel === true,
+    // A pod of the previous release does not name it; it is on by default.
+    linkPreviews: space.settings.linkPreviews !== false,
+    membersMayManageGroups: space.settings.membersMayManageGroups,
+    // A pod of the previous release does not name it; bots were nobody's to manage then.
+    membersMayManageBots: space.settings.membersMayManageBots === true,
     searchLanguage: space.settings.searchLanguage,
   };
 }

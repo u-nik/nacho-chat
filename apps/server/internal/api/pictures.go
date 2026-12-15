@@ -8,7 +8,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 )
 
-// The pictures of accounts and spaces (docs/specification.md 5.10). Unlike files they come from the
+// The pictures of accounts, members and spaces (docs/specification.md 5.10). Unlike files they come from the
 // application itself: the server has written each one anew, so nothing a person uploaded reaches a
 // browser under the origin of the application.
 
@@ -74,6 +74,34 @@ func (s *Server) GetMemberAvatar(ctx context.Context, request openapi.GetMemberA
 	}, nil
 }
 
+func (s *Server) PutMemberAvatar(ctx context.Context, request openapi.PutMemberAvatarRequestObject) (openapi.PutMemberAvatarResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	upload, err := pictures.Read(request.Body)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.spaces.SetMemberAvatar(ctx, who, request.SpaceId, request.MemberId, upload)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutMemberAvatar200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteMemberAvatar(ctx context.Context, request openapi.DeleteMemberAvatarRequestObject) (openapi.DeleteMemberAvatarResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.spaces.RemoveMemberAvatar(ctx, who, request.SpaceId, request.MemberId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteMemberAvatar200JSONResponse(member), nil
+}
+
 func (s *Server) GetSpaceIcon(ctx context.Context, request openapi.GetSpaceIconRequestObject) (openapi.GetSpaceIconResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
@@ -88,6 +116,40 @@ func (s *Server) GetSpaceIcon(ctx context.Context, request openapi.GetSpaceIconR
 		ContentType:   picture.ContentType,
 		ContentLength: int64(len(picture.Data)),
 		Headers:       openapi.GetSpaceIcon200ResponseHeaders{CacheControl: picture.CacheControl(request.Params.V)},
+	}, nil
+}
+
+func (s *Server) GetInvitationIcon(ctx context.Context, request openapi.GetInvitationIconRequestObject) (openapi.GetInvitationIconResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	picture, err := s.spaces.InvitationIcon(ctx, who, request.Token)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetInvitationIcon200ImageResponse{
+		Body:          bytes.NewReader(picture.Data),
+		ContentType:   picture.ContentType,
+		ContentLength: int64(len(picture.Data)),
+		Headers:       openapi.GetInvitationIcon200ResponseHeaders{CacheControl: picture.CacheControl(request.Params.V)},
+	}, nil
+}
+
+func (s *Server) GetAccountInvitationIcon(ctx context.Context, request openapi.GetAccountInvitationIconRequestObject) (openapi.GetAccountInvitationIconResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	picture, err := s.spaces.AccountInvitationIcon(ctx, who, request.InvitationId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetAccountInvitationIcon200ImageResponse{
+		Body:          bytes.NewReader(picture.Data),
+		ContentType:   picture.ContentType,
+		ContentLength: int64(len(picture.Data)),
+		Headers:       openapi.GetAccountInvitationIcon200ResponseHeaders{CacheControl: picture.CacheControl(request.Params.V)},
 	}, nil
 }
 

@@ -56,12 +56,19 @@ const ACCOUNT = {
   email: "ada@example.com",
   name: "Ada",
   locale: "auto",
-  notifications: { browser: true, push: true, email: false },
+  notifications: { browser: true, push: true, email: false, sound: false },
 };
 
 test("the profile sends name and language separately", () => {
   const base = profileDraft(ACCOUNT);
-  assert.deepEqual(base, { name: "Ada", locale: "auto", notifyBrowser: true, notifyPush: true, notifyEmail: false });
+  assert.deepEqual(base, {
+    name: "Ada",
+    locale: "auto",
+    notifyBrowser: true,
+    notifyPush: true,
+    notifyEmail: false,
+    notifySound: false,
+  });
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, locale: "en" })), { locale: "en" });
   assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: " Ada L. " })), { name: "Ada L." });
   assert.deepEqual(profileUpdate(changedFields(base, base)), {});
@@ -81,4 +88,14 @@ test("of the notification methods only what changed goes out", () => {
     name: "Ada L.",
     notifications: { email: true },
   });
+  // The sound goes with the notification methods.
+  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifySound: true })), {
+    notifications: { sound: true },
+  });
+});
+
+test("an account from a pod of an earlier release names no sound: it is off", () => {
+  const { sound: _, ...earlier } = ACCOUNT.notifications;
+  assert.equal(profileDraft({ ...ACCOUNT, notifications: earlier }).notifySound, false);
+  assert.equal(profileDraft({ ...ACCOUNT, notifications: { ...earlier, sound: true } }).notifySound, true);
 });

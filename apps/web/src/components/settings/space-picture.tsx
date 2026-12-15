@@ -14,7 +14,7 @@ export function SpacePicture({ spaceId }: { spaceId: string }) {
     <PictureField
       label={texts.picture}
       hint={texts.pictureHint}
-      preview={<SpaceIcon name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />}
+      preview={<SpaceIcon id={space.id} name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />}
       hasPicture={space.iconUrl !== null}
       control={control}
       testId="settings-picture"

@@ -33,9 +33,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/`.
-- `docs/`: specification and domain documentation.
+- `docs/`: specification, domain documentation and the changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI and the release workflow.
+- `.github/`: CI, the release workflows and release-please's configuration.
 
 ## Configuration and secrets
 
@@ -95,6 +95,9 @@ findings:
 
 - Commit messages follow Conventional Commits (`type(scope): description`). A breaking API change needs the footer
   `BREAKING CHANGE: …` or `!` in the header.
+- Pull requests are squash-merged, and their title becomes the commit on `main` from which release-please derives
+  version and changelog (README, "Release"). The title therefore is a Conventional Commit as well, with `!` for a
+  breaking change, because neither the description nor the branch's commits reach `main`.
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
 - Documentation in English; code, identifiers, and commit types in English. Code comments in English as well
   (proposed, specification decision 30). User-facing texts live in the language catalogs.
@@ -106,42 +109,68 @@ findings:
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
   `internal/tenant` opens such transactions: `InSpace` for everything a member does in a Space (checks the
-  membership), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
+  membership; a person through their account, a bot through its member ID, `tenant.Principal`, and a bot's
+  transaction knows no account), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
-  belong to the member. The application's database user must not bypass Row-Level Security; migrations run under a
-  separate user.
-- Anything that changes members, roles, invitations, or the deletion of a Space calls `Scope.Lock` first and checks
-  permissions only after that. The same applies to everything that changes who belongs to a conversation or what kind
-  of channel it is. Always lock in the order account, Space, conversation, then member, invitation, or message.
-  Sending, editing, and deleting a message lock only the conversation, so that a busy channel does not hold up the
-  Space. A reaction locks only its message and reads membership and archive state without a lock: it can outlive a
-  concurrent archiving or removal by a moment, no more. Whoever needs several conversations locks them in the order of
-  their ID, and all of them before locking a member. A member is locked with `for no key update`: whoever is writing
-  references the member's row and must not wait for it. A job that cleans up across all Spaces locks no Space: it
-  skips rows that someone holds (`for update skip locked`) and checks its condition on the locked row. A job that
-  changes members (`guest_expiry`) is no cleanup: it locks the Space like anybody who does, in a transaction per
-  member. The search
-  index jobs lock messages without their conversation, several at once in the order of their ID and with
-  `for no key update`. This works because editing and deleting each lock only one message: a cycle in which both wait
-  for each other cannot arise this way. Whoever creates rows that reference a conversation and a message without
-  changing them (notifications) holds both in this order with `for key share`: this shows whether they still exist
-  and holds up only whoever locks them with `for update`. Sending locks the conversation that way and therefore waits
-  until such a short transaction ends, just as that transaction in turn waits for sending; the two never wait for each
-  other mutually. After that, the transaction holds the memberships of the notified members with `for share` and so
-  waits for a removal that is in progress. This works because no path locks more than one member and none locks a
-  conversation or message with `for update` only after a member. A transaction enqueues unique jobs (`UniqueOpts`)
-  sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists for it.
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
-  return the types of the API description; the handlers in `internal/api` only translate between HTTP and these
-  calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the
-  other way around.
+  belong to the member. A third list (`glimpses`) holds the callers of the queries of the owners' cleanup of private
+  channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
+  does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
+  each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
+  run under a separate user.
+- Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
+  calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
+  belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
+  member, invitation, group, or message. Sending, editing, and deleting a message lock only the conversation, so that a
+  busy channel does not hold up the Space. A reaction locks only its message and reads membership and archive state
+  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Pinning and unpinning lock the
+  conversation, under which the limit of pins is counted, and then the message. Reactions are compared by their key
+  (`validate.EmojiKey`, the emoji without variation selectors), never by the stored emoji, in every query that shows,
+  counts or exports them, and a new one takes the spelling its message already carries for the key (specification 3.9,
+  5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
+  member. A member is locked with `for no key update`: whoever is writing references the member's row and must not wait
+  for it. A job that cleans up across all Spaces locks no Space: it skips rows that someone holds (`for update skip
+  locked`) and checks its condition on the locked row. A job that changes members (`guest_expiry`) is no cleanup: it
+  locks the Space like anybody who does, in a transaction per member. The search index jobs and the job that gives reactions their key
+  (`reaction_keys`) lock messages without their conversation, several at once in the order of their ID and with `for no
+  key update`. This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
+  for each other cannot arise this way. The link preview job likewise locks one message without its conversation, and
+  before its previews, as editing and deleting do. The purge of a deleted channel locks the channel and then all its
+  messages in the order of their ID, before anything else. Whoever creates rows that reference a conversation and a
+  message without changing them (notifications) holds both in this order with `for key share`: this shows whether they
+  still exist and holds up only whoever locks them with `for update`. Sending locks the conversation that way and
+  therefore waits until such a short transaction ends, just as that transaction in turn waits for sending; the two never
+  wait for each other mutually. After that, the transaction holds the memberships of the notified members with `for
+  share` and so waits for a removal that is in progress. This works because no path locks more than one member and none
+  locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
+  (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
+  for it. Creating, changing, publishing, switching on and removing a workflow (specification 3.25) take the lock of the
+  Space first: they count toward limits, and switching on changes who belongs to a conversation. Then come the
+  conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
+  conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
+  the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
+  or unpublishing it waits for them. The
+  engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
+  the step, which is the bot's own.
+- Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
+  webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
+  (specification 3.20, 5.9).
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
+  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
+  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+  the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
+  into channels, and `internal/spaces` for the bots themselves; neither calls it.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
   channel (`/topic`, `/rename`, `/archive`) reads its version itself and passes it on as `If-Match`. A command states
-  what should apply, not what changes relative to a version it has seen; the last word wins.
+  what should apply, not what changes relative to a version it has seen; the last word wins. A Space's own command
+  (specification 3.10) is no second path but a call: `internal/commands` asks `internal/spaces` for what the call needs,
+  calls the address outside every transaction and hands what the answer posts back to the entry point of sending, with
+  the checks of the person who ran it. No transaction stays open while an address is called.
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
@@ -156,8 +185,8 @@ findings:
   the pod (queries to the store, a signal to others), it needs its own limit, tighter than the connection's. A failure
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
-  check. Exceptions are a message and one's own read state: both go only to subjects whose listeners may read them
-  anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
+  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
+  state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects. What attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last
@@ -165,11 +194,12 @@ findings:
   their browser reloads; whoever leaves no longer hears anything of what their departure triggers. Who hears an event
   is stated in the API description at the event's schema and in the specification (5.8).
 - Keycloak gets no User Storage SPI and no custom Java code. Third-party extensions in the image only with a decision
-  in the specification, with a fixed version and checksum in the Dockerfile. The theme sets colors and texts; it
-  copies a Keycloak template only if the specification names it (5.3). Realm changes belong in the chart and are
-  applied by keycloak-config-cli. Only Keycloak holds email address, password, and second factors; of these, the
-  application stores only the copy of the email address. Whatever the application needs from Keycloak also works with
-  an existing Keycloak of the versions in specification 5.3.
+  in the specification, with a fixed version and checksum in the Dockerfile. The theme sets colors, font, texts and
+  the layout of the card; it copies a Keycloak template only if the specification names it (5.3: `register.ftl` and
+  `login-otp.ftl`). Realm changes belong in the chart and are applied by keycloak-config-cli. Only Keycloak holds email
+  address, password, and second factors; of these, the application stores only the copy of the email address.
+  Whatever the application needs from Keycloak also works with an existing Keycloak of the versions in specification
+  5.3.
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
@@ -177,8 +207,8 @@ findings:
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
-- The server rewrites an image that a request brings along (avatar, a Space's icon) before storing it
-  (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
+- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon)
+  before storing it (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.
@@ -199,6 +229,16 @@ findings:
 - State lives under the route of its owner; the ID goes in the path, not in the body. `DELETE` removes the resource
   that `GET` returns under the same route; partial states such as membership or muting are separate subresources.
 - What the domain logic cannot do gets no route.
+- Every operation that needs a session declares what a bot's token may do with it: `x-scope` with the scope it
+  needs, or `x-token: forbidden` for what only a signed-in person may do. `operationScopes` in
+  `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
+  both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
+  `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
+  `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
+  answers, and whom a guest sees is decided by `chat.SeesMember` alone. A test goes through every operation as a
+  guest, so a new operation is decided when it enters the description; what the Space has built for itself (groups,
+  bots, webhooks, its own commands, workflows) is closed to guests (specification 3.3, 5.4).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
   Keycloak appear only in the log under the `requestId`, never in a response.

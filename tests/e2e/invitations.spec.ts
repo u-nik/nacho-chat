@@ -5,6 +5,7 @@ import {
   answerName,
   apiError,
   cancelAlert,
+  chooseView,
   confirmAlert,
   createInvitationLink,
   createSpace,
@@ -16,8 +17,10 @@ import {
   invitationRow,
   inviteByEmail,
   linkRow,
+  loseEvents,
   memberRow,
   muteEvents,
+  openSpaceMenu,
   openView,
   railItem,
   signUp,
@@ -327,8 +330,7 @@ test("an open invitation to one's own address can be accepted from the Space rai
   await openView(page, "invitations");
   await inviteByEmail(page, ben.email);
 
-  // Without a new real-time event in M1, Ben sees the invitation after reloading: on the start page and on the counter.
-  await bensPage.reload();
+  // Ben sees the invitation without reloading, on the counter in the Space rail.
   await expect(button).toHaveAttribute("data-count", "1");
   await button.click();
   const dialog = bensPage.getByTestId("account-invitations-dialog");
@@ -466,7 +468,7 @@ test("a link just created is not overwritten and does not get lost unnoticed", a
   await expect(page.getByTestId("created-link-body")).toHaveAttribute("data-unsaved", "");
 
   // Leaving the view asks first. "Stay" keeps the link.
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await cancelAlert(page);
   await expect(page.getByTestId("invitations")).toBeVisible();
   await expect(page.getByTestId("created-link-url")).toHaveValue(first);
@@ -489,7 +491,7 @@ test("a link just created is not overwritten and does not get lost unnoticed", a
   await page.getByTestId("created-link-done").click();
   await expect(page.getByTestId("created-link")).toBeHidden();
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await expect(page.getByTestId("members")).toBeVisible();
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 });
@@ -507,16 +509,42 @@ test("a link just created disappears as soon as its invitation is revoked", asyn
   // There is nothing left to save: no dead link to copy, no lock, and no confirmation prompt when leaving.
   await expect(page.getByTestId("created-link")).toHaveCount(0);
   await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await expect(page.getByTestId("members")).toBeVisible();
   await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
 });
 
-test("a link just created also disappears when another tab has already revoked its invitation", async ({
+test("a link just created disappears as soon as another tab revokes its invitation", async ({ context, page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openView(page, "invitations");
+  await submitInvitationLink(page);
+  await expect(linkRow(page)).toBeVisible();
+
+  const secondTab = await context.newPage();
+  await secondTab.goto(spacePath(space.slug, "invitations"));
+  await linkRow(secondTab).getByTestId("invitation-revoke").click();
+  await confirmAlert(secondTab);
+  await expect(secondTab.getByTestId("toast-invitation-revoked")).toBeVisible();
+
+  // The first tab hears of it without reloading: the row disappears, and with it the link that no longer exists. There
+  // is no lock left and no confirmation prompt when leaving.
+  await expect(page.getByTestId("invitations-empty")).toBeVisible();
+  await expect(page.getByTestId("created-link")).toHaveCount(0);
+  await expect(page.getByTestId("invite-link-submit")).toBeEnabled();
+  await chooseView(page, "members");
+  await expect(page.getByTestId("members")).toBeVisible();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+});
+
+test("a tab that missed the revocation loses a link just created at its own attempt", async ({
   context,
   page,
   guard,
 }) => {
+  // The first tab misses the event about the revocation, as with a connection that lost it: it learns of it only
+  // from its own attempt.
+  await loseEvents(page, "invitations.changed");
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "invitations");
@@ -558,7 +586,7 @@ test("whoever leaves the view while the link is still being created is asked fir
     },
   );
   await page.getByTestId("invite-link-submit").click();
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await cancelAlert(page);
   await expect(page.getByTestId("invitations")).toBeVisible();
 
@@ -624,7 +652,7 @@ test("whoever leaves the view with an uncopied link anyway has confirmed it", as
   await openView(page, "invitations");
   await submitInvitationLink(page);
 
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await confirmAlert(page);
   await expect(page.getByTestId("members")).toBeVisible();
   // The link is gone; the invitation behind it stays in the list and can be revoked.
@@ -796,7 +824,9 @@ test('"No access": a member can invite only once the Space allows it', async ({ 
   await bensPage.reload();
   await expect(bensPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "member");
   await expect(bensPage.getByTestId("settings").getByTestId("no-access")).toBeVisible();
+  await openSpaceMenu(bensPage);
   await expect(bensPage.getByTestId("nav-settings")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
   await openView(bensPage, "invitations");
   const link = await inviteByEmail(bensPage, carla.email);
 

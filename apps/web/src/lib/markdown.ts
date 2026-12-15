@@ -68,6 +68,8 @@ function mentionProperties(part: Exclude<MentionPart, { kind: "text" }>): Record
   switch (part.kind) {
     case "member":
       return { dataMention: "member", dataId: part.id };
+    case "group":
+      return { dataMention: "group", dataId: part.id };
     case "conversation":
       return { dataMention: "conversation", dataId: part.id };
     case "all":

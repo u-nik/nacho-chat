@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { PendingView } from "@/components/layout/pending-view";
 import { Providers } from "@/components/layout/providers";
 import { RouteError } from "@/components/layout/route-error";
+import { listenForInstall } from "@/lib/browser-install";
 import { queryClient } from "@/lib/queries/client";
 import { routeTree } from "./routeTree.gen";
 import "./globals.css";
@@ -23,6 +24,12 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+  interface HistoryState {
+    // The entry belongs to an open layer: going back closes it (src/lib/layers.ts).
+    layer?: boolean;
+    // The thread or the pinned messages were opened from the conversation in the entry before: closing goes back there.
+    sideOpened?: boolean;
+  }
 }
 
 declare global {
@@ -35,6 +42,9 @@ const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"
 if (nonce) {
   globalThis.__webpack_nonce__ = nonce;
 }
+
+// The browser may offer to install the app before anything has rendered.
+listenForInstall();
 
 const root = document.getElementById("root");
 if (!root) {

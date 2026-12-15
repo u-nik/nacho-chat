@@ -109,12 +109,13 @@ func TestTheTitleOfANotificationSaysWhoWroteWhere(t *testing.T) {
 }
 
 func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
-	bob, open, hidden := uuid.New(), uuid.New(), uuid.New()
+	bob, open, hidden, design := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	channels := map[uuid.UUID]string{open: "open"}
 	message := func(body string) openapi.Message {
 		return openapi.Message{
 			Body: body, Kind: openapi.Text, Author: openapi.MemberRef{Name: "Ada"},
-			Mentions: []openapi.MemberRef{{Id: bob, Name: "Bob"}},
+			Mentions:      []openapi.MemberRef{{Id: bob, Name: "Bob"}},
+			GroupMentions: []openapi.GroupRef{{Id: design, Handle: "design"}},
 		}
 	}
 	files := func(names ...string) openapi.Message {
@@ -138,6 +139,8 @@ func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 		{"a channel the reader sees", "en", message("see <#" + open.String() + ">"), "see #open"},
 		{"a channel the reader does not see", "en", message("see <#" + hidden.String() + ">"), "see #…"},
 		{"everybody", "en", message("<@channel> and <@here>"), "@channel and @here"},
+		{"a group", "en", message("hi <@&" + design.String() + ">"), "hi @design"},
+		{"a group that is gone", "en", message("hi <@&" + uuid.NewString() + ">"), "hi @…"},
 		{"several lines", "en", message("one\n\n  two\tthree "), "one two three"},
 		{"markup stays", "en", message("**bold** `code`"), "**bold** `code`"},
 		{"an action", "en", action, "Ada waves at @Bob"},

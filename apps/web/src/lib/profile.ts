@@ -8,6 +8,8 @@ export function profileDraft(account: Account): ProfileDraft {
     notifyBrowser: account.notifications.browser,
     notifyPush: account.notifications.push,
     notifyEmail: account.notifications.email,
+    // A pod of an earlier release does not name it: then it is off.
+    notifySound: account.notifications.sound ?? false,
   };
 }
 
@@ -17,6 +19,7 @@ export function profileUpdate(changes: Partial<ProfileDraft>): Schema<"AccountUp
     ...(changes.notifyBrowser === undefined ? {} : { browser: changes.notifyBrowser }),
     ...(changes.notifyPush === undefined ? {} : { push: changes.notifyPush }),
     ...(changes.notifyEmail === undefined ? {} : { email: changes.notifyEmail }),
+    ...(changes.notifySound === undefined ? {} : { sound: changes.notifySound }),
   };
   return {
     ...(changes.name === undefined ? {} : { name: trimSpace(changes.name) }),

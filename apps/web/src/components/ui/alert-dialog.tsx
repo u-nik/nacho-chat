@@ -6,9 +6,14 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { HotkeyScope } from "./hotkey-scope";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
+import { useLayer } from "./use-layer";
 
+// A confirmation prompt is a layer: the browser's back button cancels it. It stays a card in the middle on a phone too:
+// it holds one question and two buttons.
 export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  const origin = useFocusOrigin(props.open);
+  const { open, onOpenChange } = props;
+  const origin = useFocusOrigin(open);
+  useLayer(open === true, () => onOpenChange?.(false));
   return (
     <FocusOriginContext value={origin}>
       <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
@@ -25,11 +30,14 @@ export function AlertDialogContent({
   const origin = useDialogOrigin();
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay data-slot="alert-dialog-overlay" className="fixed inset-0 z-50 bg-overlay" />
+      <AlertDialogPrimitive.Overlay
+        data-slot="alert-dialog-overlay"
+        className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-dim"
+      />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised data-[state=open]:animate-open",
           className,
         )}
         onCloseAutoFocus={(event) => {

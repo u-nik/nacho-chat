@@ -292,6 +292,91 @@ kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-a
 
 The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
 
+The name under which browsers install the app (specification 3.16, 7.1) is the product name, Nacho, unless the
+installation sets its own; it also ends the window title:
+
+```yaml
+appName: Example Chat   # one line, at most 40 characters
+```
+
+An app that is already installed takes a new name when the browser next reads the manifest, which on some systems
+happens only after a while or never: there, whoever installed it installs it anew.
+
+## Link previews
+
+For the first three links of a message, `worker` fetches the page and shows its title, description, site name and
+picture under the message (specification 3.20). These and the calls of custom slash commands (below) are the only calls
+of the installation to addresses that members write, and they go through one guard (`internal/outbound`): only `http` and `https` on ports 80 and 443, no credentials
+in the address, and never to an address inside the cluster or a private network, which the guard checks at the moment
+it connects. At most three redirects, five seconds, 1 MiB of a page and 5 MiB of a picture per call; at most 60 pages per
+Space and minute. `worker` already reaches the internet: its NetworkPolicy does not restrict outgoing traffic (7.1).
+
+```yaml
+linkPreviews:
+  enabled: true                 # false: no previews in the whole installation
+outbound:
+  allowHosts: []                # if not empty, the only hosts called (and the names below them)
+  denyHosts: [intern.example.com]
+  internalHosts: []             # hosts that may lie in a private network, exactly these names
+  blockedRanges: [34.118.224.0/20]   # the cluster's pod and service ranges where they are public addresses
+  proxy: ""                     # http://proxy.internal:3128 for every call
+```
+
+- A cluster without a way to the internet switches previews off (`linkPreviews.enabled: false`) or names a proxy. With
+  a proxy, the proxy resolves names and connects: the guard still checks scheme, port, host lists and addresses written
+  as numbers, but the proxy itself must refuse addresses inside the network.
+- The installation's own hosts (application, files, Keycloak) are never called; nothing needs to be listed for them.
+- Private, loopback, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to the internet are
+  refused for IPv4 and IPv6. Clusters whose pods or services have public addresses name these ranges in `blockedRanges`.
+- `internalHosts` opens the private network for exactly the names listed, for example an intranet whose pages members
+  share. Locally it names the page server of the browser tests (`dev/manifests/pages.yaml`).
+- A Space switches previews off in its settings; then nothing is fetched for its new links.
+- `nacho_outbound_requests_total` counts the calls per purpose and result (`ok`, `refused`, `status`, `too_large`,
+  `timeout`, `error`). The log names host, status and result of every call, never path or query.
+- The pictures lie in the object storage under the prefix of their Space and do not count toward its quota. When a
+  preview goes (with its message, its link or because its author removed it), its picture stays for 30 days like a
+  deleted file (7.4).
+
+## Incoming webhooks
+
+A service posts into a channel through the address of an incoming webhook, `https://<app>/hooks/<ID>/<secret>`
+(specification 3.23). The address is the credential: the database keeps the hash of the secret, and `api` logs and
+traces the route, never the path.
+
+- The Ingress forwards `/hooks/` to `api` with the limit per IP address before sign-in (`signInRateLimit`, 7.1). With
+  another controller than Traefik, set that limit up there for `/hooks/` too; `api` checks the secret only behind it.
+- Access logs of the Ingress controller or of a proxy in front of it contain the address with its secret. The chart
+  switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
+- Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
+  work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+
+## Custom slash commands
+
+A Space's own slash commands call an address of the team's systems when somebody runs one (specification 3.10). `api`
+makes these calls, through the same guard and with the same `outbound` values as the link previews above: only `http`
+and `https` on ports 80 and 443, never inside the cluster or a private network unless `internalHosts` names the host.
+A call is signed, follows no redirect and takes at most 3 seconds; a Space runs at most 10 at once per `api` pod. `api`
+already reaches the internet: its NetworkPolicy does not restrict outgoing traffic (7.1).
+
+```yaml
+outboundIntegrations:
+  enabled: true                 # false: no custom commands run in the whole installation
+```
+
+- A cluster without a way to the team's systems switches them off (`outboundIntegrations.enabled: false`) or names a
+  proxy (`outbound.proxy`). Switched off, Spaces keep their commands; "Integrations" lists them as not running, and
+  nobody can run them until the switch is on again. Link previews have their own switch.
+- A system inside the company network that commands should reach goes into `outbound.internalHosts`, exactly by its
+  name; that opens it to the link previews of the same installation too.
+- `nacho_outbound_requests_total` counts the calls with the purpose `custom_command`; the log names the host and the
+  status, never path or query, and a failed command answers the person with `command_failed` only.
+- The system answers later through the `responseUrl` of a call, `https://<app>/hooks/commands/<ID>/<secret>`, for 30
+  minutes and 5 messages. It lies under `/hooks/` and so under the Ingress's limit per IP address; what is said above
+  about access logs applies to it as well.
+- The secret of a command is sealed with the first of the session keys (`NACHO_SECRET_KEYS`) at the time it was
+  created, and stays so: dropping that key makes the secret unreadable, and the command fails with `command_failed`
+  until it is created anew (below, under the rotation of secrets).
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:
@@ -408,6 +493,12 @@ The roles switch pod by pod. The first new pod of each role migrates the databas
 (`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
 with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.
 
+The release that brings guest access (specification 3.3, v0.44) needs one precaution, once. The pods of the release
+before it know the role Guest in the database and none of its rules: an invitation as a guest that such a pod stores or
+accepts makes a member, and a guest whom such a pod answers sees the Space as a member does. Let the rollout of that
+release finish for `api`, `realtime` and `worker` (`kubectl rollout status deployment/<name>`) before anybody is invited
+as a guest or turned into one. From the release after it on, there is nothing to observe (specification, section 9).
+
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is
 enough to update the version as the owner of the database: `ALTER COLLATION name_order REFRESH VERSION;`. Until then,
@@ -451,7 +542,10 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
 
 - `NACHO_SECRET_KEYS`: in three releases, because during a rollout pods of both versions run side by side (5.3). First
   add the new key at the end of the list, then move it to the front, and remove the old one only after 30 days; removing
-  it earlier signs out everyone whose token is still encrypted with it.
+  it earlier signs out everyone whose token is still encrypted with it. The secrets of custom slash commands are never
+  sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
+  whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
+  as such commands are in use.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the
@@ -549,6 +643,11 @@ the backup then no longer takes effect, because it applies only at creation.
    ends this session too. If the log of `worker` then shows
    `a deletion done again leaves a space without an active owner`, the named Space no longer has an active owner; give
    a member the role `owner` there (`memberships.role`).
+
+   Bots' tokens revoked after the point in time count again, and bots removed after it are back with theirs: nothing
+   outside the database records a revocation. Ask the owners of the Spaces concerned to revoke under "Integrations"
+   what they revoked since; the audit log of the Space, if its export was taken later, names each `token.revoked`
+   and `bot.removed` (specification 3.22).
 
    If the point in time is more than 30 days back, the file storage has already removed objects that the database
    references again; their messages show them as unavailable. They are in the backup under `nacho-files/deleted/<day>`:

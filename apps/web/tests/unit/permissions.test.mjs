@@ -4,6 +4,7 @@ import {
   assignableRoles,
   canAddToChannel,
   canCreateChannel,
+  canCreateGroup,
   canCreateSpaces,
   canDeleteMessage,
   canDeleteSpace,
@@ -13,9 +14,14 @@ import {
   canExportSpace,
   canInvite,
   canInviteGuests,
+  canManageBots,
   canManageChannels,
+  canManageGroup,
   canManageMember,
   canMentionChannel,
+  canMentionGroup,
+  canReadAuditLog,
+  canRemoveFile,
   canRenameChannel,
   hasMemberActions,
   isDemotion,
@@ -35,6 +41,7 @@ test("owners and admins change the settings, only owners delete and export", () 
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
   assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
+  assert.deepEqual(ROLES.map(canReadAuditLog), [true, false, false]);
 });
 
 test("members invite only if the Space allows it", () => {
@@ -178,6 +185,16 @@ test("whoever wrote a message deletes it; owners and admins delete other people'
   );
 });
 
+test("whoever may delete a message removes a file from it", () => {
+  for (const role of ROLES) {
+    assert.equal(canRemoveFile({ memberId: "ich", role }, "ich"), true);
+  }
+  assert.deepEqual(
+    ROLES.map((role) => canRemoveFile({ memberId: "ich", role }, "jemand")),
+    [true, true, false],
+  );
+});
+
 // From here on line by line like apps/server/internal/authz/authz_test.go; a guest has none of these rights, and a role
 // nobody assigns has no rights at all.
 const ANY_ROLE = [...ROLES, "guest", ""];
@@ -288,4 +305,51 @@ test("@channel and @here for guests: only if the switch for guests and the one f
     canMentionChannel("member", { membersMayMentionChannel: false, guestsMayMentionChannel: true }, "public"),
     false,
   );
+});
+test("bots are managed by owners and admins, by members only if the Space allows it", () => {
+  for (const settings of [{ membersMayManageBots: false }, {}]) {
+    assert.equal(canManageBots("owner", settings), true);
+    assert.equal(canManageBots("admin", settings), true);
+    assert.equal(canManageBots("member", settings), false);
+  }
+  assert.equal(canManageBots("member", { membersMayManageBots: true }), true);
+});
+
+test("the member list offers nothing on a bot, not even to an owner", () => {
+  const owner = { memberId: "m1", role: "owner" };
+  assert.equal(
+    hasMemberActions(memberActions(owner, { id: "b1", role: "member", status: "active", kind: "bot" })),
+    false,
+  );
+  assert.equal(
+    hasMemberActions(memberActions(owner, { id: "m2", role: "member", status: "active", kind: "person" })),
+    true,
+  );
+});
+
+test("owners and admins create and manage every group; members only with the switch, and only their own", () => {
+  const on = { membersMayManageGroups: true };
+  const off = { membersMayManageGroups: false };
+  assert.deepEqual(
+    ROLES.map((role) => canCreateGroup(role, off)),
+    [true, true, false],
+  );
+  assert.equal(canCreateGroup("member", on), true);
+  for (const role of ["owner", "admin"]) {
+    assert.equal(canManageGroup({ memberId: "me", role }, off, "someone"), true, role);
+  }
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, on, "me"), true);
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, on, "someone"), false, "somebody else's group");
+  assert.equal(canManageGroup({ memberId: "me", role: "member" }, off, "me"), false, "without the switch");
+});
+
+test("a group up to 50 active members may be mentioned by anybody; a larger one in a channel needs @channel", () => {
+  const off = { membersMayMentionChannel: false };
+  const on = { membersMayMentionChannel: true };
+  assert.equal(canMentionGroup("member", off, "public", 50), true);
+  assert.equal(canMentionGroup("member", off, "private", 51), false);
+  assert.equal(canMentionGroup("member", on, "public", 51), true);
+  assert.equal(canMentionGroup("admin", off, "public", 1000), true);
+  assert.equal(canMentionGroup("member", off, "dm", 1000), true, "in a direct message everybody may");
+  assert.equal(canMentionGroup("member", off, "group_dm", 1000), true);
 });

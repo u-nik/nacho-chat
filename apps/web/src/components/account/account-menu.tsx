@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Keyboard, LogOut, UserRound } from "lucide-react";
+import { Download, Keyboard, LogOut, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
 import {
@@ -10,28 +11,33 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { install } from "@/lib/browser-install";
 import { showOverlay } from "@/lib/overlays";
 import { useMessages } from "@/messages";
 import { Avatar } from "./avatar";
+import { useInstallWay } from "./use-install-way";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// The account menu at the foot of the Space rail: profile, keyboard shortcuts and sign out.
-export function AccountMenu() {
+// The account menu at the foot of the Space rail: profile, keyboard shortcuts, installing the app where the browser
+// offers it, and sign out. `badge` sits at the avatar's corner: the rail puts one's presence there.
+export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
   const messages = useMessages();
   const account = useSignedInAccount();
   const { signOut, busy, error } = useSignOut();
   const shortcutKeys = useHotkeyLabel("shortcuts.show");
+  const installable = useInstallWay() === "prompt";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={messages.shell.account}
         title={messages.shell.account}
-        className="rounded-full"
+        className="relative touch-target rounded-full"
         data-testid="account-menu"
         data-email={account.email}
       >
-        <Avatar name={account.name} src={account.avatarUrl} />
+        <Avatar id={account.id} name={account.name} src={account.avatarUrl} />
+        {badge}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" className="w-64" data-testid="account-menu-content">
         <DropdownMenuLabel className="flex flex-col">
@@ -55,6 +61,13 @@ export function AccountMenu() {
           {messages.hotkeys.open}
           {shortcutKeys !== null && <kbd className="ml-auto font-mono text-code text-muted">{shortcutKeys}</kbd>}
         </DropdownMenuItem>
+        {installable && (
+          // The browser shows its own dialog; the menu closes.
+          <DropdownMenuItem onSelect={() => void install()} data-testid="install-app">
+            <Download aria-hidden="true" />
+            {messages.accountMenu.install}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={busy}
           // The menu stays open: it shows the progress and, if signing out fails, the error.

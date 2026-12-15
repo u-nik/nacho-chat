@@ -22,6 +22,7 @@ registration:
   domains: [example.com, example.org]
 spaces:
   creation: platform-admins
+appName: Example Chat
 imageRegistry: registry.example.com/mirror
 imagePullSecrets:
   - name: registry-mirror

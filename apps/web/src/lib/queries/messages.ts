@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
@@ -6,9 +6,9 @@ import type { paths } from "@/lib/api/schema";
 import {
   coversSeq,
   findMessage,
+  HISTORY_WINDOW,
+  type History,
   type HistoryParam,
-  newerParam,
-  olderParam,
   openingSeq,
   startParam,
 } from "@/lib/messages";
@@ -35,12 +35,11 @@ export async function fetchHistoryPage(
   return data;
 }
 
-// What a page of the history contains no longer waits for its confirmation. Even a message whose sending counts as
-// failed here may have arrived; its entry then disappears instead of reappearing as soon as the slice no longer shows
-// the message.
-function settleStored(queryClient: QueryClient, spaceId: string, conversationId: string, page: MessageList): void {
-  const outboxKey = messageQueries.outbox(spaceId, conversationId).queryKey;
-  const outbox = queryClient.getQueryData(outboxKey);
+// What a page of a slice (the history or a thread's replies) contains no longer waits for its confirmation in the
+// slice's outbox. Even a message whose sending counts as failed here may have arrived; its entry then disappears
+// instead of reappearing as soon as the slice no longer shows the message.
+export function settleStored(queryClient: QueryClient, outboxKey: QueryKey, spaceId: string, page: MessageList): void {
+  const outbox = queryClient.getQueryData<OutgoingMessage[]>(outboxKey);
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
   if (outbox === undefined || outbox.length === 0 || ownMemberId === null) {
     return;
@@ -51,19 +50,24 @@ function settleStored(queryClient: QueryClient, spaceId: string, conversationId:
   }
 }
 
+// Whether the key is that of a conversation's history.
+export function isHistoryKey(queryKey: QueryKey): boolean {
+  return queryKey[1] === MESSAGES_PATH;
+}
+
 export const messageQueries = {
-  // A conversation's history: a slice that grows in both directions. `start` counts only while nothing is loaded.
+  // A conversation's history: a slice that grows in both directions, up to its limit of pages (HISTORY_WINDOW).
+  // `start` counts only while nothing is loaded.
   history: (spaceId: string, conversationId: string, start: HistoryParam = {}) =>
     infiniteQueryOptions({
       queryKey: $api.queryOptions("get", MESSAGES_PATH, { params: { path: { spaceId, conversationId } } }).queryKey,
       queryFn: async ({ client, pageParam, signal }) => {
         const page = await fetchHistoryPage(spaceId, conversationId, pageParam, signal);
-        settleStored(client, spaceId, conversationId, page);
+        settleStored(client, messageQueries.outbox(spaceId, conversationId).queryKey, spaceId, page);
         return page;
       },
       initialPageParam: start,
-      getNextPageParam: (_lastPage: MessageList, pages: MessageList[]) => newerParam(pages),
-      getPreviousPageParam: (_firstPage: MessageList, pages: MessageList[]) => olderParam(pages),
+      ...HISTORY_WINDOW,
       // Events keep the slice current; it reloads after a gap or an interruption (src/lib/realtime), not after a time.
       staleTime: Number.POSITIVE_INFINITY,
     }),
@@ -92,9 +96,43 @@ export const messageKeys = {
   historiesOf: (spaceId: string) => ["get", MESSAGES_PATH, { params: { path: { spaceId } } }] as const,
 };
 
-// Moves the history's slice to the page around a position if the slice does not contain it: on opening and on jumping
-// to the end.
-export async function showHistoryAt(
+// Moves a slice (the history of a conversation or the replies of a thread, under `sliceKey`) to the page around a
+// position if the slice does not contain it: on opening and on jumping to the end. `fetchPage` fetches that page.
+export async function showSliceAt(
+  queryClient: QueryClient,
+  sliceKey: QueryKey,
+  targetSeq: number,
+  param: HistoryParam,
+  fetchPage: (param: HistoryParam) => Promise<MessageList>,
+): Promise<void> {
+  if (coversSeq(queryClient.getQueryData<History>(sliceKey), targetSeq)) {
+    return;
+  }
+  const slice = { queryKey: sliceKey, exact: true };
+  await queryClient.cancelQueries(slice);
+  const before = cacheStamp(queryClient, sliceKey);
+  const page = await fetchPage(param);
+  // A fetch of the old slice that started in the meantime would restore it after the switch: it is discarded.
+  const refetching = queryClient.isFetching(slice) > 0;
+  if (refetching) {
+    void queryClient.cancelQueries(slice);
+  }
+  // What arrived for the slice during the fetch (an edit from an event, even outside the old slice) may be unknown to
+  // the page: reload once.
+  const heard = cacheStamp(queryClient, sliceKey) !== before;
+  // Writing the page by hand would remove a "stale" mark (for example from conversations.changed); it stays, and
+  // loading happens when the slice appears or after the list.
+  const stale = queryClient.getQueryState(sliceKey)?.isInvalidated ?? false;
+  queryClient.setQueryData(sliceKey, { pages: [page], pageParams: [param] });
+  if (heard || refetching) {
+    void queryClient.invalidateQueries(slice);
+  } else if (stale) {
+    void queryClient.invalidateQueries({ ...slice, refetchType: "none" });
+  }
+}
+
+// Moves the history's slice to the page around a position if the slice does not contain it.
+export function showHistoryAt(
   queryClient: QueryClient,
   spaceId: string,
   conversationId: string,
@@ -102,31 +140,11 @@ export async function showHistoryAt(
   param: HistoryParam,
 ): Promise<void> {
   const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
-  if (coversSeq(queryClient.getQueryData(historyKey), targetSeq)) {
-    return;
-  }
-  const history = { queryKey: historyKey, exact: true };
-  await queryClient.cancelQueries(history);
-  const before = cacheStamp(queryClient, historyKey);
-  const page = await fetchHistoryPage(spaceId, conversationId, param);
-  settleStored(queryClient, spaceId, conversationId, page);
-  // A fetch of the old slice that started in the meantime would restore it after the switch: it is discarded.
-  const refetching = queryClient.isFetching(history) > 0;
-  if (refetching) {
-    void queryClient.cancelQueries(history);
-  }
-  // What arrived for the history during the fetch (an edit from an event, even outside the old slice) may be unknown to
-  // the page: reload once.
-  const heard = cacheStamp(queryClient, historyKey) !== before;
-  // Writing the page by hand would remove a "stale" mark (for example from conversations.changed); it stays, and
-  // loading happens when the history appears or after the list.
-  const stale = queryClient.getQueryState(historyKey)?.isInvalidated ?? false;
-  queryClient.setQueryData(historyKey, { pages: [page], pageParams: [param] });
-  if (heard || refetching) {
-    void queryClient.invalidateQueries(history);
-  } else if (stale) {
-    void queryClient.invalidateQueries({ ...history, refetchType: "none" });
-  }
+  return showSliceAt(queryClient, historyKey, targetSeq, param, async (from) => {
+    const page = await fetchHistoryPage(spaceId, conversationId, from);
+    settleStored(queryClient, messageQueries.outbox(spaceId, conversationId).queryKey, spaceId, page);
+    return page;
+  });
 }
 
 // Where the linked message is in the history; null if it does not exist for the person. A reply takes the number of its

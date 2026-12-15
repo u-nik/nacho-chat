@@ -1,6 +1,5 @@
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
-import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
@@ -13,54 +12,71 @@ import { MessageBody } from "./message-body";
 interface OutgoingMessageProps {
   row: OutgoingRow;
   space: Space;
-  // The name under which the person appears in the Space.
-  author: string;
+  // Name and picture under which the person appears in the Space.
+  author: { name: string; avatarUrl: string | null };
   onRetry: (entry: OutgoingEntry) => void;
   onDiscard: (entry: OutgoingEntry) => void;
 }
 
-// A message that the server has not confirmed yet. If sending fails, it stays: with the reason, a retry and the option
-// to discard it.
+// A message that the server has not confirmed yet: "sending …" stands where its time will be. If sending fails, it
+// stays: with the reason below it, a retry and the option to discard it.
 export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: OutgoingMessageProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
-  // The person's own picture comes from the account: the message has no author from the server yet.
-  const account = useSignedInAccount();
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
   return (
     <div
-      className="flex gap-3 px-6 py-1"
+      className="flex gap-3 px-4 py-1 data-[grouped=false]:pt-3 md:px-6"
       data-testid="outgoing-message"
       data-client-id={entry.clientId}
       data-status={entry.status}
       data-grouped={grouped}
     >
-      {grouped ? <span className="w-10 shrink-0" /> : <Avatar name={author} src={account.avatarUrl} />}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {!grouped && <p className="truncate text-label">{author}</p>}
+      {grouped ? (
+        <span className="w-10 shrink-0" />
+      ) : (
+        <Avatar id={space.membership.memberId} name={author.name} src={author.avatarUrl} />
+      )}
+      <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-1">
+        {(!grouped || failure === null) && (
+          <p className="flex min-w-0 items-baseline gap-2">
+            {!grouped && <span className="truncate text-label font-semibold">{author.name}</span>}
+            {failure === null && (
+              <span role="status" className="flex shrink-0 items-center gap-1 text-caption text-muted">
+                <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+                {texts.sending}
+              </span>
+            )}
+          </p>
+        )}
         <div className={failure === null ? "opacity-50" : undefined}>
           {entry.body !== "" && (
-            <MessageBody body={entry.body} space={space} mentions={entry.mentions} mentionsAll={entry.mentionsAll} />
+            <MessageBody
+              body={entry.body}
+              space={space}
+              mentions={entry.mentions}
+              mentionsAll={entry.mentionsAll}
+              groupMentions={entry.groupMentions}
+            />
           )}
           <OutgoingAttachments attachments={entry.attachments} />
         </div>
-        {failure === null ? (
-          <p role="status" className="flex items-center gap-1 text-caption text-muted">
-            <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
-            {texts.sending}
-          </p>
-        ) : (
+        {failure !== null && (
           <div role="alert" className="flex flex-wrap items-center gap-2" data-code={failure.code}>
             {/* In a narrow window the reason takes the line for itself; the buttons then sit together below it. */}
-            <p className="flex min-w-48 flex-1 items-center gap-1 text-caption">
-              <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
-              {texts.notSent(failure.title)}
+            <p className="flex min-w-48 flex-1 flex-wrap items-center gap-x-1 text-caption">
+              <span className="flex items-center gap-1 text-danger">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+                {texts.notSent}
+              </span>
+              <span className="text-muted">{failure.title}</span>
             </p>
             {failure.requestId !== "" && (
               <p className="text-caption text-muted">{messages.errorView.reference(failure.requestId)}</p>
             )}
-            <Button variant="secondary" size="sm" onClick={() => onRetry(entry)} data-testid="outgoing-retry">
+            <Button variant="outline" size="sm" onClick={() => onRetry(entry)} data-testid="outgoing-retry">
+              <RotateCcw aria-hidden="true" />
               {texts.retry}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => onDiscard(entry)} data-testid="outgoing-discard">

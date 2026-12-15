@@ -5,6 +5,7 @@ package validate
 import (
 	"net/mail"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,7 +33,9 @@ const (
 	zeroWidthJoiner    = 0x200d
 	zeroWidthNonJoiner = 0x200c
 	variationSelector  = 0xfe0f
-	enclosingKeycap    = 0x20e3
+	// textSelector asks for the plain form of a character that also has a picture.
+	textSelector    = 0xfe0e
+	enclosingKeycap = 0x20e3
 	// The tag characters spell out the region of flags such as the one of Scotland: behind the black flag,
 	// digits and lowercase letters, closed by the cancel tag.
 	firstTag  = 0xe0020
@@ -115,6 +118,12 @@ func unseen(r rune) bool {
 // seen matches what somebody reading the text gets to see: letters, digits, punctuation and symbols.
 func seen(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+}
+
+// Storable reports whether PostgreSQL can hold the moment, such as a limit of a period; nil is no moment and
+// fits.
+func Storable(at *time.Time) bool {
+	return at == nil || (at.Year() >= 1 && at.Year() <= 9999)
 }
 
 // Displayable reports whether value can stand where a name is shown: valid text on one line, without
@@ -367,6 +376,20 @@ func IsEmoji(value string) bool {
 		(utf8.ValidString(value) && utf8.RuneCountInString(value) <= MaxEmojiRunes && flagTags(value) && oneEmoji([]rune(value)))
 }
 
+// EmojiKey returns what the spellings of one emoji share: the emoji without its variation selectors. "❤" and
+// "❤️" are the same picture, and whoever compares emoji compares their keys (docs/specification.md 3.9). A skin
+// tone stays: it makes another emoji. The key drops both selectors, although oneEmoji lets only the one for the
+// picture through: it would stay the same if the plain form were ever let in. The function nacho_emoji_key of
+// the schema does the same for rows that carry no key yet.
+func EmojiKey(emoji string) string {
+	return strings.Map(func(r rune) rune {
+		if r == variationSelector || r == textSelector {
+			return -1
+		}
+		return r
+	}, emoji)
+}
+
 // Emoji checks an icon: empty or one emoji (oneEmoji), or one of the twelve keys. Letters, digits, spaces
 // and punctuation are out, which keeps plain text from standing in for an icon, and so is a second emoji
 // behind the first. The check goes by how an emoji is built, not by a list of them: symbols that are no
@@ -380,4 +403,18 @@ func (f *Fields) Emoji(field, value string) string {
 		f.Add(field, apierror.FieldInvalid)
 	}
 	return value
+}
+
+// Color checks a color of one's own (docs/specification.md 3.16): `#rrggbb` in upper or lower case. It returns
+// the color in lower case, as it is stored.
+func (f *Fields) Color(field, value string) string {
+	if len(value) != 7 || value[0] != '#' || strings.IndexFunc(value[1:], notHexDigit) >= 0 {
+		f.Add(field, apierror.FieldInvalid)
+		return value
+	}
+	return strings.ToLower(value)
+}
+
+func notHexDigit(r rune) bool {
+	return (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F')
 }

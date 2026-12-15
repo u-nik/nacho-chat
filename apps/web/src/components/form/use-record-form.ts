@@ -39,10 +39,14 @@ export function useRecordForm<R extends Versioned, D extends Record<string, unkn
   const changes = changedFields(toDraft(state.base), state.draft);
   const dirty = hasChanges(changes);
   const newer = record.etag !== state.base.etag;
+  // A newer state that changed none of the form's fields (a setting saved elsewhere on the page) is no conflict.
+  const theirs = newer && hasChanges(changedFields(toDraft(state.base), toDraft(record)));
 
   // Without input of its own, the form follows the newer state; with input, the person decides (outdated).
   if (newer && !dirty) {
     setState({ base: record, draft: toDraft(record) });
+  } else if (newer && !theirs) {
+    setState({ base: record, draft: state.draft });
   }
 
   return {
@@ -52,7 +56,7 @@ export function useRecordForm<R extends Versioned, D extends Record<string, unkn
     changes,
     dirty,
     etag: state.base.etag,
-    outdated: newer && dirty,
+    outdated: newer && dirty && theirs,
     adopt: (saved) => setState({ base: saved, draft: toDraft(saved) }),
     discard: () => setState({ base: record, draft: toDraft(record) }),
     rebase: () => setState({ base: record, draft: applyChanges(toDraft(record), changes) }),

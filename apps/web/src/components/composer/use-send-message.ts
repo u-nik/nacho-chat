@@ -1,7 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
 import type { OutgoingAttachment } from "@/lib/attachments";
-import { failed, type OutgoingMention, type OutgoingMessage, queued, retried, settled } from "@/lib/outbox";
+import {
+  failed,
+  type OutgoingGroupMention,
+  type OutgoingMention,
+  type OutgoingMessage,
+  queued,
+  retried,
+  settled,
+} from "@/lib/outbox";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
@@ -14,6 +22,7 @@ const REPLIES_PATH = `${MESSAGES_PATH}/{messageId}/replies` as const;
 export interface SendMentions {
   mentions: readonly OutgoingMention[];
   mentionsAll: boolean;
+  groupMentions: readonly OutgoingGroupMention[];
 }
 
 export interface SendMessage {
@@ -81,7 +90,16 @@ export function useSendMessage(
     send: (body, mentioned, attachments = []) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
-        queued(outbox ?? [], clientId, body, new Date(), mentioned?.mentions, mentioned?.mentionsAll, attachments),
+        queued(
+          outbox ?? [],
+          clientId,
+          body,
+          new Date(),
+          mentioned?.mentions,
+          mentioned?.mentionsAll,
+          attachments,
+          mentioned?.groupMentions,
+        ),
       );
       post(clientId, body, attachments);
     },

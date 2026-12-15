@@ -30,9 +30,16 @@ const (
 	statusRemoved     = "removed"
 )
 
+// Kinds of members as the database stores them (docs/specification.md 3.22).
+const (
+	kindPerson = "person"
+	kindBot    = "bot"
+)
+
 // memberRow is what the queries for one member and for a page of them have in common.
 type memberRow struct {
 	ID           uuid.UUID
+	Kind         string
 	Role         string
 	Status       string
 	DisplayName  string
@@ -41,6 +48,7 @@ type memberRow struct {
 	AccountEmail string
 	AvatarID     *uuid.UUID
 	GuestUntil   *time.Time
+	SpaceAvatar  bool
 }
 
 // memberName is the name a member goes by in the space.
@@ -57,10 +65,12 @@ func memberName(displayName, accountName string) string {
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
+		Kind:        openapi.MemberKind(row.Kind),
 		Role:        openapi.Role(row.Role),
 		Status:      openapi.MemberStatus(row.Status),
 		Name:        memberName(row.DisplayName, row.AccountName),
 		DisplayName: row.DisplayName,
+		SpaceAvatar: row.SpaceAvatar,
 		JoinedAt:    row.CreatedAt,
 	}
 	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
@@ -87,9 +97,10 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
 	return memberView(viewer, spaceID, memberRow{
-		ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-		GuestUntil: row.GuestUntil,
+		GuestUntil:  row.GuestUntil,
+		SpaceAvatar: row.SpaceAvatar,
 	}), nil
 }
 
@@ -148,7 +159,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	if strings.ContainsRune(position.Name, 0) {
 		return list, page.InvalidCursor()
 	}
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if filter.Outside != nil {
 			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
 				return err
@@ -175,9 +186,10 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
-				ID: row.ID, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
+				ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-				GuestUntil: row.GuestUntil,
+				GuestUntil:  row.GuestUntil,
+				SpaceAvatar: row.SpaceAvatar,
 			}))
 		}
 		if more {
@@ -191,11 +203,13 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	return list, err
 }
 
-// GetMember returns one member, also one that has been removed: messages keep pointing at it. A guest gets
-// only whom they see (chat.SeesMember).
+// GetMember returns one member, also one that has been removed: messages keep pointing at it. Whoever may
+// remove the member, and the member itself, also learns how many private channels removing, deactivating or
+// leaving would delete or leave without an active member: the web client says so before it asks
+// (docs/specification.md 3.5). A guest gets only whom they see (chat.SeesMember).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		seen, err := chat.SeesMember(ctx, scope, memberID)
 		if err != nil {
 			return err
@@ -204,6 +218,10 @@ func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID 
 			return apierror.NotFound()
 		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)
+		if err != nil {
+			return err
+		}
+		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, view)
 		return err
 	})
 	return view, err
@@ -249,10 +267,10 @@ func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
 	return nil
 }
 
-// UpdateMember changes role, status or display name of a member. Whoever sends a field needs the right to
-// change it, whether or not the value differs from what is stored. A member who becomes a guest leaves the
-// main channel; a guest who becomes a member joins the default channels. Either way, and on reactivation,
-// the end date of the guest goes.
+// UpdateMember changes role, status, display name, away status or colors of a member. Whoever sends a field
+// needs the right to change it, whether or not the value differs from what is stored. A member who becomes a
+// guest leaves the main channel and the groups of the space; a guest who becomes a member joins the default
+// channels. Either way, and on reactivation, the end date of the guest goes.
 func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, body openapi.MemberUpdate) (openapi.Member, error) {
 	fields := &validate.Fields{}
 	var displayName *string
@@ -266,12 +284,23 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	if body.Status != nil && !body.Status.Valid() {
 		fields.Add("status", apierror.FieldInvalid)
 	}
+	// Absent changes nothing; null (a nil value) takes the colors away.
+	var colors *string
+	if body.Colors.Given() {
+		given, err := body.Colors.Colors()
+		if err != nil {
+			fields.Add("colors", apierror.FieldInvalid)
+		} else if given != nil {
+			stored := checkedColors(fields, *given)
+			colors = &stored
+		}
+	}
 	if err := fields.Err(); err != nil {
 		return openapi.Member{}, err
 	}
 
 	var view openapi.Member
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -291,6 +320,11 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
+		}
+		// A bot keeps the role Member and is changed and removed as a bot (bots.go), by those who may manage
+		// bots; the routes of members do not reach it.
+		if target.Kind == kindBot {
+			return apierror.Forbidden()
 		}
 		current := authz.Role(target.Role)
 		next := dbgen.UpdateMembershipParams{
@@ -327,6 +361,20 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			if rows > 0 {
 				// The other members see it in the status of the member, which realtime reads anew for the
 				// connections of the account; its own tabs load their spaces again (docs/specification.md 5.8).
+				membershipsChanged(scope.Outbox, target.AccountID)
+			}
+		}
+		if body.Colors.Given() {
+			// Colors of one's own are only the member's: nobody else sets them or sees them.
+			if target.ID != scope.Member.ID {
+				return apierror.Forbidden()
+			}
+			rows, err := scope.Queries.SetMemberColors(ctx, dbgen.SetMemberColorsParams{SpaceID: spaceID, ID: memberID, Colors: colors})
+			if err != nil {
+				return fmt.Errorf("set member colors: %w", err)
+			}
+			if rows > 0 {
+				// Every tab and device of the account applies them without reloading (docs/specification.md 5.8).
 				membershipsChanged(scope.Outbox, target.AccountID)
 			}
 		}
@@ -410,13 +458,24 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			if err := s.channels.BecameGuest(ctx, change, memberID); err != nil {
 				return err
 			}
+			// The groups of the space are not a guest's to see or to belong to (docs/specification.md 3.3).
+			if err := leaveGroups(ctx, scope, memberID); err != nil {
+				return err
+			}
 		case stopsBeingGuest:
 			if err := s.channels.BecameMember(ctx, change, memberID); err != nil {
 				return err
 			}
 		}
+		// members.changed reports a new display name for one more release: tabs of the previous one know no
+		// other event for it (docs/specification.md 5.8).
 		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID); err != nil {
 			return err
+		}
+		if next.DisplayName != target.DisplayName {
+			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, next.Role == string(authz.RoleGuest)); err != nil {
+				return err
+			}
 		}
 		if moved && !lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
@@ -458,7 +517,7 @@ func (s *Service) lockChannelsForRole(ctx context.Context, scope *tenant.Scope, 
 // RemoveMember ends a membership: one's own to leave the space, somebody else's to remove them. The row
 // stays, so that what the member wrote keeps its author.
 func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -479,6 +538,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		target, err := lockedMember(ctx, scope, memberID)
 		if err != nil {
 			return err
+		}
+		if target.Kind == kindBot {
+			return apierror.Forbidden()
 		}
 		self := target.ID == scope.Member.ID
 		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
@@ -503,6 +565,13 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return fmt.Errorf("remove member: %w", err)
 		}
+		if err := forgetMemberAvatar(ctx, scope, target); err != nil {
+			return err
+		}
+		// The colors of one's own go with the membership, like its picture.
+		if _, err := scope.Queries.SetMemberColors(ctx, dbgen.SetMemberColorsParams{SpaceID: spaceID, ID: memberID}); err != nil {
+			return fmt.Errorf("remove member colors: %w", err)
+		}
 		action := audit.MemberRemoved
 		if self {
 			action = audit.MemberLeft
@@ -523,7 +592,16 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
+		if err := leaveGroups(ctx, scope, memberID); err != nil {
+			return err
+		}
 		noted.tell()
+		// Their picture in the space went with the membership: whoever shows them shows that of the account.
+		if target.AvatarID != nil {
+			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, false); err != nil {
+				return err
+			}
+		}
 		// Also for an owner who was deactivated: the role was still theirs.
 		if holdsOwnerRole(target.Role) {
 			return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, target.AccountID, actor)

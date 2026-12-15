@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"strings"
 )
 
 // ErrInvalid means the value was not sealed with one of the configured keys or has been altered.
@@ -83,6 +84,27 @@ func HashToken(token string) (hash []byte, ok bool) {
 	}
 	sum := sha256.Sum256(raw)
 	return sum[:], true
+}
+
+// BotTokenPrefix starts every token of a bot. Secret scanners recognize a token by it when it is published by
+// mistake (docs/specification.md 3.22).
+const BotTokenPrefix = "nacho_bot_"
+
+// NewBotToken returns a random token of a bot and the hash under which the database stores it: the prefix and
+// what NewToken returns.
+func NewBotToken() (token string, hash []byte) {
+	random, hash := NewToken()
+	return BotTokenPrefix + random, hash
+}
+
+// HashBotToken returns the stored form of a bot's token; ok is false for anything NewBotToken cannot have
+// produced.
+func HashBotToken(token string) (hash []byte, ok bool) {
+	random, found := strings.CutPrefix(token, BotTokenPrefix)
+	if !found {
+		return nil, false
+	}
+	return HashToken(random)
 }
 
 // RandomString returns n random bytes as URL-safe text, for state and nonce values.

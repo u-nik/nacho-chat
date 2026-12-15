@@ -124,14 +124,22 @@ func (s *Server) heed(ctx context.Context, c *client, limits signalLimits, said 
 	case signalFocus:
 		s.focus(ctx, c, said)
 	case signalTyping:
-		if limits.typing.take(time.Now()) {
+		// A bot says it is typing only where its token lets it write.
+		if c.may("messages:write") && limits.typing.take(time.Now()) {
 			s.typing(ctx, c, said)
 		}
 	case signalPresenceWatch:
-		if limits.watch.take(time.Now()) {
+		// The status of members is part of the member list, which a token reads only with members:read.
+		if c.may("members:read") && limits.watch.take(time.Now()) {
 			s.presence.watch(ctx, c, said.SpaceID, said.MemberIDs)
 		}
 	}
+}
+
+// may reports whether the connection may say something that needs the scope: a person always, a bot as far as
+// its token allows (docs/specification.md 5.8).
+func (c *client) may(scope string) bool {
+	return c.bot == nil || c.bot.Allows(scope)
 }
 
 // idleFor reads how long ago a browser says it was last used. Nonsense counts as just now or as longer ago

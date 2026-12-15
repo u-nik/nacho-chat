@@ -12,17 +12,18 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // noteAvatar says at the account which picture counts, nil for none, and lets change store or remove the
 // picture itself in the same transaction. The account comes first: of two uploads at the same moment the
-// second waits there, and what it brings counts in both places.
+// second waits there, and what it brings counts in both places. The spaces of the account hear of it after
+// the commit.
 func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.UUID, change func(*dbgen.Queries) error) (openapi.Account, error) {
 	var row dbgen.NoteAccountAvatarRow
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		queries := s.queries.WithTx(tx)
+	err := s.tenants.AsAccount(ctx, caller.AccountID, func(work *tenant.Account) error {
 		var err error
-		row, err = queries.NoteAccountAvatar(ctx, dbgen.NoteAccountAvatarParams{ID: caller.AccountID, AvatarID: picture})
+		row, err = work.Queries.NoteAccountAvatar(ctx, dbgen.NoteAccountAvatarParams{ID: caller.AccountID, AvatarID: picture})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The session outlived its account.
 			return apierror.Unauthenticated()
@@ -30,7 +31,10 @@ func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.U
 		if err != nil {
 			return fmt.Errorf("note avatar: %w", err)
 		}
-		return change(queries)
+		if err := change(work.Queries); err != nil {
+			return err
+		}
+		return announce(ctx, work)
 	})
 	if err != nil {
 		return openapi.Account{}, err
@@ -39,7 +43,7 @@ func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.U
 }
 
 // SetAvatar makes the uploaded image the picture of the account, in every space it is a member of. Others
-// see it the next time they load members or messages, like a new name.
+// see it at once where their browsers show the member.
 func (s *Service) SetAvatar(ctx context.Context, caller Caller, upload []byte) (openapi.Account, error) {
 	picture, err := pictures.New(upload)
 	if err != nil {

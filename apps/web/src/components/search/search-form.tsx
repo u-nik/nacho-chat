@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useId } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { MemberFilter } from "@/components/members/member-filter";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,6 @@ import { conversationQueries } from "@/lib/queries/conversations";
 import { filterCount } from "@/lib/search";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
-import { AuthorFilter } from "./author-filter";
 import { useDayField } from "./use-day-field";
 import { useSearchForm } from "./use-search-form";
 
@@ -90,7 +90,22 @@ export function SearchForm({ space }: { space: Space }) {
               ))}
             </NativeSelect>
           </div>
-          <AuthorFilter space={space} value={authorId} onChange={(by) => setFilter({ by })} />
+          <MemberFilter
+            space={space}
+            value={authorId}
+            onChange={(by) => setFilter({ by })}
+            texts={{
+              label: texts.filters.author,
+              search: texts.filters.authorSearch,
+              searchPlaceholder: texts.filters.authorSearchPlaceholder,
+              any: texts.filters.anyAuthor,
+              unknown: texts.filters.unknownAuthor,
+              more: texts.filters.authorsMore,
+              listFailed: texts.filters.authorsFailed,
+              oneFailed: texts.filters.authorFailed,
+            }}
+            testId="search-author"
+          />
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={`${id}-since`}>{texts.filters.since}</Label>
             <Input

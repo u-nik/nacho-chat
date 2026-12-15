@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
+import { useCloseFormDialog } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { replaceListItem } from "@/lib/lists";
@@ -12,17 +12,19 @@ import { displayNameProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 
-interface DisplayNameForm {
+export interface DisplayNameForm {
   displayName: string;
   setDisplayName: (displayName: string) => void;
   submit: (event: FormEvent) => void;
+  // Input that is not saved yet.
+  dirty: boolean;
   busy: boolean;
   fieldError: FieldErrorCode | null;
   error: unknown;
 }
 
 // The person's own display name in a Space; when empty, the name from the profile applies again.
-export function useDisplayNameForm(space: Space, member: Member): DisplayNameForm {
+export function useDisplayNameForm(space: Space, member: Member, waiting: boolean): DisplayNameForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
@@ -48,7 +50,6 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
 
   const trimmed = trimSpace(displayName);
   const busy = mutation.isPending || mutation.isSuccess;
-  useFormDialogGuard({ dirty: trimmed !== member.displayName, busy });
 
   const localError = displayNameProblem(trimmed);
   const serverError = fieldErrorCode(mutation.error, "displayName");
@@ -64,6 +65,10 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
     },
     submit: (event) => {
       event.preventDefault();
+      // Saving closes the dialog, which would take the picture's outcome with it.
+      if (waiting) {
+        return;
+      }
       setChecked(true);
       if (busy || localError !== null) {
         return;
@@ -73,6 +78,7 @@ export function useDisplayNameForm(space: Space, member: Member): DisplayNameFor
         body: { displayName: trimmed },
       });
     },
+    dirty: trimmed !== member.displayName,
     busy,
     fieldError: checked ? (localError ?? serverError) : null,
     error: mutation.isError && !fieldOnly ? mutation.error : null,

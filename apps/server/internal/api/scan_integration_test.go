@@ -78,6 +78,13 @@ func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
 		  and actor_id is null and data->>'signature' like 'Eicar-Test-Signature%'`, acme.Id, virus.Id); n != 1 {
 		t.Errorf("%d audit entries for the blocked file, want 1 naming the signature", n)
 	}
+	// The owner reads it as done by nobody: the system blocked the file. It names the file and where it is.
+	blocked := into[openapi.AuditEventList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/audit-events?action=file.blocked"), nil), http.StatusOK).Items
+	if len(blocked) != 1 || blocked[0].Actor != nil || blocked[0].Target == nil || blocked[0].Target.Id != virus.Id ||
+		blocked[0].Target.Name == nil || *blocked[0].Target.Name != "eicar.com" ||
+		blocked[0].Target.ConversationId == nil || *blocked[0].Target.ConversationId != channel.Id || blocked[0].Target.MessageId == nil {
+		t.Errorf("the log shows the blocked file as %+v", blocked)
+	}
 }
 
 // A file clamd cannot look into is released with the note that nobody checked it, and so is every file

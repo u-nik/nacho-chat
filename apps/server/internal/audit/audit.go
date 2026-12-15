@@ -14,7 +14,8 @@ import (
 )
 
 // Actions as they are stored. An entry names the members and objects involved by id only; names and
-// addresses stay where they live.
+// addresses stay where they live. The one exception is the name of a file removed from a message, which
+// lives nowhere once the file is gone.
 const (
 	SpaceCreated      = "space.created"
 	SpaceUpdated      = "space.updated"
@@ -37,11 +38,82 @@ const (
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
 	ChannelMemberRemoved = "channel.member_removed"
+	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
+	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
+	GroupCreated       = "group.created"
+	GroupUpdated       = "group.updated"
+	GroupDeleted       = "group.deleted"
+	GroupMemberAdded   = "group.member_added"
+	GroupMemberRemoved = "group.member_removed"
 	// A message was deleted by somebody other than its author.
 	MessageDeleted = "message.deleted"
+	// A file was removed from a sent message by somebody other than its author. Data names the file by its name
+	// as well: the file itself goes 30 days later, the entry stays.
+	MessageFileRemoved = "message.file_removed"
 	// The scan found malware in an uploaded file; the system blocked it. Data names what was found.
 	FileBlocked = "file.blocked"
+	// Bots and their tokens (docs/specification.md 3.22). The target of a token's entry is the token; data
+	// names its bot and, when it was created, its scopes. No entry holds a token's secret.
+	BotCreated   = "bot.created"
+	BotUpdated   = "bot.updated"
+	BotRemoved   = "bot.removed"
+	TokenCreated = "token.created"
+	TokenRevoked = "token.revoked"
+	// Incoming webhooks (docs/specification.md 3.23): created, given a new address, revoked. The target is the
+	// channel; data names the webhook and its bot. No entry holds an address.
+	WebhookCreated  = "webhook.created"
+	WebhookReissued = "webhook.reissued"
+	WebhookRevoked  = "webhook.revoked"
+	// Custom slash commands (docs/specification.md 3.10). The target is the bot a command answers as; data names the
+	// command by its ID and its name at the time, never its address or secret.
+	CommandCreated = "command.created"
+	CommandUpdated = "command.updated"
+	CommandRemoved = "command.removed"
+	// Workflows (docs/specification.md 3.25): created, changed (data names the fields, never their content),
+	// published, unpublished, switched off by the system (data names the reason) and removed, with the workflow
+	// as the target; switched on and off in a channel, with the channel as the target and the workflow in data.
+	WorkflowCreated     = "workflow.created"
+	WorkflowUpdated     = "workflow.updated"
+	WorkflowPublished   = "workflow.published"
+	WorkflowUnpublished = "workflow.unpublished"
+	WorkflowDisabled    = "workflow.disabled"
+	WorkflowRemoved     = "workflow.removed"
+	WorkflowActivated   = "workflow.activated"
+	WorkflowDeactivated = "workflow.deactivated"
 )
+
+// Actions are all the actions the application records. The API description names them as well, so that
+// clients have a text for each (docs/specification.md 3.15); a test holds both lists together.
+var Actions = []string{
+	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported,
+	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
+	InvitationCreated, InvitationRenewed, InvitationRevoked,
+	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
+	MessageDeleted, MessageFileRemoved,
+	FileBlocked,
+	BotCreated, BotUpdated, BotRemoved, TokenCreated, TokenRevoked,
+	WebhookCreated, WebhookReissued, WebhookRevoked,
+	CommandCreated, CommandUpdated, CommandRemoved,
+	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
+	WorkflowActivated, WorkflowDeactivated,
+}
+
+// Reference is a key under which Data names a member or an object by id, with the kind of object.
+type Reference struct {
+	Key  string
+	Kind string
+}
+
+// References are all such keys, in the order a reader of the log gets them.
+var References = []Reference{
+	{Key: "member", Kind: TargetMember},
+	{Key: "author", Kind: TargetMember},
+	{Key: "conversation", Kind: TargetConversation},
+	{Key: "invitation", Kind: TargetInvitation},
+	{Key: "bot", Kind: TargetMember},
+	{Key: "workflow", Kind: TargetWorkflow},
+}
 
 // Kinds of objects an entry can point at.
 const (
@@ -51,6 +123,9 @@ const (
 	TargetConversation = "conversation"
 	TargetMessage      = "message"
 	TargetFile         = "file"
+	TargetToken        = "token"
+	TargetGroup        = "group"
+	TargetWorkflow     = "workflow"
 )
 
 type Event struct {

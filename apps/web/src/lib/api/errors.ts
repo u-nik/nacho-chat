@@ -18,11 +18,18 @@ interface ErrorPolicy {
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   channel_has_guests: { tone: "warning", retryable: false },
+  channel_has_members: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
+  // The system behind a custom command did not answer in time or not usably; running it again is the person's choice.
+  command_failed: { tone: "warning", retryable: false },
+  command_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
+  group_handle_taken: { tone: "warning", retryable: false },
+  // Only a bot's token gets it; the web client signs in with a session.
+  insufficient_scope: { tone: "error", retryable: false },
   internal: { tone: "error", retryable: true },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },
@@ -31,6 +38,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
+  message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
@@ -42,6 +50,11 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   unauthenticated: { tone: "info", retryable: false },
   unknown_command: { tone: "warning", retryable: false },
   upload_incomplete: { tone: "warning", retryable: false },
+  webhook_revoked: { tone: "warning", retryable: false },
+  workflow_bot_gone: { tone: "warning", retryable: false },
+  workflow_draft: { tone: "warning", retryable: false },
+  workflow_failing: { tone: "warning", retryable: false },
+  workflow_no_access: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },
   unknown: { tone: "error", retryable: false },

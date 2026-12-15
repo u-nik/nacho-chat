@@ -61,6 +61,29 @@ func TestSessionOfEndedRejectsOtherSubjects(t *testing.T) {
 	}
 }
 
+// A token that ends has a subject of its own, apart from sessions: an ended session never closes a bot's
+// connection, nor the other way round.
+func TestTokenEndedSubject(t *testing.T) {
+	id := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000001")
+
+	subject := TokenEnded(id)
+	if subject != "tok.0193a5b0-7c1e-7000-8000-000000000001.ended" {
+		t.Fatalf("TokenEnded = %q", subject)
+	}
+	got, ok := TokenOfEnded(subject)
+	if !ok || got != id {
+		t.Fatalf("TokenOfEnded(%q) = %v, %v", subject, got, ok)
+	}
+	for _, other := range []string{"", "tok..ended", "tok.not-a-uuid.ended", SessionEnded(id), TokenEndedAll} {
+		if _, ok := TokenOfEnded(other); ok {
+			t.Errorf("TokenOfEnded(%q) accepted the subject", other)
+		}
+	}
+	if _, ok := SessionOfEnded(subject); ok {
+		t.Errorf("SessionOfEnded(%q) takes the subject of a token", subject)
+	}
+}
+
 // What is fleeting has subjects of its own: a pod tells a sign of typing from an event without reading it,
 // and nothing that listens to the events of a space or a conversation hears who is typing or online.
 func TestTheSubjectsOfWhatIsFleetingAreApartFromTheEvents(t *testing.T) {

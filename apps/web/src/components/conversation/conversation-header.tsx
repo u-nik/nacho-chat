@@ -1,27 +1,31 @@
 import { Archive, Ban } from "lucide-react";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
+import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
+import { BotBadge } from "@/components/members/bot-badge";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
-import { directPeer, inactiveParticipants, isChannel, otherParticipants } from "@/lib/conversations";
+import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
 import { ConversationMenu } from "./conversation-menu";
+import { PinsButton, type PinsControl } from "./pins-button";
 import { useConversationName } from "./use-conversation-name";
 
 interface ConversationHeaderProps {
   space: Space;
   conversation: Conversation;
   actions: ChannelActions;
+  pins: PinsControl;
 }
 
-// A conversation's header: name, topic, member count and how many of them are guests, what is special about it, for its
-// members the notification level, and for channels the menu. It sets the window title.
-export function ConversationHeader({ space, conversation, actions }: ConversationHeaderProps) {
+// A conversation's header: name, member count, how many of them are guests, and topic, what is special about it, for its
+// members the pinned messages and the notification level, and for channels the menu. It sets the window title.
+export function ConversationHeader({ space, conversation, actions, pins }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
   const name = useConversationName(space)(conversation);
@@ -30,20 +34,25 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
   const peer = directPeer(conversation, space.membership.memberId);
   const menu = channelMenu(space.membership, conversation);
+  const counted = conversation.kind !== "dm";
+  const topic = conversation.topic !== "";
+  const guests = conversation.guestCount ?? 0;
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
-      className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-6 py-3"
+      className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4 py-2 md:px-6"
       data-testid="conversation-header"
       data-kind={conversation.kind}
     >
+      <DrawerButton />
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 className="flex min-w-0 items-center gap-2 text-title">
-          <ConversationIcon kind={conversation.kind} className="size-4 shrink-0 text-muted" />
+          <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
           <span className="sr-only">{texts.kinds[conversation.kind]}</span>
           <span className="truncate" data-testid="conversation-name">
             {name}
           </span>
+          {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {conversation.kind === "dm" && (
             <GuestMark guest={otherParticipants(conversation, space.membership.memberId)[0]?.guest} />
@@ -61,27 +70,39 @@ export function ConversationHeader({ space, conversation, actions }: Conversatio
             </Badge>
           )}
         </h1>
-        <p className="flex min-w-0 items-center gap-2 text-caption text-muted">
-          {conversation.kind !== "dm" && (
+        <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
+          {counted && (
             <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
               {texts.members(conversation.memberCount)}
             </span>
           )}
-          {/* A server of the previous release does not count guests: there are none. */}
-          {(conversation.guestCount ?? 0) > 0 && (
-            <span className="shrink-0" data-testid="conversation-guests" data-count={conversation.guestCount}>
-              {texts.guests(conversation.guestCount)}
+          {/* "12 members · 2 guests": a server of the previous release does not count guests, there are none. */}
+          {counted && guests > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0" data-testid="conversation-guests" data-count={guests}>
+                {texts.guests(guests)}
+              </span>
+            </>
+          )}
+          {/* "12 members · Topic": the dot only separates, screen readers read the two one after the other. */}
+          {counted && topic && (
+            <span aria-hidden="true" data-testid="conversation-meta-separator">
+              ·
             </span>
           )}
-          {conversation.topic !== "" && (
+          {topic && (
             <span className="truncate" data-testid="conversation-topic">
               {conversation.topic}
             </span>
           )}
         </p>
       </div>
-      <NotificationLevelMenu space={space} conversation={conversation} />
-      {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
+      <div className="flex shrink-0 items-center gap-1">
+        {conversation.membership !== null && <PinsButton conversation={conversation} control={pins} />}
+        <NotificationLevelMenu space={space} conversation={conversation} />
+        {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
+      </div>
     </header>
   );
 }

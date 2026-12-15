@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closedEdit, editedBody, startedEdit, typedEdit } from "../../src/lib/message-edit.ts";
+import { closedEdit, editedBody, pickedEdit, startedEdit, typedEdit } from "../../src/lib/message-edit.ts";
 
 const ANNA = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";
@@ -8,8 +8,15 @@ const A = { id: "m-a", body: "Erste", mentions: [] };
 const B = { id: "m-b", body: "Zweite", mentions: [] };
 const unknown = () => null;
 
+const NOBODY = { ranges: [], known: [] };
+
+// Types into the edit: the caret is where the text ends, as after typing at the end.
+function type(edit, messageId, text) {
+  return typedEdit(edit, messageId, text, text.length);
+}
+
 test("an edit starts with the text of the message", () => {
-  assert.deepEqual(startedEdit(A, unknown), { messageId: "m-a", text: "Erste", picks: [] });
+  assert.deepEqual(startedEdit(A, unknown), { messageId: "m-a", text: "Erste", mentions: NOBODY });
 });
 
 test("the field shows names instead of IDs, and the IDs are saved again", () => {
@@ -26,14 +33,43 @@ test("the field shows names instead of IDs, and the IDs are saved again", () => 
   assert.equal(editedBody(edit, false), `Hallo <@${ANNA}>, siehe <#${CHANNEL}> und @channel`);
 });
 
-test("a name that is no longer in the text on save mentions nobody; if it comes back, it mentions again", () => {
+test("a name that is changed mentions nobody; cut and pasted, it mentions again", () => {
   const message = { id: "m-c", body: `<@${ANNA}> schau mal`, mentions: [{ id: ANNA, name: "Anna" }] };
   const started = startedEdit(message, unknown);
-  const without = typedEdit(started, "m-c", "@Ann schau mal");
+  const without = typedEdit(started, "m-c", "@Ann schau mal", 4);
   assert.equal(without === null ? null : editedBody(without, true), "@Ann schau mal");
-  // Cut and pasted elsewhere, mistyped and corrected: the field has the same name as before.
-  const moved = typedEdit(typedEdit(without, "m-c", ""), "m-c", "Danke, @Anna schau mal");
-  assert.equal(moved === null ? null : editedBody(moved, true), `Danke, <@${ANNA}> schau mal`);
+  // Typed again by hand, it stays text.
+  const retyped = typedEdit(without, "m-c", "@Anna schau mal", 5);
+  assert.equal(retyped === null ? null : editedBody(retyped, true), "@Anna schau mal");
+  // Cut and pasted at the end, it is the person again.
+  const cut = typedEdit(started, "m-c", "schau mal", 0);
+  const pasted = type(cut, "m-c", "schau mal @Anna");
+  assert.equal(pasted === null ? null : editedBody(pasted, true), `schau mal <@${ANNA}>`);
+});
+
+test("two people of the same name keep their own IDs through an edit", () => {
+  const BEN = "33333333-3333-4333-8333-333333333333";
+  const message = {
+    id: "m-c",
+    body: `<@${ANNA}> und <@${BEN}>`,
+    mentions: [
+      { id: ANNA, name: "Anna" },
+      { id: BEN, name: "Anna" },
+    ],
+  };
+  const edit = type(startedEdit(message, unknown), "m-c", "@Anna und @Anna, bitte");
+  assert.equal(edit?.text, "@Anna und @Anna, bitte");
+  assert.equal(edit === null ? null : editedBody(edit, true), `<@${ANNA}> und <@${BEN}>, bitte`);
+});
+
+test("a name picked from a list while editing is the person picked", () => {
+  const started = type(startedEdit(A, unknown), "m-a", "Erste @An");
+  const picked = pickedEdit(started, "m-a", { start: 6, end: 9 }, "@Anna", { kind: "member", id: ANNA, name: "Anna" });
+  assert.equal(picked?.text, "Erste @Anna ");
+  assert.equal(picked === null ? null : editedBody(picked, true), `Erste <@${ANNA}>`);
+  // A pick for a field that is no longer open changes nothing.
+  assert.equal(pickedEdit(started, "m-b", { start: 0, end: 0 }, "x", null), started);
+  assert.equal(pickedEdit(null, "m-a", { start: 0, end: 0 }, "x", null), null);
 });
 
 test("an ID without a known name stays and goes out again as is", () => {
@@ -44,22 +80,22 @@ test("an ID without a known name stays and goes out again as is", () => {
 });
 
 test("saving drops trailing whitespace, as the server counts", () => {
-  const edit = typedEdit(startedEdit(A, unknown), "m-a", "Erste, verbessert  \n\n");
+  const edit = type(startedEdit(A, unknown), "m-a", "Erste, verbessert  \n\n");
   assert.equal(edit === null ? null : editedBody(edit, true), "Erste, verbessert");
 });
 
 test("the typed text belongs to the edit and survives its row being unmounted", () => {
-  const typed = typedEdit(startedEdit(A, unknown), "m-a", "Erste, verbessert");
-  assert.deepEqual(typed, { messageId: "m-a", text: "Erste, verbessert", picks: [] });
+  const typed = type(startedEdit(A, unknown), "m-a", "Erste, verbessert");
+  assert.deepEqual(typed, { messageId: "m-a", text: "Erste, verbessert", mentions: NOBODY });
   // Input from a field that is no longer open changes nothing.
-  assert.equal(typedEdit(typed, "m-b", "fremd"), typed);
-  assert.equal(typedEdit(null, "m-a", "zu spät"), null);
+  assert.equal(type(typed, "m-b", "fremd"), typed);
+  assert.equal(type(null, "m-a", "zu spät"), null);
 });
 
 test("the response to the save closes only the edit of its message", () => {
   assert.equal(closedEdit(startedEdit(A, unknown), "m-a"), null);
   // Meanwhile another message is open: its field and its text stay.
-  const other = typedEdit(startedEdit(B, unknown), "m-b", "halb getippt");
+  const other = type(startedEdit(B, unknown), "m-b", "halb getippt");
   assert.equal(closedEdit(other, "m-a"), other);
   assert.equal(closedEdit(null, "m-a"), null);
 });

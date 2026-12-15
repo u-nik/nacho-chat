@@ -20,6 +20,7 @@ set account_id   = null,
     display_name = '',
     away         = false,
     guest_until  = null,
+    colors       = null,
     updated_at   = now()
 where space_id = $1
   and id = $2
@@ -60,6 +61,7 @@ select (count(*) filter (where role <> 'guest'))::integer as members,
 from memberships
 where space_id = $1
   and status = 'active'
+  and kind = 'person'
 `
 
 type CountMembersAndGuestsRow struct {
@@ -67,7 +69,8 @@ type CountMembersAndGuestsRow struct {
 	Guests  int32
 }
 
-// The numbers of a Space: its active members, guests not counted, and its active guests.
+// The numbers of a Space: its active members, guests not counted, and its active guests. They count people:
+// a bot is a member without an account and takes nobody's place (specification 3.22).
 func (q *Queries) CountMembersAndGuests(ctx context.Context, spaceID uuid.UUID) (CountMembersAndGuestsRow, error) {
 	row := q.db.QueryRow(ctx, countMembersAndGuests, spaceID)
 	var i CountMembersAndGuestsRow
@@ -126,8 +129,36 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return err
 }
 
-const getActiveMembership = `-- name: GetActiveMembership :one
+const getActiveBotMembership = `-- name: GetActiveBotMembership :one
 select id, role, away
+from memberships
+where space_id = $1
+  and id = $2
+  and kind = 'bot'
+  and status = 'active'
+`
+
+type GetActiveBotMembershipParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+type GetActiveBotMembershipRow struct {
+	ID   uuid.UUID
+	Role string
+	Away bool
+}
+
+// A bot acting through its token, which names the bot by its member ID.
+func (q *Queries) GetActiveBotMembership(ctx context.Context, arg GetActiveBotMembershipParams) (GetActiveBotMembershipRow, error) {
+	row := q.db.QueryRow(ctx, getActiveBotMembership, arg.SpaceID, arg.ID)
+	var i GetActiveBotMembershipRow
+	err := row.Scan(&i.ID, &i.Role, &i.Away)
+	return i, err
+}
+
+const getActiveMembership = `-- name: GetActiveMembership :one
+select id, role, away, colors
 from memberships
 where space_id = $1
   and account_id = $2
@@ -140,21 +171,28 @@ type GetActiveMembershipParams struct {
 }
 
 type GetActiveMembershipRow struct {
-	ID   uuid.UUID
-	Role string
-	Away bool
+	ID     uuid.UUID
+	Role   string
+	Away   bool
+	Colors *string
 }
 
 func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembershipParams) (GetActiveMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getActiveMembership, arg.SpaceID, arg.AccountID)
 	var i GetActiveMembershipRow
-	err := row.Scan(&i.ID, &i.Role, &i.Away)
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.Away,
+		&i.Colors,
+	)
 	return i, err
 }
 
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -176,7 +214,9 @@ type GetMemberRow struct {
 	GuestUntil   *time.Time
 	AccountName  string
 	AccountEmail string
+	Kind         string
 	AvatarID     *uuid.UUID
+	SpaceAvatar  bool
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -192,13 +232,15 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.GuestUntil,
 		&i.AccountName,
 		&i.AccountEmail,
+		&i.Kind,
 		&i.AvatarID,
+		&i.SpaceAvatar,
 	)
 	return i, err
 }
 
 const getMembershipOfAccount = `-- name: GetMembershipOfAccount :one
-select id, role, status, away
+select id, role, status, away, colors
 from memberships
 where space_id = $1
   and account_id = $2
@@ -215,6 +257,7 @@ type GetMembershipOfAccountRow struct {
 	Role   string
 	Status string
 	Away   bool
+	Colors *string
 }
 
 // Locked like LockMember: rows that refer to the member do not wait for it.
@@ -226,6 +269,7 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 		&i.Role,
 		&i.Status,
 		&i.Away,
+		&i.Colors,
 	)
 	return i, err
 }
@@ -251,6 +295,50 @@ func (q *Queries) GuestsDue(ctx context.Context, maxRows int32) ([]GuestsDueRow,
 	for rows.Next() {
 		var i GuestsDueRow
 		if err := rows.Scan(&i.SpaceID, &i.MemberID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveMemberAccounts = `-- name: ListActiveMemberAccounts :many
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = $1
+  and m.status = 'active'
+  and m.id > $2
+order by m.id
+limit $3
+`
+
+type ListActiveMemberAccountsParams struct {
+	SpaceID uuid.UUID
+	AfterID uuid.UUID
+	MaxRows int32
+}
+
+type ListActiveMemberAccountsRow struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+// A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+// page. An account whose deletion has begun is left out.
+func (q *Queries) ListActiveMemberAccounts(ctx context.Context, arg ListActiveMemberAccountsParams) ([]ListActiveMemberAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveMemberAccounts, arg.SpaceID, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveMemberAccountsRow
+	for rows.Next() {
+		var i ListActiveMemberAccountsRow
+		if err := rows.Scan(&i.ID, &i.AccountID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -377,9 +465,48 @@ func (q *Queries) ListGuestsSharingWith(ctx context.Context, arg ListGuestsShari
 	return items, nil
 }
 
+const listInvitingMembers = `-- name: ListInvitingMembers :many
+select id
+from memberships
+where space_id = $1
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and $2::boolean))
+order by id
+limit $3
+`
+
+type ListInvitingMembersParams struct {
+	SpaceID          uuid.UUID
+	MembersMayInvite bool
+	MaxRows          int32
+}
+
+// The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+// Space lets them (authz.Invite).
+func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.MembersMayInvite, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -427,7 +554,9 @@ type ListMembersRow struct {
 	GuestUntil   *time.Time
 	AccountName  string
 	AccountEmail string
+	Kind         string
 	AvatarID     *uuid.UUID
+	SpaceAvatar  bool
 	SortName     string
 }
 
@@ -468,7 +597,9 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.GuestUntil,
 			&i.AccountName,
 			&i.AccountEmail,
+			&i.Kind,
 			&i.AvatarID,
+			&i.SpaceAvatar,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -654,7 +785,7 @@ func (q *Queries) ListVisibleMemberIDs(ctx context.Context, arg ListVisibleMembe
 }
 
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name, guest_until
+select id, account_id, role, status, display_name, guest_until, avatar_id, kind
 from memberships
 where space_id = $1
   and id = $2
@@ -673,6 +804,8 @@ type LockMemberRow struct {
 	Status      string
 	DisplayName string
 	GuestUntil  *time.Time
+	AvatarID    *uuid.UUID
+	Kind        string
 }
 
 // The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
@@ -687,6 +820,8 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.Status,
 		&i.DisplayName,
 		&i.GuestUntil,
+		&i.AvatarID,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -707,6 +842,29 @@ type SetMemberAwayParams struct {
 
 func (q *Queries) SetMemberAway(ctx context.Context, arg SetMemberAwayParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setMemberAway, arg.Away, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setMemberColors = `-- name: SetMemberColors :execrows
+update memberships
+set colors = $1
+where space_id = $2
+  and id = $3
+  and colors is distinct from $1
+`
+
+type SetMemberColorsParams struct {
+	Colors  *string
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The member's colors of their own in the Space, as the share code writes them; null takes them away.
+func (q *Queries) SetMemberColors(ctx context.Context, arg SetMemberColorsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMemberColors, arg.Colors, arg.SpaceID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

@@ -7,7 +7,7 @@ import { applyReadState } from "@/lib/queries/sync";
 import { readReportDue } from "@/lib/read-state";
 import { useMessages } from "@/messages";
 import type { Conversation, Message } from "@/types";
-import { useAttention } from "./use-attention";
+import { useHistoryVisible } from "./use-history-visible";
 
 const READ_STATE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state";
 const REPORT_RETRIES = 2;
@@ -33,12 +33,13 @@ interface ReadState {
   markUnread: (message: Message) => void;
 }
 
-// Reports the read state as soon as the end of the history is visible and the window is visible and focused; never
-// backward, unless the person marks something as unread.
+// Reports the read state as soon as the end of the history is in view and the person has the history in front of them
+// (useHistoryVisible): a conversation that a thread or a dialog covers reads nothing. Never backward, unless the person
+// marks something as unread.
 export function useReadState(spaceId: string, conversation: Conversation, options: ReadStateOptions): ReadState {
   const messages = useMessages();
   const queryClient = useQueryClient();
-  const attentive = useAttention();
+  const visible = useHistoryVisible();
   const conversationId = conversation.id;
   const lastReadSeq = conversation.membership?.lastReadSeq ?? null;
   const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onMarkUnreadFailed } = options;
@@ -73,7 +74,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const due = readReportDue({
     lastReadSeq,
     lastLoadedSeq,
-    watching: positioned && atBottom && attentive,
+    watching: positioned && atBottom && visible,
     held,
     reporting,
     sending,
@@ -91,10 +92,10 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   }, [due, report, spaceId, conversationId, lastLoadedSeq]);
 
   useEffect(() => {
-    if (!attentive || !atBottom) {
+    if (!visible || !atBottom) {
       setFailedSeq(null);
     }
-  }, [attentive, atBottom]);
+  }, [visible, atBottom]);
 
   const markUnread = useCallback(
     (message: Message) => {

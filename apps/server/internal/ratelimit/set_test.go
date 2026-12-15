@@ -62,3 +62,34 @@ func TestEveryClassHasARule(t *testing.T) {
 		t.Errorf("member pages: a burst of %d does not read the largest space twice in pages of 100", pages.Burst)
 	}
 }
+
+// A bot's token gets half the burst of a person, at least one, at the same pace, in buckets of its own: what
+// a token spends costs no account anything (docs/specification.md 5.7).
+func TestTokensGetHalfTheBurstInBucketsOfTheirOwn(t *testing.T) {
+	c := &clock{at: time.Unix(1_000_000, 0)}
+	set := NewSet(Rules{Messages: {Burst: 4, Every: time.Minute}, Exports: {Burst: 1, Every: time.Hour}}, c.now)
+	for i := range 2 {
+		if ok, _ := set.AllowToken(Messages, "token"); !ok {
+			t.Fatalf("message %d of the token refused within half the burst", i+1)
+		}
+	}
+	ok, wait := set.AllowToken(Messages, "token")
+	if ok || wait != time.Minute {
+		t.Fatalf("third message of the token: allowed %v, wait %v; want refused for a minute", ok, wait)
+	}
+	for i := range 4 {
+		if ok, _ := set.Allow(Messages, "token"); !ok {
+			t.Fatalf("message %d of an account with the same key refused: the token used its bucket", i+1)
+		}
+	}
+	if ok, _ := set.AllowToken(Exports, "token"); !ok {
+		t.Fatal("a burst of one leaves a token nothing")
+	}
+	if got := testutil.ToFloat64(set.refused.WithLabelValues(string(Messages))); got != 1 {
+		t.Errorf("%v refusals counted for messages, want 1", got)
+	}
+	c.at = c.at.Add(time.Minute)
+	if ok, _ := set.AllowToken(Messages, "token"); !ok {
+		t.Error("the bucket of the token did not refill at the pace of the rule")
+	}
+}

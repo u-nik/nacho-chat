@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,10 +30,30 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
+	// scheduled is a message the owner scheduled in the channel.
+	scheduled uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
-	// picture is an image the space takes as its icon. The space has one, and so has the member.
+	// picture is an image the space takes as its icon. The space has one, and so has the member, as the
+	// avatar of their account and as their own picture in the space.
 	picture []byte
+	// bot is a bot of the space with a picture, in the main channel; botToken one of its tokens, with
+	// every scope, and botSecret what a script presents of it.
+	bot       openapi.Bot
+	botToken  uuid.UUID
+	botSecret string
+	// webhook posts in the main channel as the bot.
+	webhook uuid.UUID
+	// command is a custom command of the space that answers as the bot.
+	command openapi.CustomCommand
+	// group has the member in it.
+	group openapi.Group
+	// channelGroup is a channel group of the member with the main channel in it.
+	channelGroup uuid.UUID
+	// workflow is published and switched on in the main channel, acting as the bot; run is a run of it that the
+	// owner started and no worker has executed.
+	workflow openapi.Workflow
+	run      uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -46,14 +67,30 @@ func (a *app) world(t *testing.T) world {
 	message := a.say(t, ada, acme, channel.Id, "hello")
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
+	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
+	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, member.Id)+"/avatar", picture), http.StatusOK)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
+	group := a.group(t, ada, acme, "crew", nil)
+	a.addToGroup(t, ada, acme, group.Id, member.Id)
+	bot := a.bot(t, ada, acme, "Deploy")
+	bot = into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), picture), http.StatusOK)
+	a.addTo(t, ada, acme, channel.Id, bot.Id)
+	botToken := a.token(t, ada, acme, bot.Id, allScopes...)
+	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
+	channelGroup := a.channelGroup(t, mia, acme, member.Id, object{"name": "Mine", "conversationId": channel.Id})
+	command := a.customCommand(t, ada, acme, object{"name": "deploy", "url": "https://hooks.example.com/deploy", "botId": bot.Id})
+	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
+	run := a.start(t, ada, acme, channel.Id, workflow.Id)
+	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id, pushEndpoint: a.pushes.endpoint("planted"),
-		picture: picture,
+		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
+		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
+		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
+		workflow: workflow, run: run.Id,
 	}
 }
 
@@ -79,6 +116,9 @@ func (w world) bodies() map[string]struct {
 		"updateMember":       {body: object{"role": "admin"}},
 		"createInvitation":   {body: object{"kind": "link"}},
 		"putSpaceIcon":       {picture: w.picture},
+		"putMemberAvatar":    {picture: w.picture},
+		"createGroup":        {body: object{"handle": "planted", "name": "Planted"}},
+		"updateGroup":        {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
 		"createChannel":          {body: object{"name": "planted"}},
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
@@ -90,8 +130,31 @@ func (w world) bodies() map[string]struct {
 		"putThreadReadState":     {body: object{"lastReadSeq": 0}},
 		"runCommand":             {body: object{"clientId": uuid.NewString(), "text": "/me planted"}},
 		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
+		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
+		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
+		"addConversationMembers": {body: object{"groupId": w.group.Id}},
+
+		"createBot":      {body: object{"name": "Planted"}},
+		"updateBot":      {body: object{"name": "Taken over"}, header: ifMatch(w.bot.Etag)},
+		"putBotPicture":  {picture: w.picture},
+		"createBotToken": {body: object{"name": "planted", "scopes": []string{"messages:write"}}},
+
+		"createIncomingWebhook": {body: object{"botId": w.bot.Id}},
+
+		"createCustomCommand": {body: object{"name": "planted", "url": "https://hooks.example.com/planted", "botId": w.bot.Id}},
+		"updateCustomCommand": {body: object{"name": "taken"}, header: ifMatch(w.command.Etag)},
+
+		// The member's channel groups are theirs alone; the bodies are what they could send.
+		"createChannelGroup":     {body: object{"name": "Planted"}},
+		"updateChannelGroup":     {body: object{"name": "Taken over"}},
+		"putChannelGroupChannel": {body: object{}},
+		"putSidebarSection":      {body: object{"collapsed": true}},
+
+		"createWorkflow":    {body: object{"name": "Planted", "botId": w.bot.Id, "trigger": object{"kind": "manual"}}},
+		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
+		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
 	}
 }
 
@@ -108,7 +171,18 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
+		"{scheduledMessageId}", w.scheduled.String(),
+		"{groupId}", w.group.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
+		"{botId}", w.bot.Id.String(),
+		"{tokenId}", w.botToken.String(),
+		"{webhookId}", w.webhook.String(),
+		"{channelGroupId}", w.channelGroup.String(),
+		"{commandId}", w.command.Id.String(),
+		"{section}", "channels",
+		"{workflowId}", w.workflow.Id.String(),
+		"{runId}", w.run.String(),
+		"{position}", "0",
 	).Replace(pattern)
 }
 
@@ -163,15 +237,34 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'conversation member ' || t::text from conversation_members t
 			union all select 'message ' || t::text from messages t
 			union all select 'reaction ' || t::text from reactions t
+			union all select 'pin ' || t::text from pinned_messages t
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
+			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'link preview ' || t::text from link_previews t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
+			union all select 'group ' || t::text from user_groups t
+			union all select 'group member ' || t::text from user_group_members t
+			union all select 'channel group ' || t::text from channel_groups t
+			union all select 'channel group entry ' || t::text from channel_group_entries t
+			union all select 'sidebar section ' || t::text from sidebar_sections t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
+			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
+			union all select 'bot ' || t::text from bots t
+			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text
+				from api_tokens t
+			union all select 'webhook ' || t::text from incoming_webhooks t
+			union all select 'command ' || t::text from custom_commands t
+			union all select 'command response ' || t::text from command_responses t
+			union all select 'workflow ' || t::text from workflows t
+			union all select 'workflow channel ' || t::text from workflow_channels t
+			union all select 'workflow run ' || t::text from workflow_runs t
+			union all select 'workflow run step ' || t::text from workflow_run_steps t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {
@@ -272,6 +365,12 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 	}
 }
 
+// pastTheMembership are the operations on a conversation that are meant for somebody who does not belong to
+// it: owners clean up private channels nobody active is left in (docs/specification.md 3.5). Everybody
+// else is refused before the conversation is looked for, so that the refusal is the same whether it exists
+// or not. private_channels_integration_test.go checks what owners get.
+var pastTheMembership = map[string]bool{"deletePrivateChannel": true}
+
 // Inside a space the same holds for what is not everybody's: a private channel and a direct conversation
 // are there for who is in them, and for nobody else they do not exist, whatever role they hold in the
 // space. A new operation under /conversations/{conversationId} is covered the moment it enters the
@@ -312,9 +411,13 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 		if op.Method != http.MethodGet {
 			header = a.writing()
 		}
+		status, code := http.StatusNotFound, "not_found"
+		if pastTheMembership[op.ID] {
+			status, code = http.StatusForbidden, "forbidden"
+		}
 		// What a conversation that does not exist answers; nobody must be able to tell the difference.
 		nowhere := a.send(t, sam.client, nothing, op, w.space.Id, samMember, header)
-		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+		if !nowhere.failed(t, status, code) {
 			t.Errorf("%s on a conversation that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
 			continue
 		}
@@ -322,8 +425,8 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 			// Aimed at somebody who is in it, and at oneself: to get in, or to be told one is not.
 			for _, member := range []uuid.UUID{w.member, samMember} {
 				got := a.send(t, sam.client, aimed, op, w.space.Id, member, header)
-				if !got.failed(t, http.StatusNotFound, "not_found") {
-					t.Errorf("%s on %s by an admin who is not in it: status %d, body %q, want 404 not_found", op.ID, name, got.status, got.body)
+				if !got.failed(t, status, code) {
+					t.Errorf("%s on %s by an admin who is not in it: status %d, body %q, want %d %s", op.ID, name, got.status, got.body, status, code)
 					continue
 				}
 				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {

@@ -23,7 +23,7 @@ function Channels() {
   const space = useSpace();
   return (
     <ContentPage title={texts.title} description={texts.description} testId="channels" context={space.name}>
-      {/* A guest has no directory of channels: the server refuses it. */}
+      {/* A guest has no directory of channels: the list would hold only their own. */}
       {seesWholeSpace(space.membership.role) ? (
         <ChannelBrowser space={space} />
       ) : (

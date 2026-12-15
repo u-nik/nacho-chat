@@ -1,0 +1,145 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+)
+
+// What a bot that acts for somebody needs of a channel: the bot of an incoming webhook (docs/specification.md
+// 3.23) and the bot of a workflow (3.25). The webhooks belong to internal/spaces, next to the bots they post as,
+// the workflows to internal/workflows; their channels, and what they post there through Send, are this package's.
+
+// BotChannel is a channel a bot is let into for an incoming webhook or a workflow, locked in the transaction of
+// whoever sets that up (LockBotChannel).
+type BotChannel struct {
+	conversation dbgen.Conversation
+}
+
+// ID is the channel's.
+func (c BotChannel) ID() uuid.UUID {
+	return c.conversation.ID
+}
+
+// Open is conversation_archived for an archived channel: it takes no new webhook and no new workflow.
+func (c BotChannel) Open() error {
+	if c.conversation.ArchivedAt != nil {
+		return apierror.ConversationArchived()
+	}
+	return nil
+}
+
+// LockBotChannel locks the channel a webhook is created for or a workflow is switched on in, and checks that
+// whoever does it may let the bot in: a channel they see and may add others to. A direct message takes neither.
+// The caller holds the lock of the space and locks the bot after this, as a member comes after its conversation.
+func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (BotChannel, error) {
+	conversation, own, err := lock(ctx, scope, conversationID)
+	if err != nil {
+		return BotChannel{}, err
+	}
+	if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
+		return BotChannel{}, apierror.Forbidden()
+	}
+	return BotChannel{conversation: conversation}, nil
+}
+
+// ErrNoSuchChannel means that a step of a workflow names no channel its bot could post into for whoever saves it
+// (AdmitBot).
+var ErrNoSuchChannel = errors.New("chat: no such channel")
+
+// AdmitBot makes sure the bot of a workflow belongs to a channel one of its steps names, and locks the channel. A
+// channel the bot is in already needs nothing: whoever manages bots reaches what a bot belongs to
+// (docs/specification.md 3.22). Into any other the acting member lets it, under the rule of LockBotChannel:
+// forbidden without the right to add others, conversation_archived for an archived channel. ErrNoSuchChannel is a
+// channel that does not exist, a direct message, and one the bot is not in and the acting member does not see. The
+// caller holds the lock of the space and admits into several channels in the order of their ID.
+func AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID) error {
+	conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID})
+	if isNoRows(err) {
+		return ErrNoSuchChannel
+	}
+	if err != nil {
+		return fmt.Errorf("lock conversation: %w", err)
+	}
+	if !isChannel(conversation) {
+		return ErrNoSuchChannel
+	}
+	inside, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversationID, botID)
+	if err != nil || inside != nil {
+		return err
+	}
+	own, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversationID, scope.Member.ID)
+	if err != nil {
+		return err
+	}
+	if !SeesConversation(scope.Member, conversation.Kind, own != nil) {
+		return ErrNoSuchChannel
+	}
+	if !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
+		return apierror.Forbidden()
+	}
+	channel := BotChannel{conversation: conversation}
+	if err := channel.Open(); err != nil {
+		return err
+	}
+	return LetBotIn(ctx, scope, channel, botID)
+}
+
+// Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for
+// one they do not see, forbidden for a public channel they have not joined. channel says whether it is a channel
+// and no direct message, open whether it takes messages, which an archived channel does not.
+func Readable(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) (channel, open bool, err error) {
+	conversation, err := readable(ctx, scope, conversationID)
+	if err != nil {
+		return false, false, err
+	}
+	return isChannel(conversation), conversation.ArchivedAt == nil, nil
+}
+
+// LetBotIn puts the bot of a new webhook or of a workflow into a channel, as adding it by hand does, unless it is
+// there already.
+func LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botID uuid.UUID) error {
+	conversation := channel.conversation
+	existing, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversation.ID, botID)
+	if err != nil || existing != nil {
+		return err
+	}
+	if err := forgetChannel(ctx, scope.Queries, scope.Space.ID, conversation.ID, botID); err != nil {
+		return err
+	}
+	added, err := addMember(ctx, scope.Queries, &conversation, botID)
+	if err != nil || !added {
+		return err
+	}
+	if err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversation.ID, map[string]any{"member": botID.String()}); err != nil {
+		return err
+	}
+	conversationMembersChanged(scope.Outbox, conversation)
+	conversationsChanged(scope.Outbox, scope.Space.ID, botID)
+	return nil
+}
+
+// MemberRefs shows members of the space as a message shows its author: by name and picture, as a person or a bot,
+// and whether they are still there. An id nobody answers to is missing from the result.
+func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[uuid.UUID]openapi.MemberRef, error) {
+	refs := make(map[uuid.UUID]openapi.MemberRef, len(ids))
+	if len(ids) == 0 {
+		return refs, nil
+	}
+	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("load members: %w", err)
+	}
+	for _, row := range rows {
+		refs[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID)
+	}
+	return refs, nil
+}

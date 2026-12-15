@@ -16,6 +16,8 @@ type Description struct {
 	Operations []Operation
 	// CursorMaxLength is the longest cursor the description lets a list take.
 	CursorMaxLength int
+	// AuditActions are the actions of the audit log the description names.
+	AuditActions []string
 }
 
 // Operation is one route of the API description.
@@ -28,6 +30,15 @@ type Operation struct {
 	ErrorCodes []string
 	// Guest is x-guest: what a guest may do with the operation (docs/specification.md 3.3).
 	Guest string
+	// Scope is what a bot's token needs for the operation (x-scope); Token is "forbidden" for an operation
+	// closed to tokens (x-token). An operation that needs a session has exactly one of the two.
+	Scope string
+	Token string
+	// Internal is true for `x-stability: internal`: the operation stays out of the published description.
+	Internal bool
+	// SessionOnly is true for `security: [{session: []}]`: the operation names only the session cookie, not the
+	// token of a bot, in the form tools of third parties understand.
+	SessionOnly bool
 }
 
 // HandlerName is the name of the operation in the generated interface: the operationId with its first
@@ -57,12 +68,18 @@ func LoadDescription(t *testing.T) Description {
 					} `yaml:"schema"`
 				} `yaml:"Cursor"`
 			} `yaml:"parameters"`
+			Schemas struct {
+				AuditAction struct {
+					Enum []string `yaml:"enum"`
+				} `yaml:"AuditAction"`
+			} `yaml:"schemas"`
 		} `yaml:"components"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
 	doc.CursorMaxLength = doc.Components.Parameters.Cursor.Schema.MaxLength
+	doc.AuditActions = doc.Components.Schemas.AuditAction.Enum
 	for path, entries := range doc.Paths {
 		for method, node := range entries {
 			if !methods[method] {
@@ -73,6 +90,9 @@ func LoadDescription(t *testing.T) Description {
 				Security    *[]map[string][]string `yaml:"security"`
 				ErrorCodes  []string               `yaml:"x-error-codes"`
 				Guest       string                 `yaml:"x-guest"`
+				Scope       string                 `yaml:"x-scope"`
+				Token       string                 `yaml:"x-token"`
+				Stability   string                 `yaml:"x-stability"`
 			}
 			if err := node.Decode(&op); err != nil {
 				t.Fatalf("%s %s: %v", method, path, err)
@@ -87,6 +107,11 @@ func LoadDescription(t *testing.T) Description {
 				Public:     op.Security != nil && len(*op.Security) == 0,
 				ErrorCodes: op.ErrorCodes,
 				Guest:      op.Guest,
+				Scope:      op.Scope,
+				Token:      op.Token,
+				Internal:   op.Stability == "internal",
+				SessionOnly: op.Security != nil && len(*op.Security) == 1 && len((*op.Security)[0]) == 1 &&
+					(*op.Security)[0]["session"] != nil,
 			})
 		}
 	}

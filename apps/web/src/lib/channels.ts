@@ -24,12 +24,15 @@ const NAME_CHARACTERS = /^[-\p{Ll}\p{Lo}\p{Nd}\p{Cn}]+$/u;
 const ONLY_HYPHENS = /^-+$/;
 
 // Expects the name without whitespace at the edges; the order of the rules is the server's. Only the server knows
-// whether the name is taken.
-export function channelNameProblem(name: string): "required" | "too_long" | "invalid" | null {
+// whether the name is taken. A group's handle follows the same rules (3.21), with its own length.
+export function channelNameProblem(
+  name: string,
+  maxLength: number = LIMITS.channelNameLength,
+): "required" | "too_long" | "invalid" | null {
   if (name === "") {
     return "required";
   }
-  if (lengthOf(name) > LIMITS.channelNameLength) {
+  if (lengthOf(name) > maxLength) {
     return "too_long";
   }
   return NAME_CHARACTERS.test(name) && !ONLY_HYPHENS.test(name) ? null : "invalid";

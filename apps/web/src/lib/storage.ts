@@ -43,7 +43,9 @@ export type AccountKey =
   | `draft:${string}`
   | `panels:${string}`
   | "hotkeys"
-  | "notification-prompt";
+  | "notification-prompt"
+  // The colors applied last, which index.html applies before the first paint (appearance.ts).
+  | "theme";
 
 function localStore(): Storage | null {
   try {
@@ -56,6 +58,11 @@ function localStore(): Storage | null {
 
 function accountPrefix(accountId: string): string {
   return `${PREFIX}${accountId}-`;
+}
+
+// The key in Web Storage, as a `storage` event from another tab names it.
+export function accountStorageKey(accountId: string, key: AccountKey): string {
+  return accountPrefix(accountId) + key;
 }
 
 export function readAccountValue(accountId: string, key: AccountKey): string | null {

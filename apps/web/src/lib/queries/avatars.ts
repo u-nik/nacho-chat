@@ -3,16 +3,18 @@ import { reloadUnder } from "./changes";
 import { conversationKeys } from "./conversations";
 import { memberKeys } from "./members";
 import { messageKeys } from "./messages";
+import { pinKeys } from "./pins";
 import { reactionKeys } from "./reactions";
 import { threadKeys } from "./threads";
 
 // What shows people with their picture (`avatarUrl` on Member and MemberRef): histories, replies and root messages of
-// threads, who reacted, the members of Space and channel including searches in them, the conversation lists with the
+// threads, pinned messages, who reacted, the members of Space and channel including searches in them, the conversation lists with the
 // participants of direct messages.
 const WITH_AVATARS = [
   messageKeys.histories(),
   threadKeys.replies(),
   threadKeys.details(),
+  pinKeys.all(),
   reactionKeys.all(),
   memberKeys.lists(),
   conversationKeys.memberLists(),

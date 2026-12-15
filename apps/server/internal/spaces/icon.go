@@ -12,7 +12,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
-	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -25,7 +24,7 @@ const iconImage = "iconImage"
 // picture itself. Whoever may change the space may; like every change to it, this one waits its turn.
 func (s *Service) noteIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, picture *uuid.UUID, change func(*tenant.Scope) error) (openapi.Space, error) {
 	var view openapi.Space
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -101,28 +100,8 @@ func pictureOf(id uuid.UUID, mediaType string, data []byte, err error) (pictures
 // deleted and can still be restored, as they get the space itself.
 func (s *Service) Icon(ctx context.Context, actor Actor, spaceID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetSpaceIcon(ctx, spaceID)
-		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
-		return err
-	})
-	return picture, err
-}
-
-// MemberAvatar returns the picture of the account behind a member, for the members of the space. A member
-// that has been removed keeps showing it: messages keep pointing at them. A guest gets the picture only of
-// whom they see (chat.SeesMember).
-func (s *Service) MemberAvatar(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (pictures.Picture, error) {
-	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		seen, err := chat.SeesMember(ctx, scope, memberID)
-		if err != nil {
-			return err
-		}
-		if !seen {
-			return apierror.NotFound()
-		}
-		row, err := scope.Queries.GetMemberAvatar(ctx, dbgen.GetMemberAvatarParams{SpaceID: spaceID, MemberID: memberID})
 		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
 		return err
 	})

@@ -87,7 +87,7 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			continue
 		}
 		// Whom a guest sees is a question inside the space, asked as the guest.
-		err := a.tenants.InSpace(ctx, accountID, member.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
+		err := a.tenants.InSpace(ctx, tenant.Person(accountID), member.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
 			contacts, err := scope.Queries.ListContactsOfGuest(ctx, dbgen.ListContactsOfGuestParams{
 				SpaceID: member.SpaceID, GuestID: member.ID, MaxRows: maxGuestContacts,
 			})
@@ -107,4 +107,40 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 		}
 	}
 	return events.Audience{Subjects: subjects, Members: members}, nil
+}
+
+// OfBot returns what the connections of a bot listen to: its space, itself as a member there and every
+// conversation it belongs to, as long as it is an active member of a space that is not deleted. A bot that
+// is gone listens to nothing; the end of its tokens closes its connections (docs/specification.md 5.8).
+func (a *Audience) OfBot(ctx context.Context, spaceID, memberID uuid.UUID) (events.Audience, error) {
+	var audience events.Audience
+	err := a.tenants.InSpace(ctx, tenant.Bot(memberID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		member, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID})
+		if err != nil {
+			return fmt.Errorf("load bot: %w", err)
+		}
+		conversations, err := scope.Queries.ListConversationIDsOfMember(ctx, dbgen.ListConversationIDsOfMemberParams{
+			SpaceID: spaceID, MemberID: memberID, MaxRows: maxAudienceRows,
+		})
+		if err != nil {
+			return fmt.Errorf("list conversations of bot: %w", err)
+		}
+		if len(conversations) == maxAudienceRows {
+			slog.WarnContext(ctx, "bot is in more conversations than a connection listens to", "memberId", memberID)
+		}
+		subjects := []string{events.ToSpace(spaceID), events.ToMember(spaceID, memberID)}
+		for _, conversation := range conversations {
+			subjects = append(subjects, events.ToConversation(spaceID, conversation))
+		}
+		audience = events.Audience{
+			Subjects: subjects,
+			Members:  []events.Member{{SpaceID: spaceID, ID: memberID, Name: member.Name}},
+		}
+		return nil
+	})
+	var apiErr *apierror.Error
+	if errors.As(err, &apiErr) && apiErr.Code == apierror.CodeNotFound {
+		return events.Audience{}, nil
+	}
+	return audience, err
 }

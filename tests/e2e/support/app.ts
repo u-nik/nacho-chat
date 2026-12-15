@@ -14,7 +14,15 @@ export interface SpaceSeed {
   slug: string;
 }
 
-export type SpaceView = "members" | "invitations" | "settings" | "channels" | "search";
+export type SpaceView =
+  | "members"
+  | "groups"
+  | "invitations"
+  | "integrations"
+  | "settings"
+  | "channels"
+  | "search"
+  | "audit-log";
 
 /** A space that does not exist yet. */
 export function newSpace(): SpaceSeed {
@@ -64,6 +72,16 @@ export function railItem(page: Page, slug: string): Locator {
   return page.locator(`[data-testid="space-rail-item"][data-slug="${slug}"]`);
 }
 
+/** The open dialog or drawer has its own history entry: from then on, back closes it. */
+export async function expectLayerEntry(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(true);
+}
+
+/** No history entry of a closed dialog or drawer is left: its step back does not race a reload or a new address. */
+export async function expectLayersClosed(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(false);
+}
+
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */
 export async function expectInSpace(page: Page, space: SpaceSeed): Promise<void> {
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
@@ -100,9 +118,26 @@ export function conversationUrl(slug: string, conversationId = "[0-9a-f-]{36}"):
   return new RegExp(`/s/${slug}/c/${conversationId}$`);
 }
 
-/** Switches to one of the views of the space through its sidebar. */
-export async function openView(page: Page, view: SpaceView): Promise<void> {
+// The views behind the Space's name at the top of the sidebar; the others are entries of the sidebar itself.
+const MENU_VIEWS: ReadonlySet<SpaceView> = new Set(["members", "groups", "invitations", "integrations", "settings"]);
+
+/** Opens the Space menu at the top of the sidebar. */
+export async function openSpaceMenu(page: Page): Promise<void> {
+  await page.getByTestId("space-menu").click();
+  await expect(page.getByTestId("space-menu-content")).toBeVisible();
+}
+
+/** Chooses a view of the space, through the Space menu or the sidebar, without waiting for it. */
+export async function chooseView(page: Page, view: SpaceView): Promise<void> {
+  if (MENU_VIEWS.has(view)) {
+    await openSpaceMenu(page);
+  }
   await page.getByTestId(`nav-${view}`).click();
+}
+
+/** Switches to one of the views of the space through its sidebar or its Space menu. */
+export async function openView(page: Page, view: SpaceView): Promise<void> {
+  await chooseView(page, view);
   await expect(page.getByTestId(view)).toBeVisible();
 }
 
@@ -277,22 +312,36 @@ export interface EventLine {
  */
 export async function controlEvents(page: Page): Promise<EventLine> {
   let online = true;
-  const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute }>();
+  const open = new Set<{ socket: WebSocketRoute; server: WebSocketRoute; live: boolean }>();
   await page.routeWebSocket(/\/ws$/, async (socket) => {
     if (!online) {
       await socket.close({ code: 1013, reason: "e2e: disconnected" });
       return;
     }
-    open.add({ socket, server: socket.connectToServer() });
+    const line = { socket, server: socket.connectToServer(), live: true };
+    // Passed on by hand in both directions: what either side sends while the line is being cut would reach a socket
+    // that is already closing, which the browser reports as an error of the page.
+    line.server.onMessage((message) => {
+      if (line.live) {
+        socket.send(message);
+      }
+    });
+    socket.onMessage((message) => {
+      if (line.live) {
+        line.server.send(message);
+      }
+    });
+    open.add(line);
   });
   return {
     cut: async () => {
       online = false;
       const closing = [...open];
       open.clear();
-      for (const { socket, server } of closing) {
-        await server.close();
-        await socket.close({ code: 1012, reason: "e2e: disconnected" });
+      for (const line of closing) {
+        line.live = false;
+        await line.server.close();
+        await line.socket.close({ code: 1012, reason: "e2e: disconnected" });
       }
     },
     restore: () => {
@@ -411,6 +460,17 @@ export async function holdResponses(page: Page, path: RegExp): Promise<HeldRespo
       await page.unroute(matches, handler);
     },
   };
+}
+
+/** Counts how often the page reads what is under this path from now on. */
+export function countReads(page: Page, path: RegExp): () => number {
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && path.test(new URL(request.url()).pathname)) {
+      reads += 1;
+    }
+  });
+  return () => reads;
 }
 
 /** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */

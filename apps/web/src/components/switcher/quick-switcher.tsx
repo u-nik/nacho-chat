@@ -4,6 +4,7 @@ import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
+import { BotBadge } from "@/components/members/bot-badge";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -25,6 +26,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
         <>
           <ConversationIcon kind={item.conversationKind} />
           <span className="truncate">{item.name}</span>
+          <BotBadge kind={item.bot ? "bot" : "person"} />
           {/* A muted conversation reports only its mentions; as in the sidebar, those carry their sign. */}
           {item.unread > 0 && item.mentionsOnly && (
             <Badge variant="warning" className="ml-auto" aria-label={texts.mentions(item.unread)}>
@@ -48,14 +50,15 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
     case "member":
       return (
         <>
-          <Avatar name={item.name} src={item.avatarUrl} size="sm" />
+          <Avatar id={item.id} name={item.name} src={item.avatarUrl} size="sm" />
           <span className="truncate">{item.name}</span>
+          <BotBadge kind={item.bot ? "bot" : "person"} />
         </>
       );
     case "space":
       return (
         <>
-          <SpaceIcon name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
+          <SpaceIcon id={item.id} name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
           <span className="truncate">{item.name}</span>
         </>
       );

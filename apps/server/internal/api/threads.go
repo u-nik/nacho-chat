@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
@@ -12,7 +13,7 @@ func (s *Server) ListReplies(ctx context.Context, request openapi.ListRepliesReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListReplies(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId,
+	list, err := s.chat.ListReplies(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId,
 		request.Params.Before, request.Params.After, request.Params.Limit)
 	if err != nil {
 		return nil, err
@@ -28,7 +29,7 @@ func (s *Server) CreateReply(ctx context.Context, request openapi.CreateReplyReq
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	message, created, err := s.chat.CreateReply(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	message, created, err := s.chat.CreateReply(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func (s *Server) GetThread(ctx context.Context, request openapi.GetThreadRequest
 	if err != nil {
 		return nil, err
 	}
-	thread, err := s.chat.GetThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	thread, err := s.chat.GetThread(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +59,7 @@ func (s *Server) PutThreadSubscription(ctx context.Context, request openapi.PutT
 	if err != nil {
 		return nil, err
 	}
-	thread, err := s.chat.FollowThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	thread, err := s.chat.FollowThread(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func (s *Server) DeleteThreadSubscription(ctx context.Context, request openapi.D
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.UnfollowThread(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+	if err := s.chat.UnfollowThread(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteThreadSubscription204Response{}, nil
@@ -84,7 +85,7 @@ func (s *Server) PutThreadReadState(ctx context.Context, request openapi.PutThre
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	thread, err := s.chat.SetThreadReadState(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	thread, err := s.chat.SetThreadReadState(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +97,7 @@ func (s *Server) ListThreads(ctx context.Context, request openapi.ListThreadsReq
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListThreads(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	list, err := s.chat.ListThreads(ctx, who.Principal(), request.SpaceId, request.Params.ConversationId, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func (s *Server) SearchMessages(ctx context.Context, request openapi.SearchMessa
 		Until:          params.Until,
 		HasFile:        params.HasFile != nil && *params.HasFile,
 	}
-	list, err := s.chat.SearchMessages(ctx, who.AccountID, request.SpaceId, params.Query, filter, params.Cursor, params.Limit)
+	list, err := s.chat.SearchMessages(ctx, who.Principal(), request.SpaceId, params.Query, filter, params.Cursor, params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +129,7 @@ func (s *Server) ListReactions(ctx context.Context, request openapi.ListReaction
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListReactions(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId,
+	list, err := s.chat.ListReactions(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId,
 		request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err
@@ -141,7 +142,7 @@ func (s *Server) PutReaction(ctx context.Context, request openapi.PutReactionReq
 	if err != nil {
 		return nil, err
 	}
-	message, err := s.chat.AddReaction(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Emoji)
+	message, err := s.chat.AddReaction(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Emoji)
 	if err != nil {
 		return nil, err
 	}
@@ -153,8 +154,71 @@ func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReact
 	if err != nil {
 		return nil, err
 	}
-	if err := s.chat.RemoveReaction(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId, request.Emoji); err != nil {
+	if err := s.chat.RemoveReaction(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Emoji); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteReaction204Response{}, nil
+}
+
+func (s *Server) ListPins(ctx context.Context, request openapi.ListPinsRequestObject) (openapi.ListPinsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListPins(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListPins200JSONResponse(list), nil
+}
+
+func (s *Server) PutPin(ctx context.Context, request openapi.PutPinRequestObject) (openapi.PutPinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.PinMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutPin200JSONResponse(message), nil
+}
+
+func (s *Server) DeletePin(ctx context.Context, request openapi.DeletePinRequestObject) (openapi.DeletePinResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.UnpinMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+		return nil, err
+	}
+	return openapi.DeletePin204Response{}, nil
+}
+
+func (s *Server) DeleteLinkPreview(ctx context.Context, request openapi.DeleteLinkPreviewRequestObject) (openapi.DeleteLinkPreviewResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.RemoveLinkPreview(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteLinkPreview200JSONResponse(message), nil
+}
+
+func (s *Server) GetLinkPreviewImage(ctx context.Context, request openapi.GetLinkPreviewImageRequestObject) (openapi.GetLinkPreviewImageResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	address, lifetime, err := s.chat.LinkPreviewImage(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, request.Position)
+	if err != nil {
+		return nil, err
+	}
+	// As for the preview of a file: the redirect is the same for a while and only for this browser.
+	return openapi.GetLinkPreviewImage303Response{Headers: openapi.GetLinkPreviewImage303ResponseHeaders{
+		Location:     address,
+		CacheControl: "private, max-age=" + strconv.Itoa(int(lifetime.Seconds())),
+	}}, nil
 }

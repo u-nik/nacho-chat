@@ -19,11 +19,16 @@ type Code string
 
 const (
 	CodeChannelHasGuests     Code = "channel_has_guests"
+	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChannelNameTaken     Code = "channel_name_taken"
+	CodeCommandFailed        Code = "command_failed"
+	CodeCommandNameTaken     Code = "command_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
 	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
+	CodeGroupHandleTaken     Code = "group_handle_taken"
+	CodeInsufficientScope    Code = "insufficient_scope"
 	CodeInternal             Code = "internal"
 	CodeInvalidRequest       Code = "invalid_request"
 	CodeInvitationGone       Code = "invitation_gone"
@@ -32,6 +37,7 @@ const (
 	CodeLimitReached         Code = "limit_reached"
 	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
+	CodeMessageWouldBeEmpty  Code = "message_would_be_empty"
 	CodeNameRequired         Code = "name_required"
 	CodeNotFound             Code = "not_found"
 	CodeOriginRejected       Code = "origin_rejected"
@@ -42,15 +48,22 @@ const (
 	CodeUnauthenticated      Code = "unauthenticated"
 	CodeUnknownCommand       Code = "unknown_command"
 	CodeUploadIncomplete     Code = "upload_incomplete"
+	CodeWebhookRevoked       Code = "webhook_revoked"
+	CodeWorkflowBotGone      Code = "workflow_bot_gone"
+	CodeWorkflowDraft        Code = "workflow_draft"
+	CodeWorkflowFailing      Code = "workflow_failing"
+	CodeWorkflowNoAccess     Code = "workflow_no_access"
 )
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChannelHasGuests, CodeChannelNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden, CodeInternal,
+	CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeInsufficientScope, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
-	CodeMainChannel, CodeMemberDeactivated, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
-	CodeUploadIncomplete,
+	CodeUploadIncomplete, CodeWebhookRevoked,
+	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -105,6 +118,12 @@ func Forbidden() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeForbidden, Message: "not allowed"}
 }
 
+// InsufficientScope answers a bot's token that lacks the scope the operation needs (docs/specification.md
+// 3.22). Whether the operation would succeed with it is not asked.
+func InsufficientScope(scope string) *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeInsufficientScope, Message: "the token lacks the scope " + scope}
+}
+
 // PreconditionRequired answers a change to a versioned record that came without If-Match.
 func PreconditionRequired() *Error {
 	return &Error{Status: http.StatusPreconditionRequired, Code: CodePreconditionRequired, Message: "If-Match is required"}
@@ -121,6 +140,16 @@ func SlugTaken() *Error {
 
 func ChannelNameTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeChannelNameTaken, Message: "another channel of the space has this name"}
+}
+
+// ChannelHasMembers answers an owner who wants to delete a private channel they do not belong to while
+// somebody active in the space still belongs to it: such a channel is managed by its members.
+func ChannelHasMembers() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeChannelHasMembers, Message: "an active member still belongs to the channel"}
+}
+
+func GroupHandleTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeGroupHandleTaken, Message: "another group of the space has this handle"}
 }
 
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.
@@ -156,6 +185,24 @@ func FileNotReleased() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeFileNotReleased, Message: "the file is not released"}
 }
 
+// MessageWouldBeEmpty answers the removal of the last file of a message without text: a message keeps text
+// or at least one file. What is left to do is to delete the message.
+func MessageWouldBeEmpty() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeMessageWouldBeEmpty, Message: "the message would keep neither text nor a file"}
+}
+
+// WebhookRevoked answers the reissue of an incoming webhook that was revoked: revoking ends it for good.
+func WebhookRevoked() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeWebhookRevoked, Message: "the webhook is revoked"}
+}
+
+// WorkflowInactive answers a workflow that does not run, with the reason as its code (docs/specification.md 3.25):
+// a draft, switched off after failing, its bot removed from the space or no longer in the channel. The start of a
+// run answers with each; publishing, saving a published workflow and switching one on answer a removed bot.
+func WorkflowInactive(code Code) *Error {
+	return &Error{Status: http.StatusConflict, Code: code, Message: "the workflow does not run"}
+}
+
 func LastOwner() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeLastOwner, Message: "a space keeps at least one owner"}
 }
@@ -163,6 +210,18 @@ func LastOwner() *Error {
 // UnknownCommand answers a slash command that does not exist. It is never stored as a message.
 func UnknownCommand() *Error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeUnknownCommand, Message: "there is no such command"}
+}
+
+// CommandFailed answers a custom command whose call brought no answer the server understands: none in time, an
+// address the guard refuses, a status other than 2xx, or a body that is no answer. message names which, never the
+// address.
+func CommandFailed(message string) *Error {
+	return &Error{Status: http.StatusBadGateway, Code: CodeCommandFailed, Message: message}
+}
+
+// CommandNameTaken answers a custom command whose name another one of the space has.
+func CommandNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeCommandNameTaken, Message: "the space has a command of this name"}
 }
 
 func LimitReached(message string) *Error {

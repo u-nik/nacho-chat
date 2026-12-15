@@ -66,6 +66,35 @@ func (f *fakeSessions) Active(_ context.Context, sessionID uuid.UUID) (bool, err
 	return !f.ended[sessionID], nil
 }
 
+// fakeTokens knows the tokens of bots by their value.
+type fakeTokens struct {
+	mu      sync.Mutex
+	byValue map[string]auth.Token
+	ended   map[uuid.UUID]bool
+}
+
+func (f *fakeTokens) Lookup(_ context.Context, value string) (auth.Token, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token, ok := f.byValue[value]
+	if !ok || f.ended[token.ID] {
+		return auth.Token{}, auth.ErrNoToken
+	}
+	return token, nil
+}
+
+func (f *fakeTokens) Active(_ context.Context, token auth.Token) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.ended[token.ID], nil
+}
+
+func (f *fakeTokens) end(tokenID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ended[tokenID] = true
+}
+
 func (f *fakeSessions) askedTimes() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -114,6 +143,11 @@ func (f *fakeAudience) Of(_ context.Context, accountID uuid.UUID) (events.Audien
 		always()
 	}
 	return audience, nil
+}
+
+// OfBot answers for a bot like Of for an account, by its member ID.
+func (f *fakeAudience) OfBot(ctx context.Context, _, memberID uuid.UUID) (events.Audience, error) {
+	return f.Of(ctx, memberID)
 }
 
 // onEveryRead lets change happen right after every answer from now on.
@@ -355,6 +389,9 @@ func (b *fakeBus) listening(subject string) (now bool, times int) {
 type harness struct {
 	server   *Server
 	sessions *fakeSessions
+	tokens   *fakeTokens
+	// bot is what the token "nacho_bot_test" stands for.
+	bot      auth.Token
 	audience *fakeAudience
 	bus      *fakeBus
 	store    *fakeStore
@@ -373,7 +410,11 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 	audience := &fakeAudience{subjects: map[uuid.UUID][]string{}, members: map[uuid.UUID][]events.Member{}}
 	bus := newFakeBus()
 	store := newFakeStore()
-	server := NewServer(sessions, audience, bus, store, urls.New(base), prometheus.NewRegistry())
+	bot := auth.Token{ID: uuid.New(), SpaceID: uuid.New(), MemberID: uuid.New(), Scopes: []string{"messages:read"}}
+	// A token that may post but not read: what the connection carries is not for it.
+	writer := auth.Token{ID: uuid.New(), SpaceID: bot.SpaceID, MemberID: bot.MemberID, Scopes: []string{"messages:write"}}
+	tokens := &fakeTokens{byValue: map[string]auth.Token{"nacho_bot_test": bot, "nacho_bot_writer": writer}, ended: map[uuid.UUID]bool{}}
+	server := NewServer(sessions, tokens, audience, bus, store, urls.New(base), prometheus.NewRegistry())
 	// The tests wait for single events; what the spread is for has tests of its own.
 	server.SetSpread(0, 0)
 	if configure != nil {
@@ -387,7 +428,7 @@ func newHarness(t *testing.T, configure func(*Server)) *harness {
 		server.Shutdown(ctx)
 	})
 	return &harness{
-		server: server, sessions: sessions, audience: audience, bus: bus, store: store, identity: identity,
+		server: server, sessions: sessions, tokens: tokens, bot: bot, audience: audience, bus: bus, store: store, identity: identity,
 		url: "ws" + strings.TrimPrefix(listener.URL, "http"),
 	}
 }
@@ -400,6 +441,20 @@ func (h *harness) dial(t *testing.T, fromOrigin, token string) (*websocket.Conn,
 	}
 	if token != "" {
 		header.Set("Cookie", auth.SessionCookie+"="+token)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return websocket.Dial(ctx, h.url, &websocket.DialOptions{HTTPHeader: header})
+}
+
+// dialBot opens a connection the way a script does: with a bot's token in the header Authorization and,
+// unless cookie says otherwise, without a cookie and without an origin.
+func (h *harness) dialBot(t *testing.T, authorization, cookie string) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
+	header := http.Header{}
+	header.Set("Authorization", authorization)
+	if cookie != "" {
+		header.Set("Cookie", auth.SessionCookie+"="+cookie)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -618,5 +673,212 @@ func TestShutdownAsksClientsToReconnectElsewhere(t *testing.T) {
 	_, response, err := h.dial(t, origin, "token")
 	if err == nil || response == nil || response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("after shutdown: response = %v, err = %v; want 503", response, err)
+	}
+}
+
+// readHello reads the greeting a new connection starts with.
+func readHello(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, payload, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
+	var hello struct{ Type string }
+	if err := json.Unmarshal(payload, &hello); err != nil || hello.Type != "hello" {
+		t.Fatalf("first message = %q, want hello", payload)
+	}
+}
+
+// A bot connects with its token in the header Authorization, without a cookie and without an origin, and
+// hears what its member may hear: the subjects its audience names (docs/specification.md 3.22, 5.8). The
+// scheme is read without regard to case.
+func TestBotConnectsWithItsTokenAndHearsItsAudience(t *testing.T) {
+	h := newHarness(t, nil)
+	channel := events.ToConversation(h.bot.SpaceID, uuid.New())
+	h.audience.mu.Lock()
+	h.audience.subjects[h.bot.MemberID] = []string{events.ToSpace(h.bot.SpaceID), channel}
+	h.audience.mu.Unlock()
+
+	conn, _, err := h.dialBot(t, "bearer nacho_bot_test", "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	readHello(t, conn)
+	h.bus.publish(channel, `{"type":"message.created"}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, payload, err := conn.Read(ctx)
+	if err != nil || string(payload) != `{"type":"message.created"}` {
+		t.Fatalf("read = %q (%v), want the event of the channel", payload, err)
+	}
+}
+
+// A handshake with a token that does not count, or with a token and a session cookie, is refused before
+// anything is upgraded.
+func TestBotHandshakeIsRefusedWithoutAValidTokenOrWithACookie(t *testing.T) {
+	h := newHarness(t, nil)
+	cases := map[string]struct {
+		authorization, cookie string
+		status                int
+		code                  string
+	}{
+		"unknown token":    {"Bearer nacho_bot_unknown", "", http.StatusUnauthorized, "unauthenticated"},
+		"only the prefix":  {"Bearer nacho_bot_", "", http.StatusUnauthorized, "unauthenticated"},
+		"cookie and token": {"Bearer nacho_bot_test", "token", http.StatusBadRequest, "invalid_request"},
+		// The connection carries every message of the bot's conversations: messages:read, or nothing.
+		"without messages:read": {"Bearer nacho_bot_writer", "", http.StatusForbidden, "insufficient_scope"},
+		// Another scheme is no token: the handshake is one of a browser without its origin.
+		"basic": {"Basic nacho_bot_test", "", http.StatusForbidden, "origin_rejected"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			conn, response, err := h.dialBot(t, tc.authorization, tc.cookie)
+			if err == nil {
+				_ = conn.CloseNow()
+				t.Fatal("the connection was accepted")
+			}
+			if response == nil || response.StatusCode != tc.status {
+				t.Fatalf("response = %v, want status %d", response, tc.status)
+			}
+			var body struct{ Code string }
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil || body.Code != tc.code {
+				t.Errorf("error code = %q (%v), want %q", body.Code, err, tc.code)
+			}
+		})
+	}
+	if got := testutil.ToFloat64(h.server.gauge); got != 0 {
+		t.Errorf("connection gauge = %v after rejected handshakes", got)
+	}
+}
+
+// One token holds at most MaxConnectionsPerToken connections at a pod; once one closes, there is room again.
+func TestATokenHoldsAtMostFiveConnections(t *testing.T) {
+	h := newHarness(t, nil)
+	var open []*websocket.Conn
+	for range MaxConnectionsPerToken {
+		conn, _, err := h.dialBot(t, "Bearer nacho_bot_test", "")
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.CloseNow() })
+		readHello(t, conn)
+		open = append(open, conn)
+	}
+	conn, response, err := h.dialBot(t, "Bearer nacho_bot_test", "")
+	if err == nil {
+		_ = conn.CloseNow()
+		t.Fatal("a sixth connection of the token was accepted")
+	}
+	if response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("response = %v, want 429", response)
+	}
+
+	_ = open[0].Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, _, err := h.dialBot(t, "Bearer nacho_bot_test", "")
+		if err == nil {
+			t.Cleanup(func() { _ = conn.CloseNow() })
+			readHello(t, conn)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no room for a connection after one closed: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Revoking a token, or removing its bot, closes every connection opened with it: through the event, and
+// through the check without one.
+func TestEndedTokenClosesItsConnections(t *testing.T) {
+	h := newHarness(t, nil)
+	conn, _, err := h.dialBot(t, "Bearer nacho_bot_test", "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	readHello(t, conn)
+
+	tokenID, ok := events.TokenOfEnded(events.TokenEnded(h.bot.ID))
+	if !ok {
+		t.Fatal("the subject of an ended token names no token")
+	}
+	h.server.closeSession(tokenID)
+	if status := closeStatus(t, conn); status != CloseSessionEnded {
+		t.Fatalf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
+func TestConnectionNoticesEndedTokenWithoutAnEvent(t *testing.T) {
+	h := newHarness(t, func(s *Server) { s.checkInterval = 20 * time.Millisecond })
+	conn, _, err := h.dialBot(t, "Bearer nacho_bot_test", "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	readHello(t, conn)
+
+	h.tokens.end(h.bot.ID)
+	if status := closeStatus(t, conn); status != CloseSessionEnded {
+		t.Fatalf("closed with %d, want %d", status, CloseSessionEnded)
+	}
+}
+
+// A bot says it is typing only with messages:write: what the connection takes from it stays within its token
+// (docs/specification.md 5.8). The signals are handed to the pod one by one, as the loop of a connection does.
+func TestABotSignalsOnlyWhatItsTokenAllows(t *testing.T) {
+	h := newHarness(t, nil)
+	talk := newPlace()
+	limits := func() signalLimits {
+		return signalLimits{typing: newBucket(typingBurst, typingRate), watch: newBucket(watchBurst, watchRate)}
+	}
+	typist := func(scopes ...string) *client {
+		c := newClient(uuid.Nil)
+		c.bot = &auth.Token{ID: uuid.New(), SpaceID: talk.space, MemberID: uuid.New(), Scopes: scopes}
+		c.members = map[uuid.UUID]events.Member{talk.space: {SpaceID: talk.space, ID: c.bot.MemberID, Name: "Deploy"}}
+		c.subjects[talk.heard()] = struct{}{}
+		return c
+	}
+	typed := func() int {
+		n := 0
+		for _, said := range h.bus.published() {
+			if said.subject == talk.typing() {
+				n++
+			}
+		}
+		return n
+	}
+	typing := signal{Type: signalTyping, SpaceID: talk.space, ConversationID: talk.conversation}
+
+	h.server.heed(context.Background(), typist("messages:read"), limits(), typing)
+	if n := typed(); n != 0 {
+		t.Errorf("a token without messages:write said %d times that its bot types", n)
+	}
+	h.server.heed(context.Background(), typist("messages:read", "messages:write"), limits(), typing)
+	if n := typed(); n != 1 {
+		t.Errorf("a token with messages:write said %d times that its bot types, want once", n)
+	}
+	// The status of members is part of the member list: a bot watches it only with members:read.
+	watcher := func(scopes ...string) *client {
+		c := typist(scopes...)
+		h.server.presence.attach(c, []events.Member{c.members[talk.space]})
+		t.Cleanup(func() { h.server.presence.detach(c) })
+		return c
+	}
+	watch := signal{Type: signalPresenceWatch, SpaceID: talk.space, MemberIDs: []uuid.UUID{uuid.New()}}
+	h.server.heed(context.Background(), watcher("messages:read"), limits(), watch)
+	if now, _ := h.bus.listening(events.ToPresence(talk.space)); now {
+		t.Error("a token without members:read watches the status of members")
+	}
+	h.server.heed(context.Background(), watcher("messages:read", "members:read"), limits(), watch)
+	if now, _ := h.bus.listening(events.ToPresence(talk.space)); !now {
+		t.Error("a token with members:read does not watch the status of members")
+	}
+	if !newClient(uuid.New()).may("members:read") {
+		t.Error("a person may not say what a person always may")
 	}
 }

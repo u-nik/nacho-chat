@@ -22,6 +22,7 @@ import {
   channelRow,
   conversationExists,
   conversationLink,
+  conversationName,
   createChannel,
   createChannelInDialog,
   expectConversation,
@@ -33,8 +34,10 @@ import {
   openChannelMenu,
   openChannelSettings,
   openConversation,
+  openDirect,
   openMessageMenu,
   ownMemberId,
+  postMessages,
   removeFromChannel,
   saveChannelSettings,
   sendMessage,
@@ -76,6 +79,9 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   newSession,
 }) => {
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // The main channel has no topic: its header names the members alone, without the dot.
+  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("conversation-meta-separator")).toHaveCount(0);
   // Ben browses: so far there is only the main channel, which he belongs to.
   await openView(bensPage, "channels");
   await expect(bensPage.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
@@ -110,6 +116,9 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "public");
   await expect(page.getByTestId("conversation-topic")).toHaveText("Alles zum Entwurf");
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
+  // "1 Mitglied · Alles zum Entwurf": the dot only separates the two for the eye, screen readers skip it.
+  await expect(page.getByTestId("conversation-meta")).toHaveText("1 Mitglied·Alles zum Entwurf");
+  await expect(page.getByTestId("conversation-meta-separator")).toHaveAttribute("aria-hidden", "true");
   await sendMessage(page, "Willkommen im neuen Channel");
 
   // For Ben it appears in the list without a reload, but not in the sidebar: he does not belong to it.
@@ -739,7 +748,8 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("conversation-menu-content")).toHaveCount(0);
 
-  // Neither can the owner; in the main channel nobody can be removed or added.
+  // Neither can the owner; in the main channel no person can be removed. "Add" is there for bots, which belong only
+  // where somebody adds them.
   await openChannelMenu(page);
   await expect(page.getByTestId("conversation-menu-leave-note")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-leave")).toHaveCount(0);
@@ -748,7 +758,7 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await page.getByTestId("conversation-menu-members").click();
   await expect(page.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(page.getByTestId("channel-member-remove")).toHaveCount(0);
-  await expect(page.getByTestId("channel-members-add")).toHaveCount(0);
+  await expect(page.getByTestId("channel-members-add")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
   // It only hands its rank over to another channel; until then it stays public and not archived.
@@ -1417,4 +1427,48 @@ test('"Browse channels" pages, says when nothing matches, and shows an error in 
   failing = false;
   await page.getByTestId("channels").getByTestId("error-panel").getByRole("button").click();
   await expect(page.getByTestId("channel-row")).toHaveCount(2);
+});
+
+test("a channel and a direct message are semibold exactly while they report something unread", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  const channel = conversationLink(bensPage, main.name);
+  const dm = conversationLink(bensPage, anna.name);
+
+  // Ben looks elsewhere. What he has read is in normal weight, like the rest of the sidebar.
+  await openView(bensPage, "members");
+  await expect(channel).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, main.name)).toHaveCSS("font-weight", "400");
+  for (const entry of ["nav-channels", "nav-threads", "nav-scheduled", "nav-search", "switcher-open"]) {
+    await expect(bensPage.getByTestId(entry)).toHaveCSS("font-weight", "400");
+  }
+
+  // Anna writes in both: both names turn semibold, next to their counter.
+  await postMessages(page, main, ["Im Kanal"]);
+  await postMessages(page, direct, ["Unter vier Augen"]);
+  for (const link of [channel, dm]) {
+    await expect(link).toHaveAttribute("data-unread", "1");
+    await expect(link.getByTestId("unread-count")).toHaveText("1");
+    await expect(link.getByTestId("conversation-link-name")).toHaveCSS("font-weight", "600");
+  }
+
+  // Read, each is in normal weight again; the other stays semibold until it is read too.
+  await openConversation(bensPage, main.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Im Kanal");
+  await expect(channel).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, main.name)).toHaveCSS("font-weight", "400");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "600");
+  await openConversation(bensPage, anna.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Unter vier Augen");
+  await expect(dm).toHaveAttribute("data-unread", "0");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "400");
+
+  // "Mark as unread" makes the name semibold again.
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(dm).toHaveAttribute("data-unread", "1");
+  await expect(conversationName(bensPage, anna.name)).toHaveCSS("font-weight", "600");
 });

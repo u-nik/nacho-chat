@@ -16,12 +16,12 @@ import (
 // SetReadState says up to which message the member has read a conversation. A smaller number than before
 // marks what follows as unread again. The state belongs to the member, not to a device: the other tabs
 // hear of it.
-func (s *Service) SetReadState(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.ReadStateUpdate) (openapi.ReadState, error) {
+func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ReadStateUpdate) (openapi.ReadState, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.ReadState{}, invalidField("lastReadSeq", apierror.FieldInvalid)
 	}
 	var result openapi.ReadState
-	err := s.tenants.InSpace(ctx, accountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, own, err := find(ctx, scope, conversationID)
 		if err != nil {
 			return err

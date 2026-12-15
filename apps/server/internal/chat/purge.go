@@ -42,11 +42,27 @@ func (w *PurgeWorker) Timeout(*river.Job[PurgeArgs]) time.Duration {
 func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error {
 	args := job.Args
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		// The channel, then its messages, in the order every transaction locks them. A link preview job that
+		// shows a picture on one of them at this moment holds its message and is waited for: the statement
+		// that notes the pictures below then sees what it stored.
+		err := scope.Queries.LockDeletedConversation(ctx, dbgen.LockDeletedConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("lock channel: %w", err)
+		}
+		err = scope.Queries.LockMessagesOfConversation(ctx, dbgen.LockMessagesOfConversationParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("lock messages of channel: %w", err)
+		}
 		// The files of the channel outlive it as deleted ones: their objects stay for a while, and the rows
 		// say where they lie (DeletedFileRetention).
-		err := scope.Queries.MarkFilesOfConversationDeleted(ctx, dbgen.MarkFilesOfConversationDeletedParams{SpaceID: args.SpaceID, ConversationID: &args.ConversationID})
+		err = scope.Queries.MarkFilesOfConversationDeleted(ctx, dbgen.MarkFilesOfConversationDeletedParams{SpaceID: args.SpaceID, ConversationID: &args.ConversationID})
 		if err != nil {
 			return fmt.Errorf("delete files of channel: %w", err)
+		}
+		// The previews go with their messages; the pictures stay for a while like the files.
+		err = scope.Queries.NotePreviewImagesOfConversationRemoved(ctx, dbgen.NotePreviewImagesOfConversationRemovedParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("note pictures of previews of channel: %w", err)
 		}
 		// The statement only removes what is marked as deleted; running it twice removes nothing more.
 		removed, err := scope.Queries.PurgeConversation(ctx, dbgen.PurgeConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})

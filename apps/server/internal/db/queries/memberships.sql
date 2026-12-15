@@ -1,13 +1,22 @@
 -- name: GetActiveMembership :one
-select id, role, away
+select id, role, away, colors
 from memberships
 where space_id = @space_id
   and account_id = @account_id
   and status = 'active';
 
+-- name: GetActiveBotMembership :one
+-- A bot acting through its token, which names the bot by its member ID.
+select id, role, away
+from memberships
+where space_id = @space_id
+  and id = @id
+  and kind = 'bot'
+  and status = 'active';
+
 -- name: GetMembershipOfAccount :one
 -- Locked like LockMember: rows that refer to the member do not wait for it.
-select id, role, status, away
+select id, role, status, away, colors
 from memberships
 where space_id = @space_id
   and account_id = @account_id
@@ -19,7 +28,8 @@ values (@space_id, @id, @account_id, @role, 'active', sqlc.narg('guest_until'));
 
 -- name: GetMember :one
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -28,7 +38,7 @@ where m.space_id = @space_id
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name, guest_until
+select id, account_id, role, status, display_name, guest_until, avatar_id, kind
 from memberships
 where space_id = @space_id
   and id = @id
@@ -44,7 +54,8 @@ for no key update;
 -- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
 -- they see only themselves and whoever shares a conversation with them (specification 3.3).
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, a.avatar_id,
+       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -82,12 +93,43 @@ where m.account_id = nacho_account()
 order by m.space_id
 limit @max_rows;
 
+-- name: ListInvitingMembers :many
+-- The active members who may see the invitations of a Space and invite: owners and admins, and members where the
+-- Space lets them (authz.Invite).
+select id
+from memberships
+where space_id = @space_id
+  and status = 'active'
+  and (role in ('owner', 'admin') or (role = 'member' and @members_may_invite::boolean))
+order by id
+limit @max_rows;
+
+-- name: ListActiveMemberAccounts :many
+-- A page of the active members of a Space with their account, by member; after_id is the last one of the previous
+-- page. An account whose deletion has begun is left out.
+select m.id, a.id as account_id
+from memberships m
+join accounts a on a.id = m.account_id and a.deleted_at is null
+where m.space_id = @space_id
+  and m.status = 'active'
+  and m.id > @after_id
+order by m.id
+limit @max_rows;
+
 -- name: SetMemberAway :execrows
 update memberships
 set away = @away
 where space_id = @space_id
   and id = @id
   and away <> @away;
+
+-- name: SetMemberColors :execrows
+-- The member's colors of their own in the Space, as the share code writes them; null takes them away.
+update memberships
+set colors = sqlc.narg('colors')
+where space_id = @space_id
+  and id = @id
+  and colors is distinct from sqlc.narg('colors');
 
 -- name: CountActiveOwners :one
 -- An Owner whose account is being deleted no longer counts: they will be gone in a few moments.
@@ -149,6 +191,7 @@ set account_id   = null,
     display_name = '',
     away         = false,
     guest_until  = null,
+    colors       = null,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
@@ -220,12 +263,14 @@ where g.space_id = @space_id
 limit @max_rows;
 
 -- name: CountMembersAndGuests :one
--- The numbers of a Space: its active members, guests not counted, and its active guests.
+-- The numbers of a Space: its active members, guests not counted, and its active guests. They count people:
+-- a bot is a member without an account and takes nobody's place (specification 3.22).
 select (count(*) filter (where role <> 'guest'))::integer as members,
        (count(*) filter (where role = 'guest'))::integer as guests
 from memberships
 where space_id = @space_id
-  and status = 'active';
+  and status = 'active'
+  and kind = 'person';
 
 -- name: GuestsDue :many
 -- Across all Spaces; the schema answers this through a function of its own.

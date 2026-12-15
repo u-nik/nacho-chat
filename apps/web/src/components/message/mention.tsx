@@ -1,11 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
+import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { LIMITS } from "@/constants/limits";
+import { channelLookups } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { ConversationList } from "@/types";
+import type { ConversationList, GroupList } from "@/types";
+import { GroupMention } from "./group-mention";
 import { type MentionScope, useMentionScope } from "./use-mention-scope";
 
 const MARK = "rounded-control border px-1 font-medium";
@@ -18,29 +23,59 @@ interface ChannelReferenceProps {
   conversationId: string;
 }
 
-// This long the name of a channel the person does not belong to, or of a member the mentions do not name, stays valid:
-// a reference that scrolls back into view does not ask again each time.
+// This long the name of a member the mentions do not name stays valid: a reference that scrolls back into view does not
+// ask again each time.
 const REFERENCE_STALE_MS = 5 * 60 * 1000;
 
-// The reference to a channel. The person's list knows the name; a channel the person does not belong to is fetched on
-// its own, and a private one stays unknown to them.
+const NONE: readonly string[] = [];
+
+// The reference to a channel. The person's list knows the name; the other channels the message refers to are looked up
+// together, once per message and session (specification 3.9). Whatever the answer leaves out the person cannot see: a
+// private channel, or one that no longer exists. Until the answer is there, or if it fails, the channel stays unknown.
 function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
   const texts = useMessages().message;
-  // Read only: the sidebar holds the list of the person's conversations.
-  const { data: listed, isSuccess: listLoaded } = useQuery({
+  // Read only: the sidebar holds the list of the person's conversations. Of it, only the channels of this message
+  // count: a change to any other conversation does not render the reference again.
+  const { data: listed } = useQuery({
     ...conversationQueries.list(scope.spaceId),
     enabled: false,
-    select: (list: ConversationList) => list.items.find((entry) => entry.id === conversationId)?.name ?? null,
+    select: (list: ConversationList) =>
+      list.items
+        .filter((entry) => entry.id === conversationId || scope.channels.includes(entry.id))
+        .map((entry) => ({ id: entry.id, name: entry.name })),
   });
-  const { data: fetched } = useQuery({
-    ...conversationQueries.detail(scope.spaceId, conversationId),
-    enabled: listLoaded && listed === null,
-    staleTime: REFERENCE_STALE_MS,
-    retry: false,
-    // Whatever was asked for once in vain, the next row with the same reference does not ask for again.
-    retryOnMount: false,
+  const own = listed?.find((entry) => entry.id === conversationId);
+  // Every reference of the message computes the same groups and so shares the same call. One the text holds only
+  // after Markdown has decoded it (`&lt;#…&gt;`) is in none of them: it shows from the person's list or stays unknown,
+  // without a call of its own, so that a message stays one call however it is written.
+  const lookup =
+    listed === undefined || own !== undefined
+      ? NONE
+      : (channelLookups(scope.channels, new Set(listed.map((entry) => entry.id)), LIMITS.pageSizeMax).find((ids) =>
+          ids.includes(conversationId),
+        ) ?? NONE);
+  const { data: found } = useQuery({
+    ...conversationQueries.references(scope.spaceId, lookup),
+    enabled: lookup.length > 0,
+    select: (list: ConversationList) => ({
+      name: list.items.find((entry) => entry.id === conversationId)?.name ?? null,
+    }),
   });
-  const name = listed ?? fetched?.name ?? null;
+  const name = own?.name ?? found?.name ?? null;
+  if (own === undefined && found !== undefined && found.name === null) {
+    return (
+      <span
+        className={cn(MARK, PLAIN, "inline-flex items-baseline gap-1 text-muted")}
+        data-testid="mention"
+        data-mention="conversation"
+        data-known="false"
+        data-hidden="true"
+      >
+        <ConversationIcon kind="private" className="size-4 shrink-0 self-center" />
+        {texts.hiddenChannel}
+      </span>
+    );
+  }
   if (name === null || name === "") {
     return (
       <span className="text-muted" data-testid="mention" data-mention="conversation" data-known="false">
@@ -106,6 +141,36 @@ function MemberReference({ scope, memberId, children }: MemberReferenceProps) {
   return data === undefined ? <span>{children}</span> : <MemberMark scope={scope} member={data} />;
 }
 
+interface GroupReferenceProps {
+  scope: MentionScope;
+  groupId: string;
+  // What stands in the text, as long as nobody knows the group.
+  children: ReactNode;
+}
+
+// A group the message's mentions do not name: in a channel with guests, an event names no group. Whoever sees the
+// whole Space has its groups loaded (the sidebar keeps them) and reads the handle there; a guest has none, and for them,
+// as for a group that does not exist (any more), the text stays as it is.
+function GroupReference({ scope, groupId, children }: GroupReferenceProps) {
+  // Read only: nothing is asked for a mention.
+  const { data: handle } = useQuery({
+    ...groupQueries.list(scope.spaceId),
+    enabled: false,
+    select: (list: GroupList) => list.items.find((entry) => entry.id === groupId)?.handle ?? null,
+  });
+  if (!scope.seesWholeSpace || handle === undefined || handle === null) {
+    return <span>{children}</span>;
+  }
+  return (
+    <GroupMention
+      spaceId={scope.spaceId}
+      ownMemberId={scope.ownMemberId}
+      group={{ id: groupId, handle }}
+      className={cn(MARK, PLAIN)}
+    />
+  );
+}
+
 type MentionProps = ComponentProps<"span"> & { "data-mention"?: string; "data-id"?: string };
 
 // A `span` in a message's text: the Markdown plugin `markMentions` turns every ID into one, with the ID itself as
@@ -131,6 +196,16 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
   }
   if (kind === "conversation") {
     return <ChannelReference scope={scope} conversationId={id} />;
+  }
+  if (kind === "group") {
+    const group = scope.groupMentions.find((entry) => entry.id === id);
+    return group === undefined ? (
+      <GroupReference scope={scope} groupId={id}>
+        {children}
+      </GroupReference>
+    ) : (
+      <GroupMention spaceId={scope.spaceId} ownMemberId={scope.ownMemberId} group={group} className={cn(MARK, PLAIN)} />
+    );
   }
   const member = scope.mentions.find((entry) => entry.id === id);
   if (member === undefined) {

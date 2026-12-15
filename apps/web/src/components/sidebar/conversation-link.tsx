@@ -1,24 +1,28 @@
-import { Link } from "@tanstack/react-router";
-import { Archive, Ban, BellOff } from "lucide-react";
+import { Link, useParams } from "@tanstack/react-router";
+import { Archive, Ban, BellOff, Bot } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
-import { MemberPresence } from "@/components/members/member-presence";
-import { Badge } from "@/components/ui/badge";
-import { directPeer, inactiveParticipants, isMuted, reportedUnread, unreadBadge } from "@/lib/conversations";
+import { inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
-import { SIDEBAR_LINK } from "./sidebar-link";
+import { ConversationAvatar } from "./conversation-avatar";
+import { SidebarCounters } from "./sidebar-counters";
+import { SIDEBAR_LINK, SIDEBAR_UNREAD } from "./sidebar-link";
+import { endChannelDrag, startChannelDrag } from "./use-channel-drop";
 
 interface ConversationLinkProps {
   space: Space;
   conversation: Conversation;
   name: string;
+  // A channel can be dragged into a channel group or back out of one.
+  draggable?: boolean;
 }
 
-// A conversation in the sidebar. Unread messages show in the name and additionally in the counter, mentions in a
-// separate counter before it; archived channels, direct messages without an active counterpart and muted conversations
-// carry an icon. A muted one does not signal unread messages, but it does signal mentions.
-export function ConversationLink({ space, conversation, name }: ConversationLinkProps) {
+// A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
+// counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart
+// and muted conversations carry an icon at the right edge, before the counters. A muted one does not signal unread
+// messages, but it does signal mentions.
+export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
   const unread = reportedUnread(conversation);
@@ -26,12 +30,18 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
   const archived = conversation.archivedAt !== null;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
-  const peer = directPeer(conversation, space.membership.memberId);
+  // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
+  // message, until the read state comes back.
+  const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
   return (
     <Link
       to="/s/$slug/c/$conversationId"
       params={{ slug: space.slug, conversationId: conversation.id }}
-      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && "text-foreground")}
+      className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && SIDEBAR_UNREAD)}
+      // Without it the browser's own drag of a link stays (to a tab, to the bookmarks); `false` would turn that off.
+      draggable={draggable || undefined}
+      onDragStart={draggable ? (event) => startChannelDrag(event, conversation.id) : undefined}
+      onDragEnd={draggable ? endChannelDrag : undefined}
       data-testid="conversation-link"
       data-conversation-id={conversation.id}
       data-kind={conversation.kind}
@@ -42,19 +52,26 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
       data-inactive={inactive.length > 0}
       data-muted={muted}
     >
-      {/* In a direct message with an active counterpart, their presence sits in place of the icon. */}
-      {peer === undefined ? (
-        <ConversationIcon kind={conversation.kind} />
+      {/* A direct message shows whom it is with; a channel its kind. */}
+      {conversation.kind === "dm" || conversation.kind === "group_dm" ? (
+        <ConversationAvatar space={space} conversation={conversation} />
       ) : (
-        <MemberPresence
-          spaceId={space.id}
-          memberId={peer.id}
-          fallback={<ConversationIcon kind={conversation.kind} />}
-        />
+        <ConversationIcon kind={conversation.kind} />
       )}
       {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
       {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
-      <span className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}>{name}</span>
+      <span
+        className={cn("min-w-0 flex-1 truncate", (archived || inactive.length > 0) && "opacity-50")}
+        data-testid="conversation-link-name"
+      >
+        {name}
+      </span>
+      {withBot(conversation, space.membership.memberId) && (
+        <>
+          <Bot aria-hidden="true" data-testid="conversation-link-bot" />
+          <span className="sr-only">{messages.members.bot}</span>
+        </>
+      )}
       {muted && (
         <>
           <BellOff aria-hidden="true" />
@@ -75,27 +92,12 @@ export function ConversationLink({ space, conversation, name }: ConversationLink
           </span>
         </>
       )}
-      {/* Mentions sit separately before the counter: they are addressed to the person. */}
-      {mentions > 0 && (
-        <Badge
-          variant="warning"
-          className="ml-auto"
-          aria-label={messages.sidebar.mentions(mentions)}
-          data-testid="mention-count"
-        >
-          @{unreadBadge(mentions)}
-        </Badge>
-      )}
-      {unread > 0 && (
-        <Badge
-          variant="accent"
-          className={mentions > 0 ? undefined : "ml-auto"}
-          aria-label={messages.sidebar.unread(unread)}
-          data-testid="unread-count"
-        >
-          {unreadBadge(unread)}
-        </Badge>
-      )}
+      {/* Mentions sit separately after the counter: they are addressed to the person. */}
+      <SidebarCounters
+        counts={{ unread, mentions }}
+        pop={!open}
+        testIds={{ unread: "unread-count", mentions: "mention-count" }}
+      />
     </Link>
   );
 }

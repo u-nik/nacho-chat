@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,7 +60,9 @@ type Service struct {
 	channels *chat.Service
 	// installation says who may create spaces.
 	installation installation.Settings
-	now          func() time.Time
+	// commands are what the installation decides about custom commands (CustomCommands).
+	commands commandSettings
+	now      func() time.Time
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {
@@ -91,27 +94,28 @@ func membersChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.
 type notedGuests struct {
 	outbox  *tenant.Outbox
 	spaceID uuid.UUID
-	member  uuid.UUID
 	guests  []uuid.UUID
 }
 
 func noteGuests(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, member uuid.UUID) (notedGuests, error) {
-	guests, err := queries.ListGuestsSharingWith(ctx, dbgen.ListGuestsSharingWithParams{SpaceID: spaceID, MemberIds: []uuid.UUID{member}, MaxRows: maxNotifiedGuests})
+	guests, err := chat.GuestsSharingWith(ctx, queries, spaceID, member)
 	if err != nil {
-		return notedGuests{}, fmt.Errorf("list guests who share a conversation: %w", err)
+		return notedGuests{}, err
 	}
-	return notedGuests{outbox: outbox, spaceID: spaceID, member: member, guests: guests}, nil
+	return notedGuests{outbox: outbox, spaceID: spaceID, guests: guests}, nil
 }
 
 func (n notedGuests) tell() {
 	n.outbox.Emit(events.ToSpace(n.spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: n.spaceID})
-	for _, guest := range n.guests {
-		n.outbox.Emit(events.ToMember(n.spaceID, guest), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: n.spaceID, MemberId: n.member})
-	}
+	chat.TellGuests(n.outbox, n.spaceID, n.guests)
 }
 
-// maxNotifiedGuests bounds how many guests one change tells on their own subject, as in chat.
-const maxNotifiedGuests = 1000
+// groupsChanged tells the members of a space that a group came, changed or went, or that somebody joined or
+// left one. Mentions and the pickers of channels read the groups; every browser of the space reloads them.
+// Guests do not hear it: the groups of the space are not theirs to see (docs/specification.md 3.3).
+func groupsChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.GroupsChanged, SpaceId: spaceID})
+}
 
 // membershipsChanged tells an account that it is in other spaces than before, or in another role. A
 // member whose account is gone has nobody to tell.
@@ -122,14 +126,71 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
 }
 
-// Actor is who asks for something.
+// memberUpdated tells the members of a space that a member goes by another name or picture there. Their browsers
+// load the member once and show the new ones wherever they show the member; no list reloads for it. The
+// guests who share a conversation with the member hear it on their own subject, and so does the member if
+// they are a guest themselves (guest).
+func memberUpdated(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, memberID uuid.UUID, guest bool) error {
+	outbox.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
+	return chat.ShowGuestsMember(ctx, queries, outbox, spaceID, memberID, guest)
+}
+
+// maxInvitationAudience bounds how many members hear that the invitations of a space have changed: as many
+// as a space has members at most (docs/specification.md 4.1). Whoever is beyond it sees the change when the
+// list loads.
+const maxInvitationAudience = 10000
+
+// invitationsChanged tells whoever may see the invitations of the space that they have changed, each
+// member on their own devices: the others in the space are not to learn that somebody is being invited.
+// For an invitation by e-mail, the account with that address hears of it as well, so that the space
+// switcher offers it at once; whoever invites learns nothing about whether there is one. space is as of
+// the lock of the transaction, so the setting that lets members invite is the current one.
+func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, email *string) error {
+	members, err := queries.ListInvitingMembers(ctx, dbgen.ListInvitingMembersParams{
+		SpaceID: space.ID, MembersMayInvite: space.MembersMayInvite, MaxRows: maxInvitationAudience,
+	})
+	if err != nil {
+		return fmt.Errorf("list members who see invitations: %w", err)
+	}
+	if len(members) == maxInvitationAudience {
+		slog.WarnContext(ctx, "space has more members who see invitations than hear of a change", "spaceId", space.ID)
+	}
+	spaceID := space.ID
+	for _, memberID := range members {
+		outbox.Emit(events.ToMember(space.ID, memberID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged, SpaceId: &spaceID})
+	}
+	if email == nil {
+		return nil
+	}
+	accounts, err := queries.ListAccountsWithEmail(ctx, *email)
+	if err != nil {
+		return fmt.Errorf("look up account of invited address: %w", err)
+	}
+	for _, accountID := range accounts {
+		outbox.Emit(events.ToAccount(accountID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged})
+	}
+	return nil
+}
+
+// Actor is who asks for something: a person through the account of their session, or a bot through one of
+// its tokens (Bot).
 type Actor struct {
 	AccountID uuid.UUID
+	// Bot is the member ID of a bot that acts through a token; uuid.Nil for a person.
+	Bot uuid.UUID
 	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
 	// has not chosen a language itself (languageOf).
 	Language string
 	// PlatformAdmin says whether the session of the request belongs to a platform admin.
 	PlatformAdmin bool
+}
+
+// Principal is who acts, as tenant.InSpace takes it.
+func (a Actor) Principal() tenant.Principal {
+	if a.Bot != uuid.Nil {
+		return tenant.Bot(a.Bot)
+	}
+	return tenant.Person(a.AccountID)
 }
 
 // languageOf returns the language the acting person reads: the one their account has chosen, otherwise
@@ -179,11 +240,16 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
 			GuestsMayMentionChannel:  space.GuestsMayMentionChannel,
+			MembersMayManageBots:     space.MembersMayManageBots,
+			MembersMayManageGroups:   space.MembersMayManageGroups,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
+			LinkPreviews:             space.LinkPreviews,
 		},
-		Membership: openapi.SpaceMembership{MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away},
-		CreatedAt:  space.CreatedAt,
+		Membership: openapi.SpaceMembership{
+			MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away, Colors: colorsView(member.Colors),
+		},
+		CreatedAt: space.CreatedAt,
 	}
 	if space.DeletedAt != nil && space.PurgeAt != nil {
 		view.Deletion = &openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}

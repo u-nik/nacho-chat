@@ -1,6 +1,5 @@
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
-import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Section } from "@/components/layout/section";
@@ -8,8 +7,10 @@ import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { SEARCH_LANGUAGES, SETTING_SWITCHES } from "@/constants/space";
+import { MESSAGE_SWITCHES, RIGHT_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
+import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
+import { SettingSwitches } from "./setting-switches";
 import { SpacePicture } from "./space-picture";
 import { useSpaceSettingsForm } from "./use-space-settings-form";
 
@@ -57,7 +58,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           >
             {(control) => (
               <div className="flex items-center gap-2">
-                <SpaceIcon name={form.draft.name} icon={previewIcon} />
+                <SpaceIcon id={spaceId} name={form.draft.name} icon={previewIcon} />
                 <Input
                   {...control}
                   value={form.draft.icon}
@@ -78,25 +79,21 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           </FormField>
         </Section>
         <Section title={texts.rights}>
-          <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-            {SETTING_SWITCHES.map((key) => {
-              // The switch for guests widens the one for members and does nothing without it; it keeps its value.
-              const locked = key === "guestsMayMentionChannel" && !form.draft.membersMayMentionChannel;
-              return (
-                <SettingSwitch
-                  key={key}
-                  label={texts.switches[key].label}
-                  hint={texts.switches[key].hint}
-                  lock={locked ? texts.guestsMentionLock : null}
-                  lockCode={locked ? "membersMayMentionChannel" : null}
-                  checked={form.draft[key]}
-                  onCheckedChange={(checked) => form.setField(key, checked)}
-                  testId={`setting-${key}`}
-                />
-              );
-            })}
-          </ul>
+          <SettingSwitches
+            keys={RIGHT_SWITCHES}
+            values={form.draft}
+            onChange={(key, checked) => form.setField(key, checked)}
+          />
         </Section>
+        {publicConfig.linkPreviews && (
+          <Section title={texts.messages}>
+            <SettingSwitches
+              keys={MESSAGE_SWITCHES}
+              values={form.draft}
+              onChange={(key, checked) => form.setField(key, checked)}
+            />
+          </Section>
+        )}
         <Section title={texts.search.title}>
           <FormField label={texts.search.language} hint={texts.search.languageHint}>
             {(control) => (

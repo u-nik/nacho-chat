@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
@@ -37,11 +38,7 @@ export function ChannelBrowser({ space }: { space: Space }) {
     </p>
   );
 
-  const pending = (
-    <p role="status" className="text-muted" data-testid="channels-pending">
-      {messages.loading}
-    </p>
-  );
+  const pending = <LoadingLines label={messages.loading} testId="channels-pending" />;
 
   return (
     <div className="flex flex-col gap-4" data-testid="channel-browser" data-query={query} data-stale={stale}>

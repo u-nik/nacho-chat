@@ -8,20 +8,24 @@ function message(overrides = {}) {
     conversationId: "c1",
     seq: 7,
     clientId: "k1",
-    author: { id: "m1", name: "Ada", avatarUrl: null, status: "active", guest: false },
+    author: { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false },
     kind: "text",
     body: "Hallo",
     mentions: [],
     mentionsAll: false,
+    groupMentions: [],
     reactions: [],
     threadRootId: null,
     thread: null,
     attachments: [],
+    previews: [],
     revision: 1,
     editedAt: null,
     deletedAt: null,
     createdAt: "2030-03-05T12:00:00Z",
     permalink: "https://app.example/s/space/c/c1/m/n1",
+    label: null,
+    pinned: null,
     ...overrides,
   };
 }
@@ -58,7 +62,7 @@ test("a new or changed message arrives complete and without extra fields", () =>
       type,
       spaceId: "s1",
       conversationId: "c1",
-      message: { ...message(), pinned: true, author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
+      message: { ...message(), starred: true, author: { id: "m1", name: "Ada", status: "active", avatar: "x" } },
       extra: 1,
     });
     assert.deepEqual(event, { type, spaceId: "s1", conversationId: "c1", message: message() });
@@ -69,16 +73,59 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   const deleted = message({
     body: "",
     deletedAt: "2030-03-05T12:05:00Z",
-    author: { id: "m1", name: "", avatarUrl: null, status: "removed", guest: false },
+    author: { id: "m1", kind: "person", name: "", avatarUrl: null, status: "removed", guest: false },
   });
   const event = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: deleted });
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions and files may be missing: an older server does not send it", () => {
-  const { kind, mentions, mentionsAll, reactions, threadRootId, thread, attachments, revision, ...old } = message();
+test("what came with threads, reactions, mentions, groups, files, pins, link previews and labels may be missing: an older server does not send it", () => {
+  const {
+    kind,
+    mentions,
+    mentionsAll,
+    groupMentions,
+    reactions,
+    threadRootId,
+    thread,
+    attachments,
+    previews,
+    revision,
+    label,
+    pinned,
+    ...old
+  } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
   assert.deepEqual(event?.message, message());
+});
+
+test("an author keeps the mark of a bot; a server that names no kind sends a person", () => {
+  const shown = (author) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ author }) })?.message
+      .author.kind;
+  assert.equal(shown({ id: "m1", kind: "bot", name: "Deploy", avatarUrl: null, status: "active" }), "bot");
+  for (const kind of [undefined, "person", "robot", 1]) {
+    assert.equal(shown({ id: "m1", kind, name: "Ada", avatarUrl: null, status: "active" }), "person");
+  }
+});
+
+test("a message names the groups it mentions with their handle; what cannot be read of them is dropped", () => {
+  const design = { id: "g1", handle: "design" };
+  const named = message({ groupMentions: [design] });
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: named })?.message,
+    named,
+  );
+  const odd = message({ groupMentions: [{ ...design, name: "Design" }, { id: "g2" }, { id: "", handle: "x" }, "g3"] });
+  assert.deepEqual(
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: odd })?.message.groupMentions,
+    [design],
+  );
+  assert.deepEqual(
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ groupMentions: 5 }) })
+      ?.message.groupMentions,
+    [],
+  );
 });
 
 test("a member carries the URL of its picture; if the server names none, it has none", () => {
@@ -88,6 +135,7 @@ test("a member carries the URL of its picture; if the server names none, it has 
       .author;
   assert.deepEqual(shown({ id: "m1", name: "Ada", avatarUrl: address, status: "active" }), {
     id: "m1",
+    kind: "person",
     name: "Ada",
     avatarUrl: address,
     status: "active",
@@ -112,6 +160,7 @@ test("a member says whether they are a guest; an older server does not, and then
 test("a message carries its kind, whom it mentions, its reactions, its thread and its revision", () => {
   const bo = {
     id: "m2",
+    kind: "person",
     name: "Bo",
     avatarUrl: "/api/v1/spaces/s1/members/m2/avatar?v=b2",
     status: "active",
@@ -214,7 +263,7 @@ test("what is wrong with the new fields of a message is dropped, not the message
   assert.deepEqual(
     event?.message,
     message({
-      mentions: [{ id: "m2", name: "Bo", avatarUrl: null, status: "active", guest: false }],
+      mentions: [{ id: "m2", kind: "person", name: "Bo", avatarUrl: null, status: "active", guest: false }],
       // No event says whether one reacted oneself: it goes to everyone.
       reactions: [{ emoji: "👍", count: 2 }],
     }),
@@ -231,6 +280,54 @@ test("message.updated names the reaction that triggered it", () => {
   });
   for (const broken of [{ emoji: "👍", memberId: "m2" }, { emoji: "", memberId: "m2", added: true }, "👍", null]) {
     assert.deepEqual(parse({ ...base, reaction: broken }), base);
+  }
+});
+
+test("a message posted through a webhook keeps its label; one without a name or an emoji has none", () => {
+  const shown = (label) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ label }) })?.message.label;
+  assert.deepEqual(shown({ name: "CI", emoji: "🚀", extra: 1 }), { name: "CI", emoji: "🚀" });
+  assert.deepEqual(shown({ name: "CI" }), { name: "CI" });
+  assert.deepEqual(shown({ emoji: "🚀", name: 5 }), { emoji: "🚀" });
+  for (const none of [null, "CI", {}, { name: "", emoji: "" }, { name: 1, emoji: true }]) {
+    assert.equal(shown(none), null);
+  }
+});
+
+test("a pinned message names who pinned it and when; a pin that cannot be read counts as none", () => {
+  const bo = { id: "m2", kind: "person", name: "Bo", avatarUrl: null, status: "active", guest: false };
+  const pin = { by: bo, at: "2030-03-05T12:20:00Z" };
+  const shown = (pinned) =>
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ pinned }) })?.message
+      .pinned;
+  assert.deepEqual(shown({ ...pin, extra: 1 }), pin);
+  assert.deepEqual(shown({ ...pin, by: { ...bo, name: "" } }), { ...pin, by: { ...bo, name: "" } });
+  for (const broken of [true, "m2", { by: bo }, { at: pin.at }, { by: { id: "m2" }, at: pin.at }, { by: bo, at: 5 }]) {
+    assert.equal(shown(broken), null);
+  }
+});
+
+test("message.updated names the pin that triggered it, with the conversation's number of pins", () => {
+  const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
+  const pin = { memberId: "m2", added: true, pinCount: 3 };
+  assert.deepEqual(parse({ ...base, pin: { ...pin, mehr: 1 } }), { ...base, pin });
+  assert.deepEqual(parse({ ...base, pin: { ...pin, added: false, pinCount: 0 } })?.pin, {
+    ...pin,
+    added: false,
+    pinCount: 0,
+  });
+  const reaction = { emoji: "👍", memberId: "m2", added: true };
+  assert.deepEqual(parse({ ...base, reaction, pin }), { ...base, reaction, pin });
+  for (const broken of [
+    { memberId: "m2", added: true },
+    { memberId: "", added: true, pinCount: 1 },
+    { memberId: "m2", added: "ja", pinCount: 1 },
+    { memberId: "m2", added: true, pinCount: -1 },
+    { memberId: "m2", added: true, pinCount: 1.5 },
+    "m2",
+    null,
+  ]) {
+    assert.deepEqual(parse({ ...base, pin: broken }), base);
   }
 });
 
@@ -384,10 +481,71 @@ test("member.updated names the Space and the member that changed", () => {
 });
 
 test("events of a Space name it", () => {
-  for (const type of ["conversations.changed", "space.changed", "members.changed"]) {
+  for (const type of [
+    "conversations.changed",
+    "space.changed",
+    "members.changed",
+    "scheduled.changed",
+    "groups.changed",
+    "commands.changed",
+  ]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);
     assert.equal(parse({ type, spaceId: "" }), null);
     assert.equal(parse({ type, spaceId: 5 }), null);
   }
+});
+
+test("member.updated names the Space and the member, nothing of their name or picture", () => {
+  assert.deepEqual(parse({ type: "member.updated", spaceId: "s1", memberId: "m1", name: "Ada" }), {
+    type: "member.updated",
+    spaceId: "s1",
+    memberId: "m1",
+  });
+  assert.equal(parse({ type: "member.updated", spaceId: "s1" }), null);
+  assert.equal(parse({ type: "member.updated", memberId: "m1" }), null);
+  assert.equal(parse({ type: "member.updated", spaceId: "s1", memberId: "" }), null);
+});
+
+test("invitations.changed names the Space whose invitations changed, or none for the person's own", () => {
+  assert.deepEqual(parse({ type: "invitations.changed", spaceId: "s1", extra: 1 }), {
+    type: "invitations.changed",
+    spaceId: "s1",
+  });
+  assert.deepEqual(parse({ type: "invitations.changed" }), { type: "invitations.changed" });
+  assert.equal(parse({ type: "invitations.changed", spaceId: "" }), null);
+  assert.equal(parse({ type: "invitations.changed", spaceId: 5 }), null);
+});
+
+test("a message carries its link previews; one that cannot be read is dropped, a partial picture too", () => {
+  const preview = (overrides = {}) => ({
+    position: 0,
+    url: "https://example.com/a",
+    host: "example.com",
+    title: "A page",
+    description: "About it",
+    siteName: "Example",
+    image: { url: "/api/v1/spaces/s1/conversations/c1/messages/n1/previews/0/image?v=ab", width: 720, height: 378 },
+    ...overrides,
+  });
+  const event = parse({
+    type: "message.updated",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      previews: [
+        { ...preview(), extra: true },
+        preview({ position: 1, image: { url: "/x", width: 0, height: 10 } }),
+        preview({ position: -1 }),
+        preview({ position: 2, title: 7 }),
+        "https://example.com/b",
+      ],
+    }),
+  });
+  assert.deepEqual(event?.message.previews, [preview(), preview({ position: 1, image: null })]);
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ previews: "keine" }) })
+      ?.message.previews,
+    [],
+  );
 });

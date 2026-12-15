@@ -56,6 +56,16 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 		}
 		return "@" + unknownName
 	})
+	handles := make(map[string]string, len(message.GroupMentions))
+	for _, group := range message.GroupMentions {
+		handles[group.Id.String()] = group.Handle
+	}
+	text = groupToken.ReplaceAllStringFunc(text, func(token string) string {
+		if handle := handles[token[3:len(token)-1]]; handle != "" {
+			return "@" + handle
+		}
+		return "@" + unknownName
+	})
 	text = channelToken.ReplaceAllStringFunc(text, func(token string) string {
 		if id, err := uuid.Parse(token[2 : len(token)-1]); err == nil && channels[id] != "" {
 			return "#" + channels[id]

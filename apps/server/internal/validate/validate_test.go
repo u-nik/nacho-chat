@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
@@ -372,9 +373,92 @@ func TestIsEmoji(t *testing.T) {
 		"<b>":     false,
 		"\xff":    false,
 		"👍\u200d": false,
+		// The selector for the plain form is no part of a reaction; EmojiKey drops it all the same.
+		"❤\ufe0e":       false,
+		"1\ufe0e\u20e3": false,
 	} {
 		if got := validate.IsEmoji(value); got != want {
 			t.Errorf("IsEmoji(%q) = %t, want %t", value, got, want)
+		}
+	}
+}
+
+// Two spellings of an emoji share their key; another skin tone, another person or another flag does not.
+func TestEmojiKey(t *testing.T) {
+	for value, want := range map[string]string{
+		// An emoji whose base is text by default: the picture needs the selector, the key drops it.
+		"❤️": "❤",
+		"❤":  "❤",
+		"❤︎": "❤",
+		// One that is a picture on its own carries none.
+		"👍": "👍",
+		// Keycaps: the selector sits between the key and what encloses it.
+		"1️⃣": "1⃣",
+		"1⃣":  "1⃣",
+		"#️⃣": "#⃣",
+		// Flags of two regional indicators and of tags carry none.
+		"🇩🇪": "🇩🇪",
+		"🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f": "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f",
+		// Joined sequences: every selector goes, the joiners stay.
+		"🏳️‍🌈":   "🏳‍🌈",
+		"🏳‍🌈":    "🏳‍🌈",
+		"🏳️‍⚧️":  "🏳‍⚧",
+		"👨‍❤️‍👨": "👨‍❤‍👨",
+		"👨‍👩‍👧":  "👨‍👩‍👧",
+		"🕵️‍♂️":  "🕵‍♂",
+		"🕵🏽‍♂️":  "🕵🏽‍♂",
+		// A skin tone is part of the key.
+		"👍🏽": "👍🏽",
+		"☝️": "☝",
+		"☝🏽": "☝🏽",
+		"":   "",
+	} {
+		if got := validate.EmojiKey(value); got != want {
+			t.Errorf("EmojiKey(%q) = %q, want %q", value, got, want)
+		}
+	}
+	// What differs in more than the selector stays apart.
+	for _, pair := range [][2]string{{"👍", "👍🏽"}, {"👍🏻", "👍🏽"}, {"❤️", "💙"}, {"1️⃣", "2️⃣"}, {"🇩🇪", "🇫🇷"}, {"🏳️‍🌈", "🏳️"}} {
+		if validate.EmojiKey(pair[0]) == validate.EmojiKey(pair[1]) {
+			t.Errorf("%q and %q share the key %q", pair[0], pair[1], validate.EmojiKey(pair[0]))
+		}
+	}
+}
+
+func TestStorable(t *testing.T) {
+	at := func(year int) *time.Time {
+		moment := time.Date(year, time.June, 1, 0, 0, 0, 0, time.UTC)
+		return &moment
+	}
+	for _, tc := range []struct {
+		at   *time.Time
+		want bool
+	}{
+		{nil, true},
+		{at(1), true},
+		{at(2026), true},
+		{at(9999), true},
+		{at(0), false},
+		{at(10000), false},
+	} {
+		if got := validate.Storable(tc.at); got != tc.want {
+			t.Errorf("Storable(%v) = %v, want %v", tc.at, got, tc.want)
+		}
+	}
+}
+
+func TestColor(t *testing.T) {
+	for _, value := range []string{"#1a0f2d", "#1A0F2D", "#000000", "#ffffff"} {
+		fields := &validate.Fields{}
+		if got := fields.Color("field", value); got != strings.ToLower(value) || code(t, fields) != "" {
+			t.Errorf("Color(%q) = %q, code %q", value, got, code(t, fields))
+		}
+	}
+	for _, value := range []string{"", "#fff", "1a0f2d", "#1a0f2", "#1a0f2dd", "#1a0f2g", " #1a0f2d", "#1a0f2d ", "#１a0f2d"} {
+		fields := &validate.Fields{}
+		fields.Color("field", value)
+		if got := code(t, fields); got != apierror.FieldInvalid {
+			t.Errorf("Color(%q): code %q, want %q", value, got, apierror.FieldInvalid)
 		}
 	}
 }

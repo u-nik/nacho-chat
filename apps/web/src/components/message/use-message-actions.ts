@@ -1,37 +1,76 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
+import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
-import { closedEdit, editedBody, type MessageEdit, startedEdit, typedEdit } from "@/lib/message-edit";
+import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
+import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
+import { isLastContent, withoutFile } from "@/lib/messages";
+import { pinOf, unpinnedSince } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { messageQueries } from "@/lib/queries/messages";
-import { applyMessage, cachedMessage } from "@/lib/queries/sync";
+import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
-import { hasReacted, withoutOwnReaction } from "@/lib/reactions";
-import { useMessages } from "@/messages";
-import type { Message } from "@/types";
+import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
+import { type Messages, useMessages } from "@/messages";
+import type { FileAttachment, LinkPreview, Message } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
+const FILE_PATH = "/api/v1/spaces/{spaceId}/files/{fileId}";
+
+// A file that is all its message holds stays on it (`message_would_be_empty`): the person is offered to delete the
+// message instead.
+function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<boolean> {
+  return alert({
+    title: texts.confirmRemoveLast.title,
+    description: texts.confirmRemoveLast.text(file.name),
+    confirm: texts.confirmRemoveLast.confirm,
+    tone: "danger",
+  });
+}
+const PIN_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}";
+const PREVIEW_PATH = `${MESSAGE_PATH}/previews/{position}` as const;
 
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
+  // The text with names instead of IDs, as in the editing field: on a touch screen, a long press opens the menu instead
+  // of selecting.
+  copyText: (message: Message) => void;
   // Null in the thread: there the read state only moves forward.
   markUnread: ((message: Message) => void) | null;
   startEdit: (message: Message) => void;
   // Whether this message's field should take focus: once per edit that is started.
   takeEditFocus: (message: Message) => boolean;
-  changeEdit: (message: Message, text: string) => void;
+  // `caret` is where the caret is after the change.
+  changeEdit: (message: Message, text: string, caret: number | null) => void;
+  // What was picked from a suggestion list replaces what was typed.
+  insertEdit: (
+    message: Message,
+    range: Pick<Trigger, "start" | "end">,
+    inserted: string,
+    pick: MentionPick | null,
+  ) => void;
+  // Part of the field was copied or cut: pasted, its names mean the same people again.
+  copyEdit: (message: Message, start: number, end: number) => void;
   // `body` is the text as the server would store it.
   saveEdit: (message: Message, body: string) => void;
   cancelEdit: () => void;
   remove: (message: Message) => void;
+  // Takes one file off a sent message; the message keeps everything else.
+  removeFile: (message: Message, file: FileAttachment) => void;
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Pins the message for everyone in the conversation or takes the pin off.
+  togglePin: (message: Message) => void;
+  // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
+  removePreview: (message: Message, preview: LinkPreview, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
@@ -82,6 +121,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   // it appears.
   const openId = useRef<string | null>(null);
   const unfocusedId = useRef<string | null>(null);
+  // The removals on their way, by file: the response carries nothing, and an error names no message.
+  const removals = useRef(new Map<string, { message: Message; file: FileAttachment }>());
   useEffect(() => {
     openId.current = edit?.messageId ?? null;
   }, [edit]);
@@ -143,6 +184,40 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (_error, variables) => reload(variables.params.path),
   });
 
+  const { mutate: takeOff } = $api.useMutation("delete", FILE_PATH, {
+    onSuccess: (_nothing, variables) => {
+      const { spaceId: space, fileId } = variables.params.path;
+      const removal = removals.current.get(fileId);
+      const message =
+        removal === undefined
+          ? null
+          : cachedMessage(queryClient, space, removal.message.conversationId, removal.message.id, threadRootId);
+      // If the event has already brought the message without the file, nothing changes here anymore.
+      const without = message === null ? null : withoutFile(message, fileId);
+      if (without !== null && without !== message) {
+        applyMessage(queryClient, space, without, false);
+      }
+    },
+    onError: (error, variables) => {
+      const { spaceId: space, fileId } = variables.params.path;
+      const removal = removals.current.get(fileId);
+      reload({ spaceId: space, conversationId });
+      if (removal !== undefined && hasErrorCode(error, "message_would_be_empty")) {
+        // The message has lost its text in the meantime.
+        void deleteInstead(messages.files, removal.file).then((confirmed) => {
+          if (confirmed) {
+            erase({ params: { path: { spaceId: space, conversationId, messageId: removal.message.id } } });
+          }
+        });
+        return;
+      }
+      reportMutationError(messages.files.removeFailed, error);
+    },
+    onSettled: (_data, _error, variables) => {
+      removals.current.delete(variables.params.path.fileId);
+    },
+  });
+
   const { mutate: addReaction } = $api.useMutation("put", REACTION_PATH, {
     meta: {
       errorToast: messages.reactions.addFailed,
@@ -150,6 +225,48 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     },
     onSuccess: (message, variables) => applyMessage(queryClient, variables.params.path.spaceId, message, false),
     onError: (_error, variables) => reload(variables.params.path),
+  });
+
+  // After a failed pin, the message, the list of pins and their number in the header may all be outdated.
+  const pinFailed = (path: MessageTarget) => {
+    reload(path);
+    pinsChanged(queryClient, path.spaceId, path.conversationId);
+    // If the fetch fails, the list of conversations reloads (reloadConversation).
+    reloadConversation(queryClient, path.spaceId, path.conversationId).catch(() => {});
+  };
+
+  // The number of pins comes with the event (`MessageEvent.pin`); the list of pins reloads at once.
+  const { mutate: pin } = $api.useMutation("put", PIN_PATH, {
+    meta: {
+      errorToast: messages.pins.pinFailed,
+      errorTexts: { limit_reached: messages.pins.limit(LIMITS.pinsPerConversation) },
+    },
+    onSuccess: (message, variables) => {
+      const { path } = variables.params;
+      applyMessage(queryClient, path.spaceId, message, false);
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+    onError: (_error, variables) => pinFailed(variables.params.path),
+  });
+
+  const { mutate: unpin } = $api.useMutation("delete", PIN_PATH, {
+    meta: { errorToast: messages.pins.unpinFailed },
+    // The revision the cache knew when the request went out: anybody may pin again before the response arrives.
+    onMutate: (variables) => {
+      const { path } = variables.params;
+      return cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId)?.revision;
+    },
+    onSuccess: (_nothing, variables, revision) => {
+      const { path } = variables.params;
+      const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
+      // The response carries nothing; an event that arrived before it is newer and stays.
+      const without = message === null ? null : unpinnedSince(message, revision);
+      if (without !== null && without !== message) {
+        applyMessage(queryClient, path.spaceId, without, false);
+      }
+      pinsChanged(queryClient, path.spaceId, path.conversationId);
+    },
+    onError: (_error, variables) => pinFailed(variables.params.path),
   });
 
   const { mutate: removeReaction } = $api.useMutation("delete", REACTION_PATH, {
@@ -164,6 +281,12 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         applyMessage(queryClient, path.spaceId, without, false);
       }
     },
+    onError: (_error, variables) => reload(variables.params.path),
+  });
+
+  const { mutate: dropPreview } = $api.useMutation("delete", PREVIEW_PATH, {
+    meta: { errorToast: messages.linkPreviews.removeFailed },
+    onSuccess: (message, variables) => applyMessage(queryClient, variables.params.path.spaceId, message, false),
     onError: (_error, variables) => reload(variables.params.path),
   });
 
@@ -184,6 +307,17 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           .writeText(message.permalink)
           .then(() => toast.success(texts.linkCopied, { testId: "toast-link-copied" }), refused);
       },
+      copyText: (message) => {
+        const clipboard: Clipboard | undefined = navigator.clipboard;
+        const refused = () =>
+          toast.error(texts.copyTextFailed, { description: texts.copyRefused, testId: "toast-copy-failed" });
+        if (clipboard === undefined) {
+          refused();
+          return;
+        }
+        const { text } = startedEdit(message, (id) => cachedChannelName(queryClient, spaceId, id));
+        clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
+      },
       markUnread,
       startEdit: (message) => {
         resetEdit();
@@ -197,7 +331,15 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
         return due;
       },
-      changeEdit: (message, text) => setEdit((current) => typedEdit(current, message.id, text)),
+      changeEdit: (message, text, caret) => setEdit((current) => typedEdit(current, message.id, text, caret)),
+      insertEdit: (message, range, inserted, pick) =>
+        setEdit((current) => pickedEdit(current, message.id, range, inserted, pick)),
+      copyEdit: (message, start, end) =>
+        setEdit((current) =>
+          current === null || current.messageId !== message.id
+            ? current
+            : { ...current, mentions: copiedMentions(current.mentions, start, end) },
+        ),
       saveEdit: (message, body) => {
         // The same text is not an edit.
         if (body === message.body) {
@@ -224,15 +366,70 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           erase(target(message));
         }
       },
+      removeFile: async (message, file) => {
+        const files = messages.files;
+        // The file stays visible until the answer arrives; a second removal would only fail with not_found.
+        if (removals.current.has(file.id)) {
+          return;
+        }
+        if (isLastContent(message, file.id)) {
+          if (await deleteInstead(files, file)) {
+            erase(target(message));
+          }
+          return;
+        }
+        const confirmed = await alert({
+          title: files.confirmRemove.title,
+          description:
+            message.author.id === ownMemberId
+              ? files.confirmRemove.own(file.name)
+              : files.confirmRemove.other(file.name, memberLabel(message.author, messages.members.deletedAccount)),
+          confirm: files.confirmRemove.confirm,
+          tone: "danger",
+        });
+        if (confirmed && !removals.current.has(file.id)) {
+          removals.current.set(file.id, { message, file });
+          takeOff({ params: { path: { spaceId, fileId: file.id } } });
+        }
+      },
       react: (message, emoji) => {
-        const reaction = { params: { path: { spaceId, conversationId, messageId: message.id, emoji } } };
-        if (hasReacted(message, emoji)) {
+        const wanted = reactionWith(message, emoji);
+        const reaction = { params: { path: { spaceId, conversationId, messageId: message.id, emoji: wanted.emoji } } };
+        if (wanted.reacted) {
           removeReaction(reaction);
         } else {
           addReaction(reaction);
         }
       },
       showReactions: (message) => setReactionsOf(message.id),
+      togglePin: (message) => {
+        if (pinOf(message) === null) {
+          pin(target(message));
+        } else {
+          unpin(target(message));
+        }
+      },
+      removePreview: async (message, preview, done) => {
+        const confirmed = await alert({
+          title: messages.linkPreviews.confirmRemove.title,
+          description: messages.linkPreviews.confirmRemove.description,
+          confirm: messages.linkPreviews.confirmRemove.confirm,
+        });
+        if (!confirmed) {
+          return;
+        }
+        // An edit elsewhere may have moved the link while the question was open: its place is looked up now.
+        const current = cachedMessage(queryClient, spaceId, conversationId, message.id, threadRootId);
+        const position = previewPosition(current ?? message, preview.url);
+        if (position === null) {
+          done();
+          return;
+        }
+        dropPreview(
+          { params: { path: { spaceId, conversationId, messageId: message.id, position } } },
+          { onSuccess: done },
+        );
+      },
       openThread,
     };
   }, [
@@ -245,9 +442,14 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     openThread,
     update,
     erase,
+    takeOff,
     addReaction,
     removeReaction,
+    pin,
+    unpin,
+    dropPreview,
     resetEdit,
+    threadRootId,
   ]);
 
   const editBody = useMemo(() => (edit === null ? null : editedBody(edit, broadcast)), [edit, broadcast]);

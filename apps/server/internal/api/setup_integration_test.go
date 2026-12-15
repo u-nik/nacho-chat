@@ -31,11 +31,13 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
@@ -45,6 +47,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 // app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
@@ -78,6 +81,45 @@ type app struct {
 	limits *testLimits
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
+	// previews calls the pages of links for the worker; without one, worker leaves every link without a
+	// preview, as where the installation switched them off.
+	previews chat.Fetcher
+	// commands calls the systems of custom commands, as cmd/nacho wires it, only that it reaches the servers of
+	// a test (commandReceiver).
+	commands *commandCalls
+}
+
+// commandCalls is the outbound client of custom commands in a test: it reaches localhost at the ports of the
+// receivers a test started, and nothing else.
+type commandCalls struct {
+	mu     sync.Mutex
+	ports  []string
+	client *outbound.Client
+}
+
+func newCommandCalls() *commandCalls {
+	return &commandCalls{client: outbound.New(outbound.Config{InternalHosts: []string{"localhost"}})}
+}
+
+func (c *commandCalls) current() *outbound.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.client
+}
+
+func (c *commandCalls) open(port string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ports = append(c.ports, port)
+	c.client = outbound.New(outbound.Config{InternalHosts: []string{"localhost"}, ExtraPorts: c.ports})
+}
+
+func (c *commandCalls) Post(ctx context.Context, request outbound.PostRequest) (outbound.Answer, error) {
+	return c.current().Post(ctx, request)
+}
+
+func (c *commandCalls) Allowed(address *url.URL) error {
+	return c.current().Allowed(address)
 }
 
 // testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
@@ -91,6 +133,14 @@ func (l *testLimits) Allow(class ratelimit.Class, key string) (bool, time.Durati
 		return true, 0
 	}
 	return set.Allow(class, key)
+}
+
+func (l *testLimits) AllowToken(class ratelimit.Class, key string) (bool, time.Duration) {
+	set := l.set.Load()
+	if set == nil {
+		return true, 0
+	}
+	return set.AllowToken(class, key)
 }
 
 // pushService is a push service of a test: it notes which addresses were woken and answers what the test
@@ -201,6 +251,13 @@ func newApp(t *testing.T) *app {
 // newAppWith runs api with the settings of an installation other than the default.
 func newAppWith(t *testing.T, settings installation.Settings) *app {
 	t.Helper()
+	return newAppFrom(t, settings, true)
+}
+
+// newAppFrom runs api with the settings of an installation; integrations false switches outbound integrations off,
+// as NACHO_OUTBOUND_INTEGRATIONS=false does.
+func newAppFrom(t *testing.T, settings installation.Settings, integrations bool) *app {
+	t.Helper()
 	database := testenv.Database(t)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 
@@ -230,7 +287,15 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)
+	// As in every installation that does not switch them off.
+	chatService.LinkPreviews(nil)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, settings)
+	calls := newCommandCalls()
+	spaceService.CustomCommands(calls, integrations, commands.Builtin)
+	var caller commands.Caller
+	if integrations {
+		caller = calls
+	}
 	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
@@ -247,7 +312,7 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	api.Register(mux, sessions, public, limits, accounts.NewService(database.Pool, pusher, settings.SpaceCreation), spaceService, chatService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation), spaceService, chatService, caller, workflows.NewService(tenants, jobs, chatService))
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -258,7 +323,7 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
-		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings,
+		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
 	}
 }
 
@@ -275,7 +340,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
-		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation,
+		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

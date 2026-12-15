@@ -21,7 +21,8 @@ for no key update;
 -- after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
 -- keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
 -- in further ones.
-select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, lower(s.name collate name_order)::text as sort_name
+select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, m.colors as member_colors,
+       lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = @account_id
@@ -53,7 +54,10 @@ set name                        = coalesce(sqlc.narg('name'), name),
     members_may_create_channels = coalesce(sqlc.narg('members_may_create_channels'), members_may_create_channels),
     members_may_mention_channel = coalesce(sqlc.narg('members_may_mention_channel'), members_may_mention_channel),
     guests_may_mention_channel  = coalesce(sqlc.narg('guests_may_mention_channel'), guests_may_mention_channel),
+    members_may_manage_bots     = coalesce(sqlc.narg('members_may_manage_bots'), members_may_manage_bots),
+    members_may_manage_groups   = coalesce(sqlc.narg('members_may_manage_groups'), members_may_manage_groups),
     invitation_links_enabled    = coalesce(sqlc.narg('invitation_links_enabled'), invitation_links_enabled),
+    link_previews               = coalesce(sqlc.narg('link_previews'), link_previews),
     search_language             = coalesce(sqlc.narg('search_language'), search_language),
     version                     = version + 1,
     updated_at                  = now()

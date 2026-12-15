@@ -1,0 +1,200 @@
+-- name: ListShownPreviews :many
+-- The previews of the given messages that have something to show, in the order of their links.
+select *
+from link_previews
+where space_id = @space_id
+  and message_id = any (@message_ids::uuid[])
+  and state = 'ready'
+order by message_id, position;
+
+-- name: GetPreview :one
+select *
+from link_previews
+where space_id = @space_id
+  and message_id = @message_id
+  and link_previews.position = sqlc.arg('position');
+
+-- name: TakePreviewsOfMessage :many
+-- Takes every preview of a message out, for an edit that puts back what it keeps.
+delete from link_previews
+where space_id = @space_id
+  and message_id = @message_id
+returning *;
+
+-- name: InsertPreview :exec
+insert into link_previews (space_id, message_id, position, url, state, title, description, site_name, image_key,
+                           image_width, image_height, fetched_at, claimed_by, claimed_at)
+values (@space_id, @message_id, @position, @url, @state, @title, @description, @site_name, @image_key,
+        @image_width, @image_height, @fetched_at, @claimed_by, @claimed_at);
+
+-- name: RemovePreviewsOfMessage :exec
+-- The previews of a deleted message go with its text; their pictures are noted for removal.
+with removed as (
+    delete from link_previews
+    where link_previews.space_id = @space_id
+      and link_previews.message_id = @message_id
+    returning link_previews.space_id, link_previews.image_key)
+insert into link_preview_images_removed (space_id, object_key)
+select removed.space_id, removed.image_key
+from removed
+where removed.image_key is not null
+order by removed.image_key
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
+
+-- name: MarkPreviewRemoved :exec
+-- Whoever wrote the message took the preview away: the row stays without what it showed.
+update link_previews
+set state        = 'removed',
+    title        = '',
+    description  = '',
+    site_name    = '',
+    image_key    = null,
+    image_width  = null,
+    image_height = null
+where space_id = @space_id
+  and message_id = @message_id
+  and link_previews.position = sqlc.arg('position');
+
+-- name: ClaimPendingPreviews :many
+-- The previews of a message that wait for a fetch and that no other job holds: one that this job holds
+-- already, after a pause or an attempt that failed, or one whose job has been away since stale.
+update link_previews
+set claimed_by = @job_id,
+    claimed_at = @now
+where space_id = @space_id
+  and message_id = @message_id
+  and state = 'pending'
+  and (claimed_by is null or claimed_by = @job_id or claimed_at < @stale)
+returning *;
+
+-- name: HeldPreviewSince :one
+-- When another job took the oldest waiting preview of the message that it still holds; no row if none.
+select claimed_at
+from link_previews
+where space_id = @space_id
+  and message_id = @message_id
+  and state = 'pending'
+  and claimed_by <> @job_id
+  and claimed_at >= @stale
+order by claimed_at
+limit 1;
+
+-- name: FindPreviewResult :one
+-- An earlier fetch of the same address in the Space, no older than since: something to show first.
+select *
+from link_previews
+where space_id = @space_id
+  and url = @url
+  and state in ('ready', 'empty')
+  and fetched_at > @since
+order by state = 'ready' desc, fetched_at desc
+limit 1;
+
+-- name: NotePreview :execrows
+-- The result of a fetch, for every preview of the message that still waits for this address.
+update link_previews
+set state        = @state,
+    title        = @title,
+    description  = @description,
+    site_name    = @site_name,
+    image_key    = @image_key,
+    image_width  = @image_width,
+    image_height = @image_height,
+    fetched_at   = @fetched_at
+where space_id = @space_id
+  and message_id = @message_id
+  and url = @url
+  and state = 'pending';
+
+-- name: LockMessageOfPreviews :one
+-- The job locks the message before its previews, as an edit and a deletion do; it takes no lock on the
+-- conversation. A message of a deleted channel is none: the purge has noted the pictures of its previews
+-- already, and a picture noted after that would be lost.
+select m.*
+from messages m
+         join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+where m.space_id = @space_id
+  and m.id = @id
+  and c.deleted_at is null
+for update of m;
+
+-- name: SpendPreviewBudget :one
+-- Counts one fetch against the minute of the Space and returns the minute with what it has used, this
+-- fetch included. A new minute starts once the last one is over (window_start before minute_ago).
+insert into link_preview_budgets (space_id, window_start, used)
+values (@space_id, @now, 1)
+on conflict (space_id) do update
+    set window_start = case
+                           when link_preview_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then excluded.window_start
+                           else link_preview_budgets.window_start end,
+        used         = case
+                           when link_preview_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then 1
+                           else link_preview_budgets.used + 1 end
+returning window_start, used;
+
+-- name: NotePreviewImagesRemoved :exec
+-- In the order of the keys, as every statement here writes several: two of them never wait for each other.
+insert into link_preview_images_removed (space_id, object_key)
+select @space_id, key
+from unnest(@object_keys::text[]) as key
+order by key
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
+
+-- name: ForgetRemovedPreviewImages :exec
+delete from link_preview_images_removed
+where space_id = @space_id
+  and object_key = any (@object_keys::text[]);
+
+-- name: ForgetPreviewImagesRemovedBefore :exec
+-- What the cleanup has dealt with; a picture noted again in the meantime keeps its new note.
+delete from link_preview_images_removed
+where space_id = @space_id
+  and object_key = any (@object_keys::text[])
+  and removed_at < @removed_before;
+
+-- name: LockDeletedConversation :exec
+-- The purge holds the deleted channel before its messages, in the order every transaction locks them.
+select 1
+from conversations
+where space_id = @space_id
+  and id = @id
+for update;
+
+-- name: LockMessagesOfConversation :exec
+-- Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
+-- for, as the removal of the messages would wait for them. In the order of their ID, as the search index
+-- jobs lock several messages.
+select 1
+from messages
+where space_id = @space_id
+  and conversation_id = @conversation_id
+order by id
+for update;
+
+-- name: NotePreviewImagesOfConversationRemoved :exec
+-- Then the pictures of its previews are noted for removal, each once, also where several previews share one.
+insert into link_preview_images_removed (space_id, object_key)
+select distinct l.space_id, l.image_key
+from link_previews l
+         join messages m on m.space_id = l.space_id and m.id = l.message_id
+where l.space_id = @space_id
+  and m.conversation_id = @conversation_id
+  and l.image_key is not null
+order by l.image_key
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
+
+-- name: SpacesWithPreviewImagesToRemove :many
+select nacho_spaces_with_preview_images_to_remove(@removed_before, @max_rows)::uuid as id;
+
+-- name: ListPreviewImagesToRemove :many
+-- Pictures removed before removed_before, and whether a preview still shows one: then it stays.
+select r.object_key,
+       exists (select 1
+               from link_previews l
+               where l.space_id = r.space_id
+                 and l.image_key = r.object_key)::boolean as in_use
+from link_preview_images_removed r
+where r.space_id = @space_id
+  and r.removed_at < @removed_before
+order by r.removed_at
+limit @max_rows;

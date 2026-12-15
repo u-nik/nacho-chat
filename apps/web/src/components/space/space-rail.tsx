@@ -1,28 +1,48 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
 import { AccountInvitationsButton } from "@/components/account/account-invitations-button";
 import { AccountMenu } from "@/components/account/account-menu";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
 import { ConnectionStatus } from "@/components/layout/connection-status";
+import { PresenceIcon } from "@/components/members/presence-icon";
 import { Button } from "@/components/ui/button";
+import { showOverlay } from "@/lib/overlays";
 import { canCreateSpaces } from "@/lib/permissions";
 import { useMessages } from "@/messages";
-import { CreateSpaceDialog } from "./create-space-dialog";
 import { SpaceRailList } from "./space-rail-list";
+import { useActiveSpace } from "./use-active-space";
 
-// The Space rail on the far left: all of the account's Spaces, creating (where the account may), open invitations and the
-// account.
+// The account at the foot of the rail, with one's own presence in the Space that is open: as one has set it there
+// (OwnStatus), away or online. Outside a Space, the avatar alone.
+function RailAccount() {
+  const space = useActiveSpace();
+  return (
+    <AccountMenu
+      badge={
+        space !== null && (
+          <PresenceIcon
+            status={space.membership.away ? "away" : "online"}
+            memberId={space.membership.memberId}
+            badge
+            className="absolute -right-1 -bottom-1"
+          />
+        )
+      }
+    />
+  );
+}
+
+// The Space rail on the far left, on the shell: all of the account's Spaces, creating (where the account may), open
+// invitations and the account. Its dialog for a new Space is a shell overlay: turning the phone moves the rail, not the
+// dialog.
 export function SpaceRail() {
   const messages = useMessages();
   const account = useSignedInAccount();
-  const [creating, setCreating] = useState(false);
-  const rail = useRef<HTMLElement>(null);
   return (
     <nav
-      ref={rail}
       aria-label={messages.shell.spaces}
-      className="flex w-16 shrink-0 flex-col items-center gap-2 border-r border-border bg-sunken py-3"
+      className="nav-scope flex w-16 shrink-0 flex-col items-center gap-4 pt-3 pb-3"
+      data-space-rail=""
       data-testid="space-rail"
     >
       <Area
@@ -48,8 +68,8 @@ export function SpaceRail() {
           size="iconLg"
           aria-label={messages.shell.createSpace}
           title={messages.shell.createSpace}
-          className="text-muted"
-          onClick={() => setCreating(true)}
+          className="rounded-surface border border-dashed border-control text-muted"
+          onClick={() => showOverlay("create-space")}
           data-testid="create-space"
         >
           <Plus aria-hidden="true" />
@@ -59,10 +79,9 @@ export function SpaceRail() {
       <div className="mt-auto flex flex-col items-center gap-3 pt-2">
         <ConnectionStatus compact />
         <Area>
-          <AccountMenu />
+          <RailAccount />
         </Area>
       </div>
-      <CreateSpaceDialog open={creating} onOpenChange={setCreating} fallbackFocus={() => rail.current} />
     </nav>
   );
 }

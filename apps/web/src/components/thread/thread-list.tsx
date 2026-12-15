@@ -4,6 +4,9 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { LoadingLines } from "@/components/layout/loading-lines";
+import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -29,11 +32,7 @@ export function ThreadList({ space }: { space: Space }) {
   const nameOf = useConversationName(space);
 
   if (query.isPending) {
-    return (
-      <p role="status" className="text-muted" data-testid="threads-pending">
-        {messages.loading}
-      </p>
-    );
+    return <LoadingLines label={messages.loading} testId="threads-pending" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
@@ -68,7 +67,7 @@ export function ThreadList({ space }: { space: Space }) {
               : root.body === ""
                 ? messages.files.count(root.attachments.length)
                 : summarize(
-                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges).text,
+                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text,
                     THREAD_SUMMARY_LENGTH,
                   );
           return (
@@ -90,13 +89,28 @@ export function ThreadList({ space }: { space: Space }) {
                     </>
                   )}
                   {thread.unreadCount > 0 && (
-                    <Badge variant="accent" className="ml-auto" data-testid="thread-unread">
+                    <Badge variant="new" className="ml-auto" data-testid="thread-unread">
                       {texts.unread(thread.unreadCount)}
                     </Badge>
                   )}
                 </span>
                 <span className="wrap-anywhere">
-                  <span className="text-label">{memberLabel(root.author, messages.members.deletedAccount)}: </span>
+                  <span className="text-label">
+                    {memberLabel(root.author, messages.members.deletedAccount)}
+                    {root.author.kind === "bot" && (
+                      <>
+                        {" "}
+                        <BotBadge kind="bot" />
+                      </>
+                    )}
+                    {root.author.guest === true && (
+                      <>
+                        {" "}
+                        <GuestMark guest />
+                      </>
+                    )}
+                    :{" "}
+                  </span>
                   {text}
                 </span>
                 {summary !== null && (

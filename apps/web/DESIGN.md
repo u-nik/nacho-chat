@@ -6,8 +6,8 @@ what they are for. `npm run lint` checks the mechanically checkable rules with `
 This reflects milestone M4: the app shell of Space rail, sidebar and content, plus forms, lists, dialogs, menus and
 toasts for Spaces, members, invitations and the profile, and the chat views with history, composer, channels and direct
 messages, the thread column, reactions, mentions, suggestion lists, quick switcher and shortcuts dialog; since M4 files
-on the composer and in messages, search, notifications and pictures as avatar and icon. New tokens and roles go here and
-into `globals.css` first, then into the components.
+on the composer and in messages, search, notifications and pictures as avatar and icon; since v0.27 the layout for
+smartphones and touch screens. New tokens and roles go here and into `globals.css` first, then into the components.
 
 ## Colors
 
@@ -19,7 +19,7 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `background`             | Page background                                                    |
 | `surface`                | Surfaces on the background: cards, input fields, secondary buttons |
 | `surface-raised`         | Highlight on a surface: hover, selected row                        |
-| `sunken`                 | Surface below the background: the Space rail                       |
+| `sunken`                 | Surface below the background; unused since the shell (v0.39)       |
 | `overlay`                | Dimming of the page behind a dialog                                |
 | `foreground`             | Text and icons                                                     |
 | `muted`                  | Secondary text, placeholders, timestamps                           |
@@ -32,14 +32,47 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `success`                | Confirmation, active connection                                    |
 | `warning`                | Notice of a state that needs attention                             |
 | `focus`                  | Focus ring                                                         |
+| `tint-amber`             | The glow of the shell; a background only, never text or status     |
+| `avatar-1` … `avatar-6`  | Tones of initials avatars and Space icons; backgrounds only        |
+| `surface-glass`          | `surface` at 60 % over the shell: hover on the shell, switcher     |
 
+- Two gradients are tokens, and no component writes a gradient or a mixed color of its own (`check-design.mjs`):
+  - `gradient-shell`: `radial-gradient(80% 55% at 0% 0%, var(--tint-amber), transparent)` over `nav`, which in Nacho's
+    own theme is `background`. It lies behind the rail, the sidebar and the drawer, never behind the conversation or
+    the thread.
+  - `gradient-primary`: `linear-gradient(135deg, var(--accent), var(--accent-hover))`, only for Send, the mention
+    counters, the "New" divider and "n new". Its text is `accent-foreground`, which reads at both ends.
+  - The lines of the dividers fade in `globals.css` as well: `line-fade-in` and `line-fade-out` from transparent to
+    `border` and back, `line-fade-accent` from transparent to `accent`.
 - Light and dark sit side by side per token (`light-dark()`). Without `data-theme` on the `html` element, the system
   setting applies; `data-theme="light"` or `"dark"` fixes the scheme. No `dark:` variants and no custom fixed light/dark
   colors in components.
 - Color alone carries no information: a status always also has an icon or a text.
 - Text on `background`, `surface`, `surface-raised` and `sunken` reaches a contrast of at least 4.5:1 with `foreground`
   and `muted`, as do `accent-foreground` on `accent` and `danger-foreground` on `danger`. A new token is checked in both
-  schemes before it is used.
+  schemes before it is used. The whole table of pairs and their minimums is `CONTRAST_RULES`, `GLASS_RULES` and
+  `TONE_RULES` in `src/lib/theme.ts`:
+
+  | Color                                             | On                                                                                     | Minimum |
+  | ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------- |
+  | `foreground`, `muted`                             | `background`, `surface`, `surface-raised`, `sunken`                                    | 4.5:1   |
+  | `danger`, `success`, `warning`                    | `background`, `surface`, `surface-raised`                                              | 4.5:1   |
+  | `danger`, `success`, `warning` (only icons there) | `sunken`                                                                               | 3:1     |
+  | `control`                                         | `background`, `surface`, `surface-raised`                                              | 3:1     |
+  | `focus`                                           | `background`, `surface`, `surface-raised`, `sunken`                                    | 3:1     |
+  | `focus` (a link in code), the syntax colors       | `surface-raised`                                                                       | 4.5:1   |
+  | `accent-foreground`                               | `accent`, `accent-hover`                                                               | 4.5:1   |
+  | `danger-foreground`                               | `danger`, `danger-hover`                                                               | 4.5:1   |
+  | `nav-foreground`, `nav-muted`                     | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`, `tint-amber`                         | 4.5:1   |
+  | `nav-danger`, `nav-success`, `nav-warning`        | `nav`, `nav-surface`, `nav-raised` (`nav-sunken`, `tint-amber`: 3:1, only icons there) | 4.5:1   |
+  | `nav-control`                                     | `nav`, `nav-surface`, `nav-raised`, `tint-amber`                                       | 3:1     |
+  | `nav-focus`                                       | `nav`, `nav-sunken`, `nav-surface`, `nav-raised`, `tint-amber`                         | 3:1     |
+  | `nav-foreground`, `nav-muted`                     | `surface-glass` over `tint-amber` and over `nav`                                       | 4.5:1   |
+  | `foreground`                                      | both ends of each `avatar-*` (the tone, and its mix with `surface`)                    | 4.5:1   |
+  | `nav-foreground`                                  | both ends of each `nav-avatar-*` (mixed with `nav-surface`)                            | 4.5:1   |
+  | `nav-selected-foreground`, `nav-selected-muted`   | `nav-selected`                                                                         | 4.5:1   |
+  | `nav-selected-danger`, `-success`, `-warning`     | `nav-selected`                                                                         | 4.5:1   |
+
 - The boundary of an input field must be recognizable (WCAG 1.4.11, at least 3:1 against the adjacent surface). That is
   what `control` is for; at about 1.3:1, `border` is deliberately quieter and only separates surfaces. A `Switch` that
   is off shows its track in `muted` and its thumb in `surface`. The computed values (OKLCH → sRGB → luminance):
@@ -53,17 +86,42 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   | `muted` on `surface`                            | 6.56:1 | 6.89:1 |
   | `muted` on `surface-raised`                     | 5.93:1 | 6.08:1 |
 
-  `tests/unit/contrast.test.mjs` recomputes these and the text contrasts from `globals.css`; whoever changes a token
-  enters the new values here.
+  `tests/unit/contrast.test.mjs` recomputes these and every pair of the table above from `globals.css`, with the
+  functions of `src/lib/color.ts` that the colors of one's own use too; whoever changes a token enters the new values
+  here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
-  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color. Other
-  opacity levels do not exist.
+  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color.
+  `tests/unit/contrast.test.mjs` checks this in Nacho's colors: `foreground` and `muted` at 4.5:1 on `warning/10` and
+  `danger/10` over `surface` and `surface-raised`, the border at 3:1 against it. Colors of one's own do not guarantee
+  these pairs yet (#115).
+- One color shows through another only at named levels: `/10` for the tint of a status, and three tokens in
+  `globals.css`: `opacity-flash` (24 %, the accent of a permalink's flash), `opacity-tone` (55 %, the mix inside an
+  avatar's tone) and `opacity-glass` (60 %, `surface-glass`). An element is hidden (`opacity-0`), dimmed (`opacity-50`:
+  disabled, muted or archived) or shown (`opacity-100`). No component writes a level of its own; only the keyframes of
+  the typing indicator pulse its dots between 0.35 and 1.
+- Initials avatars and Space icons sit on a tone: a gradient from `avatar-1` … `avatar-6` to the tone mixed with
+  `surface`, with the text in `foreground` (`avatar-tone`, `data-tone`). The tone comes from `avatarTone(id)` in
+  `src/lib/avatar-tone.ts`, a hash of the ID modulo 6: a member has the same tone in every view of their Space, a Space
+  the same icon color everywhere, and the account's own avatar in the rail takes the account's ID. A picture or an emoji
+  is shown as it is, on the neutral surface; so are the initials of a Space without an ID yet (a Space being created,
+  the Space of an invitation). How many initials an avatar holds follows from its size (`avatarLetters` in
+  `src/lib/avatar.ts`): none at 16 px, one at 24 px, two from 32 px on.
 - Whether a member is present is shown by `PresenceIcon` with shape and color at once: a filled circle in `success` for
   online, a moon in `warning` for away, an empty circle in `muted` for offline, plus the status as text for screen
-  readers and as a tooltip.
+  readers and as a tooltip. At the corner of an avatar (`badge`) it is a disc of 14 px in `surface`, 4 px over the
+  avatar's edge, with a mark of 10 px: a filled dot in `success`, a filled moon in `warning`, a ring with a 2 px stroke
+  in `muted`.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
-  only makes it quicker to find. The mention counter on a channel carries an `@` before the number.
+  only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
+  card names the group in `text-heading`, with "@handle · n members" in `caption` below it, and lists its members with
+  one-letter avatars and their presence at the end of the row; oneself is marked "(you)".
+- Counters are the `Badge` variants `count` and `mention`: unread messages a pill on `surface` with a border, mentions
+  on `gradient-primary` (the utility of the same name) in `accent-foreground` with an `@` before the number, both at
+  weight 600 and 20 px tall. In the Space rail they sit at the top right of the icon. In the sidebar the unread count
+  comes first, then the mentions ("5 @2", `sidebarCounters` in `src/lib/conversations.ts`, `SidebarCounters`). The number is hidden from screen
+  readers; a text next to it says what it counts. The variant `new` is "New" on the divider and "n new" on a thread, on
+  `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
   `surface-raised`) and carries a check mark: the border alone would not say so.
 - Code blocks sit on `surface-raised`. Their syntax colors are tokens of their own (`--code-token-keyword`, `-string`,
@@ -73,9 +131,77 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   to 8.5:1); `contrast.test.mjs` recomputes them too. In a diff, `+` and `-` at the start of a line say what was added
   and what was removed; the color only repeats it. Highlighting sets only color, neither bold nor italic, and carries no
   information that the text does not have.
-- Keycloak serves the login pages. Their theme (`../keycloak/themes/nacho/`) repeats the colors of `background`,
-  `surface`, `foreground`, `border`, `accent` and `focus` as fixed values; if one of them changes here, the theme
-  follows. The input fields there keep PatternFly's border; `control` applies only in the web client.
+- The navigation (the Space rail, the sidebar and, in a narrow window, the drawer) has tokens of its own: `nav` (the
+  shell's color under its glow), `nav-sunken`, `nav-surface`, `nav-raised` (hover), and `nav-foreground`, `nav-muted`,
+  `nav-border`, `nav-control`, `nav-focus`, `nav-danger`, `nav-success`, `nav-warning` on them, and the tones
+  `nav-avatar-1` … `nav-avatar-6`. `tint-amber`, the glow of the shell, belongs to the navigation too. The rail, the
+  sidebar and the drawer carry the class `nav-scope`, as does whatever else lies on the shell (the offline banner, the
+  handles between the panels, the sidebar's column). It gives these values to the ordinary tokens (`--background`,
+  `--sunken`, `--surface`, `--surface-raised`, `--foreground`, `--muted`, `--border`, `--control`, `--focus`, the
+  status colors and the avatar tones) and sets the text color: the components inside use the ordinary tokens as
+  everywhere else. Popovers and dialogs opened from the navigation are rendered outside it and keep the colors of the
+  content.
+- The current entry in the sidebar carries `nav-current` (in `aria-[current=page]:`): it floats on the shell with
+  `shadow-raised`, its background is `nav-selected`, and whatever it draws (text, the counters, the presence of a
+  direct message, a status) takes `nav-selected-foreground`, `nav-selected-muted` and `nav-selected-danger`,
+  `-success`, `-warning`, which are read on `nav-selected`; a counter's own surface (`surface`, `surface-raised`) is
+  `nav-selected` there too. An avatar keeps the text and surface of the navigation (`--avatar-text`, `--avatar-under`,
+  which `nav-scope` sets and `nav-current` leaves alone), so that its initials read on its tone. Selected may be
+  lighter or darker than Navigation.
+- In Nacho's own theme the navigation tokens take the values of the content (`nav` is `background`, `nav-sunken` is
+  `sunken`, `nav-selected` is `surface`, `nav-selected-foreground` is `foreground` and so on), so it matches the
+  content. `contrast.test.mjs` checks both utilities.
+- Keycloak serves the login pages and cannot load `globals.css`. Their theme
+  (`../keycloak/themes/nacho/login/resources/css/nacho.css`) repeats `background`, `surface`, `surface-raised`,
+  `foreground`, `muted`, `border`, `control`, `accent`, `accent-hover`, `accent-foreground`, `danger`, `focus`,
+  `tint-amber`, `avatar-1` and `avatar-2` as fixed values, once for light and once for dark, each with a comment naming
+  its source, plus `font-sans`, `font-mono`, `radius-control`, `radius-surface` and `shadow-raised`. If one of them
+  changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. The pages are dark when the system
+  is: they have no setting of their own. The logo above the card is `public/favicon.svg`, copied into the theme.
+
+## Colors of one's own
+
+A member can give each Space four colors of their own: Navigation, Selected, Accent and Background, each `#rrggbb`. `deriveTheme` in `src/lib/theme.ts` computes every token from them so that every pair
+of the contrast table holds for any choice; `tests/unit/theme.test.mjs` checks this for every preset and for many random
+sets.
+
+- Background decides whether the content is light or dark: light when dark text reads better on it than light text.
+  That sets `color-scheme` and decides which of Nacho's two sets the text, status, syntax and `overlay` colors start
+  from.
+- `surface` is Background itself. `background`, `surface-raised`, `sunken` and `border` shift its lightness in OKLCH by
+  the same steps as Nacho's own tokens (light: −0.015, −0.035, −0.05, −0.11; dark: −0.04, +0.045, −0.07, +0.115). A step
+  that would leave the range of lightness or turn a light surface dark goes the other way.
+- `foreground`, `muted`, `control`, `focus`, the status and the syntax colors keep the hue of their starting value; their
+  lightness moves away from the surfaces until each reaches its minimum on every surface of the table. Black reaches
+  4.58:1 on every light surface and white on every dark one, so this always succeeds.
+- `accent` is Accent itself. `accent-foreground` is near black or near white, whichever reads better on it; one of the
+  two always reaches 4.5:1. `accent-hover` moves the lightness of Accent by 0.05, darker in a light theme and lighter in
+  a dark one, or the other way if the text on it would no longer read. `danger-foreground` and `danger-hover` follow
+  the same rules on the derived `danger`.
+- The navigation tokens follow from Navigation in the same way, with Navigation as `nav` and the steps of Nacho's own
+  navigation (light: `nav-sunken` −0.035, `nav-surface` +0.015, `nav-raised` −0.02, `nav-border` −0.095, `tint-amber`
+  −0.045; dark: −0.03, +0.04, +0.085, +0.155, +0.085). The glow of the shell is therefore Navigation itself, a little
+  darker or lighter, in its hue. Whether the navigation is light or dark follows from Navigation, not from Background.
+- The avatar tones start from Nacho's own tones in the scheme of Background (`avatar-*`) and of Navigation
+  (`nav-avatar-*`) and keep their hue; here the tone moves, not the text: lighter under dark text, darker under light
+  text, until `foreground` (or `nav-foreground`) reads on the tone and on its mix with `surface` (or `nav-surface`). At
+  white or black it always does.
+- Selected becomes `nav-selected`. If it is closer to Navigation than 1.3:1, it moves away from it until it can be told
+  apart; the presets meet this as they are. The colors on it (`nav-selected-*`) start from Nacho's set of its own
+  scheme and are derived on the new value. Nacho's own theme lets the current entry float as `surface` with a shadow
+  (`nav-current`). Its tile still names `surface-raised` as Selected, so that Selected and Background differ there; like
+  `surface` it is closer than 1.3:1 to Navigation, and custom colors start from it moved away (`asShown`).
+- Every derived token is a `#rrggbb` value, exactly what the screen shows: the contrasts are computed on it, not on a
+  color outside sRGB that the browser would clip. `overlay`, which dims the page behind a dialog, is the one exception:
+  `#rrggbbaa`, with its transparency.
+- In a Space with colors of one's own, the shell sets the derived tokens on `<html>` through the CSSOM
+  (`src/lib/appearance.ts`), `data-theme` to the scheme of Background and `data-nav-theme` to that of Navigation, which
+  gives the navigation its own `color-scheme`. Outside a Space and in a Space without colors of one's own, Nacho's own
+  tokens apply in the account's scheme (`data-theme` for Light or Dark, none for System). `theme-color` follows
+  Navigation; in Nacho's own theme that is `background`.
+- The presets (`src/constants/themes.ts`) and a person's own choice are the only colors outside `globals.css`: a tile
+  and the dialog show them as they are (`ColorSwatch`, the color fields), because that is what is being chosen. The
+  dialog's preview uses the ordinary tokens and classes, with the derived values set on its own element.
 
 ## Typography
 
@@ -91,10 +217,21 @@ A text role sets size, line height, weight and letter spacing together. Only the
 | `text-label`   | 14 / 20 px, medium           | Buttons, labels, navigation           |
 | `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
 | `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
+| `text-entry`   | 16 / 24 px                   | Text fields on a touch screen         |
 
 The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
 sync.
+
+The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
+(600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
+report something unread (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
+conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. In Tailwind 4,
+`font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
+sit in the font-size group, not in the font-weight group.
+
+On a touch screen (`pointer-coarse:`), text fields, selects and the composer use `text-entry`: Safari on iOS zooms into
+any field whose text is smaller than 16 px and does not zoom back out.
 
 Font families are the system's (`font-sans`, `font-mono`). A custom font would go into the repository as a file, not
 come from a third-party server: the Content-Security-Policy allows only the app's own origin.
@@ -117,26 +254,148 @@ Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not ex
 
 | Size                      | Usage                                                              |
 | ------------------------- | ------------------------------------------------------------------ |
-| 24 px (`size-6`)          | The participants in a thread's summary (avatar `xs`)               |
+| 24 px (`size-6`)          | The participants in a thread's summary (avatar `xs`, one letter)   |
 | 32 px (`h-8`, `size-8`)   | Compact controls in rows and notices; small icon of a Space        |
 | 36 px (`h-9`)             | Items in navigation and menus                                      |
 | 40 px (`h-10`, `size-10`) | Controls (icon only: `iconLg`); avatar and icon of a Space         |
 | 48 px (`h-12`, `size-12`) | The large variant of a button; large avatar, large icon of a Space |
 | 16 px (`size-4`)          | Icons in text, buttons and menus                                   |
+| 44 px (`touch`)           | The smallest target for a finger                                   |
 
+On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 44 px (`--spacing-touch`, the classes
+`h-touch`, `min-h-touch`, `min-w-touch`, `size-touch`). Buttons, input fields, menu and list items, the links of the
+sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
+checkbox) gets an invisible area of that size around it with `touch-target`. With a mouse, the sizes above apply
+unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
-starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two columns is a line
-in `border` with an 8 px wide area to grab; on hover and while dragging, it takes on `control`. The content keeps at
-least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a column of
-at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding and two
-buttons, in `max-w-xl`. Below the `md` breakpoint, the sidebar sits above the content instead of beside it, its
-navigation then lies in one row, and an open thread replaces the conversation. The quick switcher is a dialog in
-`max-w-lg` in the upper third of the window.
+starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two panels is the
+8 px gap between them (`ResizableHandle`), which shows a line in `control` on hover and while dragging. The content
+keeps at least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a
+column of at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding
+and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window.
 
-With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, at the top edge of its row
-and halfway above it, so that they cover no text; while invisible, they accept no click. Without a mouse (`pointer-fine`
-does not match), they always sit next to the text.
+The shell (`shell`, `gradient-shell`) lies behind the Space rail and the sidebar, which have no background of their own,
+and in the narrow layout behind the drawer. On the desktop the conversation, the thread (or the pins in its place) and
+every other view (a Space's views, the account, an invitation, what is loading or failed) are floating panels
+(`panel`): `surface`, `rounded-surface`, `shadow-raised` and a border in `border`, 8 px apart and 8 px from the window's
+edge; the columns around them leave the shadow visible. In the narrow layout `panel` is a plain `surface` that fills the
+width without a gap, and outside the shell (signed out, the name gate) the whole window. On the shell:
+
+- Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
+  `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
+  "Create a Space" is a dashed outline in `control`.
+- At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
+  the account's avatar with one's presence in the open Space on its disc.
+- The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
+  name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations and Settings as far as
+  the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
+  touch screen the name and the status grow their area for a finger, not their box, so that the status stays right
+  below the name: the name's upward (`touch-target-up`), the status's downward (`touch-target-down`), so that the two
+  do not overlap. The list below is positioned and keeps its own taps, also scrolled: the status's area ends with the
+  header, short of 44 px, since the designs put the switcher right below it. The switcher field is 36 px on
+  `surface-glass` with a border, its shortcut "⌘K" in one piece.
+- Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
+  (`nav-current`). The name takes the free width, so that the icons for muted, archived, a bot and somebody no longer
+  active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
+  letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
+  longer active is gray (`grayscale`) and dimmed like the name.
+- Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
+  (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
+  the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
+  shows the sum of what the list holds as counters. A group's actions ("+" and "…") show on hover, with keyboard focus
+  or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
+  share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
+  the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
+  section's buttons always show. Dragging a channel over a group or "Channels" tints it with `surface-glass`, and a 2 px
+  line in `accent` marks where the channel goes, between two entries or before the text of an empty group.
+- The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
+  an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
+  (`rounded-control`).
+- A list of the sidebar that does not load shows a note with a border in `danger` on `danger/10`, in `caption` with the
+  warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button (`outline`, a border in
+  `control`), here on `surface`, as is "Create channel" in an empty "Channels". The emoji button of the group form is
+  `outline` too.
+
+The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
+on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
+`pl-safe`; the viewport has `viewport-fit=cover`). With `interactive-widget=resizes-content`, Chrome on Android makes the
+layout smaller for the on-screen keyboard; Safari on iOS does not, and there the visual viewport sets the height. Zoom
+stays allowed: columns, histories and composers keep pinch-zoom; only the edge between two columns keeps the finger for
+itself (on a touch screen a 20 px strip, the library's target for a finger). A sheet that rises from the composer
+(suggestions) reaches at most to the top of its column, and its list scrolls.
+
+Below the `md` breakpoint (768 px), the layout is narrow:
+
+- Space rail and sidebar are one drawer from the left (Sheet, `w-80`, at most the width minus 48 px). The views open it
+  with the menu button at the start of their header; it closes on choosing a conversation or view, on Escape and on
+  the back gesture. The rail's counters are in the drawer: while something waits in one of the Spaces, a dot in
+  `accent` sits on the menu button, and its label names what.
+- An open thread lies over the conversation as a layer of the full width; the conversation stays in place beneath it.
+- The columns cannot be dragged.
+- Page margins are 16 px (`px-4`) instead of 24 px.
+- Suggestion lists at the composer lie above it across its full width, and the emoji picker opens as a sheet from the
+  bottom (`bottom-viewport`, at most 85% of the height, `rounded-t-surface`).
+
+Below the `sm` breakpoint (640 px), a dialog fills the visible area (`fill-viewport`, without radius, border and shadow).
+A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons. Nothing scrolls
+sideways from 320 px on.
+
+In the history, a message is a row of the 40 px avatar, a 12 px gap and the text, at most `max-w-3xl` wide; the author
+is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its
+time in the avatar's place only while it is hovered, has focus or has its menu open, with any pointer. A hovered row is
+`surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
+accent line. The history begins with "This is where the conversation begins." in `text-heading`; an empty conversation
+shows its icon in a 48 px circle on `surface-raised` above its title and text.
+
+A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
+by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
+narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. Reaction chips
+are `text-caption` at 600; one's own leads with a check mark. "(edited)" ends the text's last line in `caption` and
+`muted`. A code block has 8 × 12 px padding and `text-code` on every line, `<pre>` included; a quote has a 4 px bar in
+`border`. A link preview is a row at most 480 px wide with 12 px padding: the text, and on its right the picture as an
+80 px square.
+
+File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
+file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
+slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`, as in
+the designs. A message on its way says "sending …" with a spinner in its meta line next to the name; one that failed
+says "Not sent." in `danger`, then its reason in `muted`, with "Try again" as an outline button with `RotateCcw` (the
+variant `outline`: a border in `control`, no surface of its own).
+
+"New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
+and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
+`gradient-primary` (the look of `mention`, without the `@`). In front of "Anna is typing …" three dots stand for it,
+hidden from screen readers: the text says it. Its line is 24 px tall, whether someone types or not.
+
+With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, as a floating pill
+(`rounded-surface`, `shadow-raised`, 4 px padding) at the top right of its row and halfway above it, so that they cover
+no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next to
+the text, in the same pill without its shadow. On a touch screen in the narrow layout, only the menu button stays there,
+at the top right of a row at least 44 px tall; react and reply are in the menu, which a long press on the message also
+opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover.
+
+Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
+since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
+empty, so that the names line up.
+
+The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
+with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
+left edge, over its full height: the color alone would not say so. On a touch screen the rows are 48 px. A member shows
+their presence at the corner of the avatar; what was typed is bold (`font-bold`: `bolder` on a label at 550 would be
+900). A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
+the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
+
+The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, the
+field, the emoji and Send with "Send later" as a split button. That button is `muted` on `surface-raised` while the
+message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
+channel with its "#"; in the narrow layout it is only "Write a message". Editing a message is the same box with its
+files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
+
+While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
+threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
+of the administration keep the text alone.
 
 ## Radii and shadows
 
@@ -152,10 +411,47 @@ Tailwind's other radii and shadows are disabled.
 ## Focus and motion
 
 - Every interactive element shows the focus ring from `globals.css` during keyboard use; it is not removed and not
-  restyled per component.
-- Transitions are short and affect only color (`transition-colors`). Animated components are built with `motion` in
-  `src/components/motion/` and respect `useReducedMotion`.
-- Dialogs and menus appear without animation. Toasts bring the motion of `sonner` with them; it is dropped with
+  restyled per component. There are two exceptions. The composer's box takes the ring of its field (`focus-box`), so
+  that the ring goes around the whole box. The row a permalink leads to, which takes focus with reduced motion, shows
+  the ring also when a click led there, and inside the row, which fills the history's width (`data-permalink-focus`).
+- Motion is short and soft. Only `transform` and `opacity` move, never a height: the virtualized history would measure
+  again. Movement carries no information of its own; what it shows is also there without it.
+- The tokens: the durations `dur-1` (120 ms), `dur-2` (180 ms) and `dur-3` (240 ms), the curves `ease-out`
+  (`cubic-bezier(0.2, 0.8, 0.2, 1)`) and `ease-spring` (`cubic-bezier(0.34, 1.4, 0.64, 1)`), and the animations of
+  `globals.css` (`animate-rise`, `-pop`, `-open`, `-column`, `-layer`, `-drawer`, `-sheet`, `-dim`, `-flash`; of
+  Tailwind's own only `animate-spin` stays, for what is loading). No other duration, delay or curve is written (`check-design.mjs`); a transition without its own
+  takes `dur-1` and `ease-out`.
+
+| What                                      | How                                                                               | Time                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
+| A message that arrives live               | rises 8 px and fades in (`animate-rise`), never when loading or scrolling         | `dur-3`, `ease-out`    |
+| A counter                                 | grows from 0.6 and fades in when what it shows changes (`usePop`), not at first   | `dur-3`, `ease-spring` |
+| A message's toolbar                       | fades in and grows from 0.97 out of its bottom right corner, and back             | `dur-2`, `ease-out`    |
+| Menus and popovers                        | open like the toolbar, from their trigger (`animate-open`); close at once         | `dur-2`, `ease-out`    |
+| Dialogs                                   | open the same way from their center; close at once                                | `dur-2`, `ease-out`    |
+| Pressing a button or reaction             | gives way to 0.96                                                                 | `dur-1`, `ease-out`    |
+| A Space icon when hovered or when pressed | rises 2 px, gives way to 0.96, and springs                                        | `dur-2`, `ease-spring` |
+| Thread or pins column                     | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
+| Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in                      | `dur-3`, `ease-out`    |
+| Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
+| A channel group or section collapsing     | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
+| Typing indicator                          | three dots light up from 0.35 and rise 3 px, 0.15 s apart (`typing-dots`)         | a loop of 1.2 s        |
+| Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color         | a loop of 1.4 s        |
+| Permalink                                 | `accent` at 24 % over `surface` and a 2 px inner ring hold for a quarter, then go | 2 s                    |
+
+- Whether a message arrived live, the history knows from the realtime event (`src/lib/live-messages.ts`), not from the
+  DOM; one's own message does not rise, it shows at once as it is sent. A row that renders again later stays put.
+- A counter pops (grows into place) on a change of what it shows: past "99+" it no longer does. The counters of the open
+  conversation, of its Space in the rail and of the threads while a thread is open do not pop: whoever reads at the end
+  would see them pop and vanish with every message, until the read state comes back.
+- `prefers-reduced-motion: reduce`: no animations, and transitions only for `color`, `background-color` and
+  `border-color` (an unlayered rule at the end of `globals.css`). Scaling and rising are written `motion-safe:`, so that
+  nothing grows or shrinks. Instead of the flash, the permalink's row is normal at once and takes focus, once, when
+  the history or the thread opens there (`focusPermalink` in `src/lib/focus.ts`); once focus leaves it, it is an
+  ordinary row again.
+- CSS keyframes and transitions are enough as long as nothing has to move when it leaves the page or be measured while
+  it moves. Only then `motion` comes in, through `src/components/motion/` and with `useReducedMotion`.
+- Menus, dialogs and sheets close without animation. Toasts bring the motion of `sonner` with them; it is dropped with
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
 - Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a
@@ -163,6 +459,9 @@ Tailwind's other radii and shadows are disabled.
 
 ## What `check-design.mjs` checks
 
-Raw color values, Tailwind's font sizes and palette colors, arbitrary values for typography, radius and shadow, and
-standalone `leading-*` and `tracking-*`. The script does not check spacing; the table above applies to it. An exception
-is an entry in `ALLOW` in the script, with its reason.
+Raw color values, gradients and mixed colors outside `globals.css`, a color shown through another at a level other
+than `/10`, an element's opacity other than 0, 50 and 100, durations, delays and curves of motion other than the
+tokens (also `ease-linear`) and `transition-all`, Tailwind's font sizes and palette colors, arbitrary values for
+typography, radius and shadow, and standalone `leading-*` and `tracking-*`. `tests/unit/check-design.test.mjs` runs it on samples. The script
+does not check spacing; the table above applies to it. An exception is an entry in `ALLOW` in the script, with its
+reason.

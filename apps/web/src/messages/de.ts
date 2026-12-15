@@ -1,21 +1,31 @@
+import type { AuditGroup } from "@/constants/audit";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
+import type { ThemePresetId } from "@/constants/themes";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { RefusalReason } from "@/lib/attachments";
+import type { AuditParts } from "@/lib/audit";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
+import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
+import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
+  AuditAction,
+  ColorScheme,
   ConversationKind,
+  EmojiSkinTone,
   LocaleSetting,
   MemberStatus,
   NotificationLevel,
   PresenceStatus,
   Role,
+  ScheduledFailure,
   SearchLanguage,
+  ThemeColors,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
@@ -28,12 +38,28 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
 const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
 const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
+const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
+// Was „Hinzufügen“ im Channel aufnimmt: Mitglieder und Gruppen, die es gewählt hat.
+const chosen = (memberCount: number, groupCount: number) =>
+  [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
+    .filter((part) => part !== null)
+    .join(" und ");
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
+// Was mit einem Mitglied geht, das entfernt wird oder den Space verlässt: die privaten Channels, zu denen sonst niemand
+// gehört.
+const deletesPrivateChannels = (count: number) =>
+  plural.select(count) === "one"
+    ? `Damit wird auch ${count} privater Channel gelöscht, der kein anderes Mitglied hat.`
+    : `Damit werden auch ${count} private Channels gelöscht, die kein anderes Mitglied haben.`;
 const hits = (count: number) => `${count} Treffer`;
+const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
+const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const scheduledMessages = (count: number) =>
+  plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -120,11 +146,18 @@ export const de = {
   } satisfies Record<ConnectionStatus, string>,
   errors: {
     channel_has_guests: "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
+    channel_has_members:
+      "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
+    group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    command_failed:
+      "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
+    command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
+    insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
     invitation_gone: "Diese Einladung gilt nicht mehr.",
@@ -134,6 +167,7 @@ export const de = {
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
@@ -144,6 +178,11 @@ export const de = {
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
     upload_incomplete: "Die Datei ist nicht vollständig angekommen.",
+    webhook_revoked: "Dieser Webhook ist widerrufen. Lege einen neuen an.",
+    workflow_bot_gone: "Der Bot dieses Workflows wurde entfernt. Der Workflow läuft nicht mehr.",
+    workflow_draft: "Dieser Workflow ist ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
+    workflow_failing: "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
+    workflow_no_access: "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
     unknown: "Etwas ist schiefgegangen.",
@@ -170,6 +209,9 @@ export const de = {
     settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
     invitations: "In diesem Space laden nur Owner und Admins ein.",
     channels: "Gäste sehen nur die Channels, denen sie angehören.",
+    groups: "Gäste sehen die Gruppen eines Space nicht.",
+    integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
+    auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -206,6 +248,9 @@ export const de = {
     deletedSpace: (name: string) => `${name} (gelöscht)`,
     invitationsFailed: "Offene Einladungen konnten nicht geladen werden.",
     spacesFailed: "Deine Spaces konnten nicht geladen werden.",
+    navigation: "Navigation",
+    // Der Knopf zur Navigation mit dem, was in den Spaces wartet (waitingIn).
+    navigationLabel: (waiting: readonly string[]) => ["Navigation öffnen", ...waiting].join(", "),
     // Ein Space in der Space-Leiste mit dem, was dort wartet (waitingIn).
     waiting: { unread, threads: threadsWithReplies, mentions } satisfies Record<Waiting["kind"], unknown>,
     spaceLabel: (name: string, waiting: readonly string[]) => [name, ...waiting].join(", "),
@@ -215,6 +260,7 @@ export const de = {
     profile: "Profil",
     signOut: "Abmelden",
     signingOut: "Abmelden …",
+    install: "App installieren",
   },
   nameGate: {
     title: "Wie heißt du?",
@@ -275,10 +321,13 @@ export const de = {
       limitReached: (perAccount: number) =>
         `Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens ${perAccount} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal.`,
     },
+    menu: (name: string) => `${name}, Space-Menü`,
     nav: {
-      manage: "Verwaltung",
+      colors: "Deine Farben in diesem Space",
       members: "Mitglieder",
+      groups: "Gruppen",
       invitations: "Einladungen",
+      integrations: "Integrationen",
       settings: "Einstellungen",
     },
   },
@@ -294,6 +343,33 @@ export const de = {
     browseChannels: "Channels durchstöbern",
     newDirect: "Neue Direktnachricht",
     resize: "Breite der Seitenleiste",
+    newGroup: "Neue Channel-Gruppe",
+    sectionFailed: "Der Bereich ließ sich nicht ändern",
+    groups: {
+      name: "Name der Gruppe",
+      emoji: "Emoji für den Namen wählen",
+      create: "Anlegen",
+      save: "Speichern",
+      cancel: "Abbrechen",
+      empty: "Ziehe Channels hierher oder wähle „In Gruppe verschieben“ im Menü eines Channels.",
+      allGrouped:
+        "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus Gruppe entfernen“ in seinem Menü.",
+      actions: (name: string) => `Aktionen für die Gruppe ${name}`,
+      addChannel: (name: string) => `Channel zur Gruppe ${name} hinzufügen`,
+      nothingToAdd: "Alle deine Channels stehen schon in dieser Gruppe.",
+      rename: "Umbenennen",
+      moveUp: "Nach oben",
+      moveDown: "Nach unten",
+      delete: "Gruppe löschen",
+      deleteConfirm: {
+        title: (name: string) => `Gruppe ${name} löschen?`,
+        text: "Ihre Channels stehen danach wieder unter „Channels“. Du bleibst in ihnen.",
+        confirm: "Löschen",
+      },
+      failed: "Die Gruppe ließ sich nicht ändern",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      loadFailed: "Deine Channel-Gruppen konnten nicht geladen werden.",
+    },
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -372,11 +448,18 @@ export const de = {
       settings: "Einstellungen",
       details: "Details",
       members: "Mitglieder",
+      webhooks: "Webhooks",
       leave: "Channel verlassen",
       leaveMain: "Dem Haupt-Channel gehören alle an. Niemand kann ihn verlassen.",
       delete: "Channel löschen",
       deleteDefault: "Ein Standard-Channel lässt sich nicht löschen. Nimm ihm zuerst diese Eigenschaft.",
       deleteMain: "Der Haupt-Channel lässt sich nicht löschen. Mach zuerst einen anderen zum Haupt-Channel.",
+      moveToGroup: "In Gruppe verschieben",
+      newGroup: "Neue Gruppe …",
+      removeFromGroup: "Aus Gruppe entfernen",
+      newGroupTitle: "Neue Gruppe",
+      newGroupText: (name: string) =>
+        `Der Channel #${name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen.`,
     },
     settings: {
       title: (name: string) => `#${name}`,
@@ -411,7 +494,7 @@ export const de = {
       description: "Wer diesem Channel angehört.",
       count: members,
       add: "Hinzufügen",
-      main: "Dem Haupt-Channel gehören alle Mitglieder des Space an.",
+      main: "Dem Haupt-Channel gehören alle Personen des Space an, ein Bot nur, wenn ihn jemand hinzufügt.",
       remove: (name: string) => `${name} aus dem Channel entfernen`,
       removed: (name: string) => `${name} gehört dem Channel nicht mehr an`,
       removeFailed: "Das Mitglied wurde nicht entfernt",
@@ -424,11 +507,16 @@ export const de = {
       adding: {
         title: "Mitglieder hinzufügen",
         none: "Alle aktiven Mitglieder des Space gehören dem Channel schon an.",
-        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submit: (memberCount: number, groupCount: number) =>
+          memberCount + groupCount === 0 ? "Hinzufügen" : `${chosen(memberCount, groupCount)} hinzufügen`,
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
         guestLocked: "Gäste fügen nur Owner und Admins hinzu.",
+        groups: "Gruppen",
+        groupsHint:
+          "Ihre aktiven Mitglieder kommen einmal dazu. Spätere Änderungen an der Gruppe ändern am Channel nichts.",
+        noGroups: "In diesem Space gibt es keine Gruppen.",
       },
     },
     leave: {
@@ -475,31 +563,42 @@ export const de = {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
       title: "Noch keine Nachrichten",
-      text: "Schreib die erste.",
+      channel: (name: string) => `Schreib die erste Nachricht in #${name}.`,
+      direct: (name: string) => `Schreib die erste Nachricht an ${name}.`,
     },
     start: "Hier beginnt die Unterhaltung.",
     loadingOlder: "Ältere Nachrichten werden geladen …",
     loadingNewer: "Neuere Nachrichten werden geladen …",
     loadFailed: "Der Verlauf konnte nicht weiter geladen werden.",
-    newMessages: "Neue Nachrichten",
+    threadMarksFailed: "Neue Antworten in Threads, denen du folgst, konnten nicht markiert werden.",
+    newMessages: (count: number) =>
+      plural.select(count) === "one" ? `${count} neue Nachricht` : `${count} neue Nachrichten`,
+    // On the button that leads down to them; the number stands next to it.
+    newMessagesShort: "Neue Nachrichten",
+    jumpToLatest: "Zur neuesten Nachricht",
     unreadDivider: "Neu",
     announce: (author: string, text: string) => `${author}: ${text}`,
   },
   message: {
     edited: "(bearbeitet)",
+    label: "Vom Webhook für diese Nachricht angegeben",
     deleted: "Nachricht gelöscht",
     actionsFor: (author: string) => `Aktionen für die Nachricht von ${author}`,
     copyLink: "Link kopieren",
     linkCopied: "Link kopiert",
     copyFailed: "Der Link wurde nicht kopiert",
     copyRefused: "Der Browser hat den Zugriff auf die Zwischenablage abgelehnt.",
+    copyText: "Text kopieren",
+    textCopied: "Text kopiert",
+    copyTextFailed: "Der Text wurde nicht kopiert",
     markUnread: "Als ungelesen markieren",
     markUnreadFailed: "Die Nachricht wurde nicht als ungelesen markiert",
     edit: "Bearbeiten",
     editLabel: "Nachricht bearbeiten",
     editHint: "Enter speichert, Umschalt+Enter beginnt eine neue Zeile, Escape bricht ab.",
+    editHintTouch: "Enter beginnt eine neue Zeile.",
     editFailed: "Die Nachricht wurde nicht geändert",
-    delete: "Löschen",
+    delete: "Löschen …",
     deleteFailed: "Die Nachricht wurde nicht gelöscht",
     confirmDelete: {
       title: "Nachricht löschen?",
@@ -508,12 +607,36 @@ export const de = {
         `Du löschst eine Nachricht von ${author}. Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.`,
       confirm: "Löschen",
     },
-    sending: "Wird gesendet …",
-    notSent: (reason: string) => `Nicht gesendet: ${reason}`,
+    sending: "wird gesendet …",
+    notSent: "Nicht gesendet.",
+    addReaction: "Reaktion hinzufügen",
     retry: "Erneut versuchen",
     discard: "Verwerfen",
     newTab: "(öffnet in einem neuen Tab)",
     unknownChannel: "unbekannter Channel",
+    hiddenChannel: "privater oder gelöschter Channel",
+    group: {
+      label: (handle: string) => `Gruppe @${handle}, Mitglieder anzeigen`,
+      // Shown with a dot between them, which screen readers leave out.
+      detail: (handle: string, count: number) => [`@${handle}`, members(count)],
+      own: (name: string) => `${name} (du)`,
+      loading: "Mitglieder werden geladen …",
+      empty: "Die Gruppe hat keine Mitglieder.",
+      more: "und weitere",
+    },
+  },
+  linkPreviews: {
+    list: "Vorschauen der Links",
+    label: (name: string) => `Vorschau: ${name}`,
+    remove: (name: string) => `Vorschau von ${name} entfernen`,
+    removeShort: "Vorschau entfernen",
+    removeFailed: "Die Vorschau wurde nicht entfernt",
+    confirmRemove: {
+      title: "Vorschau entfernen?",
+      description:
+        "Die Vorschau verschwindet für alle und kommt auch nach dem Bearbeiten nicht zurück. Der Link bleibt im Text.",
+      confirm: "Entfernen",
+    },
   },
   files: {
     attach: "Dateien anhängen",
@@ -548,6 +671,24 @@ export const de = {
     unscanned: "Nicht geprüft",
     download: (name: string) => `${name} herunterladen`,
     open: (name: string) => `${name} in voller Größe öffnen`,
+    actionsFor: (name: string) => `Aktionen für ${name}`,
+    removeFile: "Datei entfernen",
+    removeFailed: "Die Datei wurde nicht entfernt",
+    confirmRemove: {
+      title: "Datei entfernen?",
+      own: (name: string) =>
+        `„${name}“ verschwindet sofort für alle aus der Nachricht. Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.`,
+      other: (name: string, author: string) =>
+        `Du entfernst „${name}“ aus einer Nachricht von ${author}. Die Datei verschwindet sofort für alle; Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.`,
+      confirm: "Entfernen",
+    },
+    confirmRemoveLast: {
+      title: "Stattdessen die Nachricht löschen?",
+      text: (name: string) =>
+        `„${name}“ ist alles, was die Nachricht enthält, und eine Nachricht behält Text oder mindestens eine Datei. Um nur die Datei zu entfernen, speichere zuerst einen Text; sonst lösche die Nachricht. Das lässt sich nicht zurücknehmen.`,
+      confirm: "Nachricht löschen",
+    },
+    editList: "Dateien der Nachricht",
   },
   emoji: {
     title: "Emoji auswählen",
@@ -565,6 +706,27 @@ export const de = {
       8: "Symbole",
       9: "Flaggen",
     } satisfies Record<EmojiGroup, string>,
+    skinTone: {
+      // The label of the button in the picker's header names the current setting.
+      label: (tone: string) => `Hautfarbe: ${tone}`,
+      title: "Hautfarbe der Emoji",
+      tones: {
+        none: "Neutral",
+        light: "Hell",
+        medium_light: "Mittelhell",
+        medium: "Mittel",
+        medium_dark: "Mitteldunkel",
+        dark: "Dunkel",
+      } satisfies Record<EmojiSkinTone, string>,
+      failed: "Die Hautfarbe wurde nicht gespeichert",
+      // What a long press or a right click on an emoji offers.
+      variants: (label: string) => `Hautfarben für ${label}`,
+      // Read out with an emoji that has skin tones; `keys` is the keyboard shortcut, null if it is not bound.
+      hint: (keys: string | null) =>
+        keys === null
+          ? "Gibt es in mehreren Hautfarben: Ein Rechtsklick zeigt sie."
+          : `Gibt es in mehreren Hautfarben: ${keys} oder ein Rechtsklick zeigt sie.`,
+    },
   },
   reactions: {
     label: "Reaktionen",
@@ -582,6 +744,7 @@ export const de = {
   thread: {
     reply: "Im Thread antworten",
     replies,
+    unread: (count: number) => `${count} neu`,
     lastReply: (when: string) => `Letzte Antwort ${when}`,
     participants: (names: string) => `Beteiligt: ${names}.`,
     title: "Thread",
@@ -592,6 +755,8 @@ export const de = {
     followHint: "Wer folgt, sieht neue Antworten unter „Threads“.",
     followFailed: "Das Folgen wurde nicht geändert",
     loadOlder: "Ältere Antworten laden",
+    loadingNewer: "Neuere Antworten werden geladen …",
+    jumpToLatest: "Zur neuesten Antwort",
     loadFailed: "Die Antworten konnten nicht weiter geladen werden.",
     none: "Noch keine Antworten.",
     composer: "Antwort im Thread",
@@ -607,6 +772,114 @@ export const de = {
     unread: (count: number) => (plural.select(count) === "one" ? `${count} neue Antwort` : `${count} neue Antworten`),
     unreadTotal: threadsWithReplies,
     failed: "Die Threads konnten nicht geladen werden.",
+  },
+  pins: {
+    title: "Angeheftet",
+    // Der Knopf im Kopf einer Konversation; ohne Zahl, wo ein Server der vorigen Version keine nennt.
+    button: (count: number | null) =>
+      count === null
+        ? "Angeheftete Nachrichten"
+        : plural.select(count) === "one"
+          ? `${count} angeheftete Nachricht`
+          : `${count} angeheftete Nachrichten`,
+    close: "Angeheftete Nachrichten schließen",
+    label: (name: string) => `Angeheftet in ${name}`,
+    resize: "Breite der Spalte mit den angehefteten Nachrichten",
+    pin: "Anheften",
+    unpin: "Nicht mehr anheften",
+    pinnedBy: (name: string) => `Angeheftet von ${name}`,
+    pinnedAt: (name: string, when: string) => `Angeheftet von ${name} ${when}`,
+    reply: "Antwort in einem Thread",
+    empty: {
+      title: "Noch nichts angeheftet",
+      text: "Hefte eine Nachricht über ihr Menü an, dann liegt sie hier für alle in der Konversation bereit.",
+    },
+    pinFailed: "Die Nachricht wurde nicht angeheftet",
+    unpinFailed: "Die Nachricht ist weiter angeheftet",
+    limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
+  },
+  scheduled: {
+    title: "Geplant",
+    description: "Deine Nachrichten in diesem Space, die später rausgehen; die nächste steht oben.",
+    count: (total: number, failed: number) =>
+      failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
+    empty: {
+      title: "Nichts geplant",
+      text: "Mit „Später senden“ neben dem Senden-Knopf planst du eine Nachricht für später.",
+    },
+    inConversation: (count: number) => `${scheduledMessages(count)} in dieser Konversation`,
+    scheduledFor: (when: string) => `Geplant für ${when}`,
+    dueAt: (when: string) => `Geplant war ${when}`,
+    reply: "Antwort in einem Thread",
+    unknownConversation: "Eine Konversation, die du nicht mehr siehst",
+    notSent: "Nicht gesendet",
+    failures: {
+      not_member: "Du warst in diesem Space nicht mehr aktiv.",
+      no_access: "Du gehörtest der Konversation nicht mehr an.",
+      archived: "Der Channel wurde archiviert.",
+      mention_not_allowed: "Du durftest @channel und @here dort nicht mehr verwenden.",
+      thread_gone: "Die Nachricht, auf die du antwortest, wurde gelöscht.",
+      invalid:
+        "Text oder Dateien haben die Prüfung beim Senden nicht mehr bestanden, etwa eine Datei, die der Virenscan blockiert hat.",
+      error: "Der Server konnte sie nicht senden.",
+    } satisfies Record<ScheduledFailure, string>,
+    newTime: "Wähle eine neue Zeit, um sie doch noch zu senden.",
+    files: "Dateien",
+    edit: "Text bearbeiten",
+    reschedule: "Zeit ändern",
+    sendNow: "Jetzt senden",
+    delete: "Löschen",
+    editDialog: {
+      title: "Geplante Nachricht bearbeiten",
+      description: "Der neue Text geht zur geplanten Zeit raus; die Dateien bleiben, wie sie sind.",
+      label: "Text",
+      gone: "Diese Nachricht ist nicht mehr geplant: Sie wurde inzwischen gesendet oder gelöscht.",
+      saved: "Text gespeichert",
+    },
+    rescheduleDialog: {
+      title: "Zeit ändern",
+      description: "Die Nachricht geht zur neuen Zeit raus.",
+      submit: "Zeit speichern",
+      saved: (when: string) => `Jetzt geplant für ${when}`,
+    },
+    sending: "Die Nachricht wird jetzt gesendet",
+    sendNowFailed: "Die Nachricht wurde nicht gesendet",
+    deleteFailed: "Die geplante Nachricht wurde nicht gelöscht",
+    confirmDelete: {
+      title: "Geplante Nachricht löschen?",
+      text: "Ihr Text und ihre Dateien sind dann weg. Das lässt sich nicht zurücknehmen.",
+      confirm: "Löschen",
+    },
+    deleted: "Geplante Nachricht gelöscht",
+    failedNotice: "Eine geplante Nachricht wurde nicht gesendet",
+    show: "Anzeigen",
+    limit: (max: number) =>
+      `Du hast in diesem Space schon ${max} geplante Nachrichten. Sende oder lösche zuerst welche.`,
+    later: {
+      label: "Später senden",
+      inOneHour: "In einer Stunde",
+      tomorrowAt: (time: string) => `Morgen um ${time}`,
+      weekdayAt: (weekday: string, time: string) => `${weekday} um ${time}`,
+      custom: "Eigene Zeit …",
+      failed: "Die Nachricht wurde nicht geplant.",
+      threadGone: "Die Nachricht, auf die du antwortest, gibt es nicht mehr.",
+    },
+    picker: {
+      title: "Später senden",
+      description: "Wähle, wann die Nachricht rausgeht.",
+      date: "Datum",
+      time: "Uhrzeit",
+      zone: (zone: string) => `In deiner Zeitzone, ${zone}.`,
+      submit: "Planen",
+      submitting: "Wird geplant …",
+      problems: (days: number) =>
+        ({
+          invalid: "Bitte gib Datum und Uhrzeit an.",
+          too_soon: "Wähle eine Zeit mindestens eine Minute ab jetzt.",
+          too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+        }) satisfies Record<ScheduleProblem, string>,
+      bounds: (days: number) => `Wähle eine Zeit zwischen einer Minute und ${days} Tagen ab jetzt.`,
+    },
   },
   search: {
     title: "Suche",
@@ -651,15 +924,25 @@ export const de = {
   },
   composer: {
     label: (name: string) => `Nachricht an ${name}`,
+    channelLabel: (name: string) => `Nachricht an #${name}`,
+    // The placeholder on a phone: the field is too narrow for the name.
+    placeholderNarrow: "Nachricht schreiben",
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
+    hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,
     emoji: "Emoji einfügen",
     suggestions: {
       label: {
-        member: "Mitglieder zum Erwähnen",
+        member: "Mitglieder und Gruppen zum Erwähnen",
         channel: "Channels zum Verweisen",
+        emoji: "Emoji",
+        command: "Commands",
+      } satisfies Record<Trigger["kind"], string>,
+      heading: {
+        member: "Mitglieder und Gruppen",
+        channel: "Channels",
         emoji: "Emoji",
         command: "Commands",
       } satisfies Record<Trigger["kind"], string>,
@@ -667,6 +950,12 @@ export const de = {
         channel: "Alle in dieser Konversation",
         here: "Alle, die gerade da sind",
       },
+      // Shown with a dot between them, which screen readers leave out.
+      group: (name: string, count: number) => [`Gruppe ${name}`, members(count)],
+      // A command of the Space: what it does, and the bot that answers.
+      // Shown with a dot between them, which screen readers leave out.
+      commandBot: (description: string, bot: string) =>
+        description === "" ? [`Antwortet als ${bot}`] : [description, `antwortet als ${bot}`],
     },
     command: {
       onlyYou: "Nur du siehst das.",
@@ -687,8 +976,7 @@ export const de = {
       offline: "Offline",
     } satisfies Record<PresenceStatus, string>,
     own: {
-      label: (status: string) => `Dein Status in diesem Space: ${status}`,
-      title: "Dein Status in diesem Space",
+      toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
       active: "Anwesend",
       activeHint: "Online, solange du hier etwas tust",
       away: "Abwesend",
@@ -702,6 +990,7 @@ export const de = {
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
+      emoji: "Emoji",
       help: "Hilfe",
     } satisfies Record<HotkeyGroup, string>,
     names: {
@@ -712,6 +1001,8 @@ export const de = {
       "conversation.nextUnread": "Nächste ungelesene Konversation",
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
+      "emoji.skinTones": "Hautfarben eines Emoji zeigen",
+      "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "shortcuts.show": "Tastenkürzel anzeigen",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",
@@ -763,6 +1054,7 @@ export const de = {
     noGuests: "In diesem Space gibt es keine Gäste.",
     guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
+    bot: "Bot",
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -774,17 +1066,28 @@ export const de = {
     deactivate: "Deaktivieren",
     activate: "Wieder aktivieren",
     remove: "Aus dem Space entfernen",
-    rename: "Anzeigename ändern",
+    rename: "Dein Profil in diesem Space",
     leave: "Space verlassen",
     confirmRemove: {
       title: (name: string) => `${name} entfernen?`,
       text: "Die Person verliert sofort den Zugang zu diesem Space. Ihre Nachrichten bleiben erhalten.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Entfernen",
     },
     confirmLeave: {
       title: (space: string) => `${space} verlassen?`,
       text: "Du verlierst den Zugang zu diesem Space. Zurück kommst du nur mit einer neuen Einladung.",
+      privateChannels: deletesPrivateChannels,
       confirm: "Verlassen",
+    },
+    confirmDeactivate: {
+      title: (name: string) => `${name} deaktivieren?`,
+      text: "Die Person verliert den Zugang zu diesem Space, bis jemand sie wieder aktiviert.",
+      privateChannels: (count: number) =>
+        plural.select(count) === "one"
+          ? `${count} privater Channel hat danach keine aktive Person mehr.`
+          : `${count} private Channels haben danach keine aktive Person mehr.`,
+      confirm: "Deaktivieren",
     },
     confirmDemote: {
       title: (role: string) => `Eigene Rolle auf ${role} herabstufen?`,
@@ -806,10 +1109,145 @@ export const de = {
     statusFailed: "Der Status wurde nicht geändert",
     removeFailed: "Das Mitglied wurde nicht entfernt",
     leaveFailed: "Du hast den Space nicht verlassen",
-    displayName: {
-      title: "Anzeigename in diesem Space",
-      description: (space: string) => `So erscheinst du in ${space}. Ohne Angabe gilt der Name aus deinem Profil.`,
-      label: "Anzeigename",
+    profile: {
+      title: "Dein Profil in diesem Space",
+      description: (space: string) =>
+        `So erscheinst du in ${space}. Ohne eigenen Namen oder eigenes Bild hier gelten die aus deinem Profil.`,
+      displayName: "Anzeigename",
+      picture: "Bild",
+      pictureHint:
+        "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
+      colors: {
+        title: "Farben",
+        text: "Nur du siehst sie, und nur in diesem Space. Text bleibt auf jeder Farbe lesbar.",
+        nacho: "Nacho",
+        presets: {
+          plum: "Pflaume",
+          forest: "Wald",
+          ocean: "Ozean",
+          ember: "Glut",
+          sand: "Sand",
+          lagoon: "Lagune",
+          slate: "Schiefer",
+          midnight: "Mitternacht",
+          nightshade: "Nachtschatten",
+        } satisfies Record<ThemePresetId, string>,
+        custom: "Eigene Farben …",
+        selected: "(ausgewählt)",
+        failed: "Die Farben wurden nicht gespeichert.",
+      },
+      customColors: {
+        title: "Eigene Farben",
+        description: "Vier Farben für diesen Space. Nacho leitet alle anderen daraus ab.",
+        readable:
+          "Text bleibt auf jeder Farbe lesbar: Wo eine Farbe zu wenig Kontrast hätte, passt Nacho die Schrift an.",
+        fields: {
+          navigation: "Navigation",
+          selected: "Auswahl",
+          accent: "Akzent",
+          background: "Hintergrund",
+        } satisfies Record<keyof ThemeColors, string>,
+        hints: {
+          navigation: "Space-Leiste und Seitenleiste",
+          selected: "Der aktuelle Eintrag in der Seitenleiste",
+          accent: "Die Hauptaktion, Zähler und Hervorhebungen",
+          background: "Verlauf, Seiten, Karten und Dialoge",
+        } satisfies Record<keyof ThemeColors, string>,
+        picker: (field: string) => `${field}: Farbe wählen`,
+        invalid: (example: string) => `Ein Hex-Wert wie ${example}.`,
+        preview: "Vorschau",
+        previewSpace: "Space",
+        previewChannel: "allgemein",
+        previewOther: "zufällig",
+        previewAuthor: "Ada",
+        previewMessage: "Wie gefällt euch das?",
+        previewAction: "Senden",
+        shareCode: "Code zum Teilen",
+        shareHint: "Die vier Farben in einer Zeile: Kopiere deinen Code, oder füge den von jemand anderem hier ein.",
+        codeInvalid: (example: string) => `Ein Code aus vier Farben wie ${example}.`,
+        copy: "Code kopieren",
+        copied: "Code kopiert",
+        copyFailed: "Der Code wurde nicht kopiert",
+        cancel: "Abbrechen",
+        save: "Speichern",
+        saving: "Wird gespeichert …",
+      },
+    },
+  },
+  groups: {
+    title: "Gruppen",
+    description: "Eine Gruppe erwähnt mit einem Namen alle, die zu ihr gehören.",
+    list: "Gruppen dieses Space",
+    empty: "In diesem Space gibt es noch keine Gruppen.",
+    failed: "Die Gruppen konnten nicht geladen werden.",
+    count: members,
+    actionsFor: (handle: string) => `Aktionen für @${handle}`,
+    handle: "Handle",
+    handleHint: "Damit erwähnt man die Gruppe, mit @ davor: Kleinbuchstaben, Ziffern und Bindestriche.",
+    handlePlaceholder: "z. B. design-team",
+    handleErrors: (max: number): Record<FieldErrorCode | "taken", string> => ({
+      required: "Bitte gib ein Handle an.",
+      too_short: "Das ist zu kurz.",
+      too_long: `Höchstens ${max} Zeichen.`,
+      invalid: "Nur Kleinbuchstaben, Ziffern und Bindestriche, und nicht nur Bindestriche.",
+      reserved: "Dieses Handle ist reserviert. Bitte wähle ein anderes.",
+      not_allowed: "Dieses Handle ist nicht erlaubt.",
+      taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    }),
+    name: "Name",
+    namePlaceholder: "z. B. Design-Team",
+    descriptionLabel: "Beschreibung",
+    descriptionHint: "Wofür die Gruppe steht. Das sehen alle im Space.",
+    tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    create: {
+      open: "Gruppe anlegen",
+      title: "Gruppe anlegen",
+      description: "Mitglieder fügst du danach hinzu.",
+      submit: "Gruppe anlegen",
+      submitting: "Wird angelegt …",
+      created: (handle: string) => `@${handle} ist angelegt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Gruppen. Lösche zuerst eine andere.`,
+    },
+    edit: {
+      open: "Bearbeiten",
+      title: (handle: string) => `@${handle} bearbeiten`,
+      description: "Nachrichten erwähnen die Gruppe danach unter ihrem neuen Handle.",
+      saved: "Gruppe gespeichert",
+    },
+    delete: {
+      open: "Löschen",
+      confirm: {
+        title: (handle: string) => `@${handle} löschen?`,
+        text: "Wen die Gruppe in alten Nachrichten erwähnt hat, bleibt erwähnt; dort steht sie danach nur noch als Text. Das lässt sich nicht zurücknehmen.",
+        confirm: "Gruppe löschen",
+      },
+      done: (handle: string) => `@${handle} ist gelöscht`,
+      failed: "Die Gruppe wurde nicht gelöscht",
+    },
+    members: {
+      open: "Mitglieder",
+      title: (handle: string) => `Mitglieder von @${handle}`,
+      description: "Wer zu dieser Gruppe gehört. Deaktivierte Mitglieder bleiben in ihr, zählen aber nicht.",
+      empty: "Die Gruppe hat noch keine Mitglieder.",
+      add: "Hinzufügen",
+      remove: (name: string) => `${name} aus der Gruppe entfernen`,
+      removed: (name: string) => `${name} gehört der Gruppe nicht mehr an`,
+      removeFailed: "Das Mitglied wurde nicht entfernt",
+      confirmRemove: {
+        title: (name: string, handle: string) => `${name} aus @${handle} entfernen?`,
+        description:
+          "Wer die Gruppe erwähnt, erreicht die Person dann nicht mehr. Bisherige Nachrichten bleiben, wie sie sind.",
+        confirm: "Entfernen",
+      },
+      limitReached: (max: number) => `Eine Gruppe hat höchstens ${max} Mitglieder.`,
+      adding: {
+        title: "Mitglieder hinzufügen",
+        none: "Alle aktiven Mitglieder des Space gehören der Gruppe schon an.",
+        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submitting: "Wird hinzugefügt …",
+        added: (count: number) => `${members(count)} hinzugefügt`,
+        failed: "Nicht alle wurden hinzugefügt",
+      },
     },
   },
   invitations: {
@@ -910,6 +1348,7 @@ export const de = {
     picture: "Bild als Icon",
     pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
     rights: "Rechte der Mitglieder und Gäste",
+    messages: "Nachrichten",
     switches: {
       membersMayInvite: {
         label: "Mitglieder dürfen einladen",
@@ -925,7 +1364,19 @@ export const de = {
       },
       membersMayMentionChannel: {
         label: "Mitglieder dürfen @channel und @here verwenden",
-        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel. In Direktnachrichten darf es jede Person.",
+        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel oder eine Gruppe mit mehr als 50 Mitgliedern. In Direktnachrichten darf es jede Person.",
+      },
+      membersMayManageGroups: {
+        label: "Mitglieder dürfen Gruppen anlegen",
+        hint: "Sie verwalten dann die Gruppen, die sie angelegt haben. Sonst legen nur Owner und Admins Gruppen an.",
+      },
+      linkPreviews: {
+        label: "Vorschauen für Links",
+        hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
+      },
+      membersMayManageBots: {
+        label: "Mitglieder dürfen Bots verwalten",
+        hint: "Sonst legen nur Owner und Admins Bots an, entfernen sie und geben ihnen Tokens.",
       },
       guestsMayMentionChannel: {
         label: "Gäste dürfen @channel und @here verwenden",
@@ -946,6 +1397,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    auditLog: {
+      title: "Audit-Protokoll",
+      text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
+      open: "Audit-Protokoll öffnen",
+    },
     export: {
       title: "Export",
       text: "Eine JSON-Datei mit Einstellungen, Mitgliedern und Audit-Protokoll, mit den öffentlichen Channels und den Konversationen, denen du angehörst, samt Nachrichten. Dateien stehen darin als Verweise. Jeder Export steht im Audit-Protokoll.",
@@ -967,6 +1423,507 @@ export const de = {
       },
       deleted: (name: string) => `${name} ist gelöscht`,
       deleteFailed: "Der Space wurde nicht gelöscht",
+    },
+  },
+  audit: {
+    title: "Audit-Protokoll",
+    description: "Wer in diesem Space was geändert hat und wann.",
+    refresh: "Aktualisieren",
+    pending: "Das Protokoll wird geladen …",
+    entries: "Einträge",
+    count: (count: number, more: boolean) => (more ? `${entries(count)}, weitere folgen` : entries(count)),
+    empty: {
+      title: "Keine Einträge",
+      text: "Das Protokoll ist noch leer.",
+      filtered: "Kein Eintrag passt zu den Filtern. Ohne Filter gibt es vielleicht welche.",
+    },
+    filters: {
+      title: "Protokoll einengen",
+      action: "Aktion",
+      anyAction: "Alle Aktionen",
+      customActions: (count: number) => `${count} ausgewählte Aktionen`,
+      groups: {
+        space: "Space",
+        members: "Mitglieder",
+        invitations: "Einladungen",
+        channels: "Channels",
+        groups: "Gruppen",
+        content: "Nachrichten und Dateien",
+        integrations: "Bots, Tokens, Webhooks und Commands",
+        workflows: "Workflows",
+      } satisfies Record<AuditGroup, string>,
+      wholeGroup: {
+        space: "Alles zum Space",
+        members: "Alles zu Mitgliedern",
+        invitations: "Alles zu Einladungen",
+        channels: "Alles zu Channels",
+        groups: "Alles zu Gruppen",
+        content: "Alles zu Nachrichten und Dateien",
+        integrations: "Alles zu Bots, Tokens, Webhooks und Commands",
+        workflows: "Alles zu Workflows",
+      } satisfies Record<AuditGroup, string>,
+      actions: {
+        "space.created": "Space angelegt",
+        "space.updated": "Einstellungen geändert",
+        "space.deleted": "Space gelöscht",
+        "space.restored": "Space wiederhergestellt",
+        "space.exported": "Space exportiert",
+        "member.joined": "Beigetreten",
+        "member.role_changed": "Rolle geändert",
+        "member.deactivated": "Deaktiviert",
+        "member.reactivated": "Wieder aktiviert",
+        "member.removed": "Aus dem Space entfernt",
+        "member.left": "Space verlassen",
+        "invitation.created": "Eingeladen",
+        "invitation.renewed": "Einladung erneut gesendet",
+        "invitation.revoked": "Einladung zurückgezogen",
+        "channel.created": "Channel angelegt",
+        "channel.updated": "Channel geändert",
+        "channel.deleted": "Channel gelöscht",
+        "channel.member_added": "Zu einem Channel hinzugefügt",
+        "channel.member_removed": "Aus einem Channel entfernt",
+        "group.created": "Gruppe angelegt",
+        "group.updated": "Gruppe geändert",
+        "group.deleted": "Gruppe gelöscht",
+        "group.member_added": "Zu einer Gruppe hinzugefügt",
+        "group.member_removed": "Aus einer Gruppe entfernt",
+        "message.deleted": "Nachricht gelöscht",
+        "message.file_removed": "Datei aus einer Nachricht entfernt",
+        "file.blocked": "Datei gesperrt",
+        "bot.created": "Bot angelegt",
+        "bot.updated": "Bot geändert",
+        "bot.removed": "Bot entfernt",
+        "token.created": "Token erstellt",
+        "token.revoked": "Token widerrufen",
+        "webhook.created": "Webhook angelegt",
+        "webhook.reissued": "Webhook-Adresse ersetzt",
+        "webhook.revoked": "Webhook widerrufen",
+        "command.created": "Command angelegt",
+        "command.updated": "Command geändert",
+        "command.removed": "Command entfernt",
+        "workflow.created": "Workflow angelegt",
+        "workflow.updated": "Workflow geändert",
+        "workflow.published": "Workflow veröffentlicht",
+        "workflow.unpublished": "Veröffentlichung zurückgenommen",
+        "workflow.disabled": "Workflow vom System abgeschaltet",
+        "workflow.removed": "Workflow entfernt",
+        "workflow.activated": "Workflow in einem Channel eingeschaltet",
+        "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+      } satisfies Record<AuditAction, string>,
+      actor: {
+        label: "Ausgeführt von",
+        search: "Mitglied suchen",
+        searchPlaceholder: "Name",
+        any: "Allen",
+        unknown: "Jemand anderem",
+        more: "Es gibt weitere; das Suchfeld grenzt die Auswahl ein.",
+        listFailed: "Die Mitglieder für „Ausgeführt von“ wurden nicht geladen",
+        oneFailed: "Wer unter „Ausgeführt von“ gewählt ist, wurde nicht geladen",
+      },
+      since: "Von",
+      until: "Bis",
+      reset: "Filter zurücksetzen",
+    },
+    open: {
+      channel: "Zum Channel",
+      conversation: "Zur Unterhaltung",
+      message: "Zur Nachricht",
+    },
+    // Wer gehandelt hat, wenn es niemand war; steht am Satzanfang.
+    system: "Das System",
+    // Steht nach „in“.
+    directConversation: "einer Direktnachricht",
+    fields: {
+      name: "Name",
+      icon: "Icon",
+      iconImage: "Bild als Icon",
+      "settings.searchLanguage": "Suchsprache",
+      "settings.membersMayInvite": "Mitglieder dürfen einladen",
+      "settings.invitationLinksEnabled": "Einladungslinks",
+      "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
+      "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
+      "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.membersMayManageBots": "Mitglieder dürfen Bots verwalten",
+      picture: "Bild",
+      "settings.linkPreviews": "Link-Vorschauen",
+      handle: "Handle",
+      topic: "Thema",
+      description: "Beschreibung",
+      private: "Sichtbarkeit",
+      archived: "Archivierung",
+      default: "Standard-Channel",
+      main: "Haupt-Channel",
+      usageHint: "Argumente",
+      url: "Adresse",
+      mentions: "Erwähnungen als IDs",
+      emoji: "Emoji",
+      timeZone: "Zeitzone",
+      trigger: "Auslöser",
+      steps: "Schritte",
+      mentionChannel: "@channel und @here",
+    },
+    list: (items: readonly string[]) => list.format(items),
+    // Ein Satz je Aktion, aus dem, was der Eintrag nennt (AuditParts).
+    actions: {
+      "space.created": ({ actor }) => `${actor} hat den Space angelegt`,
+      "space.updated": ({ actor, changed }) =>
+        changed === ""
+          ? `${actor} hat die Einstellungen geändert`
+          : `${actor} hat die Einstellungen geändert: ${changed}`,
+      "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
+      "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
+      "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
+      "member.joined": ({ target }) => `${target} ist dem Space beigetreten`,
+      "member.role_changed": ({ actor, target, from, to }) =>
+        `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
+      "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
+      "member.reactivated": ({ actor, target }) => `${actor} hat ${target} wieder aktiviert`,
+      "member.removed": ({ actor, target }) => `${actor} hat ${target} aus dem Space entfernt`,
+      "member.left": ({ target, reason }) =>
+        reason === "account_deleted"
+          ? `${target} hat den Space verlassen, weil das Konto gelöscht wurde`
+          : `${target} hat den Space verlassen`,
+      "invitation.created": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink erzeugt`;
+        }
+        return invitee === null
+          ? `${actor} hat jemanden per E-Mail eingeladen`
+          : `${actor} hat ${invitee} per E-Mail eingeladen`;
+      },
+      "invitation.renewed": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink erneuert`;
+        }
+        return invitee === null
+          ? `${actor} hat eine Einladung erneut gesendet`
+          : `${actor} hat die Einladung an ${invitee} erneut gesendet`;
+      },
+      "invitation.revoked": ({ actor, kind, invitee }) => {
+        if (kind === "link") {
+          return `${actor} hat einen Einladungslink zurückgezogen`;
+        }
+        return invitee === null
+          ? `${actor} hat eine Einladung zurückgezogen`
+          : `${actor} hat die Einladung an ${invitee} zurückgezogen`;
+      },
+      "channel.created": ({ actor, target, kind }) =>
+        kind === "private"
+          ? `${actor} hat den privaten Channel ${target} angelegt`
+          : `${actor} hat den Channel ${target} angelegt`,
+      "channel.updated": ({ actor, target, changed }) =>
+        changed === "" ? `${actor} hat ${target} geändert` : `${actor} hat ${target} geändert: ${changed}`,
+      "channel.deleted": ({ actor, target, reason }) =>
+        reason === "empty"
+          ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
+          : reason === "orphaned"
+            ? `${actor} hat den privaten Channel ${target} gelöscht, dem keine aktive Person mehr angehörte`
+            : `${actor} hat den Channel ${target} gelöscht`,
+      "channel.member_added": ({ actor, target, member, all, count }) =>
+        all
+          ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
+          : `${actor} hat ${member} zu ${target} hinzugefügt`,
+      "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "group.created": ({ actor, target }) => `${actor} hat die Gruppe ${target} angelegt`,
+      "group.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat die Gruppe ${target} geändert`
+          : `${actor} hat die Gruppe ${target} geändert: ${changed}`,
+      "group.deleted": ({ actor, target }) => `${actor} hat die Gruppe ${target} gelöscht`,
+      "group.member_added": ({ actor, target, member }) => `${actor} hat ${member} zur Gruppe ${target} hinzugefügt`,
+      "group.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus der Gruppe ${target} entfernt`,
+      "message.deleted": ({ actor, author, conversation }) =>
+        `${actor} hat eine Nachricht von ${author} in ${conversation} gelöscht`,
+      "message.file_removed": ({ actor, author, conversation, fileName }) =>
+        `${actor} hat die Datei ${fileName} aus einer Nachricht von ${author} in ${conversation} entfernt`,
+      "file.blocked": ({ target, signature }) =>
+        signature === ""
+          ? `Die Virenprüfung hat die Datei ${target} gesperrt`
+          : `Die Virenprüfung hat die Datei ${target} gesperrt: ${signature}`,
+      "bot.created": ({ actor, target }) => `${actor} hat den Bot ${target} angelegt`,
+      "bot.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat den Bot ${target} geändert`
+          : `${actor} hat den Bot ${target} geändert: ${changed}`,
+      "bot.removed": ({ actor, target }) => `${actor} hat den Bot ${target} entfernt`,
+      "token.created": ({ actor, target, bot }) => `${actor} hat das Token „${target}“ für ${bot} erstellt`,
+      "token.revoked": ({ actor, target, bot }) => `${actor} hat das Token „${target}“ von ${bot} widerrufen`,
+      "webhook.created": ({ actor, target, bot }) =>
+        `${actor} hat in ${target} einen Webhook angelegt, der als ${bot} schreibt`,
+      "webhook.reissued": ({ actor, target, bot }) =>
+        `${actor} hat die Adresse des Webhooks von ${bot} in ${target} ersetzt`,
+      "webhook.revoked": ({ actor, target, bot }) => `${actor} hat den Webhook von ${bot} in ${target} widerrufen`,
+      "command.created": ({ actor, target, command }) =>
+        `${actor} hat den Command /${command} angelegt, der als ${target} antwortet`,
+      "command.updated": ({ actor, command, changed }) =>
+        changed === ""
+          ? `${actor} hat den Command /${command} geändert`
+          : `${actor} hat den Command /${command} geändert: ${changed}`,
+      "command.removed": ({ actor, command }) => `${actor} hat den Command /${command} entfernt`,
+      "workflow.created": ({ actor, target, bot }) =>
+        `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
+      "workflow.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat den Workflow ${target} geändert`
+          : `${actor} hat den Workflow ${target} geändert: ${changed}`,
+      "workflow.published": ({ actor, target }) => `${actor} hat den Workflow ${target} veröffentlicht`,
+      "workflow.unpublished": ({ actor, target }) =>
+        `${actor} hat die Veröffentlichung des Workflows ${target} zurückgenommen`,
+      "workflow.disabled": ({ target }) =>
+        `Der Workflow ${target} wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen`,
+      "workflow.removed": ({ actor, target }) => `${actor} hat den Workflow ${target} entfernt`,
+      "workflow.activated": ({ actor, target, workflow }) =>
+        `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
+      "workflow.deactivated": ({ actor, target, workflow }) =>
+        `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+    } satisfies Record<AuditAction, (parts: AuditParts) => string>,
+    // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
+    unknown: (actor: string, code: string) => `${actor}: ${code}`,
+  },
+  integrations: {
+    title: "Integrationen",
+    description: "Bots, mit denen Skripte und Dienste über die API in diesem Space handeln.",
+    spaceId: "Space-ID",
+    spaceIdHint: "Die Pfade der API beginnen mit /api/v1/spaces/ und dieser ID.",
+    botId: "Bot-ID",
+    bots: {
+      title: "Bots",
+      text: (max: number) =>
+        `Ein Bot ist ein Mitglied ohne Konto mit der Rolle Mitglied. Er sieht nur die Unterhaltungen, denen ihn jemand hinzufügt. Ein Space hat höchstens ${max} Bots.`,
+      create: "Bot anlegen",
+      empty: "Dieser Space hat noch keine Bots.",
+    },
+    commands: {
+      title: "Commands",
+      text: (max: number) =>
+        `Eigene Slash-Commands rufen ein System eures Teams auf und antworten als Bot: nur für die Person, die sie ausführt, oder mit einer Nachricht in der Unterhaltung. Ein Space hat höchstens ${max} eigene Commands.`,
+      add: "Command anlegen",
+      empty: "Dieser Space hat noch keine eigenen Commands.",
+      list: "Eigene Commands dieses Space",
+      integrationsOff:
+        "Diese Installation führt gerade keine eigenen Commands aus. Du kannst sie trotzdem anlegen und ändern; sie laufen, sobald der Betrieb sie wieder einschaltet.",
+      answersAs: (bot: string) => `Antwortet als ${bot}`,
+      createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
+      mentions: "Erwähnungen als IDs",
+      state: { active: "Aktiv", paused: "Läuft nicht" },
+      paused: {
+        builtin_name: "Ein eingebauter Command trägt jetzt diesen Namen. Benenne diesen um, damit er wieder läuft.",
+        bot_removed: "Sein Bot wurde entfernt. Lege den Command mit einem anderen Bot neu an.",
+        integrations_off: "Läuft nicht, solange die Installation eigene Commands ausgeschaltet hat.",
+        unknown: "Läuft gerade nicht.",
+      } satisfies Record<CommandPause | "unknown", string>,
+      form: {
+        name: "Name",
+        nameHint: (max: number) =>
+          `Kleinbuchstaben, Ziffern, - und _, höchstens ${max} Zeichen. Nicht der Name eines eingebauten Commands.`,
+        usageHint: "Argumente",
+        usageHintHint: "Was hinter dem Namen steht, zum Beispiel [Dienst]. Das Eingabefeld zeigt es an.",
+        description: "Beschreibung",
+        descriptionHint: "Was der Command tut. Das Eingabefeld zeigt es an.",
+        url: "Adresse",
+        urlHint: "Nacho schickt jeden Aufruf per POST an diese Adresse, signiert mit dem Secret des Commands.",
+        mentions: "Erwähnungen als IDs",
+        mentionsHint:
+          "Das System bekommt erwähnte Mitglieder und Channels als IDs. Ohne diese Einstellung bekommt es den Text so, wie er getippt wurde.",
+        bot: "Bot",
+        newBot: "Neuer Bot",
+        botHint:
+          "Als dieser Bot antwortet der Command. Er tritt keiner Unterhaltung bei und lässt sich später nicht wechseln.",
+        botName: "Name des neuen Bots",
+        preview: "Im Eingabefeld",
+        nameReserved: "So heißt ein eingebauter Command.",
+        urlNotAllowed: "Diese Adresse darf die Installation nicht aufrufen.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        create: "Anlegen",
+        creating: "Wird angelegt …",
+        save: "Speichern",
+        saving: "Wird gespeichert …",
+        limitReached: (max: number, bots: number) =>
+          `Ein Space hat höchstens ${max} eigene Commands und ${bots} Bots. Entferne zuerst einen.`,
+      },
+      create: {
+        title: "Command anlegen",
+        description: "Danach bekommst du einmal das Secret, mit dem das System hinter dem Command die Aufrufe prüft.",
+      },
+      edit: {
+        title: (name: string) => `/${name} bearbeiten`,
+        description: "Name, Argumente, Beschreibung, Adresse und Erwähnungen. Bot und Secret bleiben.",
+        button: "Bearbeiten",
+        saved: "Command gespeichert",
+      },
+      remove: {
+        button: "Entfernen",
+        title: (name: string) => `/${name} entfernen?`,
+        text: "Niemand kann ihn mehr ausführen, und spätere Antworten seines Systems kommen nicht mehr an. Sein Bot und was er geschrieben hat bleiben.",
+        confirm: "Entfernen",
+        removed: (name: string) => `/${name} entfernt`,
+        failed: "Der Command wurde nicht entfernt",
+      },
+      created: {
+        title: (name: string) => `Das Secret von /${name}`,
+        warning:
+          "Hinterlege das Secret jetzt im System hinter dem Command. Später lässt es sich nicht mehr anzeigen; ohne es hilft nur, den Command neu anzulegen.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Weise Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
+      },
+    },
+    form: {
+      name: "Name",
+      description: "Beschreibung",
+      descriptionHint: "Wofür der Bot da ist. Alle, die ihn verwalten, sehen sie.",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      create: "Anlegen",
+      creating: "Wird angelegt …",
+      save: "Speichern",
+      saving: "Wird gespeichert …",
+    },
+    create: {
+      title: "Bot anlegen",
+      description: "Danach fügst du ihn den Channels hinzu, in denen er handeln soll, und gibst ihm ein Token.",
+      created: (name: string) => `Bot ${name} angelegt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Bots. Entferne zuerst einen.`,
+    },
+    edit: {
+      title: (name: string) => `${name} bearbeiten`,
+      description: "Name, Beschreibung und Bild des Bots.",
+      button: "Bearbeiten",
+      saved: "Bot gespeichert",
+      picture: "Bild",
+      pictureHint: "Erscheint neben allem, was der Bot schreibt. Nacho schneidet es quadratisch zu.",
+    },
+    remove: {
+      button: "Entfernen",
+      title: (name: string) => `${name} entfernen?`,
+      text: "Seine Tokens gelten sofort nicht mehr, und er verlässt alle Channels und Gruppen; ein privater Channel, in dem nur noch er ist, wird gelöscht. Was er geschrieben hat, bleibt.",
+      confirm: "Entfernen",
+      removed: (name: string) => `${name} entfernt`,
+      failed: "Der Bot wurde nicht entfernt",
+    },
+    tokens: {
+      title: "Tokens",
+      empty: "Noch kein Token. Ohne Token kann kein Skript als dieser Bot handeln.",
+      create: "Token erzeugen",
+      scopes: "Berechtigungen",
+      created: (date: string) => `Erzeugt am ${date}`,
+      expires: (date: string) => `Läuft ab am ${date}`,
+      expired: (date: string) => `Abgelaufen am ${date}`,
+      noExpiry: "Läuft nicht ab",
+      lastUsed: (date: string) => `Zuletzt benutzt am ${date}`,
+      neverUsed: "Noch nie benutzt",
+      failed: "Die Tokens ließen sich nicht laden.",
+      revoke: "Widerrufen",
+      revoked: "Token widerrufen",
+      revokeFailed: "Das Token wurde nicht widerrufen",
+      confirmRevoke: {
+        title: (name: string) => `Token „${name}“ widerrufen?`,
+        text: "Wer es benutzt, wird sofort abgewiesen, auch über eine offene Echtzeit-Verbindung.",
+        confirm: "Widerrufen",
+      },
+    },
+    token: {
+      title: (bot: string) => `Token für ${bot}`,
+      description: "Ein Skript schickt das Token im Header „Authorization: Bearer …“ und handelt dann als dieser Bot.",
+      name: "Name",
+      nameHint: "Wofür das Token ist, damit klar ist, welches man widerruft.",
+      scopes: "Berechtigungen",
+      scopesHint: "Das Token darf nur, was hier angekreuzt ist, und nur in den Unterhaltungen des Bots.",
+      scopesRequired: "Wähle mindestens eine Berechtigung.",
+      lifetime: "Gültig",
+      lifetimes: { never: "Unbegrenzt", days: (count: number) => `${days(count)}` },
+      submit: "Token erzeugen",
+      submitting: "Wird erzeugt …",
+      limitReached: (max: number) => `Ein Bot hat höchstens ${max} gültige Tokens. Widerrufe zuerst eines.`,
+      scope: {
+        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
+        "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:write":
+          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
+        "messages:read":
+          "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
+        "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",
+        "reactions:write": "Reagieren",
+        "pins:write": "Nachrichten anheften und lösen",
+        "files:read": "Dateien herunterladen",
+        "files:write": "Dateien hochladen und löschen",
+      },
+      created: {
+        title: "Dein neues Token",
+        warning: "Kopiere das Token jetzt. Später lässt es sich nicht mehr anzeigen.",
+        label: "Token",
+        copy: "Kopieren",
+        copied: "Token kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Token und kopiere es von Hand.",
+        done: "Fertig",
+      },
+    },
+  },
+  webhooks: {
+    title: (name: string) => `Webhooks in #${name}`,
+    description: "Adressen, an die ein Dienst mit einem einzigen HTTP-Aufruf als Bot in diesen Channel schreibt.",
+    empty: "Dieser Channel hat noch keine Webhooks.",
+    list: "Webhooks dieses Channels",
+    create: "Webhook anlegen",
+    archived: "Dieser Channel ist archiviert: Er nimmt keine neuen Webhooks an, und seine Webhooks schreiben nichts.",
+    noCreate: "Einen Webhook legt hier an, wer andere zu diesem Channel hinzufügen darf.",
+    createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
+    reissued: (date: string) => `Adresse ersetzt am ${date}`,
+    revokedOn: (date: string) => `Widerrufen am ${date}`,
+    state: { active: "Aktiv", inactive: "Inaktiv", revoked: "Widerrufen" },
+    inactive: {
+      botRemoved:
+        "Sein Bot wurde aus dem Space entfernt: Der Webhook schreibt nichts mehr. Widerrufe ihn, dann ist sein Platz frei.",
+      botAway: "Der Bot ist nicht mehr in diesem Channel. Füge ihn wieder hinzu, dann schreibt der Webhook wieder.",
+    },
+    mentionChannel: "@channel und @here",
+    reissue: "Neue Adresse",
+    revoke: "Widerrufen",
+    revoked: "Webhook widerrufen",
+    revokeFailed: "Der Webhook wurde nicht widerrufen",
+    reissueFailed: "Die Adresse wurde nicht ersetzt",
+    confirmReissue: {
+      title: (bot: string) => `Neue Adresse für den Webhook von ${bot}?`,
+      text: "Die bisherige Adresse funktioniert sofort nicht mehr. Die neue wird einmal angezeigt.",
+      confirm: "Adresse ersetzen",
+    },
+    confirmRevoke: {
+      title: (bot: string) => `Webhook von ${bot} widerrufen?`,
+      text: "Seine Adresse funktioniert sofort und endgültig nicht mehr. Der Bot und was er geschrieben hat bleiben.",
+      confirm: "Widerrufen",
+    },
+    form: {
+      bot: "Schreibt als",
+      newBot: "Neuer Bot",
+      name: "Name des Bots",
+      nameHint: "Steht neben jeder Nachricht des Webhooks. Der Bot erscheint danach auch unter Integrationen.",
+      chooseHint: "Der Bot kommt mit dem Webhook in diesen Channel.",
+      mentionChannel: "Darf @channel und @here verwenden",
+      mentionChannelHint: "Nachrichten über den Webhook dürfen dann alle im Channel auf einmal ansprechen.",
+      submit: "Webhook anlegen",
+      submitting: "Wird angelegt …",
+      back: "Zurück",
+      limitReached: (webhooks: number, bots: number) =>
+        `Eine Grenze ist erreicht: Ein Channel hat höchstens ${webhooks} Webhooks, ein Space höchstens ${bots} Bots.`,
+    },
+    created: {
+      title: "Die Adresse des Webhooks",
+      warning:
+        "Kopiere die Adresse jetzt. Später lässt sie sich nicht mehr anzeigen. Wer sie kennt, schreibt als der Bot in diesen Channel.",
+      label: "Adresse",
+      copy: "Kopieren",
+      copied: "Adresse kopiert",
+      copyFailed: "Kopieren war nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
+      example: "Beispiel",
+      exampleText: "Hallo aus einem Webhook",
+      exampleHint: "text ist Pflicht; username und iconEmoji sind freiwillig und stehen neben dem Bot.",
+      copyExample: "Beispiel kopieren",
+      exampleCopied: "Beispiel kopiert",
+      done: "Fertig",
     },
   },
   invitation: {
@@ -1021,6 +1978,14 @@ export const de = {
         title: "Icon des Space entfernen?",
         description: "Alle Mitglieder sehen dann sofort wieder das Emoji oder die Initialen des Space.",
       },
+      bot: {
+        title: "Bild des Bots entfernen?",
+        description: "Neben allem, was der Bot geschrieben hat, stehen dann wieder seine Initialen.",
+      },
+      member: {
+        title: "Bild in diesem Space entfernen?",
+        description: "Hier steht dann wieder dein Profilbild neben deinem Namen, ohne eines deine Initialen.",
+      },
       confirm: "Bild entfernen",
     },
   },
@@ -1061,11 +2026,9 @@ export const de = {
       email: "E-Mail",
       emailHint:
         "Wenn etwas 15 Minuten ungelesen bleibt und du nicht bei Nacho bist. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde.",
-    },
-    // Die Benachrichtigung zu einer Nachricht, deren Text gerade nicht zu holen war; denselben Text zeigt der Service Worker (public/sw.js).
-    fallback: {
-      title: "Nacho",
-      body: "Es gibt Neues für dich.",
+      sound: "Ton abspielen",
+      soundHint:
+        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
     },
     device: {
       title: "Dieser Browser",
@@ -1089,6 +2052,12 @@ export const de = {
         failed: "Web Push: Nacho konnte diesen Browser gerade nicht anmelden.",
       } satisfies Record<PushState, string>,
       retry: "Erneut versuchen",
+      // Nur in Safari auf iPhone und iPad: Benachrichtigungen gibt es dort nur für die App auf dem Home-Bildschirm.
+      homeScreen: {
+        title: "Auf iPhone und iPad",
+        text: (app: string) =>
+          `Benachrichtigungen kommen hier nur in der App auf dem Home-Bildschirm an. Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“, öffne ${app} von dort und erlaube die Benachrichtigungen in der App.`,
+      },
     },
     // Die Leiste über dem Inhalt, solange dieser Browser noch nicht gefragt wurde.
     prompt: {
@@ -1112,6 +2081,16 @@ export const de = {
     saved: "Profil gespeichert",
     picture: "Bild",
     pictureHint: "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
+    appearance: {
+      title: "Darstellung",
+      text: "Hell oder dunkel, auf allen deinen Geräten. Ein Space mit eigenen Farben zeigt seine.",
+      schemes: {
+        system: "System",
+        light: "Hell",
+        dark: "Dunkel",
+      } satisfies Record<ColorScheme, string>,
+      failed: "Die Darstellung wurde nicht gespeichert.",
+    },
     security: {
       title: "Anmeldung und Sicherheit",
       text: "E-Mail-Adresse, Passwort und Zwei-Faktor-Anmeldung verwaltest du auf den Kontoseiten der Anmeldung.",

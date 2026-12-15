@@ -6,9 +6,10 @@
 <@layout.registrationLayout displayMessage=messagesPerField.exists('global') displayRequiredFields=true; section>
 <!-- template: register.ftl -->
 <#--
-  The Keycloak 26.8 template (theme/keycloak.v2/login/register.ftl) with two changes: the captcha (the
-  block with altcha-widget and its script) and the password validation at the end only when there is a
-  password field. On a Keycloak update, take over the new template and add both back in.
+  The Keycloak 26.8 template (theme/keycloak.v2/login/register.ftl) with three changes: the captcha (the
+  block with altcha-widget and its script), the password validation at the end only when there is a
+  password field, and the note under the email address that a link to set the password follows (the
+  block with nacho-field-help). On a Keycloak update, take over the new template and add all three back in.
 -->
 
     <#if section = "header">
@@ -25,6 +26,10 @@
                     <#if passwordRequired?? && (attribute.name == 'username' || (attribute.name == 'email' && realm.registrationEmailAsUsername))>
                         <@field.password name="password" required=true label=msg("password") autocomplete="new-password" />
                         <@field.password name="password-confirm" required=true label=msg("passwordConfirm") autocomplete="new-password" />
+                    </#if>
+                    <#-- Without a password field, the password comes later, through the link in the email. -->
+                    <#if attribute.name == 'email' && !passwordRequired??>
+                        <p id="nacho-email-help" class="nacho-field-help">${msg("nachoRegisterEmailHelp")}</p>
                     </#if>
                 </#if>
             </@userProfileCommons.userProfileFormFields>

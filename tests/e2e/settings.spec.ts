@@ -3,11 +3,12 @@ import {
   addMember,
   apiError,
   cancelAlert,
+  chooseView,
   confirmAlert,
   createSpace,
   deleteSpace,
-  expectInSpace,
   errorToast,
+  expectInSpace,
   holdReads,
   invitationRow,
   inviteByEmail,
@@ -76,6 +77,8 @@ test("saving a Space's settings", async ({ page }) => {
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayCreateChannels")).toBeVisible();
   await expect(page.getByTestId("setting-membersMayMentionChannel")).toBeVisible();
+  // Link previews are on in a new Space, where the installation offers them (dev/values.local.yaml).
+  await expect(page.getByTestId("setting-linkPreviews")).toHaveAttribute("aria-checked", "true");
 
   const renamed = { ...space, name: `${space.name} neu` };
   await expect(page.getByTestId("settings-save")).toBeDisabled();
@@ -108,7 +111,9 @@ test("saving a Space's settings", async ({ page }) => {
   // The save did not touch at the server what stayed unchanged.
   const after = await settingsAtServer(page, space.slug);
   expect(after).toEqual({ ...before, membersMayInvite: true, invitationLinksEnabled: false });
-  expect(Object.keys(after)).toEqual(expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel"]));
+  expect(Object.keys(after)).toEqual(
+    expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel", "linkPreviews"]),
+  );
 
   // The disabled invitation links take effect in the "Invitations" view.
   await openView(page, "invitations");
@@ -154,8 +159,9 @@ test("once members may no longer create channels, the button disappears for them
   await bensPage.keyboard.press("Escape");
   await confirmAlert(bensPage);
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeHidden();
-  // Focus goes to what Tab reaches in the sidebar instead of the button, not to the start of the document.
-  await expect(bensPage.getByTestId("channel-list").locator(":focus")).toHaveCount(1);
+  // Focus goes to what Tab reaches first in the sidebar's conversations instead of the button, not to the start of the
+  // document: the heading of "Channels", which collapses the section.
+  await expect(bensPage.getByTestId("channel-list-toggle")).toBeFocused();
   // The Owner can still create channels.
   await expect(page.getByTestId("create-channel")).toBeVisible();
 
@@ -231,13 +237,13 @@ test("unsaved settings: switching the view asks for confirmation", async ({ page
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
 
   // "Cancel" stays in the view; the input is still there.
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await cancelAlert(page);
   await expect(page.getByTestId("settings")).toBeVisible();
   await expect(page.getByTestId("settings-name")).toHaveValue(draft);
 
   // Once confirmed, the switch goes ahead; nothing was saved.
-  await page.getByTestId("nav-members").click();
+  await chooseView(page, "members");
   await confirmAlert(page);
   await expect(page.getByTestId("members")).toBeVisible();
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
@@ -355,7 +361,7 @@ test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
   await expect(railItem(page, space.slug)).toHaveAttribute("data-deleted", "false");
   await expect(page.getByTestId("deleted-space")).toHaveCount(0);
 
-  await bensPage.reload();
+  // Ben gets it back without reloading: his page shows the Space again where it just reported it gone.
   await expectInSpace(bensPage, space);
 });
 

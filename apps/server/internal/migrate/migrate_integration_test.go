@@ -6,7 +6,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -99,6 +102,194 @@ func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *t
 	}
 	if len(open) != 1 || open[0] != newer {
 		t.Errorf("open invitations %v, want only the newer %v", open, newer)
+	}
+}
+
+// Migration 00018 commits statement by statement, so that it never holds both of its tables at once. A pod that
+// dies halfway leaves no version behind; the next one runs every statement again, and each must take that.
+func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	// As far as the first statements got before the pod died: the function and the column exist, the rest does not,
+	// and no version says the migration ran.
+	for _, statement := range []string{
+		`create function nacho_emoji_key(emoji text) returns text language sql immutable
+		 as $$ select translate(emoji, U&'\FE0E\FE0F', '') $$`,
+		"alter table reactions add column emoji_key text",
+	} {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	// Once more from the top, as if the version had not been written either.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 18"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up after the version went missing: %v", err)
+	}
+	// In the end the function that reads across all Spaces is not open to everyone.
+	var public bool
+	if err := conn.QueryRowContext(ctx, "select has_function_privilege('public', 'nacho_spaces_with_unkeyed_reactions(integer)', 'execute')").Scan(&public); err != nil {
+		t.Fatal(err)
+	}
+	if public {
+		t.Error("everyone may call nacho_spaces_with_unkeyed_reactions")
+	}
+	var policies, columns int
+	if err := conn.QueryRowContext(ctx, "select count(*) from pg_policies where tablename = 'reactions' and policyname = 'reactions_update'").Scan(&policies); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, `select count(*) from information_schema.columns
+		where (table_name, column_name) in (('reactions', 'emoji_key'), ('accounts', 'emoji_skin_tone'))`).Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	if policies != 1 || columns != 2 {
+		t.Errorf("after running again: %d update policies, %d of the two columns", policies, columns)
+	}
+	// Down and up again work as well.
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17 again: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// What must not be seen half done goes to PostgreSQL as one statement, which it runs as one implicit transaction:
+// the function that reads across all Spaces with the revoke that closes it, and the update policy with its grant.
+func TestTheMigrationOfReactionKeysSendsWhatBelongsTogetherAtOnce(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	var sent []string
+	logger := slog.New(statementRecorder{sent: &sent})
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files, goose.WithVerbose(true), goose.WithSlog(logger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	sent = nil
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up to 18: %v", err)
+	}
+	together := func(parts ...string) bool {
+		for _, statement := range sent {
+			all := true
+			for _, part := range parts {
+				all = all && strings.Contains(statement, part)
+			}
+			if all {
+				return true
+			}
+		}
+		return false
+	}
+	if !together("create or replace function nacho_spaces_with_unkeyed_reactions", "revoke all on function nacho_spaces_with_unkeyed_reactions", "grant execute on function nacho_spaces_with_unkeyed_reactions") {
+		t.Errorf("the function that reads across all Spaces goes out apart from its revoke: %q", sent)
+	}
+	if !together("drop policy if exists reactions_update", "create policy reactions_update", "grant update (emoji, emoji_key)") {
+		t.Errorf("the update policy goes out apart from its grant: %q", sent)
+	}
+	if together("alter table reactions", "alter table accounts") {
+		t.Errorf("reactions and accounts change in one statement: %q", sent)
+	}
+}
+
+// statementRecorder keeps every statement goose reports it sends.
+type statementRecorder struct{ sent *[]string }
+
+func (statementRecorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (r statementRecorder) Handle(_ context.Context, record slog.Record) error {
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == "statement" {
+			*r.sent = append(*r.sent, attr.Value.String())
+		}
+		return true
+	})
+	return nil
+}
+
+func (r statementRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
+
+func (r statementRecorder) WithGroup(string) slog.Handler { return r }
+
+// A request of the previous release that reads accounts and then reactions (a page of the history) does not deadlock
+// with migration 00018, which changes both tables: the migration holds neither while it waits for the other.
+func TestTheMigrationOfReactionKeysWaitsForARequestWithoutADeadlock(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 17); err != nil {
+		t.Fatalf("down to 17: %v", err)
+	}
+	request, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = request.Rollback() })
+	if _, err := request.ExecContext(ctx, "select count(*) from accounts"); err != nil {
+		t.Fatal(err)
+	}
+	migrated := make(chan error, 1)
+	go func() {
+		_, err := provider.UpTo(ctx, 18)
+		migrated <- err
+	}()
+	// The migration has come as far as accounts and waits for the request.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var waiting int
+		if err := conn.QueryRowContext(ctx, "select count(*) from pg_locks where relation = 'accounts'::regclass and not granted").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the migration never waited for accounts")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The request goes on to reactions, which the migration has already let go of.
+	if _, err := request.ExecContext(ctx, "select count(*) from reactions"); err != nil {
+		t.Fatalf("the request after the migration took reactions: %v", err)
+	}
+	if err := request.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-migrated; err != nil {
+		t.Fatalf("migration: %v", err)
 	}
 }
 

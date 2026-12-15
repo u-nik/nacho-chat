@@ -95,6 +95,13 @@ export function ProfileForm() {
             onCheckedChange={(next) => form.setField("notifyEmail", next)}
             testId="profile-notify-email"
           />
+          <SettingSwitch
+            label={notify.sound}
+            hint={notify.soundHint}
+            checked={form.draft.notifySound}
+            onCheckedChange={(next) => form.setField("notifySound", next)}
+            testId="profile-notify-sound"
+          />
         </ul>
       </fieldset>
       <div className="flex flex-col gap-4">

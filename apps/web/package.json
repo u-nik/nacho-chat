@@ -11,10 +11,11 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
-    "lint": "biome check . && node scripts/check-design.mjs",
+    "lint": "biome check . && node scripts/check-design.mjs && node scripts/app-manifest.mjs --check",
     "test:unit": "node --test \"tests/unit/*.mjs\"",
     "api:generate": "openapi-typescript ../server/openapi/openapi.yaml -o src/lib/api/schema.ts && node scripts/api-error-codes.mjs",
-    "api:check": "node scripts/api-check.mjs"
+    "api:check": "node scripts/api-check.mjs",
+    "app:generate": "node scripts/app-manifest.mjs"
   },
   "dependencies": {
     "@tanstack/react-hotkeys": "0.27.2",

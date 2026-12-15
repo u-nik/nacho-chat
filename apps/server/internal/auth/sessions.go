@@ -41,11 +41,15 @@ const (
 // ErrNoSession means the request carries no session that is still valid.
 var ErrNoSession = errors.New("auth: no valid session")
 
+// Identity is who a request comes from: a person through their session, or a bot through one of its
+// tokens (Token). A request never has both.
 type Identity struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
 	// PlatformAdmin is what the session last heard from Keycloak about the realm role PlatformAdminRole.
 	PlatformAdmin bool
+	// Token is set, and the fields above are empty, when a bot's token authenticated the request.
+	Token *Token
 }
 
 type identityKey struct{}

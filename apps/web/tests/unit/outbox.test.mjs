@@ -15,6 +15,7 @@ test("a sent message waits under its client ID, and only once", () => {
       error: null,
       mentions: [],
       mentionsAll: false,
+      groupMentions: [],
       attachments: [],
     },
   ]);
@@ -109,4 +110,9 @@ test("a message takes its files into the queue, even without text", () => {
   // The list belongs to the entry: what the caller does with its own afterwards does not change it.
   files.push({ id: "f2", name: "später.txt", size: 1 });
   assert.equal(entry.attachments.length, 1);
+});
+
+test("a message on its way keeps the groups it mentions with their handle", () => {
+  const [entry] = queued([], "a", "<@&g1>", NOW, [], false, [], [{ id: "g1", handle: "design" }]);
+  assert.deepEqual(entry?.groupMentions, [{ id: "g1", handle: "design" }]);
 });

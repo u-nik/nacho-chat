@@ -277,6 +277,12 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 		if err := s.channels.MemberLeft(ctx, change, memberID); err != nil {
 			return err
 		}
+		if err := leaveGroups(ctx, scope, memberID); err != nil {
+			return err
+		}
+	}
+	if err := forgetMemberAvatar(ctx, scope, target); err != nil {
+		return err
 	}
 	err = scope.Queries.AnonymizeMembership(ctx, dbgen.AnonymizeMembershipParams{SpaceID: spaceID, ID: memberID})
 	if err != nil {
@@ -290,6 +296,11 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 		return err
 	}
 	noted.tell()
+	if target.AvatarID != nil {
+		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, false); err != nil {
+			return err
+		}
+	}
 	if !leaving || !holdsOwnerRole(target.Role) {
 		return nil
 	}

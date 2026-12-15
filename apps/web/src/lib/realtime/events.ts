@@ -12,12 +12,16 @@ export type RealtimeEvent =
   | Schemas["ReadStateEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
+  | Schemas["MemberUpdatedEvent"]
+  | Schemas["InvitationsChangedEvent"]
   | Schemas["MembershipsChangedEvent"]
   | Schemas["MemberUpdatedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
   | Schemas["NotificationEvent"]
-  | Schemas["FileBlockedEvent"];
+  | Schemas["FileBlockedEvent"]
+  | Schemas["ScheduledChangedEvent"]
+  | Schemas["ChannelGroupsChangedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -45,10 +49,11 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   }
   const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
   const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
-  // A server of the previous release does not mark guests: it has none.
+  // A pod of the previous release names no kind: everybody was a person then. Nor does it mark guests: it has none.
+  const kind = value.kind === "bot" ? "bot" : "person";
   return status === undefined
     ? null
-    : { id: value.id, name: value.name, avatarUrl, status, guest: value.guest === true };
+    : { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
 }
 
 function parseMembers(value: unknown): Schemas["MemberRef"][] {
@@ -56,6 +61,20 @@ function parseMembers(value: unknown): Schemas["MemberRef"][] {
     return [];
   }
   return value.map(parseMember).filter((member) => member !== null);
+}
+
+// The groups a message mentions, with their handle; one that cannot be read is dropped and its token stays text.
+function parseGroups(value: unknown): Schemas["GroupRef"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const groups: Schemas["GroupRef"][] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && isId(entry.id) && isId(entry.handle)) {
+      groups.push({ id: entry.id, handle: entry.handle });
+    }
+  }
+  return groups;
 }
 
 // The counts per emoji. Whether one has reacted oneself is not in an event: it goes to everyone.
@@ -138,6 +157,71 @@ function parseFiles(value: unknown): Schemas["File"][] {
   return files;
 }
 
+// Who pinned a message and when. Missing in events from an older server: the message then counts as not pinned.
+function parsePin(value: unknown): Schemas["MessagePin"] | null {
+  if (!isRecord(value) || typeof value.at !== "string") {
+    return null;
+  }
+  const by = parseMember(value.by);
+  return by === null ? null : { by, at: value.at };
+}
+
+// The label of a message posted through a webhook (3.23): a name, an emoji or both. Without either, it is none.
+function parseLabel(value: unknown): Schemas["MessageLabel"] | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const label: Schemas["MessageLabel"] = {};
+  if (typeof value.name === "string" && value.name !== "") {
+    label.name = value.name;
+  }
+  if (typeof value.emoji === "string" && value.emoji !== "") {
+    label.emoji = value.emoji;
+  }
+  return label.name === undefined && label.emoji === undefined ? null : label;
+}
+
+function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
+  if (!isRecord(value) || !isId(value.memberId) || typeof value.added !== "boolean" || !isSeq(value.pinCount, 0)) {
+    return undefined;
+  }
+  return { memberId: value.memberId, added: value.added, pinCount: value.pinCount };
+}
+
+// A message's link previews (specification 3.20). One that cannot be read is dropped; the message stays.
+function parsePreviews(value: unknown): Schemas["LinkPreview"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const previews: Schemas["LinkPreview"][] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !isSeq(entry.position, 0) ||
+      typeof entry.url !== "string" ||
+      typeof entry.host !== "string" ||
+      typeof entry.title !== "string" ||
+      typeof entry.description !== "string" ||
+      typeof entry.siteName !== "string"
+    ) {
+      continue;
+    }
+    const image = isRecord(entry.image) ? entry.image : null;
+    const imageSize = parseSize(image);
+    previews.push({
+      position: entry.position,
+      url: entry.url,
+      host: entry.host,
+      title: entry.title,
+      description: entry.description,
+      siteName: entry.siteName,
+      image:
+        image !== null && imageSize !== null && typeof image.url === "string" ? { url: image.url, ...imageSize } : null,
+    });
+  }
+  return previews;
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -145,8 +229,9 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
-// What came with M3 and M4 (kind, mentions, reactions, thread, revision, files) is missing in events from an older
-// server and then gets the value of a message without any of it.
+// What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
+// groups (groupMentions) and with webhooks (label) is missing in events from an older server and then gets the value of
+// a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -176,15 +261,19 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     body: value.body,
     mentions: parseMembers(value.mentions),
     mentionsAll: value.mentionsAll === true,
+    groupMentions: parseGroups(value.groupMentions),
     reactions: parseReactions(value.reactions),
     threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
     thread: parseThread(value.thread),
     attachments: parseFiles(value.attachments),
+    previews: parsePreviews(value.previews),
     revision: isSeq(value.revision, 1) ? value.revision : 1,
     editedAt: value.editedAt,
     deletedAt: value.deletedAt,
     createdAt: value.createdAt,
     permalink: value.permalink,
+    label: parseLabel(value.label),
+    pinned: parsePin(value.pinned),
   };
 }
 
@@ -223,9 +312,15 @@ function parseFields(record: Fields): RealtimeEvent | null {
         return null;
       }
       const reaction = parseReactionChange(record.reaction);
-      return reaction === undefined
-        ? { type, spaceId, conversationId, message }
-        : { type, spaceId, conversationId, message, reaction };
+      const pin = parsePinChange(record.pin);
+      return {
+        type,
+        spaceId,
+        conversationId,
+        message,
+        ...(reaction === undefined ? {} : { reaction }),
+        ...(pin === undefined ? {} : { pin }),
+      };
     }
     case "threads.changed":
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)
@@ -243,9 +338,19 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "conversations.changed":
     case "space.changed":
     case "members.changed":
+    case "groups.changed":
+    case "commands.changed":
+    case "scheduled.changed":
+    case "channel-groups.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
       return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;
+    case "invitations.changed":
+      // Without a Space, the invitations to the person's own address have changed.
+      if (spaceId === undefined) {
+        return { type };
+      }
+      return isId(spaceId) ? { type, spaceId } : null;
     case "typing": {
       const { member } = record;
       if (

@@ -30,9 +30,11 @@ import (
 const (
 	// notifyPage is how many members one transaction tells about a message, notifyPages how many such
 	// pages one message gets: an announcement to a channel of more than 10,000 reaches the first 10,000,
-	// and before them everybody it names.
-	notifyPage  = 500
-	notifyPages = 20
+	// and before them everybody it names. notifyNamedPages bounds the pages of those it names, by name and
+	// through its groups: a page of them holds at least MaxMentionsPerMessage members.
+	notifyPage       = 500
+	notifyPages      = 20
+	notifyNamedPages = (MaxMentionsPerMessage+MaxGroupMentionsPerMessage*MaxMembersPerGroup)/MaxMentionsPerMessage + 1
 	// presenceLookups is how many members the job asks the presence store about at once.
 	presenceLookups = 8
 	notifyTimeout   = 2 * time.Minute
@@ -83,6 +85,40 @@ func (NotifyArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 8}
 }
 
+// NotifyNamedArgs tells the members an edit names anew about the message, where it is unread for them,
+// and nobody else: an edit notifies nobody anew otherwise, not even through an added <@channel> or
+// <@here> (docs/specification.md 3.14). api inserts the job in the transaction of the edit. It is a kind of
+// its own and not a field of NotifyArgs: a worker of the previous release would read such a field as a
+// whole run and notify everybody an added <@channel> reaches. This kind it does not know: River logs it as
+// unhandled and counts a failed attempt, and the job comes again after the usual pause until a worker of
+// this release takes it. During a rollout such a notification comes a few minutes late; it is lost only if
+// workers of the previous release take all eight attempts, which spread over about 78 minutes.
+type NotifyNamedArgs struct {
+	SpaceID   uuid.UUID   `json:"spaceId"`
+	MessageID uuid.UUID   `json:"messageId"`
+	MemberIDs []uuid.UUID `json:"memberIds"`
+}
+
+func (NotifyNamedArgs) Kind() string { return "message_notify_named" }
+
+func (NotifyNamedArgs) InsertOpts() river.InsertOpts {
+	return NotifyArgs{}.InsertOpts()
+}
+
+// notifyRun is what a run of either job tells about.
+type notifyRun struct {
+	spaceID   uuid.UUID
+	messageID uuid.UUID
+	// only, if set, restricts the run to these of the members the message names, and to those who have not
+	// read it: the run after an edit.
+	only []uuid.UUID
+}
+
+// skips reports whether the run leaves out a member it read, whose read state is readSeq.
+func (r notifyRun) skips(memberID uuid.UUID, readSeq, seq int64) bool {
+	return r.only != nil && (!slices.Contains(r.only, memberID) || readSeq >= seq)
+}
+
 // candidate is a member a message may concern, with what decides whether and how they hear of it.
 type candidate struct {
 	memberID  uuid.UUID
@@ -90,9 +126,13 @@ type candidate struct {
 	// push: the account wants Web Push and a browser of it has signed up. email: it wants e-mails.
 	push  bool
 	email bool
-	// all: the member wants to hear of every message of the conversation. named: the message names them.
+	// all: the member wants to hear of every message of the conversation. named: the message names them,
+	// or a group it mentions did when it was sent.
 	all   bool
 	named bool
+	// follows: the member follows the thread of the reply the job tells about. Whom a reply mentions through a
+	// group does not (docs/specification.md 3.14).
+	follows bool
 	// status is where the member is; offline also for a member nobody asked about.
 	status openapi.PresenceStatus
 }
@@ -168,26 +208,29 @@ type candidatePage struct {
 // candidates reads a page of members the message may concern, those after the member after. namedOnly
 // reads those it names, who come first; the pages after that leave them out. It returns nothing once the
 // message, its conversation or the space is gone.
-func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	var read candidatePage
-	add := func(member candidate) {
+	add := func(member candidate, readSeq int64) {
 		read.last = member.memberID
+		if run.skips(member.memberID, readSeq, read.about.message.Seq) {
+			return
+		}
 		if namedOnly || !member.named {
 			read.found = append(read.found, member)
 		}
 	}
-	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+	err := w.service.tenants.InSpaceAsSystem(ctx, run.spaceID, func(scope *tenant.Scope) error {
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
-		message, err := scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID})
+		message, err := scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: run.spaceID, ID: run.messageID})
 		if isNoRows(err) || (err == nil && message.DeletedAt != nil) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("load message: %w", err)
 		}
-		conversation, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: args.SpaceID, ID: message.ConversationID})
+		conversation, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: run.spaceID, ID: message.ConversationID})
 		if isNoRows(err) {
 			return nil
 		}
@@ -196,10 +239,10 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 		}
 		read.about = posted{message: message, direct: !isChannel(conversation)}
 		named := mentionsIn(message.Body)
-		if namedOnly && len(named.members) == 0 {
+		if namedOnly && !named.named() {
 			return nil
 		}
-		// Whom a message names fits on one page, whatever its size.
+		// Whom a message names by name fits on one page, whatever its size; its groups may take more.
 		limit := w.pageSize
 		if namedOnly {
 			limit = max(limit, MaxMentionsPerMessage)
@@ -209,8 +252,9 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
 			// at the channel, and only who follows a thread has a read state there (docs/specification.md 3.14).
 			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
-				MessageID: message.ID, SpaceID: args.SpaceID, RootID: *message.ThreadRootID,
-				AuthorID: message.AuthorID, AfterID: after, NamedOnly: namedOnly, MaxRows: limit,
+				MessageID: message.ID, SpaceID: run.spaceID, RootID: *message.ThreadRootID,
+				ConversationID: message.ConversationID, AuthorID: message.AuthorID, AfterID: after,
+				NamedOnly: namedOnly, MaxRows: limit,
 			})
 			if err != nil {
 				return fmt.Errorf("list followers to notify: %w", err)
@@ -218,8 +262,8 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 			for _, row := range rows {
 				add(candidate{
 					memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
-					email: row.NotifyEmail, named: row.Named, status: openapi.Offline,
-				})
+					email: row.NotifyEmail, named: row.Named, follows: row.Follows, status: openapi.Offline,
+				}, row.LastReadSeq)
 			}
 			read.full = len(rows) == int(limit)
 			return nil
@@ -227,7 +271,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 		read.about.everyone = named.everyone
 		read.about.connectedOnly = named.everyone && !strings.Contains(message.Body, channelWide)
 		rows, err := scope.Queries.ListNotificationCandidates(ctx, dbgen.ListNotificationCandidatesParams{
-			MessageID: message.ID, SpaceID: args.SpaceID, ConversationID: message.ConversationID,
+			MessageID: message.ID, SpaceID: run.spaceID, ConversationID: message.ConversationID,
 			AuthorID: message.AuthorID, AfterID: after, Everyone: named.everyone, NamedOnly: namedOnly, MaxRows: limit,
 		})
 		if err != nil {
@@ -237,7 +281,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, args NotifyArgs, after uu
 			add(candidate{
 				memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
 				email: row.NotifyEmail, all: row.Level == string(openapi.All), named: row.Named, status: openapi.Offline,
-			})
+			}, row.LastReadSeq)
 		}
 		read.full = len(rows) == int(limit)
 		return nil
@@ -289,10 +333,25 @@ type told struct {
 	// theirs has signed up for Web Push.
 	mail bool
 	wake bool
+	// notFollowing: a reply concerns the member, who does not follow its thread; the notification stays
+	// unread until they read the thread.
+	notFollowing bool
 }
 
 func compareIDs(a, b uuid.UUID) int {
 	return bytes.Compare(a[:], b[:])
+}
+
+// compareFlags orders false before true.
+func compareFlags(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // tell notes for each member that the message concerns them and, for those it did not know of yet, lets
@@ -301,15 +360,16 @@ func compareIDs(a, b uuid.UUID) int {
 // conversation and of every other run of this job: between them, one waits for the other, never both.
 // That holds for the transactions of the application; what the job client does to its rows on its own
 // (the scheduler, the completer) is its business and short.
-func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, members []told) error {
+func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted, members []told) error {
 	type group struct {
-		kind string
-		mail bool
+		kind         string
+		mail         bool
+		notFollowing bool
 	}
 	groups := map[group][]uuid.UUID{}
 	byMember := make(map[uuid.UUID]told, len(members))
 	for _, member := range members {
-		key := group{kind: member.kind, mail: member.mail}
+		key := group{kind: member.kind, mail: member.mail, notFollowing: member.notFollowing}
 		groups[key] = append(groups[key], member.memberID)
 		byMember[member.memberID] = member
 	}
@@ -321,31 +381,28 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 		if a.kind != b.kind {
 			return cmp.Compare(a.kind, b.kind)
 		}
-		if a.mail != b.mail && b.mail {
-			return -1
-		}
 		if a.mail != b.mail {
-			return 1
+			return compareFlags(a.mail, b.mail)
 		}
-		return 0
+		return compareFlags(a.notFollowing, b.notFollowing)
 	})
 	s := w.service
-	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
 		// The conversation, then the message, as every transaction locks them: the rows below refer to
 		// both. Who deletes the message meanwhile waits and takes its notifications along; a message
 		// deleted since the members were read gets none.
-		_, err := scope.Queries.HoldConversation(ctx, dbgen.HoldConversationParams{SpaceID: args.SpaceID, ID: about.message.ConversationID})
+		_, err := scope.Queries.HoldConversation(ctx, dbgen.HoldConversationParams{SpaceID: spaceID, ID: about.message.ConversationID})
 		if isNoRows(err) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("hold conversation: %w", err)
 		}
-		_, err = scope.Queries.HoldMessage(ctx, dbgen.HoldMessageParams{
-			SpaceID: args.SpaceID, ConversationID: about.message.ConversationID, ID: about.message.ID,
+		held, err := scope.Queries.HoldMessage(ctx, dbgen.HoldMessageParams{
+			SpaceID: spaceID, ConversationID: about.message.ConversationID, ID: about.message.ID,
 		})
 		if isNoRows(err) {
 			return nil
@@ -353,11 +410,14 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 		if err != nil {
 			return fmt.Errorf("hold message: %w", err)
 		}
+		if held.Body != about.message.Body {
+			return errEditedMeanwhile
+		}
 		var mailed, woken []uuid.UUID
 		for _, key := range keys {
 			// Whoever left the conversation or muted it since they were read is not among added.
 			added, err := scope.Queries.AddNotifications(ctx, dbgen.AddNotificationsParams{
-				SpaceID:        args.SpaceID,
+				SpaceID:        spaceID,
 				MemberIds:      groups[key],
 				MessageID:      about.message.ID,
 				ConversationID: about.message.ConversationID,
@@ -365,6 +425,7 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 				ThreadRootID:   about.message.ThreadRootID,
 				Seq:            about.message.Seq,
 				MailPending:    key.mail,
+				NotFollowing:   key.notFollowing,
 			})
 			if err != nil {
 				return fmt.Errorf("store notifications: %w", err)
@@ -372,8 +433,8 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 			for _, memberID := range added {
 				member := byMember[memberID]
 				// The event names the message and nothing of it: a browser that shows a notification asks for it.
-				scope.Emit(events.ToMember(args.SpaceID, memberID), openapi.NotificationEvent{
-					Type: openapi.NotificationCreated, SpaceId: args.SpaceID, ConversationId: about.message.ConversationID,
+				scope.Emit(events.ToMember(spaceID, memberID), openapi.NotificationEvent{
+					Type: openapi.NotificationCreated, SpaceId: spaceID, ConversationId: about.message.ConversationID,
 					MessageId: about.message.ID, Kind: openapi.NotificationKind(member.kind),
 				})
 				if member.mail {
@@ -392,7 +453,7 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 			due := &river.InsertOpts{ScheduledAt: s.now().Add(DigestDelay)}
 			digests := make([]river.InsertManyParams, len(mailed))
 			for i, memberID := range mailed {
-				digests[i] = river.InsertManyParams{Args: DigestArgs{SpaceID: args.SpaceID, MemberID: memberID}, InsertOpts: due}
+				digests[i] = river.InsertManyParams{Args: DigestArgs{SpaceID: spaceID, MemberID: memberID}, InsertOpts: due}
 			}
 			if _, err := s.jobs.InsertManyTx(ctx, scope.Tx, digests); err != nil {
 				return fmt.Errorf("queue e-mails about unread messages: %w", err)
@@ -406,13 +467,34 @@ func (w *NotifyWorker) tell(ctx context.Context, args NotifyArgs, about posted, 
 	return err
 }
 
-// work tells the members of one page and returns the page it read.
-func (w *NotifyWorker) work(ctx context.Context, args NotifyArgs, after uuid.UUID, namedOnly bool) (candidatePage, error) {
-	read, err := w.candidates(ctx, args, after, namedOnly)
+// errEditedMeanwhile: the message was edited after its members were read and before they were told. The
+// edit has already taken away what its mentions no longer give (ForgetMentionNotifications), before the run
+// stored anything; telling them now would bring back a mention the edit took out.
+var errEditedMeanwhile = errors.New("message edited while its notifications were being stored")
+
+// editReads is how often a page is read at most, the first time included, when edits keep coming in between;
+// after that the job fails and comes again later.
+const editReads = 3
+
+// work tells the members of one page and returns the page it read; it reads the page anew if an edit comes
+// in between.
+func (w *NotifyWorker) work(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+	for attempt := 1; ; attempt++ {
+		read, err := w.workPage(ctx, run, after, namedOnly)
+		if errors.Is(err, errEditedMeanwhile) && attempt < editReads {
+			continue
+		}
+		return read, err
+	}
+}
+
+// workPage reads one page of members and tells them, as the message stood when they were read.
+func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
+	read, err := w.candidates(ctx, run, after, namedOnly)
 	if err != nil || len(read.found) == 0 {
 		return read, err
 	}
-	w.locate(ctx, args.SpaceID, read.about, read.found)
+	w.locate(ctx, run.spaceID, read.about, read.found)
 	members := make([]told, 0, len(read.found))
 	for _, member := range read.found {
 		kind, ok := read.about.reason(member)
@@ -420,28 +502,38 @@ func (w *NotifyWorker) work(ctx context.Context, args NotifyArgs, after uuid.UUI
 			continue
 		}
 		members = append(members, told{
-			candidate: member,
-			kind:      kind,
-			mail:      member.email && member.status != openapi.Online,
-			wake:      w.push && member.push && member.status == openapi.Offline,
+			candidate:    member,
+			kind:         kind,
+			mail:         member.email && member.status != openapi.Online,
+			wake:         w.push && member.push && member.status == openapi.Offline,
+			notFollowing: read.about.message.ThreadRootID != nil && !member.follows,
 		})
 	}
 	if len(members) == 0 {
 		return read, nil
 	}
-	return read, w.tell(ctx, args, read.about, members)
+	return read, w.tell(ctx, run.spaceID, read.about, members)
 }
 
 func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) error {
 	args := job.Args
-	// Whom the message names comes first, on a page of their own (at most MaxMentionsPerMessage): the limit
+	run := notifyRun{spaceID: args.SpaceID, messageID: args.MessageID}
+	// Whom the message names, by name or through its groups, comes first, on pages of their own: the limit
 	// below must not leave out somebody it addresses by name.
-	if _, err := w.work(ctx, args, uuid.Nil, true); err != nil {
-		return err
+	named := uuid.Nil
+	for range notifyNamedPages {
+		read, err := w.work(ctx, run, named, true)
+		if err != nil {
+			return err
+		}
+		if !read.full {
+			break
+		}
+		named = read.last
 	}
 	after := uuid.Nil
 	for range notifyPages {
-		read, err := w.work(ctx, args, after, false)
+		read, err := w.work(ctx, run, after, false)
 		if err != nil {
 			return err
 		}
@@ -451,6 +543,42 @@ func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) err
 		after = read.last
 	}
 	slog.WarnContext(ctx, "message concerns more members than one job tells", "spaceId", args.SpaceID, "messageId", args.MessageID)
+	return nil
+}
+
+// NotifyNamedWorker runs NotifyNamedArgs with the code of NotifyWorker: the page of whom the message names,
+// cut down to the members the edit names anew.
+type NotifyNamedWorker struct {
+	river.WorkerDefaults[NotifyNamedArgs]
+	notify *NotifyWorker
+}
+
+func NewNotifyNamedWorker(notify *NotifyWorker) *NotifyNamedWorker {
+	return &NotifyNamedWorker{notify: notify}
+}
+
+func (w *NotifyNamedWorker) Timeout(*river.Job[NotifyNamedArgs]) time.Duration {
+	return notifyTimeout
+}
+
+func (w *NotifyNamedWorker) Work(ctx context.Context, job *river.Job[NotifyNamedArgs]) error {
+	args := job.Args
+	if len(args.MemberIDs) == 0 {
+		return nil
+	}
+	// Through a group, an edit can name more members than one page holds.
+	run := notifyRun{spaceID: args.SpaceID, messageID: args.MessageID, only: args.MemberIDs}
+	named := uuid.Nil
+	for range notifyNamedPages {
+		read, err := w.notify.work(ctx, run, named, true)
+		if err != nil {
+			return err
+		}
+		if !read.full {
+			return nil
+		}
+		named = read.last
+	}
 	return nil
 }
 

@@ -1,12 +1,22 @@
-import { apiError, controlEvents, createSpace, expectShell, signUp } from "./support/app.ts";
+import {
+  apiError,
+  cancelAlert,
+  confirmAlert,
+  controlEvents,
+  createSpace,
+  expectShell,
+  signUp,
+} from "./support/app.ts";
 import {
   archiveChannel,
+  bodyAt,
   createChannel,
   expectConversation,
   history,
   mainChannel,
   messageAt,
   openConversation,
+  openMessageMenu,
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
@@ -26,6 +36,7 @@ import { unique } from "./support/unique.ts";
 
 // Where the browser announces a file to the server before uploading it.
 const ANNOUNCE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/files$/;
+const FILE_PATH = /^\/api\/v1\/spaces\/[^/]+\/files\/[^/]+$/;
 
 test("a file goes out with the message, is cleared and can be fetched by the others", { tag: "@stores" }, async ({
   page,
@@ -191,6 +202,161 @@ test("a message works with a file and no text, and what was removed stays out", 
   const received = messageAt(bensPage, 1);
   await expect(card(received, kept.name)).toHaveAttribute("data-status", "released");
   await expect(received.getByTestId("attachment-card")).toHaveCount(1);
+});
+
+test("a file comes off a sent message, and the other person sees it go without reloading", { tag: "@stores" }, async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const wrong = textFile("falsch.txt", "nicht für alle\n");
+  const right = textFile("richtig.txt", "für alle\n");
+  const photo = pngFile("Foto.png", 320, 200);
+  await attach(page, [wrong, right, photo]);
+  for (const file of [wrong, right, photo]) {
+    await expect(pending(page, file.name)).toHaveAttribute("data-status", "ready");
+  }
+  const sent = await sendMessage(page, "Die Unterlagen");
+  const received = messageAt(bensPage, 1);
+  await expect(card(received, wrong.name)).toHaveAttribute("data-status", "released");
+  await expect(card(received, right.name)).toHaveAttribute("data-status", "released");
+  await expectImageLoaded(received.getByTestId("attachment-image"));
+  await expectImageLoaded(sent.getByTestId("attachment-image"));
+
+  // Ben is a member: Anna's files have no menu for him.
+  await expect(received.getByTestId("attachment-menu")).toHaveCount(0);
+
+  // Anna takes one file off through its menu, after a confirmation. Focus goes on to the next file.
+  await card(sent, wrong.name).getByTestId("attachment-menu").click();
+  await page.getByTestId("attachment-remove").click();
+  await confirmAlert(page);
+  await expect(card(sent, wrong.name)).toHaveCount(0);
+  await expect(card(sent, right.name).getByTestId("attachment-menu")).toBeFocused();
+  // Ben sees it go without reloading; the text and the other files stay, and nothing counts as edited.
+  await expect(card(received, wrong.name)).toHaveCount(0);
+  await expect(card(received, right.name)).toBeVisible();
+  await expect(received.getByTestId("attachment-image")).toBeVisible();
+  await expect(bodyAt(bensPage, 1)).toHaveText("Die Unterlagen");
+  await expect(received).toHaveAttribute("data-edited", "false");
+
+  // The image has its menu over it, shown while the pointer is on the image.
+  await sent.getByTestId("attachment-image").hover();
+  await sent
+    .getByTestId("message-attachments")
+    .getByRole("listitem")
+    .filter({ has: page.getByTestId("attachment-image") })
+    .getByTestId("attachment-menu")
+    .click();
+  await page.getByTestId("attachment-remove").click();
+  await confirmAlert(page);
+  await expect(sent.getByTestId("attachment-image")).toHaveCount(0);
+  await expect(received.getByTestId("attachment-image")).toHaveCount(0);
+
+  // The editing field lists the files with the same action. The message has text: its last file can go as well.
+  await openMessageMenu(page, sent);
+  await page.getByTestId("message-edit").click();
+  const listed = page.getByTestId("message-editor-file");
+  await expect(listed).toHaveCount(1);
+  await expect(listed).toContainText(right.name);
+  await listed.getByTestId("message-editor-file-remove").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("message-editor-file")).toHaveCount(0);
+  // Without a file, the text can no longer be emptied.
+  await page.getByTestId("message-editor-input").fill("");
+  await expect(page.getByTestId("message-editor-save")).toBeDisabled();
+  await page.getByTestId("message-editor-input").press("Escape");
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+  await expect(sent.getByTestId("message-attachments")).toHaveCount(0);
+  await expect(received.getByTestId("message-attachments")).toHaveCount(0);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Die Unterlagen");
+
+  // As the owner, Anna may also take Ben's files off his messages.
+  await attach(bensPage, [textFile("von-ben.txt", "Ben\n")]);
+  await expect(pending(bensPage, "von-ben.txt")).toHaveAttribute("data-status", "ready");
+  await sendMessage(bensPage, "Von Ben");
+  const bens = messageAt(page, 2);
+  await expect(card(bens, "von-ben.txt")).toHaveAttribute("data-status", "released");
+  await card(bens, "von-ben.txt").getByTestId("attachment-menu").click();
+  await page.getByTestId("attachment-remove").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("von-ben.txt");
+  await confirmAlert(page);
+  await expect(card(messageAt(bensPage, 2), "von-ben.txt")).toHaveCount(0);
+  await expect(bodyAt(bensPage, 2)).toHaveText("Von Ben");
+});
+
+test("the only file of a message without text stays; the prompt offers to delete the message instead", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const only = textFile("einzig.txt", "alles\n");
+  await attach(page, [only]);
+  await expect(pending(page, only.name)).toHaveAttribute("data-status", "ready");
+  await page.getByTestId("composer-send").click();
+  const sent = messageAt(page, 1);
+  await expect(card(sent, only.name)).toHaveAttribute("data-status", "released");
+  await expect(card(messageAt(bensPage, 1), only.name)).toBeVisible();
+
+  // Declined: everything stays.
+  await card(sent, only.name).getByTestId("attachment-menu").click();
+  await page.getByTestId("attachment-remove").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText(only.name);
+  await cancelAlert(page);
+  await expect(card(sent, only.name)).toBeVisible();
+
+  // Confirmed: the message goes, for both.
+  await card(sent, only.name).getByTestId("attachment-menu").click();
+  await page.getByTestId("attachment-remove").click();
+  await confirmAlert(page);
+  for (const view of [page, bensPage]) {
+    await expect(messageAt(view, 1)).toHaveAttribute("data-deleted", "true");
+    await expect(messageAt(view, 1).getByTestId("attachment-card")).toHaveCount(0);
+  }
+});
+
+test("if the server finds the message without text after all, the same offer to delete it follows", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const file = textFile("rest.txt", "rest\n");
+  await attach(page, [file]);
+  await expect(pending(page, file.name)).toHaveAttribute("data-status", "ready");
+  await page.getByTestId("composer-input").fill("Noch mit Text");
+  await page.getByTestId("composer-send").click();
+  const sent = messageAt(page, 1);
+  await expect(card(sent, file.name)).toHaveAttribute("data-status", "released");
+
+  // Another tab has emptied the text in the meantime: the client still sees it, the server refuses. The answer waits
+  // until the first prompt is closed, so the second one is not mistaken for it.
+  guard.allowStatus(409, FILE_PATH);
+  let refuse: () => void = () => {};
+  const refused = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route(
+    (url) => FILE_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.continue();
+        return;
+      }
+      await refused;
+      await route.fulfill(apiError(409, "message_would_be_empty"));
+    },
+  );
+  await card(sent, file.name).getByTestId("attachment-menu").click();
+  await page.getByTestId("attachment-remove").click();
+  await confirmAlert(page);
+  refuse();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Nachricht löschen");
+  await expect(page.getByTestId("alert-dialog")).toContainText(file.name);
+  await cancelAlert(page);
+  await expect(card(sent, file.name)).toBeVisible();
+  await expect(sent).not.toHaveAttribute("data-deleted", "true");
 });
 
 test("sending waits until every file is uploaded", async ({ page, newSession }) => {

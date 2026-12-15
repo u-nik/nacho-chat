@@ -58,7 +58,10 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			member := authz.Member{ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole), Away: row.MemberAway}
+			member := authz.Member{
+				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole),
+				Away: row.MemberAway, Colors: row.MemberColors,
+			}
 			list.Items = append(list.Items, spaceView(row.Space, member))
 		}
 		if more {
@@ -176,7 +179,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 // guests count apart from members.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		view = scopeView(scope)
 		if !scope.Member.SeesUsage() {
 			return nil
@@ -215,7 +218,10 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayCreateChannels", update.MembersMayCreateChannels, space.MembersMayCreateChannels},
 		{"settings.membersMayMentionChannel", update.MembersMayMentionChannel, space.MembersMayMentionChannel},
 		{"settings.guestsMayMentionChannel", update.GuestsMayMentionChannel, space.GuestsMayMentionChannel},
+		{"settings.membersMayManageBots", update.MembersMayManageBots, space.MembersMayManageBots},
+		{"settings.membersMayManageGroups", update.MembersMayManageGroups, space.MembersMayManageGroups},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
+		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
 			changed = append(changed, setting.name)
@@ -241,7 +247,10 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayCreateChannels = body.Settings.MembersMayCreateChannels
 		update.MembersMayMentionChannel = body.Settings.MembersMayMentionChannel
 		update.GuestsMayMentionChannel = body.Settings.GuestsMayMentionChannel
+		update.MembersMayManageBots = body.Settings.MembersMayManageBots
+		update.MembersMayManageGroups = body.Settings.MembersMayManageGroups
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
+		update.LinkPreviews = body.Settings.LinkPreviews
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
 				fields.Add(searchLanguageSetting, apierror.FieldInvalid)
@@ -259,7 +268,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 	update.Version = version
 
 	var view openapi.Space
-	err = s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -318,7 +327,7 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.SpaceDeletionRequest) (openapi.SpaceDeletion, bool, error) {
 	var deletion openapi.SpaceDeletion
 	var created bool
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
 		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
 		// deletion of the first.
@@ -363,7 +372,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 // Deletion returns since when a space is deleted and until when it can be restored.
 func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.SpaceDeletion, error) {
 	var deletion openapi.SpaceDeletion
-	err := s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -380,7 +389,7 @@ func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) 
 // Restore takes the deletion of a space back. A deleted space does not count towards the spaces of an
 // account, so bringing one back is one more space for whoever does it and is checked like creating one.
 func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.AccountID, spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		// The account first, then the space: the order every change keeps.
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err
@@ -414,8 +423,13 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err != nil {
 			return err
 		}
-		// Nobody is connected to a deleted space; the other tabs of whoever brings it back hear of it.
+		// Nobody is connected to a deleted space: the accounts of its members hear that it is back. The other
+		// tabs of whoever brings it back at once, everybody else through a job that goes through the members
+		// a page at a time, however large the space is.
 		membershipsChanged(scope.Outbox, &actor.AccountID)
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, RestoreNotifyArgs{SpaceID: spaceID, RestoredBy: actor.AccountID}, nil); err != nil {
+			return fmt.Errorf("queue notice to members of restored space: %w", err)
+		}
 		return s.notifyOwners(ctx, scope, NoticeSpaceRestored, uuid.Nil, nil, actor)
 	})
 }
