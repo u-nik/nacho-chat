@@ -363,20 +363,23 @@ func (q *Queries) CreateExternalMember(ctx context.Context, arg CreateExternalMe
 
 const createExternalMembership = `-- name: CreateExternalMembership :exec
 insert into memberships (space_id, id, account_id, role, status, kind, display_name, external_space)
-values ($1, $2, null, 'member', 'active', 'external', $3, $4)
+values ($1, $2, null, 'member', $3, 'external', $4, $5)
 `
 
 type CreateExternalMembershipParams struct {
 	SpaceID       uuid.UUID
 	ID            uuid.UUID
+	Status        string
 	DisplayName   string
 	ExternalSpace *string
 }
 
+// Removed if the member belongs to no conversation yet: the copy of a message can come before the copy of who joined.
 func (q *Queries) CreateExternalMembership(ctx context.Context, arg CreateExternalMembershipParams) error {
 	_, err := q.db.Exec(ctx, createExternalMembership,
 		arg.SpaceID,
 		arg.ID,
+		arg.Status,
 		arg.DisplayName,
 		arg.ExternalSpace,
 	)
@@ -1868,23 +1871,25 @@ const updateExternalMembership = `-- name: UpdateExternalMembership :execrows
 update memberships
 set display_name   = $1::text,
     external_space = $2::text,
-    status         = $3::text,
+    status         = coalesce($3::text, status),
     updated_at     = now()
 where space_id = $4
   and id = $5
   and kind = 'external'
-  and (display_name, coalesce(external_space, ''), status) is distinct from ($1::text, $2::text, $3::text)
+  and (display_name, coalesce(external_space, ''), status)
+      is distinct from ($1::text, $2::text, coalesce($3::text, status))
 `
 
 type UpdateExternalMembershipParams struct {
 	DisplayName   string
 	ExternalSpace string
-	Status        string
+	Status        *string
 	SpaceID       uuid.UUID
 	ID            uuid.UUID
 }
 
-// A new name of the member or of the other Space, or the member back after the connection was shared anew.
+// A new name of the member or of the other Space, or the member back after the connection was shared anew. Without
+// status the member keeps theirs: only who joins a conversation comes back.
 func (q *Queries) UpdateExternalMembership(ctx context.Context, arg UpdateExternalMembershipParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateExternalMembership,
 		arg.DisplayName,

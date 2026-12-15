@@ -41,7 +41,18 @@ func (a *app) channelInvitation(t *testing.T, who *person, space openapi.Space, 
 	return created, strings.TrimPrefix(*created.Url, a.origin+"/channel-invitations/")
 }
 
+// sharing returns the two spaces once acme's channel is linked to globex's copy.
 func (a *app) sharing(t *testing.T) sharing {
+	t.Helper()
+	s := a.acceptedSharing(t)
+	a.startWorker(t)
+	a.linked(t, s)
+	return s
+}
+
+// acceptedSharing returns the two spaces as globex accepted the invitation: no job has run yet, the worker is not
+// started.
+func (a *app) acceptedSharing(t *testing.T) sharing {
 	t.Helper()
 	s := sharing{ada: a.person(t, "ada"), mia: a.person(t, "mia"), bob: a.person(t, "bob"), tim: a.person(t, "tim")}
 	s.acme = a.space(t, s.ada, "acme")
@@ -70,12 +81,15 @@ func (a *app) sharing(t *testing.T) sharing {
 	if s.copy.Kind != openapi.Private || s.copy.Shared == nil || s.copy.Shared.Origin {
 		t.Fatalf("the copy is %+v", s.copy)
 	}
-	a.startWorker(t)
+	return s
+}
+
+func (a *app) linked(t *testing.T, s sharing) {
+	t.Helper()
 	eventually(t, "the channel of acme is linked", func() bool {
 		shared := a.conversation(t, s.ada, s.acme, s.launch.Id).Shared
 		return shared != nil && shared.Origin && shared.SpaceName == "Globex"
 	})
-	return s
 }
 
 func memberOf(t *testing.T, members []openapi.Member, name string) openapi.Member {
@@ -145,6 +159,13 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	})
 	if timThere.ExternalSpace == nil || *timThere.ExternalSpace != "Globex" || adaHere.ExternalSpace == nil || *adaHere.ExternalSpace != "Acme" {
 		t.Fatalf("the external members name the spaces %v and %v", timThere.ExternalSpace, adaHere.ExternalSpace)
+	}
+	// Each channel counts the other space's people among its members.
+	if got := a.conversation(t, s.ada, s.acme, s.launch.Id).MemberCount; got != 4 {
+		t.Errorf("acme's channel counts %d members, want 4", got)
+	}
+	if got := a.conversation(t, s.tim, s.globex, s.copy.Id).MemberCount; got != 4 {
+		t.Errorf("globex's channel counts %d members, want 4", got)
 	}
 
 	// A message with a mention of the other space's person, as acme knows them.
@@ -558,4 +579,60 @@ func TestACopyLeftByItsPeopleGoes(t *testing.T) {
 		t.Errorf("the empty copy: status %d, body %q", got.status, got.body)
 	}
 	eventually(t, "acme's side ends", func() bool { return a.conversation(t, s.ada, s.acme, s.launch.Id).Shared == nil })
+}
+
+// The copy of a message can arrive before the copy of who belongs to the channel, or after its author left: the
+// stand-in that is its author belongs to no conversation then and counts as a former member, whom everybody who sees
+// the whole space sees. A copy that names a former one again does not bring them back.
+func TestTheAuthorOfACopyIsShownWithoutTheChannel(t *testing.T) {
+	a := newApp(t)
+	s := a.acceptedSharing(t)
+	a.say(t, s.tim, s.globex, s.copy.Id, "before the link")
+	if got := a.call(t, s.tim, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.timMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	a.startWorker(t)
+	a.linked(t, s)
+	copied := a.copied(t, s.mia, s.acme, s.launch.Id, "tim's message in acme", saying("before the link"))
+	if copied.Author.Kind != openapi.MemberKindExternal || copied.Author.Name != "Tim" {
+		t.Fatalf("tim's message in acme is by %+v", copied.Author)
+	}
+	// Mia sees whoever wrote in the channel, whether or not the copy of who belongs to it has arrived yet.
+	if tim := a.member(t, s.mia, s.acme, copied.Author.Id); tim.Name != "Tim" {
+		t.Errorf("mia sees tim's stand-in as %+v", tim)
+	}
+	eventually(t, "bob in acme's channel", func() bool {
+		_, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, "Bob")
+		return ok
+	})
+	if _, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim"); ok {
+		t.Error("tim, who left before the link, is in acme's channel")
+	}
+	// Whichever of the two copies came first, tim belongs to nothing shared and is a former member.
+	if tim := a.member(t, s.mia, s.acme, copied.Author.Id); tim.Status != openapi.MemberStatusRemoved {
+		t.Errorf("tim, who left before the link, is %s in acme", tim.Status)
+	}
+
+	// Once tim counts as gone in acme, a reaction to his message there does not bring him back.
+	a.addTo(t, s.bob, s.globex, s.copy.Id, s.timMember)
+	eventually(t, "tim in acme's channel again", func() bool {
+		_, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	if got := a.call(t, s.tim, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.timMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave again: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "tim gone from acme", func() bool {
+		return a.member(t, s.ada, s.acme, copied.Author.Id).Status == openapi.MemberStatusRemoved
+	})
+	original := a.copied(t, s.bob, s.globex, s.copy.Id, "tim's message in globex", saying("before the link"))
+	if got := a.call(t, s.bob, http.MethodPut, messagePath(s.globex, s.copy.Id, original.Id)+"/reactions/%F0%9F%91%8D", nil); got.status >= 300 {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	a.copied(t, s.ada, s.acme, s.launch.Id, "bob's reaction in acme", func(message openapi.Message) bool {
+		return message.Id == copied.Id && len(message.Reactions) == 1
+	})
+	if tim := a.member(t, s.ada, s.acme, copied.Author.Id); tim.Status != openapi.MemberStatusRemoved {
+		t.Errorf("after the reaction, tim's stand-in is %s", tim.Status)
+	}
 }

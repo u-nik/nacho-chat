@@ -60,7 +60,10 @@ const (
 	kindGroupDM = "group_dm"
 )
 
-const statusActive = "active"
+const (
+	statusActive  = "active"
+	statusRemoved = "removed"
+)
 
 // Jobs is the part of the job client the service needs.
 type Jobs interface {

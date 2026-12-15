@@ -106,8 +106,10 @@ func findShadow(ctx context.Context, queries *dbgen.Queries, spaceID, peerSpaceI
 }
 
 // ensureShadow returns the external member that stands for a member of the other space, created or renamed after
-// it. Whoever creates one holds the lock of the space.
-func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUID, peerSpaceName string, source memberSource) (shadow, error) {
+// it. Only who joins a conversation (join) is an active member; the copy of a message only needs its author, who
+// counts as a former member until they join one, like everybody who belongs to no conversation shared with that space
+// (RemoveUnsharedExternalMembers). Whoever creates one holds the lock of the space.
+func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUID, peerSpaceName string, source memberSource, join bool) (shadow, error) {
 	found, err := findShadow(ctx, scope.Queries, scope.Space.ID, peerSpaceID, source.id)
 	if err != nil {
 		return shadow{}, err
@@ -117,8 +119,12 @@ func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUI
 		if err != nil {
 			return shadow{}, err
 		}
+		status := statusRemoved
+		if join {
+			status = statusActive
+		}
 		err = scope.Queries.CreateExternalMembership(ctx, dbgen.CreateExternalMembershipParams{
-			SpaceID: scope.Space.ID, ID: id, DisplayName: source.name, ExternalSpace: &peerSpaceName,
+			SpaceID: scope.Space.ID, ID: id, Status: status, DisplayName: source.name, ExternalSpace: &peerSpaceName,
 		})
 		if err != nil {
 			return shadow{}, fmt.Errorf("create external member: %w", err)
@@ -134,8 +140,13 @@ func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUI
 	if found.forgotten {
 		return *found, nil
 	}
+	var status *string
+	if join {
+		active := statusActive
+		status = &active
+	}
 	renamed, err := scope.Queries.UpdateExternalMembership(ctx, dbgen.UpdateExternalMembershipParams{
-		SpaceID: scope.Space.ID, ID: found.id, DisplayName: source.name, ExternalSpace: peerSpaceName, Status: statusActive,
+		SpaceID: scope.Space.ID, ID: found.id, DisplayName: source.name, ExternalSpace: peerSpaceName, Status: status,
 	})
 	if err != nil {
 		return shadow{}, fmt.Errorf("rename external member: %w", err)
@@ -447,7 +458,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 		}
 		wanted := make([]uuid.UUID, 0, len(sources))
 		for _, source := range sources {
-			found, err := ensureShadow(ctx, scope, args.SpaceID, spaceName, source)
+			found, err := ensureShadow(ctx, scope, args.SpaceID, spaceName, source, true)
 			if err != nil {
 				return err
 			}
@@ -872,7 +883,7 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	}
 	shadows := make(map[uuid.UUID]uuid.UUID, len(needed))
 	for _, member := range needed {
-		found, err := ensureShadow(ctx, scope, source.link.SpaceID, source.spaceName, member)
+		found, err := ensureShadow(ctx, scope, source.link.SpaceID, source.spaceName, member, false)
 		if err != nil {
 			return err
 		}
@@ -1388,7 +1399,7 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		standIn, err := ensureShadow(ctx, scope, args.PeerSpaceID, args.PeerSpaceName, opener)
+		standIn, err := ensureShadow(ctx, scope, args.PeerSpaceID, args.PeerSpaceName, opener, true)
 		if err != nil {
 			return err
 		}

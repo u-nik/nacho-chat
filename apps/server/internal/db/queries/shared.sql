@@ -150,24 +150,27 @@ where space_id = @space_id
   and peer_member_id = any (@peer_member_ids::uuid[]);
 
 -- name: CreateExternalMembership :exec
+-- Removed if the member belongs to no conversation yet: the copy of a message can come before the copy of who joined.
 insert into memberships (space_id, id, account_id, role, status, kind, display_name, external_space)
-values (@space_id, @id, null, 'member', 'active', 'external', @display_name, @external_space);
+values (@space_id, @id, null, 'member', @status, 'external', @display_name, @external_space);
 
 -- name: CreateExternalMember :exec
 insert into external_members (space_id, member_id, peer_space_id, peer_member_id, peer_account_id)
 values (@space_id, @member_id, @peer_space_id, @peer_member_id, @peer_account_id);
 
 -- name: UpdateExternalMembership :execrows
--- A new name of the member or of the other Space, or the member back after the connection was shared anew.
+-- A new name of the member or of the other Space, or the member back after the connection was shared anew. Without
+-- status the member keeps theirs: only who joins a conversation comes back.
 update memberships
 set display_name   = @display_name::text,
     external_space = @external_space::text,
-    status         = @status::text,
+    status         = coalesce(sqlc.narg(status)::text, status),
     updated_at     = now()
 where space_id = @space_id
   and id = @id
   and kind = 'external'
-  and (display_name, coalesce(external_space, ''), status) is distinct from (@display_name::text, @external_space::text, @status::text);
+  and (display_name, coalesce(external_space, ''), status)
+      is distinct from (@display_name::text, @external_space::text, coalesce(sqlc.narg(status)::text, status));
 
 -- name: ListExternalMembersInConversation :many
 -- The external members of a conversation, with whom they stand for.
