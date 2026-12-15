@@ -210,8 +210,12 @@ filters:
   labels: []                # issues must have all of these labels
   exclude_labels: []        # issues with any of these labels are skipped
 
-# Maximum number of sessions running at the same time.
-concurrency: 1
+# The build and the review share one session at a time. The classification
+# is in no group and runs without a limit.
+concurrency_groups:
+  build:
+    concurrency: 1
+    workflows: [github, github/review]
 # How often the project board is polled.
 poll_interval: 60s
 # Release a slot when a session has been running for longer than this (0 = never).
