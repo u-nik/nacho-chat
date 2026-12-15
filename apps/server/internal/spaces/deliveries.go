@@ -22,7 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
-// How the calls of event subscriptions get to their addresses (docs/specification.md 3.25, 5.9). What happened is
+// How the calls of event subscriptions get to their addresses (docs/specification.md 3.26, 5.9). What happened is
 // collected where a transaction collects its events; right before it commits, Enqueue queues one call per
 // subscription that may hear of it, as a row of event_deliveries and a job. worker makes the call, checks then whether
 // the bot may still read what it is about, and retries with growing pauses for EventDeliveryRetry.

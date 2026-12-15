@@ -32,7 +32,7 @@ interface SubscriptionListProps {
   bot: Bot;
 }
 
-// The event subscriptions of a bot with their state, adding one, and what can be done about each (3.25).
+// The event subscriptions of a bot with their state, adding one, and what can be done about each (3.26).
 export function SubscriptionList({ space, bot }: SubscriptionListProps) {
   const messages = useMessages();
   const texts = messages.integrations.subscriptions;

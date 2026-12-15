@@ -39,6 +39,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 const (
@@ -202,7 +203,7 @@ func runAPI(ctx context.Context) error {
 	registry.MustRegister(calls)
 	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
 	// What a request changes in a conversation queues the calls of the event subscriptions of the bots there, in its
-	// transaction; worker makes them (docs/specification.md 3.25).
+	// transaction; worker makes them (docs/specification.md 3.26).
 	spaceService.EventSubscriptions(calls, cfg.OutboundIntegrations)
 	tenants.Subscribe(spaceService)
 	var caller commands.Caller
@@ -227,7 +228,10 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller)
+	// api starts the runs of workflows and counts those it cancels; worker executes them.
+	workflowService := workflows.NewService(tenants, jobs, chatService)
+	registry.MustRegister(workflowService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -426,7 +430,7 @@ func runWorker(ctx context.Context) error {
 // outboundClient is how a role calls addresses from users: worker the pages of links and the event subscriptions of
 // a Space, api the custom commands of a Space and the challenges of its subscriptions. The installation itself is
 // never one of them: neither the application nor its object storage nor its Keycloak (docs/specification.md 3.10,
-// 3.20, 3.25).
+// 3.20, 3.26).
 func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL, issuerURL string) *outbound.Client {
 	own := []string{publicURL.Hostname(), filesURL.Hostname()}
 	if issuer, err := url.Parse(issuerURL); err == nil && issuer.Hostname() != "" {

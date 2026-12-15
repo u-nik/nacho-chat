@@ -3,7 +3,7 @@ import type { Schema } from "../types/schema.ts";
 import { integrationAddressProblem } from "./integration-address.ts";
 import { trimSpace } from "./text.ts";
 
-// Event subscriptions of a bot (specification 3.25). The checks mirror the server's and are never stricter: whether
+// Event subscriptions of a bot (specification 3.26). The checks mirror the server's and are never stricter: whether
 // the installation may call an address, and whether it answers the challenge, only the server says.
 
 type EventSubscription = Schema<"EventSubscription">;

@@ -1,6 +1,6 @@
 import { lengthOf } from "./text.ts";
 
-// The address of a system of the Space that the server calls, a command's or an event subscription's (3.10, 3.25):
+// The address of a system of the Space that the server calls, a command's or an event subscription's (3.10, 3.26):
 // absolute, http or https, without credentials or fragment, at most maxLength characters.
 export function integrationAddressProblem(url: string, maxLength: number): "required" | "too_long" | "invalid" | null {
   if (url === "") {

@@ -117,7 +117,8 @@ findings:
   belong to the member. A third list (`glimpses`) holds the callers of the queries of the owners' cleanup of private
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
-  each caller checks the right itself. The application's database user must not bypass Row-Level Security; migrations
+  each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
@@ -144,20 +145,29 @@ findings:
   share` and so waits for a removal that is in progress. This works because no path locks more than one member and none
   locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
   (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
-  for it. An event subscription comes after its bot: managing it locks the Space, the bot, then the subscription with
-  `for no key update`. The job of a call locks only the subscription that way, before it writes the call's row: the
-  two take turns. Removing a bot locks its subscriptions in the order of their ID before it deletes them. Whatever
-  queues calls at the commit of a change holds the subscriptions with `for key share` in the order of their ID, after
-  the conversation; it waits only for a removal, which locks in the same order, never for the `for no key update` of a
-  change: a pause there passes over a subscription locked that way (`skip locked`) and queues the calls after all.
+  for it. Creating, changing, publishing, switching on and removing a workflow (specification 3.25) take the lock of the
+  Space first: they count toward limits, and switching on changes who belongs to a conversation. Then come the
+  conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
+  conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
+  the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
+  or unpublishing it waits for them. The
+  engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
+  the step, which is the bot's own. An event subscription (specification 3.26) comes after its bot: managing it locks
+  the Space, the bot, then the subscription with `for no key update`. The job of a call locks only the subscription
+  that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
+  of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
+  `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
+  same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
+  (`skip locked`) and queues the calls after all.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`) check permissions and input and
-  return the types of the API description; the handlers in `internal/api` only translate between HTTP and these
-  calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the
-  other way around.
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
+  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
+  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+  the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
+  into channels, and `internal/spaces` for the bots themselves; neither calls it.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
@@ -171,7 +181,7 @@ findings:
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
   same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
   conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
-  `internal/tenant` hands that to the one hook that queues their calls (specification 3.25, 5.5). A new way to change
+  `internal/tenant` hands that to the one hook that queues their calls (specification 3.26, 5.5). A new way to change
   one of these notes it too, or bots hear nothing of it.
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to

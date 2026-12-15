@@ -169,7 +169,7 @@ var allEventTypes = []string{
 
 // A bot that subscribed hears of each kind of thing that happens in the conversations it belongs to, with the data
 // as it reads it, signed with the secret of its subscription, and of nothing that happens elsewhere, in another
-// space or by its own doing (docs/specification.md 3.25).
+// space or by its own doing (docs/specification.md 3.26).
 func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

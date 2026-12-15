@@ -1,6 +1,6 @@
 -- +goose Up
 
--- Event subscriptions (specification 3.25): a bot of a Space is told through a signed call to an address what happens
+-- Event subscriptions (specification 3.26): a bot of a Space is told through a signed call to an address what happens
 -- in the conversations it belongs to. event_types are the kinds it chose. secret is the signing secret, sealed with the
 -- keys of the application (internal/secret), like that of a custom command. failing_since is when the first call of the
 -- current run of failures failed, cleared by the next call that is delivered; disabled_at is set once calls failed for

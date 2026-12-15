@@ -80,7 +80,7 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 		if err != nil {
 			return err
 		}
-		// The bots of a channel hear of each who comes, though the browsers do not (docs/specification.md 3.25).
+		// The bots of a channel hear of each who comes, though the browsers do not (docs/specification.md 3.26).
 		if added {
 			membersMoved(change.Outbox, change.SpaceID, channel.ID, change.Actor, tenant.MemberJoined, memberID)
 		}

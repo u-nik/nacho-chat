@@ -198,6 +198,40 @@ test("a custom command goes by its bot and its name, never its address", () => {
   assert.equal(auditLink(created), null);
 });
 
+test("a workflow goes by its name, and where it is switched on by the channel", () => {
+  const texts = words(en);
+  const standup = { type: "workflow", id: "0190dddd-0000-7000-8000-000000000001", name: "Standup" };
+  const ops = { type: "conversation", id: "0190cccc-0000-7000-8000-000000000005", name: "ops" };
+  const bot = { type: "member", id: "0190aaaa-0000-7000-8000-000000000010", name: "Greeter" };
+  const created = event("workflow.created", { target: standup, data: { bot: bot.id }, related: [bot] });
+  assert.equal(auditSentence(created, texts), "Ada created the workflow Standup, which acts as Greeter");
+  assert.equal(auditSentence(created, words(de)), "Ada hat den Workflow Standup angelegt, der als Greeter handelt");
+  const updated = event("workflow.updated", {
+    target: standup,
+    data: { changed: ["timeZone", "steps", "mentionChannel"] },
+  });
+  assert.equal(
+    auditSentence(updated, texts),
+    "Ada changed the workflow Standup: time zone, steps, and @channel and @here",
+  );
+  assert.equal(
+    auditSentence(updated, words(de)),
+    "Ada hat den Workflow Standup geändert: Zeitzone, Schritte und @channel und @here",
+  );
+  // The system switches a failing workflow off: nobody acted.
+  const disabled = event("workflow.disabled", { actor: null, target: standup, data: { reason: "failing" } });
+  assert.equal(auditSentence(disabled, texts), "The workflow Standup was switched off because its runs kept failing");
+  const data = { workflow: standup.id };
+  const activated = event("workflow.activated", { target: ops, data, related: [standup] });
+  assert.equal(auditSentence(activated, texts), "Ada switched the workflow Standup on in #ops");
+  assert.equal(auditSentence(activated, words(de)), "Ada hat den Workflow Standup in #ops eingeschaltet");
+  assert.deepEqual(auditLink(activated), { kind: "channel", conversationId: ops.id });
+  // A workflow that is gone for good still appears, by its ID.
+  const deactivated = event("workflow.deactivated", { target: ops, data, related: [] });
+  assert.equal(auditSentence(deactivated, texts), `Ada switched the workflow ${standup.id} off in #ops`);
+  assert.equal(auditLink(created), null);
+});
+
 test("changed fields appear as a list in the reader's language", () => {
   const updated = event("space.updated", { data: { changed: ["name", "settings.membersMayInvite"] } });
   assert.equal(auditSentence(updated, words(en)), "Ada changed the settings: name and members may invite");

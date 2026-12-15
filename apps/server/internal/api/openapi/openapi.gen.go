@@ -8,6 +8,7 @@ package openapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -108,6 +109,14 @@ const (
 	AuditActionWebhookCreated       AuditAction = "webhook.created"
 	AuditActionWebhookReissued      AuditAction = "webhook.reissued"
 	AuditActionWebhookRevoked       AuditAction = "webhook.revoked"
+	AuditActionWorkflowActivated    AuditAction = "workflow.activated"
+	AuditActionWorkflowCreated      AuditAction = "workflow.created"
+	AuditActionWorkflowDeactivated  AuditAction = "workflow.deactivated"
+	AuditActionWorkflowDisabled     AuditAction = "workflow.disabled"
+	AuditActionWorkflowPublished    AuditAction = "workflow.published"
+	AuditActionWorkflowRemoved      AuditAction = "workflow.removed"
+	AuditActionWorkflowUnpublished  AuditAction = "workflow.unpublished"
+	AuditActionWorkflowUpdated      AuditAction = "workflow.updated"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -199,6 +208,22 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionWebhookRevoked:
 		return true
+	case AuditActionWorkflowActivated:
+		return true
+	case AuditActionWorkflowCreated:
+		return true
+	case AuditActionWorkflowDeactivated:
+		return true
+	case AuditActionWorkflowDisabled:
+		return true
+	case AuditActionWorkflowPublished:
+		return true
+	case AuditActionWorkflowRemoved:
+		return true
+	case AuditActionWorkflowUnpublished:
+		return true
+	case AuditActionWorkflowUpdated:
+		return true
 	default:
 		return false
 	}
@@ -214,6 +239,7 @@ const (
 	AuditObjectTypeMessage      AuditObjectType = "message"
 	AuditObjectTypeSpace        AuditObjectType = "space"
 	AuditObjectTypeToken        AuditObjectType = "token"
+	AuditObjectTypeWorkflow     AuditObjectType = "workflow"
 )
 
 // Valid indicates whether the value is a known member of the AuditObjectType enum.
@@ -234,6 +260,8 @@ func (e AuditObjectType) Valid() bool {
 	case AuditObjectTypeSpace:
 		return true
 	case AuditObjectTypeToken:
+		return true
+	case AuditObjectTypeWorkflow:
 		return true
 	default:
 		return false
@@ -1290,6 +1318,156 @@ func (e TypingSignalType) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowDestinationKind.
+const (
+	WorkflowDestinationKindChannel    WorkflowDestinationKind = "channel"
+	WorkflowDestinationKindMember     WorkflowDestinationKind = "member"
+	WorkflowDestinationKindRunChannel WorkflowDestinationKind = "run_channel"
+	WorkflowDestinationKindVariable   WorkflowDestinationKind = "variable"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowDestinationKind enum.
+func (e WorkflowDestinationKind) Valid() bool {
+	switch e {
+	case WorkflowDestinationKindChannel:
+		return true
+	case WorkflowDestinationKindMember:
+		return true
+	case WorkflowDestinationKindRunChannel:
+		return true
+	case WorkflowDestinationKindVariable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowInactiveReason.
+const (
+	WorkflowInactiveReasonArchived WorkflowInactiveReason = "archived"
+	WorkflowInactiveReasonBotGone  WorkflowInactiveReason = "bot_gone"
+	WorkflowInactiveReasonDraft    WorkflowInactiveReason = "draft"
+	WorkflowInactiveReasonFailing  WorkflowInactiveReason = "failing"
+	WorkflowInactiveReasonNoAccess WorkflowInactiveReason = "no_access"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowInactiveReason enum.
+func (e WorkflowInactiveReason) Valid() bool {
+	switch e {
+	case WorkflowInactiveReasonArchived:
+		return true
+	case WorkflowInactiveReasonBotGone:
+		return true
+	case WorkflowInactiveReasonDraft:
+		return true
+	case WorkflowInactiveReasonFailing:
+		return true
+	case WorkflowInactiveReasonNoAccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowRunFailure.
+const (
+	WorkflowRunFailureArchived          WorkflowRunFailure = "archived"
+	WorkflowRunFailureBotGone           WorkflowRunFailure = "bot_gone"
+	WorkflowRunFailureError             WorkflowRunFailure = "error"
+	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
+	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
+	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
+	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowRunFailure enum.
+func (e WorkflowRunFailure) Valid() bool {
+	switch e {
+	case WorkflowRunFailureArchived:
+		return true
+	case WorkflowRunFailureBotGone:
+		return true
+	case WorkflowRunFailureError:
+		return true
+	case WorkflowRunFailureInvalid:
+		return true
+	case WorkflowRunFailureMentionNotAllowed:
+		return true
+	case WorkflowRunFailureNoAccess:
+		return true
+	case WorkflowRunFailureRecipientGone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowState.
+const (
+	WorkflowStateDisabled  WorkflowState = "disabled"
+	WorkflowStateDraft     WorkflowState = "draft"
+	WorkflowStatePublished WorkflowState = "published"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowState enum.
+func (e WorkflowState) Valid() bool {
+	switch e {
+	case WorkflowStateDisabled:
+		return true
+	case WorkflowStateDraft:
+		return true
+	case WorkflowStatePublished:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepSendMessageType.
+const (
+	SendMessage WorkflowStepSendMessageType = "send_message"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepSendMessageType enum.
+func (e WorkflowStepSendMessageType) Valid() bool {
+	switch e {
+	case SendMessage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerManualKind.
+const (
+	Manual WorkflowTriggerManualKind = "manual"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerManualKind enum.
+func (e WorkflowTriggerManualKind) Valid() bool {
+	switch e {
+	case Manual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowsChangedEventType.
+const (
+	WorkflowsChanged WorkflowsChangedEventType = "workflows.changed"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowsChangedEventType enum.
+func (e WorkflowsChangedEventType) Valid() bool {
+	switch e {
+	case WorkflowsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListMembersParamsStatus.
 const (
 	ListMembersParamsStatusActive      ListMembersParamsStatus = "active"
@@ -1408,6 +1586,10 @@ type AccountExportSpace struct {
 	// ScheduledMessages What the account has scheduled and the server has not sent yet, pending or failed; by time.
 	ScheduledMessages []ExportedScheduledMessage `json:"scheduledMessages"`
 	Slug              string                     `json:"slug"`
+
+	// WorkflowRuns The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
+	// Missing in a file of a server that did not know workflows yet.
+	WorkflowRuns *[]ExportedWorkflowRun `json:"workflowRuns,omitempty"`
 }
 
 // AccountInvitation defines model for AccountInvitation.
@@ -1537,7 +1719,8 @@ type AuditObject struct {
 	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
 
 	// Name The name as it is now; for an invitation by email that is still open, its address; for a user
-	// group, its handle; for a token of a bot, its name, also once it is revoked. Empty (`""`)
+	// group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
+	// for 30 days after it is removed as well. Empty (`""`)
 	// for what has no name of its own: a member whose account was deleted, a direct conversation, a
 	// message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
 	// for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -1695,6 +1878,26 @@ type ChannelGroupsChangedEvent struct {
 
 // ChannelGroupsChangedEventType defines model for ChannelGroupsChangedEvent.Type.
 type ChannelGroupsChangedEventType string
+
+// ChannelWorkflow A published workflow that is switched on in a channel, as every person in the channel sees it.
+type ChannelWorkflow struct {
+	Description string             `json:"description"`
+	Emoji       string             `json:"emoji"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+
+	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+	// its bot is in the channel, and the channel is not archived.
+	Startable bool `json:"startable"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	Trigger WorkflowTrigger `json:"trigger"`
+}
+
+// ChannelWorkflowList defines model for ChannelWorkflowList.
+type ChannelWorkflowList struct {
+	Items []ChannelWorkflow `json:"items"`
+}
 
 // ColorScheme Light or dark; `system` follows the setting of the browser.
 type ColorScheme string
@@ -2568,6 +2771,52 @@ type ExportedSpace struct {
 	Slug      string             `json:"slug"`
 }
 
+// ExportedWorkflow A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file.
+type ExportedWorkflow struct {
+	BotId openapi_types.UUID `json:"botId"`
+
+	// Channels The channels it is switched on in, as far as the file carries those channels.
+	Channels       []ExportedWorkflowChannel `json:"channels"`
+	CreatedAt      time.Time                 `json:"createdAt"`
+	CreatedBy      openapi_types.UUID        `json:"createdBy"`
+	Description    string                    `json:"description"`
+	Emoji          string                    `json:"emoji"`
+	Id             openapi_types.UUID        `json:"id"`
+	MentionChannel bool                      `json:"mentionChannel"`
+	Name           string                    `json:"name"`
+
+	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+	// switches it on.
+	State    WorkflowState  `json:"state"`
+	Steps    []WorkflowStep `json:"steps"`
+	TimeZone string         `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	Trigger   WorkflowTrigger `json:"trigger"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// ExportedWorkflowChannel defines model for ExportedWorkflowChannel.
+type ExportedWorkflowChannel struct {
+	ActivatedAt    time.Time          `json:"activatedAt"`
+	ActivatedBy    openapi_types.UUID `json:"activatedBy"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+}
+
+// ExportedWorkflowRun A run of a workflow that the account started and that is still stored, without what it sent.
+type ExportedWorkflowRun struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	EndedAt        *time.Time         `json:"endedAt"`
+	Id             openapi_types.UUID `json:"id"`
+	StartedAt      time.Time          `json:"startedAt"`
+
+	// State As `WorkflowRun.state`.
+	State        string             `json:"state"`
+	WorkflowId   openapi_types.UUID `json:"workflowId"`
+	WorkflowName string             `json:"workflowName"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Code What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
@@ -3093,8 +3342,9 @@ type Message struct {
 	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
 	Kind MessageKind `json:"kind"`
 
-	// Label For a message posted through an incoming webhook with `username` or `iconEmoji`; `null` otherwise
-	// and for a deleted message. Missing in the answers and events of a pod of an earlier release.
+	// Label For a message posted through an incoming webhook with `username` or `iconEmoji`, and for every message
+	// of a workflow; `null` otherwise and for a deleted message. Missing in the answers and events of a pod of
+	// an earlier release.
 	Label *MessageLabel `json:"label"`
 
 	// Mentions The members of the Space mentioned in the text, with their current name, at most 50. An identifier
@@ -3173,8 +3423,8 @@ type MessageEventType string
 // MessageKind `action` is a message in the form of `/me`: the text stands as an action after the name.
 type MessageKind string
 
-// MessageLabel How a message posted through an incoming webhook labels itself, next to its author and never instead
-// of it: a name, an emoji, or both.
+// MessageLabel How a message posted through an incoming webhook or by a workflow labels itself, next to its author and
+// never instead of it: a name, an emoji, or both. A workflow labels its messages with its name and emoji.
 type MessageLabel struct {
 	Emoji *string `json:"emoji,omitempty"`
 	Name  *string `json:"name,omitempty"`
@@ -3713,6 +3963,10 @@ type SpaceExport struct {
 	Messages []ExportedMessage  `json:"messages"`
 	Space    ExportedSpace      `json:"space"`
 	Version  SpaceExportVersion `json:"version"`
+
+	// Workflows The workflows of the Space that are not removed, by ID, with the channels they are switched on in as
+	// far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
+	Workflows *[]ExportedWorkflow `json:"workflows,omitempty"`
 }
 
 // SpaceExportFormat defines model for SpaceExport.Format.
@@ -3946,6 +4200,294 @@ type Version struct {
 	Build string `json:"build"`
 }
 
+// Workflow A trigger and steps that a Space sets up without code and switches on in the channels where they should
+// run (specification 3.25).
+type Workflow struct {
+	// Bot The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone.
+	Bot MemberRef `json:"bot"`
+
+	// ChannelCount In how many channels the workflow is switched on, private channels the member does not see included.
+	ChannelCount int       `json:"channelCount"`
+	CreatedAt    time.Time `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy MemberRef `json:"createdBy"`
+
+	// Description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said.
+	Description string `json:"description"`
+
+	// Emoji Exactly one emoji, built like the icon of a Space, or empty.
+	Emoji string `json:"emoji"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag               `json:"etag"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
+	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+
+	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
+	MentionChannel bool `json:"mentionChannel"`
+
+	// Name 1 to `workflowNameLength` characters on one line; the label of what a run sends.
+	Name string `json:"name"`
+
+	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+	// switches it on.
+	State WorkflowState `json:"state"`
+
+	// Steps At most `stepsPerWorkflow` steps, counted through the whole tree; a draft may have none.
+	Steps []WorkflowStep `json:"steps"`
+
+	// TimeZone The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set.
+	TimeZone string `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	Trigger   WorkflowTrigger `json:"trigger"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// WorkflowChannel A workflow switched on in one channel.
+type WorkflowChannel struct {
+	ActivatedAt time.Time `json:"activatedAt"`
+
+	// ActivatedBy A member as shown next to a message or in a list.
+	ActivatedBy    MemberRef          `json:"activatedBy"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// Id The ID of the activation itself.
+	Id openapi_types.UUID `json:"id"`
+
+	// InactiveReason Why the workflow starts no run in this channel; `null` if it runs there.
+	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+}
+
+// WorkflowChannelList defines model for WorkflowChannelList.
+type WorkflowChannelList struct {
+	// HiddenCount In how many private channels the member does not belong to the workflow is switched on as well.
+	HiddenCount int               `json:"hiddenCount"`
+	Items       []WorkflowChannel `json:"items"`
+}
+
+// WorkflowCreate Exactly one of `botId` and `bot`.
+type WorkflowCreate struct {
+	// Bot A bot created with the workflow, an ordinary bot of the Space from then on.
+	Bot *BotCreate `json:"bot,omitempty"`
+
+	// BotId An existing bot of the Space.
+	BotId *openapi_types.UUID `json:"botId,omitempty"`
+
+	// Description Several lines are allowed.
+	Description    *string         `json:"description,omitempty"`
+	Emoji          *string         `json:"emoji,omitempty"`
+	MentionChannel *bool           `json:"mentionChannel,omitempty"`
+	Name           string          `json:"name"`
+	Steps          *[]WorkflowStep `json:"steps,omitempty"`
+	TimeZone       *string         `json:"timeZone,omitempty"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	Trigger WorkflowTrigger `json:"trigger"`
+}
+
+// WorkflowDestination Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
+// (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
+// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+type WorkflowDestination struct {
+	ConversationId *openapi_types.UUID     `json:"conversationId,omitempty"`
+	Kind           WorkflowDestinationKind `json:"kind"`
+	MemberId       *openapi_types.UUID     `json:"memberId,omitempty"`
+	Variable       *string                 `json:"variable,omitempty"`
+}
+
+// WorkflowDestinationKind defines model for WorkflowDestination.Kind.
+type WorkflowDestinationKind string
+
+// WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
+// (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
+// one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+// archived). A client that does not know a value shows the workflow as inactive.
+type WorkflowInactiveReason string
+
+// WorkflowList defines model for WorkflowList.
+type WorkflowList struct {
+	Items      []Workflow `json:"items"`
+	NextCursor *string    `json:"nextCursor"`
+}
+
+// WorkflowRun One execution of a workflow in one channel.
+type WorkflowRun struct {
+	// ConversationId The channel of the run; `null` in the history for a private channel the member does not belong to.
+	ConversationId *openapi_types.UUID `json:"conversationId"`
+	EndedAt        *time.Time          `json:"endedAt"`
+
+	// FailedStepId The step that failed the run.
+	FailedStepId *openapi_types.UUID `json:"failedStepId"`
+
+	// Failure Set while `state` is `failed`.
+	Failure   *WorkflowRunFailure `json:"failure"`
+	Id        openapi_types.UUID  `json:"id"`
+	StartedAt time.Time           `json:"startedAt"`
+
+	// StartedBy Who started the run; `null` for a run no person started, and in the history for a run in a private
+	// channel the member does not belong to.
+	StartedBy *MemberRef `json:"startedBy"`
+
+	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
+	// something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
+	// enumeration, because later versions add states: a client shows one it does not know by its code.
+	State      string             `json:"state"`
+	WorkflowId openapi_types.UUID `json:"workflowId"`
+}
+
+// WorkflowRunDetail defines model for WorkflowRunDetail.
+type WorkflowRunDetail struct {
+	// ConversationId The channel of the run; `null` in the history for a private channel the member does not belong to.
+	ConversationId *openapi_types.UUID `json:"conversationId"`
+	EndedAt        *time.Time          `json:"endedAt"`
+
+	// FailedStepId The step that failed the run.
+	FailedStepId *openapi_types.UUID `json:"failedStepId"`
+
+	// Failure Set while `state` is `failed`.
+	Failure   *WorkflowRunFailure `json:"failure"`
+	Id        openapi_types.UUID  `json:"id"`
+	StartedAt time.Time           `json:"startedAt"`
+
+	// StartedBy Who started the run; `null` for a run no person started, and in the history for a run in a private
+	// channel the member does not belong to.
+	StartedBy *MemberRef `json:"startedBy"`
+
+	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
+	// something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
+	// enumeration, because later versions add states: a client shows one it does not know by its code.
+	State string `json:"state"`
+
+	// Steps The executed steps, in the order of execution.
+	Steps      []WorkflowRunStep  `json:"steps"`
+	WorkflowId openapi_types.UUID `json:"workflowId"`
+}
+
+// WorkflowRunFailure Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
+// `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
+// `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
+// large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
+// was no longer an active member. `invalid`: the step could not be executed as it stands, for example a text
+// that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
+// not execute the step for another reason, after several attempts. A client that does not know a value shows
+// it like `error`.
+type WorkflowRunFailure string
+
+// WorkflowRunList defines model for WorkflowRunList.
+type WorkflowRunList struct {
+	Items      []WorkflowRun `json:"items"`
+	NextCursor *string       `json:"nextCursor"`
+}
+
+// WorkflowRunStart defines model for WorkflowRunStart.
+type WorkflowRunStart struct {
+	// ClientId Chosen by the client; the same one again returns the run of the first call.
+	ClientId   openapi_types.UUID `json:"clientId"`
+	WorkflowId openapi_types.UUID `json:"workflowId"`
+}
+
+// WorkflowRunStep What one executed step of a run came to, without anything it sent.
+type WorkflowRunStep struct {
+	At      time.Time           `json:"at"`
+	Failure *WorkflowRunFailure `json:"failure"`
+
+	// Outcome `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
+	// shows one it does not know by its code.
+	Outcome string `json:"outcome"`
+
+	// StepId The `id` of the step in the workflow as it was when the run started.
+	StepId openapi_types.UUID `json:"stepId"`
+
+	// Type The `type` of the step, such as `send_message`.
+	Type string `json:"type"`
+}
+
+// WorkflowState `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+// switches it on.
+type WorkflowState string
+
+// WorkflowStep One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
+// edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
+// own, and a field error names a step by its path, such as `steps[2].text`.
+type WorkflowStep struct {
+	union json.RawMessage
+}
+
+// WorkflowStepSendMessage Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
+// may leave `to` and `text` out; publishing wants both.
+type WorkflowStepSendMessage struct {
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Text 1 to `messageLength` characters in the Markdown of messages, with mentions as in `Message.body` and
+	// placeholders: `{{name}}` stands for the variable of that name, `\{{` writes two braces as text. A
+	// member is inserted as a mention and so notifies the person, a channel as a reference, a time as date
+	// and time in the time zone of the workflow, a text as text: whatever a text holds, it mentions nobody.
+	// `<@channel>` and `<@here>` need `mentionChannel` of the workflow. A text longer than `messageLength`
+	// once its placeholders are filled fails the run (`invalid`).
+	Text *string `json:"text,omitempty"`
+
+	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
+	// (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+	// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
+	// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+	To   *WorkflowDestination        `json:"to,omitempty"`
+	Type WorkflowStepSendMessageType `json:"type"`
+}
+
+// WorkflowStepSendMessageType defines model for WorkflowStepSendMessage.Type.
+type WorkflowStepSendMessageType string
+
+// WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+type WorkflowTrigger struct {
+	union json.RawMessage
+}
+
+// WorkflowTriggerManual A person starts the workflow by hand in a channel it is switched on in (`createWorkflowRun`). It provides
+// the variables `trigger.member` (who started the run, a member), `trigger.channel` (the channel of the run),
+// `trigger.time` (when it started, a time) and, like every trigger, `workflow.name` (a text).
+type WorkflowTriggerManual struct {
+	Kind WorkflowTriggerManualKind `json:"kind"`
+}
+
+// WorkflowTriggerManualKind defines model for WorkflowTriggerManual.Kind.
+type WorkflowTriggerManualKind string
+
+// WorkflowUpdate The whole record of a workflow as its form saves it; the bot stays the one it was created with.
+type WorkflowUpdate struct {
+	Description    string         `json:"description"`
+	Emoji          string         `json:"emoji"`
+	MentionChannel bool           `json:"mentionChannel"`
+	Name           string         `json:"name"`
+	Steps          []WorkflowStep `json:"steps"`
+	TimeZone       string         `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	Trigger WorkflowTrigger `json:"trigger"`
+}
+
+// WorkflowsChangedEvent What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
+// is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
+// description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+// Carries no data. Goes to the members of the conversation.
+type WorkflowsChangedEvent struct {
+	ConversationId openapi_types.UUID        `json:"conversationId"`
+	SpaceId        openapi_types.UUID        `json:"spaceId"`
+	Type           WorkflowsChangedEventType `json:"type"`
+}
+
+// WorkflowsChangedEventType defines model for WorkflowsChangedEvent.Type.
+type WorkflowsChangedEventType string
+
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID
 
@@ -3997,6 +4539,9 @@ type PictureVersion = openapi_types.UUID
 // PreviewPosition defines model for PreviewPosition.
 type PreviewPosition = int
 
+// RunId defines model for RunId.
+type RunId = openapi_types.UUID
+
 // ScheduledMessageId defines model for ScheduledMessageId.
 type ScheduledMessageId = openapi_types.UUID
 
@@ -4015,6 +4560,9 @@ type TokenId = openapi_types.UUID
 
 // WebhookId defines model for WebhookId.
 type WebhookId = openapi_types.UUID
+
+// WorkflowId defines model for WorkflowId.
+type WorkflowId = openapi_types.UUID
 
 // AcceptanceCreated defines model for AcceptanceCreated.
 type AcceptanceCreated = InvitationAcceptance
@@ -4373,6 +4921,34 @@ type ListThreadsParams struct {
 	ConversationId *openapi_types.UUID `form:"conversationId,omitempty" json:"conversationId,omitempty"`
 }
 
+// ListWorkflowsParams defines parameters for ListWorkflows.
+type ListWorkflowsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UpdateWorkflowParams defines parameters for UpdateWorkflow.
+type UpdateWorkflowParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ListWorkflowRunsParams defines parameters for ListWorkflowRuns.
+type ListWorkflowRunsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// State Only the runs in this state (`WorkflowRun.state`). A state this server does not know matches nothing.
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+}
+
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
 type UpdateAccountJSONRequestBody = AccountUpdate
 
@@ -4442,6 +5018,9 @@ type CreateScheduledMessageJSONRequestBody = ScheduledMessageCreate
 // CreateIncomingWebhookJSONRequestBody defines body for CreateIncomingWebhook for application/json ContentType.
 type CreateIncomingWebhookJSONRequestBody = IncomingWebhookCreate
 
+// CreateWorkflowRunJSONRequestBody defines body for CreateWorkflowRun for application/json ContentType.
+type CreateWorkflowRunJSONRequestBody = WorkflowRunStart
+
 // CreateCustomCommandJSONRequestBody defines body for CreateCustomCommand for application/json ContentType.
 type CreateCustomCommandJSONRequestBody = CustomCommandCreate
 
@@ -4480,6 +5059,142 @@ type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
 
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
+
+// CreateWorkflowJSONRequestBody defines body for CreateWorkflow for application/json ContentType.
+type CreateWorkflowJSONRequestBody = WorkflowCreate
+
+// UpdateWorkflowJSONRequestBody defines body for UpdateWorkflow for application/json ContentType.
+type UpdateWorkflowJSONRequestBody = WorkflowUpdate
+
+// AsWorkflowStepSendMessage returns the union data inside the WorkflowStep as a WorkflowStepSendMessage
+func (t WorkflowStep) AsWorkflowStepSendMessage() (WorkflowStepSendMessage, error) {
+	var body WorkflowStepSendMessage
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepSendMessage overwrites any union data inside the WorkflowStep as the provided WorkflowStepSendMessage
+func (t *WorkflowStep) FromWorkflowStepSendMessage(v WorkflowStepSendMessage) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"send_message"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepSendMessage performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepSendMessage
+func (t *WorkflowStep) MergeWorkflowStepSendMessage(v WorkflowStepSendMessage) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"send_message"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t WorkflowStep) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := runtime.JSONUnmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t WorkflowStep) ValueByDiscriminator() (any, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "send_message":
+		return t.AsWorkflowStepSendMessage()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t WorkflowStep) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *WorkflowStep) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWorkflowTriggerManual returns the union data inside the WorkflowTrigger as a WorkflowTriggerManual
+func (t WorkflowTrigger) AsWorkflowTriggerManual() (WorkflowTriggerManual, error) {
+	var body WorkflowTriggerManual
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerManual overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerManual
+func (t *WorkflowTrigger) FromWorkflowTriggerManual(v WorkflowTriggerManual) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"manual"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerManual performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerManual
+func (t *WorkflowTrigger) MergeWorkflowTriggerManual(v WorkflowTriggerManual) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"manual"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t WorkflowTrigger) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := runtime.JSONUnmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t WorkflowTrigger) ValueByDiscriminator() (any, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "manual":
+		return t.AsWorkflowTriggerManual()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t WorkflowTrigger) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *WorkflowTrigger) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -4744,6 +5459,12 @@ type ServerInterface interface {
 	// PutIncomingWebhookRevocation Revoke an incoming webhook
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
 	PutIncomingWebhookRevocation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, webhookId WebhookId)
+	// CreateWorkflowRun Start a workflow by hand
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs)
+	CreateWorkflowRun(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListChannelWorkflows The workflows that are switched on in a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows)
+	ListChannelWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListCustomCommands The Space's own slash commands
 	// (GET /api/v1/spaces/{spaceId}/custom-commands)
 	ListCustomCommands(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -4906,6 +5627,45 @@ type ServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
+	// ListWorkflows The workflows of a Space
+	// (GET /api/v1/spaces/{spaceId}/workflows)
+	ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams)
+	// CreateWorkflow Create a workflow as a draft
+	// (POST /api/v1/spaces/{spaceId}/workflows)
+	CreateWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteWorkflow Remove a workflow
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	DeleteWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
+	// GetWorkflow A workflow
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	GetWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
+	// UpdateWorkflow Save a workflow
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	UpdateWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, params UpdateWorkflowParams)
+	// ListWorkflowChannels The channels a workflow is switched on in
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels)
+	ListWorkflowChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
+	// DeleteWorkflowChannel Switch a workflow off in a channel
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
+	DeleteWorkflowChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
+	// PutWorkflowChannel Switch a workflow on in a channel
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
+	PutWorkflowChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
+	// DeleteWorkflowPublication Unpublish a workflow
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
+	DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
+	// PutWorkflowPublication Publish a workflow
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
+	PutWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
+	// ListWorkflowRuns The runs of a workflow
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs)
+	ListWorkflowRuns(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, params ListWorkflowRunsParams)
+	// GetWorkflowRun A run with its steps
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId})
+	GetWorkflowRun(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, runId RunId)
+	// PutWorkflowRunCancellation Cancel a run
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation)
+	PutWorkflowRunCancellation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, runId RunId)
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -8468,6 +9228,76 @@ func (siw *ServerInterfaceWrapper) PutIncomingWebhookRevocation(w http.ResponseW
 	handler.ServeHTTP(w, r)
 }
 
+// CreateWorkflowRun operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkflowRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkflowRun(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChannelWorkflows operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelWorkflows(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelWorkflows(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCustomCommands operation middleware
 func (siw *ServerInterfaceWrapper) ListCustomCommands(w http.ResponseWriter, r *http.Request) {
 
@@ -10759,6 +11589,574 @@ func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflows operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkflowsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflows(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkflow(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkflow(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflow(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateWorkflowParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWorkflow(w, r, spaceId, workflowId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkflowChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowChannels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflowChannels(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkflowChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkflowChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkflowChannel(w, r, spaceId, workflowId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutWorkflowChannel operation middleware
+func (siw *ServerInterfaceWrapper) PutWorkflowChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutWorkflowChannel(w, r, spaceId, workflowId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkflowPublication operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkflowPublication(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutWorkflowPublication operation middleware
+func (siw *ServerInterfaceWrapper) PutWorkflowPublication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutWorkflowPublication(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkflowRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkflowRunsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflowRuns(w, r, spaceId, workflowId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkflowRun operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflowRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflowRun(w, r, spaceId, workflowId, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutWorkflowRunCancellation operation middleware
+func (siw *ServerInterfaceWrapper) PutWorkflowRunCancellation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId RunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutWorkflowRunCancellation(w, r, spaceId, workflowId, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
 
@@ -10948,6 +12346,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens", wrapper.CreateBotToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.DeleteBotToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.GetBotToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.ListWorkflows)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.CreateWorkflow)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.DeleteWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.GetWorkflow)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.UpdateWorkflow)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.DeleteWorkflowPublication)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.PutWorkflowPublication)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels", wrapper.ListWorkflowChannels)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.DeleteWorkflowChannel)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.PutWorkflowChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs", wrapper.ListWorkflowRuns)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}", wrapper.GetWorkflowRun)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation", wrapper.PutWorkflowRunCancellation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions", wrapper.ListEventSubscriptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions", wrapper.CreateEventSubscription)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}", wrapper.DeleteEventSubscription)
@@ -10980,6 +12391,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}", wrapper.GetIncomingWebhook)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation", wrapper.PutIncomingWebhookRevocation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses", wrapper.CreateIncomingWebhookAddress)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows", wrapper.ListChannelWorkflows)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs", wrapper.CreateWorkflowRun)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state", wrapper.PutReadState)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level", wrapper.PutNotificationLevel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.ListMessages)
@@ -15032,6 +16445,115 @@ func (response PutIncomingWebhookRevocationdefaultJSONResponse) VisitPutIncoming
 	return err
 }
 
+type CreateWorkflowRunRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *CreateWorkflowRunJSONRequestBody
+}
+
+type CreateWorkflowRunResponseObject interface {
+	VisitCreateWorkflowRunResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkflowRun200JSONResponse WorkflowRun
+
+func (response CreateWorkflowRun200JSONResponse) VisitCreateWorkflowRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowRun201ResponseHeaders struct {
+	Location string
+}
+
+type CreateWorkflowRun201JSONResponse struct {
+	Body    WorkflowRun
+	Headers CreateWorkflowRun201ResponseHeaders
+}
+
+func (response CreateWorkflowRun201JSONResponse) VisitCreateWorkflowRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowRundefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateWorkflowRundefaultJSONResponse) VisitCreateWorkflowRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelWorkflowsRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type ListChannelWorkflowsResponseObject interface {
+	VisitListChannelWorkflowsResponse(w http.ResponseWriter) error
+}
+
+type ListChannelWorkflows200JSONResponse ChannelWorkflowList
+
+func (response ListChannelWorkflows200JSONResponse) VisitListChannelWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelWorkflowsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListChannelWorkflowsdefaultJSONResponse) VisitListChannelWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListCustomCommandsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -17452,6 +18974,579 @@ func (response ListThreadsdefaultJSONResponse) VisitListThreadsResponse(w http.R
 	return err
 }
 
+type ListWorkflowsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListWorkflowsParams
+}
+
+type ListWorkflowsResponseObject interface {
+	VisitListWorkflowsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflows200JSONResponse WorkflowList
+
+func (response ListWorkflows200JSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowsdefaultJSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateWorkflowJSONRequestBody
+}
+
+type CreateWorkflowResponseObject interface {
+	VisitCreateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkflow201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateWorkflow201JSONResponse struct {
+	Body    Workflow
+	Headers CreateWorkflow201ResponseHeaders
+}
+
+func (response CreateWorkflow201JSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateWorkflowdefaultJSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflowRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type DeleteWorkflowResponseObject interface {
+	VisitDeleteWorkflowResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkflow204Response struct {
+}
+
+func (response DeleteWorkflow204Response) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteWorkflowdefaultJSONResponse) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type GetWorkflowResponseObject interface {
+	VisitGetWorkflowResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflow200ResponseHeaders struct {
+	ETag string
+}
+
+type GetWorkflow200JSONResponse struct {
+	Body    Workflow
+	Headers GetWorkflow200ResponseHeaders
+}
+
+func (response GetWorkflow200JSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetWorkflowdefaultJSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflowRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+	Params     UpdateWorkflowParams
+	Body       *UpdateWorkflowJSONRequestBody
+}
+
+type UpdateWorkflowResponseObject interface {
+	VisitUpdateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type UpdateWorkflow200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateWorkflow200JSONResponse struct {
+	Body    Workflow
+	Headers UpdateWorkflow200ResponseHeaders
+}
+
+func (response UpdateWorkflow200JSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateWorkflowdefaultJSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowChannelsRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type ListWorkflowChannelsResponseObject interface {
+	VisitListWorkflowChannelsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflowChannels200JSONResponse WorkflowChannelList
+
+func (response ListWorkflowChannels200JSONResponse) VisitListWorkflowChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowChannelsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowChannelsdefaultJSONResponse) VisitListWorkflowChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflowChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	WorkflowId     WorkflowId     `json:"workflowId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type DeleteWorkflowChannelResponseObject interface {
+	VisitDeleteWorkflowChannelResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkflowChannel204Response struct {
+}
+
+func (response DeleteWorkflowChannel204Response) VisitDeleteWorkflowChannelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkflowChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteWorkflowChanneldefaultJSONResponse) VisitDeleteWorkflowChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	WorkflowId     WorkflowId     `json:"workflowId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type PutWorkflowChannelResponseObject interface {
+	VisitPutWorkflowChannelResponse(w http.ResponseWriter) error
+}
+
+type PutWorkflowChannel200JSONResponse WorkflowChannel
+
+func (response PutWorkflowChannel200JSONResponse) VisitPutWorkflowChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutWorkflowChanneldefaultJSONResponse) VisitPutWorkflowChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflowPublicationRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type DeleteWorkflowPublicationResponseObject interface {
+	VisitDeleteWorkflowPublicationResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkflowPublication204Response struct {
+}
+
+func (response DeleteWorkflowPublication204Response) VisitDeleteWorkflowPublicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkflowPublicationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteWorkflowPublicationdefaultJSONResponse) VisitDeleteWorkflowPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowPublicationRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type PutWorkflowPublicationResponseObject interface {
+	VisitPutWorkflowPublicationResponse(w http.ResponseWriter) error
+}
+
+type PutWorkflowPublication200ResponseHeaders struct {
+	ETag string
+}
+
+type PutWorkflowPublication200JSONResponse struct {
+	Body    Workflow
+	Headers PutWorkflowPublication200ResponseHeaders
+}
+
+func (response PutWorkflowPublication200JSONResponse) VisitPutWorkflowPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowPublicationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutWorkflowPublicationdefaultJSONResponse) VisitPutWorkflowPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRunsRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+	Params     ListWorkflowRunsParams
+}
+
+type ListWorkflowRunsResponseObject interface {
+	VisitListWorkflowRunsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflowRuns200JSONResponse WorkflowRunList
+
+func (response ListWorkflowRuns200JSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowRunsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowRunsdefaultJSONResponse) VisitListWorkflowRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRunRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+	RunId      RunId      `json:"runId"`
+}
+
+type GetWorkflowRunResponseObject interface {
+	VisitGetWorkflowRunResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflowRun200JSONResponse WorkflowRunDetail
+
+func (response GetWorkflowRun200JSONResponse) VisitGetWorkflowRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRundefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetWorkflowRundefaultJSONResponse) VisitGetWorkflowRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowRunCancellationRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+	RunId      RunId      `json:"runId"`
+}
+
+type PutWorkflowRunCancellationResponseObject interface {
+	VisitPutWorkflowRunCancellationResponse(w http.ResponseWriter) error
+}
+
+type PutWorkflowRunCancellation200JSONResponse WorkflowRunDetail
+
+func (response PutWorkflowRunCancellation200JSONResponse) VisitPutWorkflowRunCancellationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkflowRunCancellationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutWorkflowRunCancellationdefaultJSONResponse) VisitPutWorkflowRunCancellationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetVersionRequestObject struct {
 }
 
@@ -17753,6 +19848,12 @@ type StrictServerInterface interface {
 	// PutIncomingWebhookRevocation Revoke an incoming webhook
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/revocation)
 	PutIncomingWebhookRevocation(ctx context.Context, request PutIncomingWebhookRevocationRequestObject) (PutIncomingWebhookRevocationResponseObject, error)
+	// CreateWorkflowRun Start a workflow by hand
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs)
+	CreateWorkflowRun(ctx context.Context, request CreateWorkflowRunRequestObject) (CreateWorkflowRunResponseObject, error)
+	// ListChannelWorkflows The workflows that are switched on in a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows)
+	ListChannelWorkflows(ctx context.Context, request ListChannelWorkflowsRequestObject) (ListChannelWorkflowsResponseObject, error)
 	// ListCustomCommands The Space's own slash commands
 	// (GET /api/v1/spaces/{spaceId}/custom-commands)
 	ListCustomCommands(ctx context.Context, request ListCustomCommandsRequestObject) (ListCustomCommandsResponseObject, error)
@@ -17915,6 +20016,45 @@ type StrictServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
+	// ListWorkflows The workflows of a Space
+	// (GET /api/v1/spaces/{spaceId}/workflows)
+	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
+	// CreateWorkflow Create a workflow as a draft
+	// (POST /api/v1/spaces/{spaceId}/workflows)
+	CreateWorkflow(ctx context.Context, request CreateWorkflowRequestObject) (CreateWorkflowResponseObject, error)
+	// DeleteWorkflow Remove a workflow
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	DeleteWorkflow(ctx context.Context, request DeleteWorkflowRequestObject) (DeleteWorkflowResponseObject, error)
+	// GetWorkflow A workflow
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	GetWorkflow(ctx context.Context, request GetWorkflowRequestObject) (GetWorkflowResponseObject, error)
+	// UpdateWorkflow Save a workflow
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId})
+	UpdateWorkflow(ctx context.Context, request UpdateWorkflowRequestObject) (UpdateWorkflowResponseObject, error)
+	// ListWorkflowChannels The channels a workflow is switched on in
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels)
+	ListWorkflowChannels(ctx context.Context, request ListWorkflowChannelsRequestObject) (ListWorkflowChannelsResponseObject, error)
+	// DeleteWorkflowChannel Switch a workflow off in a channel
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
+	DeleteWorkflowChannel(ctx context.Context, request DeleteWorkflowChannelRequestObject) (DeleteWorkflowChannelResponseObject, error)
+	// PutWorkflowChannel Switch a workflow on in a channel
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
+	PutWorkflowChannel(ctx context.Context, request PutWorkflowChannelRequestObject) (PutWorkflowChannelResponseObject, error)
+	// DeleteWorkflowPublication Unpublish a workflow
+	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
+	DeleteWorkflowPublication(ctx context.Context, request DeleteWorkflowPublicationRequestObject) (DeleteWorkflowPublicationResponseObject, error)
+	// PutWorkflowPublication Publish a workflow
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
+	PutWorkflowPublication(ctx context.Context, request PutWorkflowPublicationRequestObject) (PutWorkflowPublicationResponseObject, error)
+	// ListWorkflowRuns The runs of a workflow
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs)
+	ListWorkflowRuns(ctx context.Context, request ListWorkflowRunsRequestObject) (ListWorkflowRunsResponseObject, error)
+	// GetWorkflowRun A run with its steps
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId})
+	GetWorkflowRun(ctx context.Context, request GetWorkflowRunRequestObject) (GetWorkflowRunResponseObject, error)
+	// PutWorkflowRunCancellation Cancel a run
+	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation)
+	PutWorkflowRunCancellation(ctx context.Context, request PutWorkflowRunCancellationRequestObject) (PutWorkflowRunCancellationResponseObject, error)
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -20472,6 +22612,67 @@ func (sh *strictHandler) PutIncomingWebhookRevocation(w http.ResponseWriter, r *
 	}
 }
 
+// CreateWorkflowRun operation middleware
+func (sh *strictHandler) CreateWorkflowRun(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateWorkflowRunRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body CreateWorkflowRunJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkflowRun(ctx, request.(CreateWorkflowRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkflowRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkflowRunResponseObject); ok {
+		if err := validResponse.VisitCreateWorkflowRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChannelWorkflows operation middleware
+func (sh *strictHandler) ListChannelWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request ListChannelWorkflowsRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListChannelWorkflows(ctx, request.(ListChannelWorkflowsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChannelWorkflows")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChannelWorkflowsResponseObject); ok {
+		if err := validResponse.VisitListChannelWorkflowsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCustomCommands operation middleware
 func (sh *strictHandler) ListCustomCommands(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
 	var request ListCustomCommandsRequestObject
@@ -22023,6 +24224,376 @@ func (sh *strictHandler) ListThreads(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListThreadsResponseObject); ok {
 		if err := validResponse.VisitListThreadsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkflows operation middleware
+func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams) {
+	var request ListWorkflowsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflows(ctx, request.(ListWorkflowsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflows")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkflow operation middleware
+func (sh *strictHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateWorkflowRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkflow(ctx, request.(CreateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkflowResponseObject); ok {
+		if err := validResponse.VisitCreateWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkflow operation middleware
+func (sh *strictHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request DeleteWorkflowRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkflow(ctx, request.(DeleteWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkflowResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflow operation middleware
+func (sh *strictHandler) GetWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request GetWorkflowRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflow(ctx, request.(GetWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateWorkflow operation middleware
+func (sh *strictHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, params UpdateWorkflowParams) {
+	var request UpdateWorkflowRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.Params = params
+
+	var body UpdateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateWorkflow(ctx, request.(UpdateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateWorkflowResponseObject); ok {
+		if err := validResponse.VisitUpdateWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkflowChannels operation middleware
+func (sh *strictHandler) ListWorkflowChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request ListWorkflowChannelsRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflowChannels(ctx, request.(ListWorkflowChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowChannels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowChannelsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowChannelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkflowChannel operation middleware
+func (sh *strictHandler) DeleteWorkflowChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId) {
+	var request DeleteWorkflowChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkflowChannel(ctx, request.(DeleteWorkflowChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkflowChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkflowChannelResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkflowChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutWorkflowChannel operation middleware
+func (sh *strictHandler) PutWorkflowChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId) {
+	var request PutWorkflowChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutWorkflowChannel(ctx, request.(PutWorkflowChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutWorkflowChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutWorkflowChannelResponseObject); ok {
+		if err := validResponse.VisitPutWorkflowChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkflowPublication operation middleware
+func (sh *strictHandler) DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request DeleteWorkflowPublicationRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkflowPublication(ctx, request.(DeleteWorkflowPublicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkflowPublication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkflowPublicationResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkflowPublicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutWorkflowPublication operation middleware
+func (sh *strictHandler) PutWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request PutWorkflowPublicationRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutWorkflowPublication(ctx, request.(PutWorkflowPublicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutWorkflowPublication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutWorkflowPublicationResponseObject); ok {
+		if err := validResponse.VisitPutWorkflowPublicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkflowRuns operation middleware
+func (sh *strictHandler) ListWorkflowRuns(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, params ListWorkflowRunsParams) {
+	var request ListWorkflowRunsRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflowRuns(ctx, request.(ListWorkflowRunsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowRuns")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowRunsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowRunsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflowRun operation middleware
+func (sh *strictHandler) GetWorkflowRun(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, runId RunId) {
+	var request GetWorkflowRunRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.RunId = runId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflowRun(ctx, request.(GetWorkflowRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflowRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowRunResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutWorkflowRunCancellation operation middleware
+func (sh *strictHandler) PutWorkflowRunCancellation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, runId RunId) {
+	var request PutWorkflowRunCancellationRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.RunId = runId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutWorkflowRunCancellation(ctx, request.(PutWorkflowRunCancellationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutWorkflowRunCancellation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutWorkflowRunCancellationResponseObject); ok {
+		if err := validResponse.VisitPutWorkflowRunCancellationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

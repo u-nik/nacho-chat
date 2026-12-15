@@ -478,3 +478,64 @@ type UserGroupMember struct {
 	MemberID uuid.UUID
 	AddedAt  time.Time
 }
+
+type Workflow struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	Name           string
+	Description    string
+	Emoji          string
+	TimeZone       string
+	MemberID       uuid.UUID
+	Trigger        []byte
+	Steps          []byte
+	State          string
+	StateReason    *string
+	MentionChannel bool
+	FailedRuns     int32
+	Version        int32
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	RemovedAt      *time.Time
+}
+
+type WorkflowChannel struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	WorkflowID     uuid.UUID
+	ConversationID uuid.UUID
+	ActivatedBy    uuid.UUID
+	ActivatedAt    time.Time
+}
+
+type WorkflowRun struct {
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	WorkflowID      uuid.UUID
+	WorkflowVersion int32
+	ConversationID  uuid.UUID
+	Trigger         []byte
+	Steps           []byte
+	StartedBy       *uuid.UUID
+	ClientID        *uuid.UUID
+	State           string
+	Position        *uuid.UUID
+	Variables       []byte
+	Failure         *string
+	FailedStep      *uuid.UUID
+	JobID           *int64
+	StartedAt       time.Time
+	EndedAt         *time.Time
+}
+
+type WorkflowRunStep struct {
+	SpaceID uuid.UUID
+	RunID   uuid.UUID
+	StepID  uuid.UUID
+	Ordinal int32
+	Type    string
+	Outcome string
+	Failure *string
+	At      time.Time
+}

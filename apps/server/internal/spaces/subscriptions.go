@@ -27,7 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// Event subscriptions (docs/specification.md 3.25): a bot is told through signed calls to an address what happens in
+// Event subscriptions (docs/specification.md 3.26): a bot is told through signed calls to an address what happens in
 // the conversations it belongs to, without a connection of its own. Whoever may manage bots subscribes a bot; the
 // address answers a challenge first. What happened is collected where a transaction collects its events, and the
 // calls are queued in that transaction (Enqueue in deliveries.go); worker makes them.

@@ -9,7 +9,7 @@ import (
 )
 
 // The signature of a call to a system of a space covers the time and the body, keyed with the secret
-// (docs/specification.md 3.10, 3.25).
+// (docs/specification.md 3.10, 3.26).
 func TestTheSignatureCoversTimeAndBody(t *testing.T) {
 	secret := []byte("s3cret")
 	body := []byte(`{"command":"deploy"}`)

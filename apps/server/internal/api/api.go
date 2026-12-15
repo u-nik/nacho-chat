@@ -23,6 +23,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
+	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 // csrfHeader must be present on every writing request. A page of another origin cannot set it without a
@@ -114,6 +115,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetNotification":                ratelimit.Notifications,
 	"GetAccountExport":               ratelimit.Exports,
 	"GetSpaceExport":                 ratelimit.Exports,
+	"CreateWorkflowRun":              ratelimit.Workflows,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
@@ -131,11 +133,12 @@ func followingPage(r *http.Request) bool {
 }
 
 type Server struct {
-	sessions *auth.Manager
-	accounts *accounts.Service
-	spaces   *spaces.Service
-	chat     *chat.Service
-	commands *commands.Service
+	sessions  *auth.Manager
+	accounts  *accounts.Service
+	spaces    *spaces.Service
+	chat      *chat.Service
+	commands  *commands.Service
+	workflows *workflows.Service
 }
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
@@ -144,10 +147,10 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // custom commands under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
-func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller) {
+func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) {
 	server := &Server{
 		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
-		commands: commands.NewService(accountService, spaceService, chatService, caller),
+		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},

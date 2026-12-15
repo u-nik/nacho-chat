@@ -14,7 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// What a subscription of a bot is told of what happened (docs/specification.md 3.25): nothing it did itself except
+// What a subscription of a bot is told of what happened (docs/specification.md 3.26): nothing it did itself except
 // that it was added or removed, nothing of a conversation it does not belong to except that it was removed from it,
 // and that it was mentioned besides the message itself.
 func TestABotIsToldWhatHappenedWhereItBelongs(t *testing.T) {

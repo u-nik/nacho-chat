@@ -1,0 +1,409 @@
+-- name: CountWorkflows :one
+-- The workflows of the Space that are not removed. The caller holds the lock of the Space.
+select count(*)
+from workflows
+where space_id = @space_id
+  and removed_at is null;
+
+-- name: CreateWorkflow :exec
+insert into workflows (space_id, id, name, description, emoji, time_zone, member_id, trigger, steps, mention_channel,
+                       created_by)
+values (@space_id, @id, @name, @description, @emoji, @time_zone, @member_id, @trigger, @steps, @mention_channel,
+        @created_by);
+
+-- name: GetWorkflow :one
+-- A workflow that is not removed, with whether its bot is still an active member and in how many channels that
+-- are not deleted it is switched on.
+select sqlc.embed(w),
+       (m.status = 'active')::boolean as bot_active,
+       (select count(*)
+        from workflow_channels wc
+        join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+        where wc.space_id = w.space_id
+          and wc.workflow_id = w.id
+          and c.deleted_at is null) as channel_count
+from workflows w
+join memberships m on m.space_id = w.space_id and m.id = w.member_id
+where w.space_id = @space_id
+  and w.id = @id
+  and w.removed_at is null;
+
+-- name: LockWorkflow :one
+-- For a change of the workflow, after the Space and the conversations. A removed one is not there.
+select *
+from workflows
+where space_id = @space_id
+  and id = @id
+  and removed_at is null
+for update;
+
+-- name: ShareWorkflow :one
+-- For the start of a run: the workflow stays as it is until the run is stored, so that removing or unpublishing it
+-- waits and then finds the run. A removed one is not there.
+select *
+from workflows
+where space_id = @space_id
+  and id = @id
+  and removed_at is null
+for share;
+
+-- name: ReadWorkflow :one
+-- A workflow as the engine reads it before a step, without a lock: also a removed one, whose runs it ends.
+select *
+from workflows
+where space_id = @space_id
+  and id = @id;
+
+-- name: LockWorkflowOfRun :one
+-- For the engine, before it locks a run: also a removed workflow, whose runs it ends.
+select *
+from workflows
+where space_id = @space_id
+  and id = @id
+for update;
+
+-- name: ListWorkflows :many
+-- By name; after_name and after_id are the last entry of the previous page. The same columns as GetWorkflow.
+select sqlc.embed(w),
+       (m.status = 'active')::boolean as bot_active,
+       (select count(*)
+        from workflow_channels wc
+        join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+        where wc.space_id = w.space_id
+          and wc.workflow_id = w.id
+          and c.deleted_at is null) as channel_count,
+       lower(w.name collate name_order)::text as sort_name
+from workflows w
+join memberships m on m.space_id = w.space_id and m.id = w.member_id
+where w.space_id = @space_id
+  and w.removed_at is null
+  and (lower(w.name collate name_order), w.id) > (@after_name::text, @after_id::uuid)
+order by lower(w.name collate name_order), w.id
+limit @max_rows;
+
+-- name: UpdateWorkflow :exec
+-- What the form of a workflow saves; the version counts it.
+update workflows
+set name            = @name,
+    description     = @description,
+    emoji           = @emoji,
+    time_zone       = @time_zone,
+    trigger         = @trigger,
+    steps           = @steps,
+    mention_channel = @mention_channel,
+    version         = version + 1,
+    updated_at      = now()
+where space_id = @space_id
+  and id = @id;
+
+-- name: SetWorkflowState :exec
+-- Published, a draft again, or switched off by the system with its reason. Every such change starts the count of
+-- failed runs anew, and the version counts it: a form that was read before saves no longer.
+update workflows
+set state        = @state,
+    state_reason = sqlc.narg('state_reason'),
+    failed_runs  = 0,
+    version      = version + 1,
+    updated_at   = now()
+where space_id = @space_id
+  and id = @id;
+
+-- name: NoteWorkflowRunEnded :one
+-- Counts the runs that failed in a row: one more after a failed run, none after one that succeeded.
+update workflows
+set failed_runs = case when @failed::boolean then failed_runs + 1 else 0 end
+where space_id = @space_id
+  and id = @id
+returning failed_runs;
+
+-- name: RemoveWorkflow :exec
+update workflows
+set removed_at = now(),
+    version    = version + 1
+where space_id = @space_id
+  and id = @id
+  and removed_at is null;
+
+-- name: CountWorkflowsOfChannel :one
+-- How many workflows are switched on in the channel. The caller holds the lock of the channel.
+select count(*)
+from workflow_channels
+where space_id = @space_id
+  and conversation_id = @conversation_id;
+
+-- name: CreateWorkflowChannel :exec
+insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by)
+values (@space_id, @id, @workflow_id, @conversation_id, @activated_by);
+
+-- name: GetWorkflowChannel :one
+-- The activation of a workflow in a channel that is not deleted, whether the channel takes messages, which an
+-- archived one does not, and whether the bot of the workflow is in it.
+select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
+       (c.archived_at is null)::boolean as channel_open,
+       exists (select 1
+               from workflows w
+               join conversation_members cm on cm.space_id = w.space_id and cm.member_id = w.member_id
+               where w.space_id = wc.space_id
+                 and w.id = wc.workflow_id
+                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel
+from workflow_channels wc
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and wc.conversation_id = @conversation_id
+  and c.deleted_at is null;
+
+-- name: ListActivationsOfWorkflow :many
+-- The activations of a workflow in channels that are not deleted, by the time of the activation, with the columns
+-- of GetWorkflowChannel and whether @member_id sees the channel: a public one, or one they belong to.
+select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
+       (c.archived_at is null)::boolean as channel_open,
+       exists (select 1
+               from workflows w
+               join conversation_members cm on cm.space_id = w.space_id and cm.member_id = w.member_id
+               where w.space_id = wc.space_id
+                 and w.id = wc.workflow_id
+                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel,
+       (c.kind = 'public' or exists (select 1
+                                     from conversation_members own
+                                     where own.space_id = wc.space_id
+                                       and own.conversation_id = wc.conversation_id
+                                       and own.member_id = @member_id))::boolean as visible
+from workflow_channels wc
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and c.deleted_at is null
+order by wc.activated_at, wc.id;
+
+-- name: ListConversationsOfWorkflow :many
+-- The channels a workflow is switched on in, for the event that tells them.
+select conversation_id
+from workflow_channels
+where space_id = @space_id
+  and workflow_id = @workflow_id
+order by conversation_id;
+
+-- name: DeleteWorkflowChannel :execrows
+delete from workflow_channels
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and conversation_id = @conversation_id;
+
+-- name: DeleteWorkflowChannels :exec
+-- A removed workflow is switched on nowhere.
+delete from workflow_channels
+where space_id = @space_id
+  and workflow_id = @workflow_id;
+
+-- name: ListWorkflowsOfChannel :many
+-- The published workflows that are switched on in a channel, by name, with whether each runs there now: its bot
+-- an active member and in the channel. The caller knows whether the channel is archived.
+select w.id, w.name, w.emoji, w.description, w.trigger,
+       (m.status = 'active')::boolean as bot_active,
+       exists (select 1
+               from conversation_members cm
+               where cm.space_id = w.space_id
+                 and cm.conversation_id = wc.conversation_id
+                 and cm.member_id = w.member_id)::boolean as bot_in_channel
+from workflow_channels wc
+join workflows w on w.space_id = wc.space_id and w.id = wc.workflow_id
+join memberships m on m.space_id = w.space_id and m.id = w.member_id
+where wc.space_id = @space_id
+  and wc.conversation_id = @conversation_id
+  and w.removed_at is null
+  and w.state = 'published'
+order by lower(w.name collate name_order), w.id;
+
+-- name: LockWorkflowRunQuota :exec
+-- Puts the starts of runs in one Space in a row, so that two at once do not exceed a cap together and the same
+-- client id is stored once. The lock belongs to nothing else and ends with the transaction.
+select pg_advisory_xact_lock(hashtextextended('nacho.workflow_runs:' || @space::text, 0));
+
+-- name: CountUnfinishedWorkflowRuns :one
+-- The runs that have not ended, of one workflow and of the whole Space. The caller holds LockWorkflowRunQuota.
+select count(*) filter (where workflow_id = @workflow_id) as of_workflow,
+       count(*) as of_space
+from workflow_runs
+where space_id = @space_id
+  and ended_at is null;
+
+-- name: GetWorkflowRunByClientID :one
+select *
+from workflow_runs
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and conversation_id = @conversation_id
+  and started_by = @started_by
+  and client_id = @client_id;
+
+-- name: CreateWorkflowRun :one
+insert into workflow_runs (space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by,
+                           client_id, position, variables, job_id)
+values (@space_id, @id, @workflow_id, @workflow_version, @conversation_id, @trigger, @steps, @started_by,
+        @client_id, @position, @variables, @job_id)
+returning *;
+
+-- name: GetRunOfWorkflow :one
+-- A run of the workflow; whether @member_id sees its channel: a public one, or one they belong to.
+select sqlc.embed(r),
+       (c.deleted_at is null and (c.kind = 'public' or exists (
+           select 1
+           from conversation_members own
+           where own.space_id = r.space_id
+             and own.conversation_id = r.conversation_id
+             and own.member_id = @member_id)))::boolean as visible
+from workflow_runs r
+join conversations c on c.space_id = r.space_id and c.id = r.conversation_id
+where r.space_id = @space_id
+  and r.workflow_id = @workflow_id
+  and r.id = @id;
+
+-- name: ListRunsOfWorkflow :many
+-- The history of a workflow, newest first; before_at and before_id are the last entry of the previous page. With
+-- @state only the runs in that state. The same columns as GetRunOfWorkflow.
+select sqlc.embed(r),
+       (c.deleted_at is null and (c.kind = 'public' or exists (
+           select 1
+           from conversation_members own
+           where own.space_id = r.space_id
+             and own.conversation_id = r.conversation_id
+             and own.member_id = @member_id)))::boolean as visible
+from workflow_runs r
+join conversations c on c.space_id = r.space_id and c.id = r.conversation_id
+where r.space_id = @space_id
+  and r.workflow_id = @workflow_id
+  and (sqlc.narg('state')::text is null or r.state = sqlc.narg('state'))
+  and (sqlc.narg('before_at')::timestamptz is null
+       or (r.started_at, r.id) < (sqlc.narg('before_at')::timestamptz, @before_id::uuid))
+order by r.started_at desc, r.id desc
+limit @max_rows;
+
+-- name: ListWorkflowRunSteps :many
+-- The executed steps of a run, in the order of execution.
+select step_id, type, outcome, failure, at
+from workflow_run_steps
+where space_id = @space_id
+  and run_id = @run_id
+order by ordinal, step_id;
+
+-- name: ReadWorkflowRun :one
+-- A run as the engine reads it before a step, without a lock.
+select *
+from workflow_runs
+where space_id = @space_id
+  and id = @id;
+
+-- name: LockWorkflowRun :one
+-- A run is locked last: after its workflow, and after a conversation and a message.
+select *
+from workflow_runs
+where space_id = @space_id
+  and id = @id
+for update;
+
+-- name: AddWorkflowRunStep :exec
+-- What a step of a run came to. A repeated attempt of the job notes it once.
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure)
+select @space_id, @run_id, @step_id,
+       (select count(*) from workflow_run_steps s where s.space_id = @space_id and s.run_id = @run_id),
+       @type, @outcome, sqlc.narg('failure')
+on conflict do nothing;
+
+-- name: AdvanceWorkflowRun :exec
+-- The run goes on with the step that is due next.
+update workflow_runs
+set state     = 'running',
+    position  = @position,
+    variables = @variables
+where space_id = @space_id
+  and id = @id;
+
+-- name: EndWorkflowRun :exec
+-- The run has ended: succeeded, failed with its reason and step, or cancelled. Its variables and its copy of the
+-- steps go with it: the history holds no content.
+update workflow_runs
+set state       = @state,
+    failure     = sqlc.narg('failure'),
+    failed_step = sqlc.narg('failed_step'),
+    position    = null,
+    variables   = null,
+    steps       = '[]',
+    job_id      = null,
+    ended_at    = now()
+where space_id = @space_id
+  and id = @id
+  and ended_at is null;
+
+-- name: CancelWorkflowRuns :many
+-- Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it. The caller
+-- holds the lock of the workflow.
+with unfinished as (
+    select r.space_id, r.id, r.job_id
+    from workflow_runs r
+    where r.space_id = @space_id
+      and r.workflow_id = @workflow_id
+      and r.ended_at is null
+    order by r.id
+    for update),
+cancelled as (
+    update workflow_runs r
+    set state     = 'cancelled',
+        position  = null,
+        variables = null,
+        steps     = '[]',
+        job_id    = null,
+        ended_at  = now()
+    from unfinished
+    where r.space_id = unfinished.space_id
+      and r.id = unfinished.id
+    returning r.id)
+select unfinished.job_id
+from unfinished
+join cancelled on cancelled.id = unfinished.id;
+
+-- name: RemoveOldWorkflowRuns :one
+-- Across all Spaces; the schema answers this through a function of its own.
+select nacho_remove_old_workflow_runs(@ended_before, @max_rows)::integer as removed;
+
+-- name: RemoveRemovedWorkflows :one
+-- Across all Spaces; the schema answers this through a function of its own.
+select nacho_remove_removed_workflows(@removed_before, @max_rows)::integer as removed;
+
+-- name: ListWorkflowsForExport :many
+-- One page of the workflows of the Space that are not removed.
+select id, name, description, emoji, time_zone, member_id, trigger, steps, state, state_reason, mention_channel,
+       created_by, created_at, updated_at
+from workflows
+where space_id = @space_id
+  and removed_at is null
+  and id > @after
+order by id
+limit @max_rows;
+
+-- name: ListWorkflowChannelsForExport :many
+-- In which of the conversations @conversation_ids the workflows @workflow_ids are switched on.
+select workflow_id, conversation_id, activated_by, activated_at
+from workflow_channels
+where space_id = @space_id
+  and workflow_id = any (@workflow_ids::uuid[])
+  and conversation_id = any (@conversation_ids::uuid[])
+order by workflow_id, activated_at, id;
+
+-- name: ListOwnWorkflowRunsForExport :many
+-- One page of the runs @member_id started that are still stored, with the name of their workflow.
+select r.id, r.workflow_id, w.name as workflow_name, r.conversation_id, r.state, r.started_at, r.ended_at
+from workflow_runs r
+join workflows w on w.space_id = r.space_id and w.id = r.workflow_id
+where r.space_id = @space_id
+  and r.started_by = @member_id
+  and r.id > @after
+order by r.id
+limit @max_rows;
+
+-- name: ListAuditWorkflows :many
+-- The names of workflows the audit log names, removed ones included while their row is still there.
+select id, name
+from workflows
+where space_id = @space_id
+  and id = any (@ids::uuid[]);

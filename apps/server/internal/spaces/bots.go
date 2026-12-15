@@ -364,7 +364,7 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err != nil {
 			return fmt.Errorf("revoke tokens of bot: %w", err)
 		}
-		// Its event subscriptions go with it, and their calls that wait (docs/specification.md 3.25).
+		// Its event subscriptions go with it, and their calls that wait (docs/specification.md 3.26).
 		if err := scope.Queries.DeleteEventSubscriptionsOfBot(ctx, dbgen.DeleteEventSubscriptionsOfBotParams{SpaceID: spaceID, MemberID: botID}); err != nil {
 			return fmt.Errorf("remove event subscriptions of bot: %w", err)
 		}
@@ -616,4 +616,36 @@ func (s *Service) RevokeBotToken(ctx context.Context, actor Actor, spaceID, botI
 		tokenEnded(scope.Outbox, tokenID)
 		return nil
 	})
+}
+
+// What a workflow needs of the bots of its space (docs/specification.md 3.25): whoever may manage bots manages
+// workflows, and a workflow acts as a bot, an existing one or one created with it. internal/workflows calls these
+// in its own transactions; this package never calls it.
+
+// MayManageBots is forbidden unless the acting member may manage the bots of the space.
+func MayManageBots(scope *tenant.Scope) error {
+	return mayManageBots(scope)
+}
+
+// BotFields checks the name and the description of a bot that is created with something else, such as a workflow;
+// field names the bot in the body of that request.
+func BotFields(fields *validate.Fields, field string, body openapi.BotCreate) (name, description string) {
+	name = fields.Line(field+".name", body.Name, 1, validate.MaxNameLength)
+	if body.Description != nil {
+		description = fields.Line(field+".description", *body.Description, 0, MaxBotDescriptionLength)
+	}
+	return name, description
+}
+
+// AddBot creates a bot with a name and a description that BotFields has checked. The caller holds the lock of the
+// space and has checked the right to manage bots.
+func AddBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID, name, description string) error {
+	return addBot(ctx, scope, botID, name, description)
+}
+
+// LockBot locks a bot of the space that has not been removed; anything else is not_found. The caller holds the
+// lock of the space, has checked the right to manage bots and has locked the conversations it needs.
+func LockBot(ctx context.Context, scope *tenant.Scope, botID uuid.UUID) error {
+	_, err := lockedBot(ctx, scope, botID)
+	return err
 }

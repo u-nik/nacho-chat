@@ -40,7 +40,7 @@ func (o *Outbox) Occur(occurrence Occurrence) {
 }
 
 // OccurrenceKind is what happened in a conversation, as the subscriptions of bots tell it
-// (docs/specification.md 3.25). That a bot was mentioned, added or removed follows from these.
+// (docs/specification.md 3.26). That a bot was mentioned, added or removed follows from these.
 type OccurrenceKind string
 
 const (

@@ -1,7 +1,7 @@
 # A web site for the browser tests of link previews (docs/specification.md 3.20): worker fetches its pages as
 # it fetches those of the internet. It also stands in for the system behind a custom slash command (3.10): api
 # calls /command/reply and /command/post, which answer with a reply for the caller and with a message of the
-# command's bot. And for the address of an event subscription (3.25): /events answers the challenge with its value
+# command's bot. And for the address of an event subscription (3.26): /events answers the challenge with its value
 # and every other call with 204; /events/down answers 503, a challenge included. Nothing checks the signature here.
 # For the local kind cluster only. The guard refuses addresses inside the
 # cluster; dev/values.local.yaml names this one host in outbound.internalHosts, under its full name, the way an

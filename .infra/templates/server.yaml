@@ -218,7 +218,7 @@ spec:
             {{- end }}
             {{- if and (ne $role "realtime") (not $.Values.outboundIntegrations.enabled) }}
             # Custom slash commands and event subscriptions are switched off for the installation
-            # (docs/specification.md 3.10, 3.25): api runs no command and queues no call, worker makes none.
+            # (docs/specification.md 3.10, 3.26): api runs no command and queues no call, worker makes none.
             - name: NACHO_OUTBOUND_INTEGRATIONS
               value: "false"
             {{- end }}

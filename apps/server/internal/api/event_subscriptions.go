@@ -8,7 +8,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 )
 
-// The event subscriptions of a bot (docs/specification.md 3.25). Only a signed-in person manages them; the
+// The event subscriptions of a bot (docs/specification.md 3.26). Only a signed-in person manages them; the
 // description marks every operation here x-token: forbidden. worker makes their calls (internal/spaces).
 
 func eventSubscriptionRoute(spaceID, botID, subscriptionID uuid.UUID) string {

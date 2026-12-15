@@ -35,6 +35,8 @@ import (
 //	        conversation of the two with one message of eve that ada has not read; a channel group of ada
 //	        with general
 //
+// Each space has a bot and a workflow that acts as it, switched on in general, with a run of one executed step.
+//
 // dan has an account and nothing else: no membership, no invitation.
 type world struct {
 	database *testenv.DB
@@ -65,6 +67,8 @@ type world struct {
 	// responseInAcme is the answer address of a call of acme's custom command, which answers as botInAcme; ada ran it
 	// in the general channel.
 	responseInAcme uuid.UUID
+	// workflowInAcme acts as botInAcme and is switched on in the general channel of acme.
+	workflowInAcme uuid.UUID
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -215,7 +219,25 @@ func newWorld(t *testing.T) *world {
 	exec(`insert into command_responses (space_id, id, command_id, conversation_id, member_id, account_id, secret_hash, uses_left, expires_at)
 	      values ($1, $2, $3, $4, $5, $6, 'secret-hash-of-the-acme-answer01'::bytea, 5, now() + interval '30 minutes')`,
 		w.acme, w.responseInAcme, command, w.acmeGeneral, w.adaInAcme, w.ada)
-	// An event subscription of the bot and one of its calls (3.25).
+	// A workflow per space (3.25) that acts as a bot, switched on in general, with a run and its one executed step.
+	botInGlobex := id(t)
+	exec("insert into memberships (space_id, id, role, status, display_name, kind) values ($1, $2, 'member', 'active', 'Standup', 'bot')", w.globex, botInGlobex)
+	exec("insert into bots (space_id, member_id) values ($1, $2)", w.globex, botInGlobex)
+	workflow := func(spaceID, botID, createdBy, channel uuid.UUID) uuid.UUID {
+		workflowID, runID := id(t), id(t)
+		exec(`insert into workflows (space_id, id, name, member_id, trigger, steps, state, created_by)
+		      values ($1, $2, 'Standup', $3, '{"kind":"manual"}', '[]', 'published', $4)`, spaceID, workflowID, botID, createdBy)
+		exec("insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by) values ($1, $2, $3, $4, $5)",
+			spaceID, id(t), workflowID, channel, createdBy)
+		exec(`insert into workflow_runs (space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, ended_at)
+		      values ($1, $2, $3, 1, $4, '{"kind":"manual"}', '[]', $5, $6, 'succeeded', now())`, spaceID, runID, workflowID, channel, createdBy, id(t))
+		exec("insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome) values ($1, $2, $3, 0, 'send_message', 'succeeded')",
+			spaceID, runID, id(t))
+		return workflowID
+	}
+	w.workflowInAcme = workflow(w.acme, w.botInAcme, w.adaInAcme, w.acmeGeneral)
+	workflow(w.globex, botInGlobex, w.eveInGlobex, w.globexGeneral)
+	// An event subscription of the bot and one of its calls (3.26).
 	subscription := id(t)
 	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
 	      values ($1, $2, $3, 'https://hooks.example.com/events', '{bot.mentioned}', '\x00'::bytea, $4)`, w.acme, subscription, w.botInAcme, w.adaInAcme)
@@ -371,6 +393,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
+			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -410,6 +433,9 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from channel_groups where space_id = $1",
 			"update sidebar_sections set collapsed = false where space_id = $1",
 			"delete from sidebar_sections where space_id = $1",
+			"update workflow_runs set state = 'cancelled' where space_id = $1",
+			"delete from workflow_channels where space_id = $1",
+			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",
@@ -442,6 +468,29 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				CreatedBy: w.eveInGlobex, ExpiresAt: time.Now().Add(time.Hour),
 			})
 			return err
+		},
+		"workflow": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateWorkflow(ctx, dbgen.CreateWorkflowParams{
+				SpaceID: w.globex, ID: id(t), Name: "Planted", TimeZone: "UTC", MemberID: w.botInAcme,
+				Trigger: []byte(`{"kind":"manual"}`), Steps: []byte("[]"), CreatedBy: w.eveInGlobex,
+			})
+		},
+		"activation of a workflow": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateWorkflowChannel(ctx, dbgen.CreateWorkflowChannelParams{
+				SpaceID: w.globex, ID: id(t), WorkflowID: w.workflowInAcme, ConversationID: w.globexGeneral, ActivatedBy: w.eveInGlobex,
+			})
+		},
+		"run of a workflow": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateWorkflowRun(ctx, dbgen.CreateWorkflowRunParams{
+				SpaceID: w.globex, ID: id(t), WorkflowID: w.workflowInAcme, WorkflowVersion: 1, ConversationID: w.globexGeneral,
+				Trigger: []byte(`{"kind":"manual"}`), Steps: []byte("[]"),
+			})
+			return err
+		},
+		"step of a run": func(scope *tenant.Scope) error {
+			return scope.Queries.AddWorkflowRunStep(ctx, dbgen.AddWorkflowRunStepParams{
+				SpaceID: w.globex, RunID: id(t), StepID: id(t), Type: "send_message", Outcome: "succeeded",
+			})
 		},
 		"audit entry": func(scope *tenant.Scope) error {
 			return scope.Queries.InsertAuditEvent(ctx, dbgen.InsertAuditEventParams{SpaceID: w.globex, ID: id(t), Action: "forged", Data: []byte("{}")})
@@ -524,8 +573,11 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			t.Errorf("bound to acme, writing a %s into another space: error = %v, want the refusal of the schema", name, err)
 		}
 	}
-	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 2 {
-		t.Errorf("globex has %d memberships after the attempts, want the 2 it had", got)
+	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 3 {
+		t.Errorf("globex has %d memberships after the attempts, want the 3 it had: two people and its bot", got)
+	}
+	if got := count(t, w.owner, "select count(*) from workflows where space_id = $1 and name = 'Standup' and removed_at is null", w.globex); got != 1 {
+		t.Errorf("globex has %d untouched workflows after the attempts, want the 1 it had", got)
 	}
 	if got := count(t, w.owner, "select count(*) from audit_events where action = 'forged'"); got != 0 {
 		t.Error("a forged audit entry was written")
@@ -1100,6 +1152,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
 		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
+		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)

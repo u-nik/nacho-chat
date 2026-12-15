@@ -143,6 +143,10 @@ export const en: Messages = {
     unknown_command: "There is no such command. /help shows them all.",
     upload_incomplete: "The file did not arrive completely.",
     webhook_revoked: "This webhook is revoked. Create a new one.",
+    workflow_bot_gone: "The bot of this workflow was removed. The workflow runs no more.",
+    workflow_draft: "This workflow is a draft. It runs once it is published.",
+    workflow_failing: "This workflow was switched off because its runs kept failing.",
+    workflow_no_access: "The bot of this workflow is no longer in this channel.",
     network: "The server cannot be reached. Please check your connection.",
     timeout: "The server took too long to answer.",
     unknown: "Something went wrong.",
@@ -1330,6 +1334,7 @@ export const en: Messages = {
         groups: "User groups",
         content: "Messages and files",
         integrations: "Bots, tokens, webhooks, commands and subscriptions",
+        workflows: "Workflows",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -1339,6 +1344,7 @@ export const en: Messages = {
         groups: "Everything about user groups",
         content: "Everything about messages and files",
         integrations: "Everything about bots, tokens, webhooks, commands and subscriptions",
+        workflows: "Everything about workflows",
       },
       actions: {
         "space.created": "Space created",
@@ -1379,6 +1385,14 @@ export const en: Messages = {
         "command.created": "Command created",
         "command.updated": "Command changed",
         "command.removed": "Command removed",
+        "workflow.created": "Workflow created",
+        "workflow.updated": "Workflow changed",
+        "workflow.published": "Workflow published",
+        "workflow.unpublished": "Workflow unpublished",
+        "workflow.disabled": "Workflow switched off by the system",
+        "workflow.removed": "Workflow removed",
+        "workflow.activated": "Workflow switched on in a channel",
+        "workflow.deactivated": "Workflow switched off in a channel",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -1429,6 +1443,11 @@ export const en: Messages = {
       usageHint: "arguments",
       url: "address",
       mentions: "mentions as IDs",
+      emoji: "emoji",
+      timeZone: "time zone",
+      trigger: "trigger",
+      steps: "steps",
+      mentionChannel: "@channel and @here",
       eventTypes: "events",
     },
     list: (items) => list.format(items),
@@ -1514,6 +1533,19 @@ export const en: Messages = {
           ? `${actor} changed the command /${command}`
           : `${actor} changed the command /${command}: ${changed}`,
       "command.removed": ({ actor, command }) => `${actor} removed the command /${command}`,
+      "workflow.created": ({ actor, target, bot }) => `${actor} created the workflow ${target}, which acts as ${bot}`,
+      "workflow.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} changed the workflow ${target}`
+          : `${actor} changed the workflow ${target}: ${changed}`,
+      "workflow.published": ({ actor, target }) => `${actor} published the workflow ${target}`,
+      "workflow.unpublished": ({ actor, target }) => `${actor} unpublished the workflow ${target}`,
+      "workflow.disabled": ({ target }) => `The workflow ${target} was switched off because its runs kept failing`,
+      "workflow.removed": ({ actor, target }) => `${actor} removed the workflow ${target}`,
+      "workflow.activated": ({ actor, target, workflow }) =>
+        `${actor} switched the workflow ${workflow} on in ${target}`,
+      "workflow.deactivated": ({ actor, target, workflow }) =>
+        `${actor} switched the workflow ${workflow} off in ${target}`,
       "subscription.created": ({ actor, target }) => `${actor} added an event subscription for ${target}`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""

@@ -380,7 +380,7 @@ outboundIntegrations:
 ## Event subscriptions
 
 A bot is told what happens in its conversations through signed calls to an address of the team's (specification
-3.25). `worker` makes these calls, in a queue of its own (`webhooks`, 20 at once per pod), through the same guard and
+3.26). `worker` makes these calls, in a queue of its own (`webhooks`, 20 at once per pod), through the same guard and
 with the same `outbound` values as the link previews and custom commands above; `api` calls the address only for the
 challenge, when a subscription is created, gets a new address or is enabled again, and for a test event. `worker` therefore reads
 `outboundIntegrations.enabled` as well, and gets the `outbound` values even where link previews are off.

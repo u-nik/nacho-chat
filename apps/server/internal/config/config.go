@@ -120,7 +120,7 @@ type API struct {
 	LinkPreviews bool
 	// OutboundIntegrations is the switch of the installation for what calls the systems of a Space: api runs
 	// custom commands only with it and queues no call of an event subscription without it (docs/specification.md
-	// 3.10, 3.25). Outbound is how api calls them.
+	// 3.10, 3.26). Outbound is how api calls them.
 	OutboundIntegrations bool
 	Outbound             Outbound
 }
@@ -173,7 +173,7 @@ type Worker struct {
 	// pages (docs/specification.md 3.20).
 	LinkPreviews bool
 	// OutboundIntegrations is the switch of the installation for what calls the systems of a Space: worker makes
-	// the calls of event subscriptions only with it (docs/specification.md 3.25), through Outbound as well.
+	// the calls of event subscriptions only with it (docs/specification.md 3.26), through Outbound as well.
 	OutboundIntegrations bool
 	Outbound             Outbound
 }

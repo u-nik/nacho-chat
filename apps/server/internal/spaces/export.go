@@ -323,6 +323,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterAt, afterID = page[len(page)-1].SendAt, page[len(page)-1].Id
 	}
 	w.End()
+	w.Array("workflowRuns")
+	afterRun := uuid.Nil
+	for {
+		var page []dbgen.ListOwnWorkflowRunsForExportRow
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnWorkflowRunsForExport(ctx, dbgen.ListOwnWorkflowRunsForExportParams{
+				SpaceID: space.ID, MemberID: &author, After: afterRun, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own runs of workflows: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, run := range page {
+			w.Value("", openapi.ExportedWorkflowRun{
+				Id: run.ID, WorkflowId: run.WorkflowID, WorkflowName: run.WorkflowName, ConversationId: run.ConversationID,
+				State: run.State, StartedAt: run.StartedAt, EndedAt: run.EndedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterRun = page[len(page)-1].ID
+	}
+	w.End()
 	w.End()
 	return w.Err()
 }
@@ -502,7 +534,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 			w.Value("exportedBy", exporter)
 			w.Value("space", space)
 			steps := []func(context.Context, uuid.UUID, uuid.UUID, []dbgen.ListConversationsForExportRow, *jsonstream.Writer) error{
-				s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents,
+				s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents, s.exportWorkflows,
 			}
 			for _, step := range steps {
 				if err := step(ctx, accountID, spaceID, conversations, w); err != nil {
@@ -674,4 +706,60 @@ func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid
 			return events, nil
 		},
 		func(event openapi.ExportedAuditEvent) any { return event })
+}
+
+// exportWorkflows writes the workflows of the space that are not removed, with trigger and steps as they are
+// stored, and the channels they are switched on in as far as the file carries those channels. Their runs are not
+// in it (docs/specification.md 3.15, 3.25).
+func (s *Service) exportWorkflows(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	carried := make([]uuid.UUID, len(conversations))
+	for i, conversation := range conversations {
+		carried[i] = conversation.ID
+	}
+	return exportPages(ctx, s, accountID, spaceID, w, "workflows", exportPage,
+		func(scope *tenant.Scope, last *openapi.ExportedWorkflow) ([]openapi.ExportedWorkflow, error) {
+			after := uuid.Nil
+			if last != nil {
+				after = last.Id
+			}
+			rows, err := scope.Queries.ListWorkflowsForExport(ctx, dbgen.ListWorkflowsForExportParams{SpaceID: spaceID, After: after, MaxRows: exportPage})
+			if err != nil {
+				return nil, fmt.Errorf("list workflows: %w", err)
+			}
+			ids := make([]uuid.UUID, len(rows))
+			for i, row := range rows {
+				ids[i] = row.ID
+			}
+			activations, err := scope.Queries.ListWorkflowChannelsForExport(ctx, dbgen.ListWorkflowChannelsForExportParams{
+				SpaceID: spaceID, WorkflowIds: ids, ConversationIds: carried,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("list channels of workflows: %w", err)
+			}
+			channels := map[uuid.UUID][]openapi.ExportedWorkflowChannel{}
+			for _, row := range activations {
+				channels[row.WorkflowID] = append(channels[row.WorkflowID], openapi.ExportedWorkflowChannel{
+					ConversationId: row.ConversationID, ActivatedBy: row.ActivatedBy, ActivatedAt: row.ActivatedAt,
+				})
+			}
+			page := make([]openapi.ExportedWorkflow, len(rows))
+			for i, row := range rows {
+				page[i] = openapi.ExportedWorkflow{
+					Id: row.ID, Name: row.Name, Description: row.Description, Emoji: row.Emoji, TimeZone: row.TimeZone,
+					BotId: row.MemberID, State: openapi.WorkflowState(row.State), MentionChannel: row.MentionChannel,
+					CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, Channels: channels[row.ID],
+				}
+				if err := page[i].Trigger.UnmarshalJSON(row.Trigger); err != nil {
+					return nil, fmt.Errorf("read trigger of workflow: %w", err)
+				}
+				if err := json.Unmarshal(row.Steps, &page[i].Steps); err != nil {
+					return nil, fmt.Errorf("read steps of workflow: %w", err)
+				}
+				if page[i].Channels == nil {
+					page[i].Channels = []openapi.ExportedWorkflowChannel{}
+				}
+			}
+			return page, nil
+		},
+		func(workflow openapi.ExportedWorkflow) any { return workflow })
 }

@@ -177,6 +177,10 @@ export const de = {
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
     upload_incomplete: "Die Datei ist nicht vollständig angekommen.",
     webhook_revoked: "Dieser Webhook ist widerrufen. Lege einen neuen an.",
+    workflow_bot_gone: "Der Bot dieses Workflows wurde entfernt. Der Workflow läuft nicht mehr.",
+    workflow_draft: "Dieser Workflow ist ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
+    workflow_failing: "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
+    workflow_no_access: "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
     unknown: "Etwas ist schiefgegangen.",
@@ -1392,6 +1396,7 @@ export const de = {
         groups: "Gruppen",
         content: "Nachrichten und Dateien",
         integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
+        workflows: "Workflows",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1401,6 +1406,7 @@ export const de = {
         groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
         integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
+        workflows: "Alles zu Workflows",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1441,6 +1447,14 @@ export const de = {
         "command.created": "Command angelegt",
         "command.updated": "Command geändert",
         "command.removed": "Command entfernt",
+        "workflow.created": "Workflow angelegt",
+        "workflow.updated": "Workflow geändert",
+        "workflow.published": "Workflow veröffentlicht",
+        "workflow.unpublished": "Veröffentlichung zurückgenommen",
+        "workflow.disabled": "Workflow vom System abgeschaltet",
+        "workflow.removed": "Workflow entfernt",
+        "workflow.activated": "Workflow in einem Channel eingeschaltet",
+        "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1493,6 +1507,11 @@ export const de = {
       usageHint: "Argumente",
       url: "Adresse",
       mentions: "Erwähnungen als IDs",
+      emoji: "Emoji",
+      timeZone: "Zeitzone",
+      trigger: "Auslöser",
+      steps: "Schritte",
+      mentionChannel: "@channel und @here",
       eventTypes: "Events",
     },
     list: (items: readonly string[]) => list.format(items),
@@ -1593,6 +1612,22 @@ export const de = {
           ? `${actor} hat den Command /${command} geändert`
           : `${actor} hat den Command /${command} geändert: ${changed}`,
       "command.removed": ({ actor, command }) => `${actor} hat den Command /${command} entfernt`,
+      "workflow.created": ({ actor, target, bot }) =>
+        `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
+      "workflow.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat den Workflow ${target} geändert`
+          : `${actor} hat den Workflow ${target} geändert: ${changed}`,
+      "workflow.published": ({ actor, target }) => `${actor} hat den Workflow ${target} veröffentlicht`,
+      "workflow.unpublished": ({ actor, target }) =>
+        `${actor} hat die Veröffentlichung des Workflows ${target} zurückgenommen`,
+      "workflow.disabled": ({ target }) =>
+        `Der Workflow ${target} wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen`,
+      "workflow.removed": ({ actor, target }) => `${actor} hat den Workflow ${target} entfernt`,
+      "workflow.activated": ({ actor, target, workflow }) =>
+        `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
+      "workflow.deactivated": ({ actor, target, workflow }) =>
+        `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
       "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""

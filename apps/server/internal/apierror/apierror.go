@@ -50,6 +50,10 @@ const (
 	CodeUnknownCommand       Code = "unknown_command"
 	CodeUploadIncomplete     Code = "upload_incomplete"
 	CodeWebhookRevoked       Code = "webhook_revoked"
+	CodeWorkflowBotGone      Code = "workflow_bot_gone"
+	CodeWorkflowDraft        Code = "workflow_draft"
+	CodeWorkflowFailing      Code = "workflow_failing"
+	CodeWorkflowNoAccess     Code = "workflow_no_access"
 )
 
 // Codes lists every code the backend can answer with.
@@ -60,6 +64,7 @@ var Codes = []Code{
 	CodeMainChannel, CodeMemberDeactivated, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
+	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -184,6 +189,13 @@ func MessageWouldBeEmpty() *Error {
 // WebhookRevoked answers the reissue of an incoming webhook that was revoked: revoking ends it for good.
 func WebhookRevoked() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeWebhookRevoked, Message: "the webhook is revoked"}
+}
+
+// WorkflowInactive answers a workflow that does not run, with the reason as its code (docs/specification.md 3.25):
+// a draft, switched off after failing, its bot removed from the space or no longer in the channel. The start of a
+// run answers with each; publishing, saving a published workflow and switching one on answer a removed bot.
+func WorkflowInactive(code Code) *Error {
+	return &Error{Status: http.StatusConflict, Code: code, Message: "the workflow does not run"}
 }
 
 func LastOwner() *Error {

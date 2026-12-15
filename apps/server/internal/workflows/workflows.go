@@ -1,0 +1,768 @@
+// Package workflows holds the workflows of a space (docs/specification.md 3.25): a trigger and steps that a space
+// sets up without code and switches on in the channels where they should run, the runs that execute them and the
+// history of those runs. Every entry point checks the right of the acting member itself. The package calls
+// internal/chat to send as the bot of a workflow and to let the bot into channels, and internal/spaces for the
+// bots themselves; neither calls it.
+//
+// Locks are taken in the order space, then the conversations in the order of their ID, then the workflow. A run is
+// locked last. Creating, changing, publishing, switching on and removing a workflow wait behind the lock of the
+// space: they count toward limits, and switching on changes who belongs to a conversation. The engine holds a
+// workflow and a run only while it notes what a step came to, never across the transaction of the step itself.
+package workflows
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+)
+
+// Limits of workflows. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step. The
+// counts are exact, under the lock of the space; the caps on runs under a lock of their own (Start).
+const (
+	// MaxWorkflowsPerSpace counts the workflows that are not removed.
+	MaxWorkflowsPerSpace         = 50
+	MaxWorkflowNameLength        = 80
+	MaxWorkflowDescriptionLength = 1000
+	MaxStepsPerWorkflow          = 50
+	MaxChannelsPerWorkflow       = 25
+	MaxWorkflowsPerChannel       = 20
+	// MaxUnfinishedRunsPerWorkflow and MaxUnfinishedRunsPerSpace cap the runs that have not ended.
+	MaxUnfinishedRunsPerWorkflow = 1000
+	MaxUnfinishedRunsPerSpace    = 5000
+
+	// maxTimeZoneLength bounds the name of a time zone; the longest of the zone database has 32 characters.
+	maxTimeZoneLength = 64
+)
+
+// States of a workflow as the database stores them, and why the system switched one off.
+const (
+	stateDraft     = string(openapi.WorkflowStateDraft)
+	statePublished = string(openapi.WorkflowStatePublished)
+	stateDisabled  = string(openapi.WorkflowStateDisabled)
+
+	reasonFailing = string(openapi.WorkflowInactiveReasonFailing)
+)
+
+// zoneName is how the name of a time zone is spelled: UTC, or Area/Location with parts that start with a capital
+// letter or a digit, such as Europe/Berlin, America/Argentina/Buenos_Aires or Etc/GMT+5.
+var zoneName = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_+-]*(/[A-Z0-9][A-Za-z0-9_+-]*)+)$`)
+
+// Jobs is the part of the job client the service needs.
+type Jobs interface {
+	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	// JobDeleteTx takes back the job of a run that was cancelled.
+	JobDeleteTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
+}
+
+// Service is the workflows of all spaces. It counts the runs that end at this pod (prometheus.Collector).
+type Service struct {
+	tenants *tenant.Tenants
+	jobs    Jobs
+	// channels sends what a step sends, as the bot of its workflow.
+	channels *chat.Service
+	now      func() time.Time
+	ended    *prometheus.CounterVec
+}
+
+func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Service {
+	ended := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "nacho_workflow_runs_total",
+		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended.",
+	}, []string{"trigger", "result"})
+	// Every series from the start: a rate over a counter that appears late misses its first increase.
+	for trigger := range triggerVariables {
+		for _, result := range []string{runSucceeded, runFailed, runCancelled} {
+			ended.WithLabelValues(trigger, result)
+		}
+	}
+	return &Service{tenants: tenants, jobs: jobs, channels: channels, now: time.Now, ended: ended}
+}
+
+func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }
+
+func (s *Service) Collect(ch chan<- prometheus.Metric) { s.ended.Collect(ch) }
+
+func isNoRows(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
+}
+
+func invalidField(field, code string) error {
+	return apierror.InvalidFields([]apierror.FieldError{{Field: field, Code: code}})
+}
+
+// workflowsChanged tells the members of a conversation that what is switched on there is different now; the event
+// carries nothing, the browser loads the list (docs/specification.md 5.8).
+func workflowsChanged(outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) {
+	outbox.Emit(events.ToConversation(spaceID, conversationID), openapi.WorkflowsChangedEvent{
+		Type: openapi.WorkflowsChanged, SpaceId: spaceID, ConversationId: conversationID,
+	})
+}
+
+// tellChannels tells every channel a workflow is switched on in that it is different now.
+func tellChannels(ctx context.Context, scope *tenant.Scope, workflowID uuid.UUID) error {
+	conversations, err := scope.Queries.ListConversationsOfWorkflow(ctx, dbgen.ListConversationsOfWorkflowParams{
+		SpaceID: scope.Space.ID, WorkflowID: workflowID,
+	})
+	if err != nil {
+		return fmt.Errorf("list channels of workflow: %w", err)
+	}
+	for _, conversationID := range conversations {
+		workflowsChanged(scope.Outbox, scope.Space.ID, conversationID)
+	}
+	return nil
+}
+
+// record notes in the audit log what happened to a workflow, with the workflow as the target.
+func record(ctx context.Context, scope *tenant.Scope, action string, workflowID uuid.UUID, data map[string]any) error {
+	return audit.Record(ctx, scope.Queries, scope.Space.ID, audit.Event{
+		Action: action, Actor: scope.Member.ID, TargetType: audit.TargetWorkflow, Target: workflowID, Data: data,
+	})
+}
+
+// inactiveReason says why a workflow starts no run anywhere, nil if it does where it is switched on. A bot that is
+// gone comes first: it is the one reason nothing about the workflow itself mends.
+func inactiveReason(state string, botActive bool) *openapi.WorkflowInactiveReason {
+	reason := openapi.WorkflowInactiveReason("")
+	switch {
+	case !botActive:
+		reason = openapi.WorkflowInactiveReasonBotGone
+	case state == stateDraft:
+		reason = openapi.WorkflowInactiveReasonDraft
+	case state == stateDisabled:
+		reason = openapi.WorkflowInactiveReasonFailing
+	default:
+		return nil
+	}
+	return &reason
+}
+
+// inactiveInChannel says why a workflow starts no run in one channel: for its own reason, because the channel is
+// archived, or because its bot is no longer in the channel.
+func inactiveInChannel(state string, botActive, channelOpen, botInChannel bool) *openapi.WorkflowInactiveReason {
+	reason := inactiveReason(state, botActive)
+	switch {
+	case reason != nil:
+	case !channelOpen:
+		archived := openapi.WorkflowInactiveReasonArchived
+		reason = &archived
+	case !botInChannel:
+		outside := openapi.WorkflowInactiveReasonNoAccess
+		reason = &outside
+	}
+	return reason
+}
+
+// stored is what the queries for one workflow and for a page of them have in common.
+type stored struct {
+	row          dbgen.Workflow
+	botActive    bool
+	channelCount int64
+}
+
+// views shows workflows with their bot and who created them.
+func views(ctx context.Context, scope *tenant.Scope, rows []stored) ([]openapi.Workflow, error) {
+	shown := make([]openapi.Workflow, 0, len(rows))
+	var ids []uuid.UUID
+	for _, one := range rows {
+		ids = append(ids, one.row.MemberID, one.row.CreatedBy)
+	}
+	refs, err := chat.MemberRefs(ctx, scope, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range rows {
+		row := one.row
+		view := openapi.Workflow{
+			Id:             row.ID,
+			Etag:           etag.Of(row.Version),
+			Name:           row.Name,
+			Description:    row.Description,
+			Emoji:          row.Emoji,
+			TimeZone:       row.TimeZone,
+			Bot:            refs[row.MemberID],
+			State:          openapi.WorkflowState(row.State),
+			InactiveReason: inactiveReason(row.State, one.botActive),
+			MentionChannel: row.MentionChannel,
+			ChannelCount:   int(one.channelCount),
+			CreatedBy:      refs[row.CreatedBy],
+			CreatedAt:      row.CreatedAt,
+			UpdatedAt:      row.UpdatedAt,
+		}
+		if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {
+			return nil, fmt.Errorf("read trigger of workflow: %w", err)
+		}
+		if view.Steps, err = storedSteps(row.Steps); err != nil {
+			return nil, err
+		}
+		shown = append(shown, view)
+	}
+	return shown, nil
+}
+
+// load returns a workflow that is not removed; anything else is not_found.
+func load(ctx context.Context, scope *tenant.Scope, workflowID uuid.UUID) (stored, error) {
+	row, err := scope.Queries.GetWorkflow(ctx, dbgen.GetWorkflowParams{SpaceID: scope.Space.ID, ID: workflowID})
+	if isNoRows(err) {
+		return stored{}, apierror.NotFound()
+	}
+	if err != nil {
+		return stored{}, fmt.Errorf("load workflow: %w", err)
+	}
+	return stored{row: row.Workflow, botActive: row.BotActive, channelCount: row.ChannelCount}, nil
+}
+
+// show returns a workflow as the API hands it out.
+func show(ctx context.Context, scope *tenant.Scope, workflowID uuid.UUID) (openapi.Workflow, error) {
+	found, err := load(ctx, scope, workflowID)
+	if err != nil {
+		return openapi.Workflow{}, err
+	}
+	shown, err := views(ctx, scope, []stored{found})
+	if err != nil {
+		return openapi.Workflow{}, err
+	}
+	return shown[0], nil
+}
+
+// lockWorkflow locks a workflow that is not removed for a change; anything else is not_found. The caller holds the
+// lock of the space and has locked the conversations it needs.
+func lockWorkflow(ctx context.Context, scope *tenant.Scope, workflowID uuid.UUID) (dbgen.Workflow, error) {
+	row, err := scope.Queries.LockWorkflow(ctx, dbgen.LockWorkflowParams{SpaceID: scope.Space.ID, ID: workflowID})
+	if isNoRows(err) {
+		return row, apierror.NotFound()
+	}
+	if err != nil {
+		return row, fmt.Errorf("lock workflow: %w", err)
+	}
+	return row, nil
+}
+
+type cursor struct {
+	Name string    `json:"n"`
+	ID   uuid.UUID `json:"i"`
+}
+
+// List returns a page of the workflows of a space that are not removed, by name.
+func (s *Service) List(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, after *string, limit *int) (openapi.WorkflowList, error) {
+	list := openapi.WorkflowList{Items: []openapi.Workflow{}}
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	var position cursor
+	if err := page.Decode(after, &position); err != nil {
+		return list, err
+	}
+	// PostgreSQL takes no text with a zero byte; a cursor the server handed out never has one.
+	if strings.ContainsRune(position.Name, 0) {
+		return list, page.InvalidCursor()
+	}
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		rows, err := scope.Queries.ListWorkflows(ctx, dbgen.ListWorkflowsParams{
+			SpaceID: spaceID, AfterName: position.Name, AfterID: position.ID, MaxRows: int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("list workflows: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		found := make([]stored, 0, len(rows))
+		for _, row := range rows {
+			found = append(found, stored{row: row.Workflow, botActive: row.BotActive, channelCount: row.ChannelCount})
+		}
+		if list.Items, err = views(ctx, scope, found); err != nil {
+			return err
+		}
+		if more {
+			last := rows[len(rows)-1]
+			if list.NextCursor, err = page.Encode(cursor{Name: last.SortName, ID: last.Workflow.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// Get returns a workflow that is not removed.
+func (s *Service) Get(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) (openapi.Workflow, error) {
+	var view openapi.Workflow
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		var err error
+		view, err = show(ctx, scope, workflowID)
+		return err
+	})
+	return view, err
+}
+
+// form is what the form of a workflow saves besides its trigger and steps, checked as far as that goes without the
+// database.
+type form struct {
+	name, description, emoji, timeZone string
+	mentionChannel                     bool
+}
+
+// readForm checks the fields of a workflow that are no trigger and no step.
+func readForm(fields *validate.Fields, name, description, emoji, timeZone string, mentionChannel bool) form {
+	read := form{
+		name:           fields.Line("name", name, 1, MaxWorkflowNameLength),
+		description:    fields.Text("description", description, 0, MaxWorkflowDescriptionLength),
+		emoji:          fields.Emoji("emoji", emoji),
+		timeZone:       strings.TrimSpace(timeZone),
+		mentionChannel: mentionChannel,
+	}
+	if read.timeZone == "" {
+		read.timeZone = time.UTC.String()
+	}
+	// An IANA name as browsers take it, Area/Location, and one the zone database knows. Not "Local", the zone of the
+	// server, nor what only a file of the database is called ("posixrules", "Factory").
+	if !zoneName.MatchString(read.timeZone) || len(read.timeZone) > maxTimeZoneLength {
+		fields.Add("timeZone", apierror.FieldInvalid)
+	} else if _, err := time.LoadLocation(read.timeZone); err != nil {
+		fields.Add("timeZone", apierror.FieldInvalid)
+	}
+	return read
+}
+
+// Create adds a workflow to the space as a draft, acting as an existing bot or as one created with it.
+func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.WorkflowCreate) (openapi.Workflow, error) {
+	fields := &validate.Fields{}
+	text := func(value *string) string {
+		if value == nil {
+			return ""
+		}
+		return *value
+	}
+	saved := readForm(fields, body.Name, text(body.Description), text(body.Emoji), text(body.TimeZone), body.MentionChannel != nil && *body.MentionChannel)
+	var botName, botDescription string
+	switch {
+	case body.Bot != nil && body.BotId != nil:
+		fields.Add("bot", apierror.FieldNotAllowed)
+	case body.Bot == nil && body.BotId == nil:
+		fields.Add("botId", apierror.FieldRequired)
+	case body.Bot != nil:
+		botName, botDescription = spaces.BotFields(fields, "bot", *body.Bot)
+	}
+	var steps []openapi.WorkflowStep
+	if body.Steps != nil {
+		steps = *body.Steps
+	}
+	made := readDefinition(fields, body.Trigger, steps, false)
+	if err := fields.Err(); err != nil {
+		return openapi.Workflow{}, err
+	}
+	trigger, list, err := made.stored()
+	if err != nil {
+		return openapi.Workflow{}, err
+	}
+	workflowID, err := uuid.NewV7()
+	if err != nil {
+		return openapi.Workflow{}, err
+	}
+	botID := uuid.Nil
+	if body.BotId != nil {
+		botID = *body.BotId
+	} else if botID, err = uuid.NewV7(); err != nil {
+		return openapi.Workflow{}, err
+	}
+
+	var view openapi.Workflow
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		// Only whoever may address everybody at once lets a workflow do it.
+		if saved.mentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		count, err := scope.Queries.CountWorkflows(ctx, spaceID)
+		if err != nil {
+			return fmt.Errorf("count workflows: %w", err)
+		}
+		if count >= MaxWorkflowsPerSpace {
+			return apierror.LimitReached("a space has at most 50 workflows")
+		}
+		if body.Bot != nil {
+			err = spaces.AddBot(ctx, scope, botID, botName, botDescription)
+		} else if err = spaces.LockBot(ctx, scope, botID); isNotFound(err) {
+			// The bot is named in the body: one that is not there is a matter of the field, not of the route.
+			err = invalidField("botId", apierror.FieldInvalid)
+		}
+		if err != nil {
+			return err
+		}
+		err = scope.Queries.CreateWorkflow(ctx, dbgen.CreateWorkflowParams{
+			SpaceID: spaceID, ID: workflowID, Name: saved.name, Description: saved.description, Emoji: saved.emoji,
+			TimeZone: saved.timeZone, MemberID: botID, Trigger: trigger, Steps: list,
+			MentionChannel: saved.mentionChannel, CreatedBy: scope.Member.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("create workflow: %w", err)
+		}
+		err = record(ctx, scope, audit.WorkflowCreated, workflowID, map[string]any{"bot": botID.String(), "mentionChannel": saved.mentionChannel})
+		if err != nil {
+			return err
+		}
+		view, err = show(ctx, scope, workflowID)
+		return err
+	})
+	return view, err
+}
+
+// sameJSON reports whether two documents say the same, whatever the order of their keys: the database stores one
+// its own way.
+func sameJSON(a, b []byte) bool {
+	var left, right any
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
+		return false
+	}
+	return reflect.DeepEqual(left, right)
+}
+
+func isNotFound(err error) bool {
+	var refused *apierror.Error
+	return errors.As(err, &refused) && refused.Code == apierror.CodeNotFound
+}
+
+// storedSteps reads the steps of a workflow as the database keeps them.
+func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
+	steps := []openapi.WorkflowStep{}
+	if err := json.Unmarshal(raw, &steps); err != nil {
+		return nil, fmt.Errorf("read steps of workflow: %w", err)
+	}
+	return steps, nil
+}
+
+// complete checks what only the database knows of a workflow that is to run, for the member who publishes or saves
+// it: its bot is still a member of the space, every member a step names is an active member and not the bot itself,
+// and every channel a step names is one the bot may post into (chat.AdmitBot), which lets the bot in. It locks those
+// channels in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
+func complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
+	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
+	if !workflow.botActive {
+		return apierror.WorkflowInactive(apierror.CodeWorkflowBotGone)
+	}
+	botID := workflow.row.MemberID
+	fields := &validate.Fields{}
+	missing := map[uuid.UUID]bool{}
+	for _, conversationID := range channelsNamed(made.steps) {
+		err := chat.AdmitBot(ctx, scope, conversationID, botID)
+		if errors.Is(err, chat.ErrNoSuchChannel) {
+			missing[conversationID] = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	gone := map[uuid.UUID]bool{}
+	if named := membersNamed(made.steps); len(named) > 0 {
+		refs, err := chat.MemberRefs(ctx, scope, named)
+		if err != nil {
+			return err
+		}
+		for _, memberID := range named {
+			if ref, ok := refs[memberID]; !ok || ref.Status != openapi.MemberStatusActive || memberID == botID {
+				gone[memberID] = true
+			}
+		}
+	}
+	for i, one := range made.steps {
+		to := one.send.To
+		if to == nil {
+			continue
+		}
+		path := fmt.Sprintf("steps[%d].to.", i)
+		if to.ConversationId != nil && missing[*to.ConversationId] {
+			fields.Add(path+"conversationId", apierror.FieldInvalid)
+		}
+		if to.MemberId != nil && gone[*to.MemberId] {
+			fields.Add(path+"memberId", apierror.FieldInvalid)
+		}
+	}
+	return fields.Err()
+}
+
+// Update saves the whole record of a workflow, based on the state the caller has read. A draft may be incomplete;
+// a workflow that is published or switched off must pass the checks of publishing.
+func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID, ifMatch *string, body openapi.WorkflowUpdate) (openapi.Workflow, error) {
+	fields := &validate.Fields{}
+	saved := readForm(fields, body.Name, body.Description, body.Emoji, body.TimeZone, body.MentionChannel)
+	// What a draft must be, every workflow must be.
+	readDefinition(fields, body.Trigger, body.Steps, false)
+	if err := fields.Err(); err != nil {
+		return openapi.Workflow{}, err
+	}
+	version, err := etag.Version(ifMatch)
+	if err != nil {
+		return openapi.Workflow{}, err
+	}
+
+	var view openapi.Workflow
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		// Read before its lock, because the channels its steps name are locked first. Under the lock of the space
+		// nothing but the engine changes a workflow, and the engine changes neither its steps nor its bot.
+		current, err := load(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		if current.row.Version != version {
+			return apierror.PreconditionFailed()
+		}
+		runs := current.row.State != stateDraft
+		fields := &validate.Fields{}
+		made := readDefinition(fields, body.Trigger, body.Steps, runs)
+		if err := fields.Err(); err != nil {
+			return err
+		}
+		before, err := triggerOf(current.row.Trigger)
+		if err != nil {
+			return err
+		}
+		// The kind of the trigger decides what starts a run and which variables there are: it changes only while
+		// nothing runs.
+		if runs && made.trigger != before {
+			return invalidField("trigger.kind", apierror.FieldNotAllowed)
+		}
+		if runs {
+			if err := complete(ctx, scope, current, made); err != nil {
+				return err
+			}
+		}
+		row, err := lockWorkflow(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		if row.Version != version {
+			return apierror.PreconditionFailed()
+		}
+		trigger, list, err := made.stored()
+		if err != nil {
+			return err
+		}
+		var changed []string
+		for _, field := range []struct {
+			name    string
+			differs bool
+		}{
+			{"name", saved.name != row.Name},
+			{"description", saved.description != row.Description},
+			{"emoji", saved.emoji != row.Emoji},
+			{"timeZone", saved.timeZone != row.TimeZone},
+			{"trigger", !sameJSON(trigger, row.Trigger)},
+			{"steps", !sameJSON(list, row.Steps)},
+			{"mentionChannel", saved.mentionChannel != row.MentionChannel},
+		} {
+			if field.differs {
+				changed = append(changed, field.name)
+			}
+		}
+		if len(changed) == 0 {
+			view, err = show(ctx, scope, workflowID)
+			return err
+		}
+		// Only whoever may address everybody at once lets a workflow do it; leaving it as it is needs no right.
+		if saved.mentionChannel && !row.MentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+			return apierror.Forbidden()
+		}
+		err = scope.Queries.UpdateWorkflow(ctx, dbgen.UpdateWorkflowParams{
+			SpaceID: spaceID, ID: workflowID, Name: saved.name, Description: saved.description, Emoji: saved.emoji,
+			TimeZone: saved.timeZone, Trigger: trigger, Steps: list, MentionChannel: saved.mentionChannel,
+		})
+		if err != nil {
+			return fmt.Errorf("update workflow: %w", err)
+		}
+		if err := record(ctx, scope, audit.WorkflowUpdated, workflowID, map[string]any{"changed": changed}); err != nil {
+			return err
+		}
+		// What the channels show of a published workflow: its name, emoji, description and trigger.
+		shows := func(field string) bool {
+			return slices.Contains([]string{"name", "emoji", "description", "trigger"}, field)
+		}
+		if row.State == statePublished && slices.ContainsFunc(changed, shows) {
+			if err := tellChannels(ctx, scope, workflowID); err != nil {
+				return err
+			}
+		}
+		view, err = show(ctx, scope, workflowID)
+		return err
+	})
+	return view, err
+}
+
+// Publish lets a workflow run in the channels it is switched on in, after checking everything it needs for that.
+// Publishing a workflow the system switched off switches it on again; publishing a published one changes nothing.
+func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) (openapi.Workflow, error) {
+	var view openapi.Workflow
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		// Read before its lock, as in Update.
+		current, err := load(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		var trigger openapi.WorkflowTrigger
+		if err := trigger.UnmarshalJSON(current.row.Trigger); err != nil {
+			return fmt.Errorf("read trigger of workflow: %w", err)
+		}
+		steps, err := storedSteps(current.row.Steps)
+		if err != nil {
+			return err
+		}
+		fields := &validate.Fields{}
+		made := readDefinition(fields, trigger, steps, true)
+		if err := fields.Err(); err != nil {
+			return err
+		}
+		if err := complete(ctx, scope, current, made); err != nil {
+			return err
+		}
+		row, err := lockWorkflow(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		if row.State != statePublished {
+			if err := s.setState(ctx, scope, row, statePublished, audit.WorkflowPublished); err != nil {
+				return err
+			}
+		}
+		view, err = show(ctx, scope, workflowID)
+		return err
+	})
+	return view, err
+}
+
+// Unpublish makes a workflow a draft again: it starts no run, stays switched on where it was, and a run that is
+// under way goes on. Unpublishing a draft changes nothing.
+func (s *Service) Unpublish(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) error {
+	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		row, err := lockWorkflow(ctx, scope, workflowID)
+		if err != nil || row.State == stateDraft {
+			return err
+		}
+		return s.setState(ctx, scope, row, stateDraft, audit.WorkflowUnpublished)
+	})
+}
+
+// setState publishes or unpublishes a locked workflow, notes it in the audit log and tells the channels it is
+// switched on in.
+func (s *Service) setState(ctx context.Context, scope *tenant.Scope, row dbgen.Workflow, state, action string) error {
+	err := scope.Queries.SetWorkflowState(ctx, dbgen.SetWorkflowStateParams{SpaceID: row.SpaceID, ID: row.ID, State: state})
+	if err != nil {
+		return fmt.Errorf("set state of workflow: %w", err)
+	}
+	if err := record(ctx, scope, action, row.ID, nil); err != nil {
+		return err
+	}
+	return tellChannels(ctx, scope, row.ID)
+}
+
+// Remove ends a workflow: it is switched on nowhere any more, and its runs that have not ended are cancelled. Its
+// bot and what it wrote stay.
+func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) error {
+	cancelled, trigger := 0, ""
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		row, err := lockWorkflow(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		// Before its activations go: the channels hear that it went.
+		if err := tellChannels(ctx, scope, workflowID); err != nil {
+			return err
+		}
+		if err := scope.Queries.RemoveWorkflow(ctx, dbgen.RemoveWorkflowParams{SpaceID: spaceID, ID: workflowID}); err != nil {
+			return fmt.Errorf("remove workflow: %w", err)
+		}
+		if err := scope.Queries.DeleteWorkflowChannels(ctx, dbgen.DeleteWorkflowChannelsParams{SpaceID: spaceID, WorkflowID: workflowID}); err != nil {
+			return fmt.Errorf("switch removed workflow off: %w", err)
+		}
+		jobs, err := scope.Queries.CancelWorkflowRuns(ctx, dbgen.CancelWorkflowRunsParams{SpaceID: spaceID, WorkflowID: workflowID})
+		if err != nil {
+			return fmt.Errorf("cancel runs of removed workflow: %w", err)
+		}
+		for _, jobID := range jobs {
+			if err := s.dropJob(ctx, scope, jobID); err != nil {
+				return err
+			}
+		}
+		kind, err := triggerOf(row.Trigger)
+		if err != nil {
+			return err
+		}
+		cancelled, trigger = len(jobs), kind
+		return record(ctx, scope, audit.WorkflowRemoved, workflowID, map[string]any{"cancelledRuns": len(jobs)})
+	})
+	if err == nil && cancelled > 0 {
+		s.ended.WithLabelValues(trigger, runCancelled).Add(float64(cancelled))
+	}
+	return err
+}
+
+// dropJob deletes the job a run no longer needs. One that is running right now stays: it finds that it is no
+// longer the one due.
+func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64) error {
+	if jobID == nil {
+		return nil
+	}
+	_, err := s.jobs.JobDeleteTx(ctx, scope.Tx, *jobID)
+	if err == nil || errors.Is(err, rivertype.ErrNotFound) || errors.Is(err, rivertype.ErrJobRunning) {
+		return nil
+	}
+	return fmt.Errorf("drop job of run: %w", err)
+}
