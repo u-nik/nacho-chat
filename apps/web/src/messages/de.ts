@@ -1266,6 +1266,10 @@ export const de = {
       invalid: "Bitte gib eine gültige E-Mail-Adresse an.",
       submit: "Einladen",
       sent: (email: string) => `Einladung an ${email} gesendet`,
+      guestNotInvited:
+        "Der Gast wurde nicht eingeladen: Der Server wird gerade aktualisiert. Versuche es gleich noch einmal.",
+      guestNotTakenBack:
+        "Die Einladung wurde als Einladung für ein Mitglied gespeichert und ließ sich nicht zurücknehmen. Widerrufe sie in der Liste.",
       role: "Einladen als",
       roleHint: "Ein Gast sieht nur die Channels, die du für ihn auswählst, und wer ihnen angehört.",
       channels: "Channels",

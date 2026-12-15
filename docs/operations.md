@@ -497,8 +497,9 @@ The release that brings guest access (its release notes say "guest access"; spec
 once. The pods of the release before it know the role Guest in the database and none of its rules: an invitation as a
 guest that such a pod stores or accepts makes a member, and a guest whom such a pod answers sees the Space as a member
 does. Let the rollout of that release finish for `api`, `realtime` and `worker` (`kubectl rollout status
-deployment/<name>`) before anybody is invited as a guest or turned into one. From the release after it on, there is
-nothing to observe (specification, section 9).
+deployment/<name>`) before anybody is invited as a guest or turned into one. The web client takes back an invitation as
+a guest that an old pod stored as a member's and says so; it cannot help with the rest. From the release after it on,
+there is nothing to observe (specification, section 9).
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is

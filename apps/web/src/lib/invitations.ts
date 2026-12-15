@@ -72,6 +72,16 @@ export interface EmailInvitationDraft {
   until: string;
 }
 
+// Whether the server stored the invitation it was asked for. A pod of the previous release knows no guests: it
+// ignores the role and the channels and answers with an invitation as a member, which would let the person into the
+// whole Space (specification, section 9). Whoever asked for a guest takes such an invitation back.
+export function storedAsAsked(
+  asked: Pick<Schemas["InvitationCreate"], "role">,
+  stored: { role?: Schemas["InvitedRole"] },
+): boolean {
+  return asked.role !== "guest" || stored.role === "guest";
+}
+
 // What "Invite" sends. A member invitation stays as it was before guests: the server takes `member` without a value.
 export function emailInvitation(draft: EmailInvitationDraft): Schemas["InvitationCreate"] {
   if (draft.role !== "guest") {

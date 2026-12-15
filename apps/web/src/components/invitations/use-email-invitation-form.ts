@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
-import { emailInvitation, type GuestChannel, guestUntilProblem } from "@/lib/invitations";
+import { emailInvitation, type GuestChannel, guestUntilProblem, storedAsAsked } from "@/lib/invitations";
 import { prependListItem } from "@/lib/lists";
 import { toggleSelected } from "@/lib/participants";
 import { canInviteGuests } from "@/lib/permissions";
@@ -50,8 +50,26 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const role = guestsAllowed ? chosenRole : "member";
   const guest = role === "guest";
 
+  const listed = () => void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
+  // An invitation a pod of the previous release stored as one for a member, although a guest was asked for, is taken
+  // back at once. The form keeps what was entered: the next attempt reaches a pod that knows guests.
+  const takeBack = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/invitations/{invitationId}", {
+    onSuccess: () => {
+      listed();
+      toast.error(messages.invitations.email.guestNotInvited, { testId: "toast-guest-not-invited" });
+    },
+    onError: () => {
+      listed();
+      toast.error(messages.invitations.email.guestNotTakenBack, { testId: "toast-guest-not-taken-back" });
+    },
+  });
+
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/invitations", {
     onSuccess: (invitation, variables) => {
+      if (!storedAsAsked(variables.body, invitation)) {
+        takeBack.mutate({ params: { path: { spaceId: space.id, invitationId: invitation.id } } });
+        return;
+      }
       const listKey = invitationQueries.list(space.id).queryKey;
       // The response is the new row of the list; the list reloads in the background.
       queryClient.setQueryData(listKey, (list) => prependListItem(list, invitation));
@@ -112,7 +130,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     submit: (event) => {
       event.preventDefault();
       setChecked(true);
-      if (mutation.isPending || Object.values(local).some((problem) => problem !== null)) {
+      if (mutation.isPending || takeBack.isPending || Object.values(local).some((problem) => problem !== null)) {
         return;
       }
       mutation.mutate({
@@ -120,7 +138,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
         body: emailInvitation({ email: trimmed, role, channelIds: channels.map((channel) => channel.id), until }),
       });
     },
-    busy: mutation.isPending,
+    busy: mutation.isPending || takeBack.isPending,
     fieldError: checked ? (local.email ?? server.email) : null,
     roleError: checked && guestsAllowed ? server.role : null,
     channelsError: checked && guest ? (local.channelIds ?? server.channelIds) : null,

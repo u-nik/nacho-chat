@@ -8,6 +8,7 @@ import {
   guestLastDay,
   guestUntilProblem,
   isInvitationToken,
+  storedAsAsked,
 } from "../../src/lib/invitations.ts";
 
 test("a full-length token of URL-safe characters is valid", () => {
@@ -92,4 +93,17 @@ test("a member invitation stays as it was; a guest one names channels and, if ch
     channelIds: ["c4"],
     guestUntil: new Date(2026, 11, 21).toISOString(),
   });
+});
+
+test("a guest invitation a server of the previous release stored as one for a member is not what was asked for", () => {
+  const guest = { kind: "email", email: "gil@example.com", role: "guest", channelIds: ["c1"] };
+  assert.equal(storedAsAsked(guest, { role: "guest" }), true);
+  // Such a server ignores the role: it answers without one, or with the role it gave.
+  assert.equal(storedAsAsked(guest, {}), false);
+  assert.equal(storedAsAsked(guest, { role: "member" }), false);
+  // A member invitation is what it was before guests, whatever the answer names.
+  const member = { kind: "email", email: "ben@example.com" };
+  assert.equal(storedAsAsked(member, {}), true);
+  assert.equal(storedAsAsked(member, { role: "member" }), true);
+  assert.equal(storedAsAsked({ ...member, role: "member" }, {}), true);
 });
