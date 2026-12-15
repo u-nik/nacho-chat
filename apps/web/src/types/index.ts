@@ -68,3 +68,13 @@ export type {
   SpaceSettingsDraft,
   ThemeColors,
 } from "./space";
+export type {
+  ChannelWorkflow,
+  Workflow,
+  WorkflowChannel,
+  WorkflowDestination,
+  WorkflowRun,
+  WorkflowRunDetail,
+  WorkflowStep,
+  WorkflowTrigger,
+} from "./workflow";

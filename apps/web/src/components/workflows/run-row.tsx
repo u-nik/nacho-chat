@@ -1,0 +1,185 @@
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { useId, useState } from "react";
+import { ErrorPanel } from "@/components/layout/error-panel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { formatDateTime } from "@/lib/format";
+import { memberLabel } from "@/lib/members";
+import { workflowQueries } from "@/lib/queries/workflows";
+import { cn } from "@/lib/utils";
+import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
+import { useLocale, useMessages } from "@/messages";
+import type { Space, Workflow, WorkflowRun } from "@/types";
+import { useStepNames } from "./use-step-names";
+
+const STATE_BADGES = {
+  queued: "neutral",
+  running: "neutral",
+  waiting: "neutral",
+  succeeded: "accent",
+  failed: "danger",
+  cancelled: "muted",
+} as const;
+
+interface RunRowProps {
+  space: Space;
+  workflow: Workflow;
+  run: WorkflowRun;
+  // The channel's name; null for one the person cannot see, undefined while it is not known.
+  channelName: string | null | undefined;
+  onCancel: (run: WorkflowRun) => void;
+  busy: boolean;
+}
+
+// A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence. The row
+// opens to the steps the run executed, with their outcome. One that has not ended can be cancelled.
+export function RunRow({ space, workflow, run, channelName, onCancel, busy }: RunRowProps) {
+  const messages = useMessages();
+  const locale = useLocale();
+  const texts = messages.workflows.runs;
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const state = runState(run.state);
+  const failure = runFailure(run.failure);
+  // The step the run failed at, as the workflow has it now; a run copies its steps, so it may be gone since.
+  const failedAt = run.failedStepId === null ? -1 : workflow.steps.findIndex((step) => step.id === run.failedStepId);
+  const channel =
+    run.conversationId === null || channelName === null
+      ? texts.hiddenChannel
+      : `#${channelName ?? texts.unknownChannel}`;
+  const startedBy =
+    run.startedBy !== null
+      ? texts.startedBy(memberLabel(run.startedBy, messages.members.deletedAccount))
+      : run.conversationId === null
+        ? texts.startedByHidden
+        : texts.startedByNobody;
+  const reason =
+    failure === null
+      ? null
+      : failedAt >= 0
+        ? texts.failedAt(failedAt + 1, texts.failure[failure])
+        : texts.failedStep(texts.failure[failure]);
+
+  return (
+    <li data-testid="workflow-run" data-run-id={run.id} data-state={run.state} data-open={open}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen((current) => !current)}
+          className="flex min-h-12 min-w-48 flex-1 items-center gap-3 py-1 text-left"
+          data-testid="workflow-run-toggle"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("size-4 shrink-0 text-muted transition-transform duration-(--dur-1)", open && "rotate-90")}
+          />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2 text-label">
+              <span className="truncate" data-testid="workflow-run-channel">
+                {channel}
+              </span>
+              <Badge
+                variant={state === null ? "muted" : STATE_BADGES[state]}
+                data-testid="workflow-run-state"
+                data-state={run.state}
+              >
+                {state === null ? run.state : texts.state[state]}
+              </Badge>
+            </span>
+            <span className="text-caption text-muted">
+              {startedBy} · {formatDateTime(locale, run.startedAt)}
+            </span>
+            {reason !== null && (
+              <span className="text-caption" data-testid="workflow-run-failure" data-failure={failure}>
+                {reason}
+              </span>
+            )}
+          </span>
+        </button>
+        {runOpen(run) && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => onCancel(run)}
+            data-testid="workflow-run-cancel"
+          >
+            {texts.cancel}
+          </Button>
+        )}
+      </div>
+      <div id={bodyId} hidden={!open} className="border-t border-border px-3 py-3">
+        {open && <RunSteps space={space} workflow={workflow} runId={run.id} />}
+      </div>
+    </li>
+  );
+}
+
+// What each executed step of a run came to, loaded when the row opens.
+function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow; runId: string }) {
+  const messages = useMessages();
+  const locale = useLocale();
+  const texts = messages.workflows.runs;
+  const query = useQuery(workflowQueries.run(space.id, workflow.id, runId));
+  const names = useStepNames(space, workflow.steps);
+  if (query.isPending) {
+    return (
+      <p role="status" className="text-caption text-muted" data-testid="workflow-run-steps-pending">
+        {messages.loading}
+      </p>
+    );
+  }
+  if (query.data === undefined) {
+    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
+  }
+  const steps = query.data.steps;
+  if (steps.length === 0) {
+    return (
+      <p className="text-caption text-muted" data-testid="workflow-run-steps-empty">
+        {texts.noSteps}
+      </p>
+    );
+  }
+  const summaryTexts = {
+    sendMessage: messages.workflows.editor.summary,
+    variables: messages.workflows.editor.variables,
+  };
+  return (
+    <ol aria-label={texts.steps} className="flex flex-col gap-2" data-testid="workflow-run-steps">
+      {steps.map((entry) => {
+        const position = workflow.steps.findIndex((step) => step.id === entry.stepId);
+        const step = workflow.steps[position];
+        const failure = runFailure(entry.failure);
+        return (
+          <li
+            key={`${entry.stepId}-${entry.at}`}
+            className="flex flex-col gap-1"
+            data-testid="workflow-run-step"
+            data-step-id={entry.stepId}
+            data-outcome={entry.outcome}
+          >
+            <p className="flex flex-wrap items-center gap-2 text-label">
+              <span>
+                {step === undefined
+                  ? texts.stepRemoved
+                  : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
+              </span>
+              <Badge variant={entry.outcome === "failed" ? "danger" : "neutral"}>
+                {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
+              </Badge>
+            </p>
+            <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+            {failure !== null && (
+              <p className="text-caption" data-testid="workflow-run-step-failure" data-failure={failure}>
+                {texts.failure[failure]}
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

@@ -1,0 +1,283 @@
+import { useQuery } from "@tanstack/react-query";
+import { Braces } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { FormField } from "@/components/form/form-field";
+import { MemberPicker } from "@/components/members/member-picker";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { LIMITS } from "@/constants/limits";
+import type { FieldErrorCode } from "@/lib/api/errors";
+import { conversationQueries } from "@/lib/queries/conversations";
+import { memberQueries } from "@/lib/queries/members";
+import { destinationOf, insertText, placeholderFor, problemAt, variableLabel, variablesAt } from "@/lib/workflows";
+import { useMessages } from "@/messages";
+import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
+import type { StepContext } from "./step-context";
+
+interface SendMessageFieldsProps {
+  step: WorkflowStep;
+  path: string;
+  context: StepContext;
+  onChange: (step: WorkflowStep) => void;
+}
+
+const VARIABLE = "variable:";
+
+// The person's channels that can take the bot: those they belong to, not archived (3.25).
+const selectChannels = (list: ConversationList) =>
+  list.items
+    .filter(
+      (entry) =>
+        (entry.kind === "public" || entry.kind === "private") && entry.membership !== null && entry.archivedAt === null,
+    )
+    .map((entry) => ({ id: entry.id, name: entry.name ?? "" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+// The destination as one choice: a kind, or a variable that holds a member.
+function choiceOf(to: WorkflowDestination | undefined): string {
+  if (to === undefined) {
+    return "";
+  }
+  return to.kind === "variable" ? `${VARIABLE}${to.variable ?? ""}` : to.kind;
+}
+
+// "Send a message": where it goes (the run's channel, another channel, whoever started the run, a member) and its text,
+// Markdown with placeholders as text. "Insert variable" writes the placeholder of one that is available here at the
+// cursor.
+export function SendMessageFields({ step, path, context, onChange }: SendMessageFieldsProps) {
+  const messages = useMessages();
+  const texts = messages.workflows.editor.sendMessage;
+  const names = messages.workflows.editor.variableNames;
+  const { space, problems } = context;
+  const to = step.to;
+  const text = step.text ?? "";
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const memberLegend = useId();
+  // Where the caret goes once the placeholder is in the field and the menu has closed.
+  const inserted = useRef<number | null>(null);
+  const [caret, setCaret] = useState<number | null>(null);
+  const variables = variablesAt(context.trigger, context.root, step.id);
+  const memberVariables = variables.filter((variable) => variable.type === "member");
+  const { data: channels } = useQuery({
+    ...conversationQueries.list(space.id),
+    enabled: false,
+    select: selectChannels,
+  });
+  const memberId = to?.kind === "member" ? to.memberId : undefined;
+  const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
+
+  useEffect(() => {
+    if (caret !== null) {
+      textRef.current?.focus();
+      textRef.current?.setSelectionRange(caret, caret);
+      setCaret(null);
+    }
+  }, [caret]);
+
+  const setTo = (next: WorkflowDestination) => onChange({ ...step, to: next });
+  const choose = (value: string) => {
+    if (value.startsWith(VARIABLE)) {
+      setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
+      return;
+    }
+    const kind = (["run_channel", "channel", "member"] as const).find((candidate) => candidate === value);
+    if (kind !== undefined) {
+      setTo(destinationOf(kind, to));
+    }
+  };
+  const insert = (name: string) => {
+    const field = textRef.current;
+    const at = insertText(
+      text,
+      field?.selectionStart ?? text.length,
+      field?.selectionEnd ?? text.length,
+      placeholderFor(name),
+    );
+    inserted.current = at.caret;
+    onChange({ ...step, text: at.text });
+  };
+  const message = (code: FieldErrorCode | null, invalid: string) =>
+    code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
+
+  const choice = choiceOf(to);
+  const variableKnown = memberVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
+  const toError = problemAt(problems, `${path}.to`) ?? problemAt(problems, `${path}.to.kind`);
+  const channelError = problemAt(problems, `${path}.to.conversationId`);
+  const memberError = problemAt(problems, `${path}.to.memberId`);
+  const variableError = problemAt(problems, `${path}.to.variable`);
+  const textError = problemAt(problems, `${path}.text`);
+  const conversationId = to?.kind === "channel" ? to.conversationId : undefined;
+  const listed = channels?.some((channel) => channel.id === conversationId) ?? false;
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="send-message-fields">
+      <FormField
+        label={texts.to}
+        error={
+          toError === null && variableError === null ? null : message(toError ?? variableError, texts.variableInvalid)
+        }
+        errorCode={toError ?? variableError}
+        testId="step-destination"
+      >
+        {(control) => (
+          <div className="max-w-sm">
+            <NativeSelect
+              {...control}
+              value={choice}
+              onChange={(event) => choose(event.target.value)}
+              data-testid="step-destination"
+            >
+              {to === undefined && <option value="">{texts.chooseDestination}</option>}
+              <option value="run_channel">{texts.runChannel}</option>
+              <option value="channel">{texts.channel}</option>
+              {memberVariables.map((variable) => (
+                <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
+                  {texts.variable(variableLabel(variable.name, names))}
+                </option>
+              ))}
+              {to?.kind === "variable" && !variableKnown && (
+                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names))}</option>
+              )}
+              <option value="member">{texts.member}</option>
+            </NativeSelect>
+          </div>
+        )}
+      </FormField>
+      {to?.kind === "channel" && (
+        <FormField
+          label={texts.channelLabel}
+          error={message(channelError, texts.channelInvalid)}
+          errorCode={channelError}
+          testId="step-channel"
+        >
+          {(control) => (
+            <div className="max-w-sm">
+              <NativeSelect
+                {...control}
+                value={conversationId ?? ""}
+                onChange={(event) =>
+                  setTo(
+                    event.target.value === ""
+                      ? { kind: "channel" }
+                      : { kind: "channel", conversationId: event.target.value },
+                  )
+                }
+                data-testid="step-channel"
+              >
+                <option value="">{texts.chooseChannel}</option>
+                {conversationId !== undefined && !listed && (
+                  <option value={conversationId}>{context.names.channel(conversationId) ?? texts.hiddenChannel}</option>
+                )}
+                {channels?.map((channel) => (
+                  <option key={channel.id} value={channel.id}>
+                    #{channel.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          )}
+        </FormField>
+      )}
+      {to?.kind === "member" && (
+        <fieldset aria-labelledby={memberLegend} className="flex flex-col gap-2" data-testid="step-member">
+          <p id={memberLegend} className="text-label">
+            {texts.memberLabel}
+          </p>
+          <MemberPicker
+            space={space}
+            withSelf
+            selected={chosen.data === undefined ? [] : [chosen.data]}
+            onToggle={(member) =>
+              setTo(member.id === memberId ? { kind: "member" } : { kind: "member", memberId: member.id })
+            }
+            full={memberId !== undefined}
+            none={texts.noMembers}
+            noneTestId="step-member-none"
+          />
+          {memberError !== null && (
+            <p
+              role="alert"
+              className="text-caption text-danger"
+              data-testid="step-member-error"
+              data-code={memberError}
+            >
+              {message(memberError, texts.memberInvalid)}
+            </p>
+          )}
+        </fieldset>
+      )}
+      <FormField
+        label={texts.text}
+        hint={texts.textHint}
+        error={
+          textError === null
+            ? null
+            : textError === "too_long"
+              ? texts.tooLong(LIMITS.messageLength)
+              : message(textError, texts.textInvalid)
+        }
+        errorCode={textError}
+        testId="step-text"
+      >
+        {(control) => (
+          <Textarea
+            {...control}
+            ref={textRef}
+            value={text}
+            onChange={(event) => onChange({ ...step, text: event.target.value })}
+            rows={4}
+            data-testid="step-text"
+          />
+        )}
+      </FormField>
+      <div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" size="sm" data-testid="step-insert-variable">
+              <Braces aria-hidden="true" />
+              {texts.insert}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            className="max-w-xs"
+            onCloseAutoFocus={(event) => {
+              // The placeholder is in the field: writing goes on there, behind it.
+              if (inserted.current !== null) {
+                event.preventDefault();
+                setCaret(inserted.current);
+                inserted.current = null;
+              }
+            }}
+            data-testid="step-variables"
+          >
+            <DropdownMenuLabel>{texts.variables}</DropdownMenuLabel>
+            {variables.map((variable) => (
+              <DropdownMenuItem
+                key={variable.name}
+                onSelect={() => insert(variable.name)}
+                data-testid="step-variable"
+                data-name={variable.name}
+                data-type={variable.type}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{variableLabel(variable.name, names)}</span>
+                  <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
+                </span>
+                <span className="text-caption text-muted">{texts.types[variable.type]}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+}

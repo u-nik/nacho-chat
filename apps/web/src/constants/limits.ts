@@ -51,6 +51,12 @@ export const LIMITS = {
   commandsAtOncePerSpace: 10,
   commandResponseMinutes: 30,
   commandResponseUses: 5,
+  workflowsPerSpace: 50,
+  workflowNameLength: 80,
+  workflowDescriptionLength: 1000,
+  stepsPerWorkflow: 50,
+  channelsPerWorkflow: 25,
+  workflowsPerChannel: 20,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -72,6 +78,8 @@ export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
 export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;
 export const COMMAND_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.customCommandDescriptionLength * 2;
 export const COMMAND_URL_INPUT_MAX_LENGTH = LIMITS.customCommandUrlLength * 2;
+export const WORKFLOW_NAME_INPUT_MAX_LENGTH = LIMITS.workflowNameLength * 2;
+export const WORKFLOW_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.workflowDescriptionLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

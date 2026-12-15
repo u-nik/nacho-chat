@@ -368,6 +368,15 @@ test("conversation.changed names Space and conversation", () => {
   assert.equal(parse({ type: "conversation.changed", conversationId: "c1" }), null);
 });
 
+test("workflows.changed names Space and conversation, nothing of the workflows", () => {
+  const event = { type: "workflows.changed", spaceId: "s1", conversationId: "c1" };
+  assert.deepEqual(parse({ ...event, workflowId: "w1", name: "Gruß" }), event);
+  for (const field of ["spaceId", "conversationId"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null);
+    assert.equal(parse({ ...event, [field]: "" }), null);
+  }
+});
+
 test("read.updated carries the read state, including the one before the first message", () => {
   const event = { type: "read.updated", spaceId: "s1", conversationId: "c1", lastReadSeq: 0 };
   assert.deepEqual(parse({ ...event, unreadCount: 3 }), event);

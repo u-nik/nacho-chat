@@ -1,0 +1,177 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
+import { ErrorNote } from "@/components/layout/error-note";
+import { ErrorPanel } from "@/components/layout/error-panel";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DialogClose, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { workflowQueries } from "@/lib/queries/workflows";
+import { channelWorkflowRights, labelFor } from "@/lib/workflows";
+import { useMessages } from "@/messages";
+import type { Conversation, Space } from "@/types";
+import { useActivationActions } from "./use-activation-actions";
+import { WorkflowEmoji } from "./workflow-emoji";
+
+interface ChannelWorkflowsProps {
+  space: Space;
+  conversation: Conversation;
+}
+
+// The content of a channel's "Workflows" dialog: what is switched on there, with what starts each one, for everybody in
+// the channel. Whoever manages workflows also switches them on and off here and follows a link to the editor.
+export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps) {
+  const messages = useMessages();
+  const texts = messages.workflows.channelDialog;
+  const rights = channelWorkflowRights(space.membership.role, space.settings, conversation);
+  const query = useQuery(workflowQueries.inChannel(space.id, conversation.id));
+  // What could be switched on here: the Space's published workflows, for whoever may do it.
+  const all = useInfiniteQuery({ ...workflowQueries.list(space.id), enabled: rights.activate });
+  const actions = useActivationActions(space);
+  const [choice, setChoice] = useState("");
+  const selectId = useId();
+  const channelName = conversation.name ?? "";
+
+  if (query.isPending) {
+    return (
+      <p role="status" className="text-muted" data-testid="channel-workflows-pending">
+        {messages.loading}
+      </p>
+    );
+  }
+  if (query.data === undefined) {
+    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
+  }
+  const workflows = query.data.items;
+  const active = new Set(workflows.map((workflow) => workflow.id));
+  const offered = (all.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (workflow) => workflow.state === "published" && !active.has(workflow.id),
+  );
+  const selected = offered.find((workflow) => workflow.id === choice);
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="channel-workflows">
+      {query.isError && <ErrorNote error={query.error} testId="channel-workflows-error" />}
+      {workflows.length === 0 ? (
+        <p
+          className="rounded-surface border border-border p-6 text-center text-muted"
+          data-testid="channel-workflows-empty"
+        >
+          {texts.empty}
+        </p>
+      ) : (
+        <ul
+          aria-label={texts.list}
+          aria-busy={actions.busy}
+          className="flex flex-col divide-y divide-border rounded-surface border border-border"
+          data-testid="channel-workflow-list"
+        >
+          {workflows.map((workflow) => (
+            <li
+              key={workflow.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3"
+              data-testid="channel-workflow"
+              data-workflow-id={workflow.id}
+              data-name={workflow.name}
+              data-startable={workflow.startable}
+            >
+              <WorkflowEmoji emoji={workflow.emoji} />
+              <div className="flex min-w-40 flex-1 flex-col gap-1">
+                <p className="truncate text-label">{workflow.name}</p>
+                {workflow.description !== "" && (
+                  <p className="text-caption text-muted" data-testid="channel-workflow-description">
+                    {workflow.description}
+                  </p>
+                )}
+                <p className="text-caption text-muted">
+                  {[
+                    labelFor(messages.workflows.trigger, workflow.trigger.kind) ?? messages.workflows.triggerUnknown,
+                    workflow.startable ? texts.startable : texts.notStartable,
+                  ].join(" · ")}
+                </p>
+              </div>
+              {rights.manage && (
+                <div className="flex gap-2">
+                  <Link
+                    to="/s/$slug/workflows/$workflowId"
+                    params={{ slug: space.slug, workflowId: workflow.id }}
+                    aria-label={texts.editLabel(workflow.name)}
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                    data-testid="channel-workflow-edit"
+                  >
+                    {texts.edit}
+                  </Link>
+                  <Button
+                    variant="dangerGhost"
+                    size="sm"
+                    disabled={actions.busy}
+                    aria-label={texts.deactivateLabel(workflow.name)}
+                    onClick={() => actions.deactivate(workflow.id, conversation.id)}
+                    data-testid="channel-workflow-deactivate"
+                  >
+                    {texts.deactivate}
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {rights.manage && conversation.archivedAt !== null && (
+        <p className="text-caption text-muted" data-testid="channel-workflows-archived">
+          {texts.archived}
+        </p>
+      )}
+      {rights.activate &&
+        (all.isError ? (
+          <ErrorNote error={all.error} testId="channel-workflows-all-error" />
+        ) : all.isPending ? null : offered.length === 0 ? (
+          <p className="text-caption text-muted" data-testid="channel-workflows-none-left">
+            {texts.noneLeft}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex min-w-48 flex-1 flex-col gap-2">
+              <Label htmlFor={selectId}>{texts.activateLabel}</Label>
+              <NativeSelect
+                id={selectId}
+                value={selected === undefined ? "" : choice}
+                onChange={(event) => setChoice(event.target.value)}
+                data-testid="channel-workflow-choice"
+              >
+                <option value="">{texts.choose}</option>
+                {offered.map((workflow) => (
+                  <option key={workflow.id} value={workflow.id}>
+                    {workflow.emoji === "" ? workflow.name : `${workflow.emoji} ${workflow.name}`}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <Button
+              disabled={selected === undefined || actions.busy}
+              onClick={() => {
+                if (selected !== undefined) {
+                  actions.activate(
+                    { workflowId: selected.id, botName: selected.bot.name },
+                    conversation.id,
+                    channelName,
+                  );
+                }
+              }}
+              data-testid="channel-workflow-activate"
+            >
+              {texts.activate}
+            </Button>
+          </div>
+        ))}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button variant="secondary" disabled={actions.busy}>
+            {messages.common.close}
+          </Button>
+        </DialogClose>
+      </DialogFooter>
+    </div>
+  );
+}

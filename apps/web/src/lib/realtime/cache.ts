@@ -30,9 +30,11 @@ import {
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
+import { workflowQueries } from "@/lib/queries/workflows";
 import { mayHoldNotice } from "@/lib/read-state";
 import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
+import { workflowsChanged } from "./workflows";
 
 // What the browser computes itself or loads from the build does not change with an interruption.
 const LOCAL: readonly unknown[] = [highlightKeys.all()[0], emojiKeys.all()[0]];
@@ -360,6 +362,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       if (isMemberOf(queryClient, event.spaceId)) {
         void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(event.spaceId), exact: true });
       }
+      return;
+    case "workflows.changed":
+      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, spread);
       return;
   }
 }

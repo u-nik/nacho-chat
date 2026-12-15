@@ -20,7 +20,8 @@ export type RealtimeEvent =
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
-  | Schemas["ChannelGroupsChangedEvent"];
+  | Schemas["ChannelGroupsChangedEvent"]
+  | Schemas["WorkflowsChangedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -324,6 +325,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
     case "conversation.changed":
+    case "workflows.changed":
       return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
     case "read.updated": {
       if (!isId(spaceId) || !isId(conversationId) || !isSeq(record.lastReadSeq, 0)) {

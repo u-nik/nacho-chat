@@ -7,6 +7,8 @@ import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
+import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
 import { useMessages } from "@/messages";
@@ -39,7 +41,7 @@ function carriesFiles(event: DragEvent): boolean {
 // The composer below the history or below a thread: a text field with Markdown. `@`, `#`, `:` and a `/` at the start
 // open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
 // usable without a connection; whatever is sent then appears in the history as pending or failed. Next to the send
-// button, "Send later" schedules the message instead.
+// button, "Send later" schedules the message instead; next to the paper clip, the lightning starts a workflow.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -54,6 +56,9 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         ? texts.channelLabel(name)
         : texts.label(name);
   const composer = useComposer(space, conversation, threadRootId);
+  const workflow = useStartWorkflow(space, conversation.id);
+  // Workflows start in a channel the person belongs to, not in a thread or a direct message (3.25).
+  const offersWorkflows = threadRootId === null && isChannel(conversation) && conversation.membership !== null;
   const { remaining, suggestions, command, attachments, schedule, locked } = composer;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
@@ -120,6 +125,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             testId="composer-command-error"
           />
         )}
+        {workflow.error != null && <ErrorNote error={workflow.error} testId="composer-workflow-error" />}
         {schedule.error != null && !picking && (
           <ErrorNote error={schedule.error} overrides={scheduleErrorTexts} testId="composer-schedule-error" />
         )}
@@ -148,6 +154,14 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             data-testid="composer-box"
           >
             <AttachButton disabled={locked} onFiles={attachments.add} />
+            {offersWorkflows && (
+              <StartWorkflowMenu
+                space={space}
+                conversationId={conversation.id}
+                disabled={workflow.running}
+                onStart={workflow.start}
+              />
+            )}
             <label htmlFor={id} className="sr-only">
               {label}
             </label>
