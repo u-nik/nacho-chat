@@ -96,12 +96,15 @@ export function useActivationActions(space: Space): ActivationActions {
           {
             onSuccess: () => {
               const { listed } = target;
-              // The channel's dialog lists it at once, by name; the reload that follows brings what the server says.
-              queryClient.setQueryData(workflowQueries.inChannel(space.id, conversationId).queryKey, (list) =>
+              const channel = workflowQueries.inChannel(space.id, conversationId).queryKey;
+              // The channel's dialog lists it at once, at the end; the reload right after brings the server's order and
+              // whether it can start. Writing the entry counts as fresh, so the reload comes after it.
+              queryClient.setQueryData(channel, (list) =>
                 list === undefined || listed === null || list.items.some((entry) => entry.id === listed.id)
                   ? list
-                  : { items: [...list.items, listed].sort((a, b) => a.name.localeCompare(b.name)) },
+                  : { items: [...list.items, listed] },
               );
+              void queryClient.invalidateQueries({ queryKey: channel, exact: true });
               toast.success(texts.activated(channelName), { testId: "toast-workflow-activated" });
             },
           },

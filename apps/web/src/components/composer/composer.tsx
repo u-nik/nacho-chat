@@ -202,7 +202,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onKeyDown={(event) => {
-                  dismissStart();
+                  // Enter sends without changing the text first.
+                  if (event.key === "Enter") {
+                    dismissStart();
+                  }
                   composer.onKeyDown(event);
                 }}
                 onPaste={(event) => {
@@ -256,7 +259,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               </Button>
               <SendLaterMenu
                 disabled={!schedule.available}
-                onPick={(at) => schedule.run(at)}
+                onPick={(at) => {
+                  dismissStart();
+                  schedule.run(at);
+                }}
                 onCustom={() => {
                   schedule.dismiss();
                   setPicking(true);
