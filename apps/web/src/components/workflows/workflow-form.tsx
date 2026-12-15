@@ -63,7 +63,8 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
       data-unsaved={form.dirty ? "" : undefined}
       data-etag={form.etag}
     >
-      <fieldset disabled={editor.saving} className="flex flex-col gap-12">
+      {/* `min-w-0`: a fieldset is as wide as its widest control by default, here the list of time zones. */}
+      <fieldset disabled={editor.saving} className="flex min-w-0 flex-col gap-12">
         <Section title={texts.about.title} testId="workflow-about">
           <FormField
             label={texts.about.name}

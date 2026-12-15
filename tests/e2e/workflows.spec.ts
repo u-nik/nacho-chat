@@ -1,0 +1,370 @@
+import { randomUUID } from "node:crypto";
+import type { Locator, Page } from "@playwright/test";
+import {
+  confirmAlert,
+  createSpace,
+  openSpaceMenu,
+  openView,
+  type SpaceSeed,
+  signUp,
+  spacePath,
+} from "./support/app.ts";
+import {
+  type Conversation,
+  call,
+  createChannel,
+  deleteChannel,
+  mainChannel,
+  openChannelMenu,
+  openConversation,
+  spaceWithTwo,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { newPerson } from "./support/keycloak.ts";
+
+// Workflows in the web client (docs/specification.md 3.25): the list, the editor, switching on in a channel, the start
+// from the composer and the history of runs.
+
+interface Workflow {
+  id: string;
+  etag: string;
+  name: string;
+}
+
+interface Step {
+  id: string;
+  type: "send_message";
+  to?: { kind: string; conversationId?: string; memberId?: string; variable?: string };
+  text?: string;
+}
+
+function step(to: Step["to"], text?: string): Step {
+  return {
+    id: randomUUID(),
+    type: "send_message",
+    ...(to === undefined ? {} : { to }),
+    ...(text === undefined ? {} : { text }),
+  };
+}
+
+function workflowsPath(spaceId: string): string {
+  return `/api/v1/spaces/${spaceId}/workflows`;
+}
+
+/** Creates a draft as the person of the page, acting as a new bot. */
+async function createWorkflow(page: Page, spaceId: string, name: string, steps: Step[]): Promise<Workflow> {
+  return call<Workflow>(page, "POST", workflowsPath(spaceId), {
+    name,
+    trigger: { kind: "manual" },
+    bot: { name: `Bot ${name}` },
+    steps,
+  });
+}
+
+/** Publishes the workflow and switches it on in the channel, as the person of the page. */
+async function publishIn(page: Page, channel: Conversation, workflow: Workflow): Promise<void> {
+  await call(page, "PUT", `${workflowsPath(channel.spaceId)}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflowsPath(channel.spaceId)}/${workflow.id}/channels/${channel.id}`);
+}
+
+/** Starts the workflow by hand in the channel, as the person of the page. */
+async function startRun(page: Page, channel: Conversation, workflow: Workflow): Promise<void> {
+  await call(page, "POST", `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+}
+
+/** Anna alone in a new space; the page is in its main channel. */
+async function spaceOfOne(page: Page): Promise<{ space: SpaceSeed; main: Conversation }> {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  return { space, main };
+}
+
+function workflowRow(page: Page, name: string): Locator {
+  return page.locator(`[data-testid="workflow-row"][data-name=${JSON.stringify(name)}]`);
+}
+
+/** Opens the editor of the workflow through the list. */
+async function openEditor(page: Page, name: string): Promise<Locator> {
+  await openView(page, "workflows");
+  await workflowRow(page, name).getByTestId("workflow-link").click();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  return editor;
+}
+
+function stepCard(scope: Page | Locator, id: string): Locator {
+  return scope.locator(`[data-testid="workflow-step"][data-step-id="${id}"]`);
+}
+
+test("a workflow built in the editor, published and switched on, starts from a colleague's composer", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  // Ben is a member: without the space's setting, workflows are not his, neither the entry nor the page.
+  await openSpaceMenu(bensPage);
+  await expect(bensPage.getByTestId("nav-members")).toBeVisible();
+  await expect(bensPage.getByTestId("nav-workflows")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
+  // Nothing is switched on in the channel yet: no lightning next to the paper clip.
+  await expect(bensPage.getByTestId("composer-attach")).toBeVisible();
+  await expect(bensPage.getByTestId("composer-workflows")).toHaveCount(0);
+
+  await openView(page, "workflows");
+  await expect(page.getByTestId("workflows-empty")).toBeVisible();
+  await page.getByTestId("workflow-create").click();
+  const dialog = page.getByTestId("create-workflow-dialog");
+  await dialog.getByTestId("workflow-name-input").fill("Hallo sagen");
+  await dialog.getByTestId("workflow-bot-name-input").fill("Greeter");
+  await dialog.getByTestId("create-workflow-submit").click();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(editor.getByTestId("workflow-state")).toHaveAttribute("data-state", "draft");
+  await expect(editor.getByTestId("workflow-bot")).toContainText("Greeter");
+  // The time zone is the browser's.
+  await expect(editor.getByTestId("workflow-time-zone")).toHaveValue(
+    await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+  );
+  await editor.getByTestId("workflow-emoji").fill("👋");
+
+  // A step that greets whoever starts the run: "Insert variable" writes the placeholder at the cursor.
+  await editor.getByTestId("workflow-step-add").click();
+  await page.locator('[data-testid="workflow-step-type"][data-type="send_message"]').click();
+  const card = editor.getByTestId("workflow-step");
+  await expect(card).toHaveAttribute("data-open", "true");
+  await expect(card.getByTestId("step-destination")).toHaveValue("run_channel");
+  const text = card.getByTestId("step-text");
+  await text.fill("Hallo !");
+  await text.press("ArrowLeft");
+  await card.getByTestId("step-insert-variable").click();
+  await expect(page.locator('[data-testid="step-variable"][data-name="trigger.member"]')).toHaveAttribute(
+    "data-type",
+    "member",
+  );
+  await page.locator('[data-testid="step-variable"][data-name="trigger.member"]').click();
+  await expect(text).toHaveValue("Hallo {{trigger.member}}!");
+  await expect(text).toBeFocused();
+  await page.keyboard.type(" :)");
+  await expect(text).toHaveValue("Hallo {{trigger.member}} :)!");
+
+  // Publishing takes what is saved: it waits for the changes.
+  await expect(editor.getByTestId("workflow-unsaved")).toBeVisible();
+  await expect(editor.getByTestId("workflow-publish")).toBeDisabled();
+  await editor.getByTestId("workflow-save").click();
+  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+  await expect(editor.getByTestId("workflow-unsaved")).toHaveCount(0);
+  await editor.getByTestId("workflow-publish").click();
+  await expect(page.getByTestId("toast-workflow-published")).toBeVisible();
+  await expect(editor.getByTestId("workflow-state")).toHaveAttribute("data-state", "published");
+
+  // Switched on in the main channel after the confirmation that the bot joins.
+  await expect(editor.getByTestId("workflow-channels-empty")).toBeVisible();
+  await editor.getByTestId("workflow-channel-choice").selectOption(main.id);
+  await editor.getByTestId("workflow-channel-activate").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-workflow-activated")).toBeVisible();
+  const activation = editor.locator(`[data-testid="workflow-channel"][data-conversation-id="${main.id}"]`);
+  await expect(activation).toHaveAttribute("data-active", "true");
+  await expect(activation).toHaveAttribute("data-name", main.name);
+
+  // The list says so.
+  await openView(page, "workflows");
+  await expect(workflowRow(page, "Hallo sagen")).toHaveAttribute("data-state", "published");
+  await expect(workflowRow(page, "Hallo sagen").getByTestId("workflow-details")).toContainText("1");
+
+  // Ben's composer learns of it from the event; the channel's "Workflows" lists it for him, without managing it.
+  await expect(bensPage.getByTestId("composer-workflows")).toBeVisible();
+  await openChannelMenu(bensPage);
+  await bensPage.getByTestId("conversation-menu-workflows").click();
+  const channelDialog = bensPage.getByTestId("channel-workflows-dialog");
+  const listed = channelDialog.locator('[data-testid="channel-workflow"][data-name="Hallo sagen"]');
+  await expect(listed).toHaveAttribute("data-startable", "true");
+  await expect(listed.getByTestId("channel-workflow-edit")).toHaveCount(0);
+  await expect(listed.getByTestId("channel-workflow-deactivate")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
+  await expect(channelDialog).toBeHidden();
+
+  await bensPage.getByTestId("composer-workflows").click();
+  await bensPage.locator('[data-testid="composer-workflow"][data-name="Hallo sagen"]').click();
+  await expect(bensPage.getByTestId("toast-workflow-started")).toBeVisible();
+  // The bot's message with the workflow's label, mentioning Ben.
+  const greeting = bensPage.locator('[data-testid="message"]', { hasText: ":)!" });
+  await expect(greeting.getByTestId("message-author")).toHaveText("Greeter");
+  await expect(greeting.getByTestId("bot-badge")).toBeVisible();
+  await expect(greeting.getByTestId("message-label")).toHaveText("👋Hallo sagen");
+  await expect(greeting.getByTestId("mention")).toHaveAttribute("data-own", "true");
+
+  // The page itself stays closed to Ben, also at its address.
+  await bensPage.goto(spacePath(space.slug, "workflows"));
+  await expect(bensPage.getByTestId("workflows").getByTestId("no-access")).toBeVisible();
+  await expect(bensPage.getByTestId("workflow-list")).toHaveCount(0);
+});
+
+test("publishing an incomplete workflow shows the error at the step", async ({ page, guard }) => {
+  const { space, main } = await spaceOfOne(page);
+  const channel = await createChannel(page, space, `ablauf-${randomUUID().slice(0, 8)}`);
+  const first = step({ kind: "channel", conversationId: channel.id }, "In den anderen Channel");
+  const second = step({ kind: "run_channel" });
+  await createWorkflow(page, main.spaceId, "Halbfertig", [first, second]);
+  const editor = await openEditor(page, "Halbfertig");
+
+  // The second step has no text: the editor says so at the step before asking the server.
+  await editor.getByTestId("workflow-publish").click();
+  await expect(editor.getByTestId("workflow-publish-invalid")).toBeVisible();
+  await expect(stepCard(editor, second.id)).toHaveAttribute("data-problem", "true");
+  await expect(stepCard(editor, second.id).getByTestId("workflow-step-problem")).toBeVisible();
+  await expect(stepCard(editor, first.id)).toHaveAttribute("data-problem", "false");
+  await stepCard(editor, second.id).getByTestId("workflow-step-toggle").click();
+  await expect(stepCard(editor, second.id).getByTestId("step-text-error")).toHaveAttribute("data-code", "required");
+  // The error follows the input.
+  await stepCard(editor, second.id).getByTestId("step-text").fill("Fertig");
+  await expect(stepCard(editor, second.id).getByTestId("step-text-error")).toHaveCount(0);
+  await expect(stepCard(editor, second.id)).toHaveAttribute("data-problem", "false");
+  await editor.getByTestId("workflow-save").click();
+  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+
+  // What only the server knows: the channel of the first step is gone. Its answer names the step by its path.
+  // Anna's page has the channel in its list, asks for it and so learns that it no longer exists.
+  guard.allowStatus(404, `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}`);
+  await deleteChannel(page, channel);
+  guard.allowStatus(400, new RegExp(`/workflows/[0-9a-f-]{36}/publication$`));
+  await editor.getByTestId("workflow-publish").click();
+  await expect(editor.getByTestId("workflow-publish-invalid")).toBeVisible();
+  await expect(stepCard(editor, first.id)).toHaveAttribute("data-problem", "true");
+  await stepCard(editor, first.id).getByTestId("workflow-step-toggle").click();
+  await expect(stepCard(editor, first.id).getByTestId("step-channel-error")).toHaveAttribute("data-code", "invalid");
+  await expect(editor.getByTestId("workflow-state")).toHaveAttribute("data-state", "draft");
+});
+
+test("two tabs save the same workflow: the second gets the conflict notice", async ({ page, guard }) => {
+  const { main } = await spaceOfOne(page);
+  await createWorkflow(page, main.spaceId, "Zweimal", [step({ kind: "run_channel" }, "Hallo")]);
+  const editor = await openEditor(page, "Zweimal");
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const otherEditor = other.getByTestId("workflow-editor");
+  await expect(otherEditor.getByTestId("workflow-form")).toBeVisible();
+
+  await editor.getByTestId("workflow-description").fill("Aus dem ersten Tab");
+  await editor.getByTestId("workflow-save").click();
+  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+
+  guard.allowStatus(412, new RegExp(`/workflows/[0-9a-f-]{36}$`));
+  await otherEditor.getByTestId("workflow-description").fill("Aus dem zweiten Tab");
+  await otherEditor.getByTestId("workflow-save").click();
+  await expect(otherEditor.getByTestId("conflict-notice")).toBeVisible();
+  await expect(otherEditor.getByTestId("workflow-description")).toHaveValue("Aus dem zweiten Tab");
+  // Whoever loads the new version sees what the first tab saved.
+  await otherEditor.getByTestId("conflict-discard").click();
+  await expect(otherEditor.getByTestId("conflict-notice")).toHaveCount(0);
+  await expect(otherEditor.getByTestId("workflow-description")).toHaveValue("Aus dem ersten Tab");
+  await expect(otherEditor.getByTestId("workflow-unsaved")).toHaveCount(0);
+  await other.close();
+});
+
+test("the history shows the runs, and a failed run says why", async ({ page }) => {
+  const { main } = await spaceOfOne(page);
+  const greeting = step({ kind: "run_channel" }, "Hallo {{trigger.member}}");
+  const workflow = await createWorkflow(page, main.spaceId, "Ansage", [greeting]);
+  await publishIn(page, main, workflow);
+  await startRun(page, main, workflow);
+  // The same step now addresses everybody, which the workflow may not: its next run fails.
+  const path = `${workflowsPath(main.spaceId)}/${workflow.id}`;
+  const current = await call<Workflow>(page, "GET", path);
+  await call(
+    page,
+    "PUT",
+    path,
+    {
+      name: "Ansage",
+      description: "",
+      emoji: "",
+      timeZone: "UTC",
+      trigger: { kind: "manual" },
+      steps: [{ ...greeting, text: "<@channel> Achtung" }],
+      mentionChannel: false,
+    },
+    current.etag,
+  );
+  await startRun(page, main, workflow);
+
+  const editor = await openEditor(page, "Ansage");
+  const runs = editor.getByTestId("workflow-run");
+  // No event keeps the history current: "Refresh" loads it until both runs have ended.
+  await expect(async () => {
+    await editor.getByTestId("workflow-runs-refresh").click();
+    await expect(runs).toHaveCount(2, { timeout: 1000 });
+    await expect(runs.first()).toHaveAttribute("data-state", "failed", { timeout: 1000 });
+    await expect(runs.nth(1)).toHaveAttribute("data-state", "succeeded", { timeout: 1000 });
+  }).toPass();
+  const failed = runs.first();
+  await expect(failed.getByTestId("workflow-run-channel")).toHaveText(`#${main.name}`);
+  await expect(failed.getByTestId("workflow-run-failure")).toHaveAttribute("data-failure", "mention_not_allowed");
+  await expect(failed.getByTestId("workflow-run-failure")).toContainText("Schritt 1");
+  await expect(failed.getByTestId("workflow-run-cancel")).toHaveCount(0);
+  await failed.getByTestId("workflow-run-toggle").click();
+  await expect(failed.getByTestId("workflow-run-step")).toHaveAttribute("data-outcome", "failed");
+  await expect(failed.getByTestId("workflow-run-step-failure")).toHaveAttribute("data-failure", "mention_not_allowed");
+
+  // The filter by state.
+  await editor.getByTestId("workflow-runs-filter").selectOption("succeeded");
+  await expect(editor.getByTestId("workflow-run-list")).toHaveAttribute("data-stale", "false");
+  await expect(runs).toHaveCount(1);
+  await expect(runs.first()).toHaveAttribute("data-state", "succeeded");
+  await editor.getByTestId("workflow-runs-filter").selectOption("cancelled");
+  await expect(editor.getByTestId("workflow-runs-empty")).toHaveAttribute("data-filtered", "true");
+});
+
+test("by keyboard alone a step is added, moved and removed, and focus returns to where it came from", async ({
+  page,
+}) => {
+  const { main } = await spaceOfOne(page);
+  const first = step({ kind: "run_channel" }, "Erster");
+  const second = step({ kind: "run_channel" }, "Zweiter");
+  await createWorkflow(page, main.spaceId, "Tastatur", [first, second]);
+  const editor = await openEditor(page, "Tastatur");
+  const steps = editor.getByTestId("workflow-step");
+  const menuOf = (id: string) => stepCard(editor, id).getByTestId("workflow-step-menu");
+
+  // Add: the menu of kinds, then focus back on "Add step"; the new step is open at the end.
+  const add = editor.getByTestId("workflow-step-add");
+  await add.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("workflow-step-add-content")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(steps).toHaveCount(3);
+  await expect(add).toBeFocused();
+  await expect(steps.nth(2)).toHaveAttribute("data-open", "true");
+  const added = (await steps.nth(2).getAttribute("data-step-id")) ?? "";
+
+  // Move up: the step goes one place up, and focus stays on its menu.
+  await menuOf(added).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("workflow-step-menu-content")).toBeVisible();
+  await expect(page.getByTestId("workflow-step-up")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(steps.nth(1)).toHaveAttribute("data-step-id", added);
+  await expect(menuOf(added)).toBeFocused();
+
+  // Remove, after the confirmation: focus goes to the menu of the step now in its place.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("workflow-step-menu-content")).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("workflow-step-remove")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("alert-cancel")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("alert-confirm")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("alert-dialog")).toBeHidden();
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(1)).toHaveAttribute("data-step-id", second.id);
+  await expect(menuOf(second.id)).toBeFocused();
+  // Nothing is saved until the person saves.
+  await expect(editor.getByTestId("workflow-unsaved")).toBeVisible();
+});

@@ -187,7 +187,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
         </FormField>
       )}
       {to?.kind === "member" && (
-        <fieldset aria-labelledby={memberLegend} className="flex flex-col gap-2" data-testid="step-member">
+        <fieldset aria-labelledby={memberLegend} className="flex min-w-0 flex-col gap-2" data-testid="step-member">
           <p id={memberLegend} className="text-label">
             {texts.memberLabel}
           </p>

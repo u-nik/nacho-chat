@@ -26,7 +26,7 @@ export function CreateWorkflowForm({ space }: { space: Space }) {
 
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6" data-testid="create-workflow-form">
-      <fieldset disabled={form.busy} className="flex flex-col gap-4">
+      <fieldset disabled={form.busy} className="flex min-w-0 flex-col gap-4">
         <FormField
           label={texts.name}
           hint={texts.nameHint}

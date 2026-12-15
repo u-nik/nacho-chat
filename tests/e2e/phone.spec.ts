@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import {
   answerName,
@@ -13,7 +14,7 @@ import {
   signUp,
   submitSpace,
 } from "./support/app.ts";
-import { history, mainChannel, messageAt, postMessages, readState } from "./support/chat.ts";
+import { call, history, mainChannel, messageAt, postMessages, readState } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/keycloak.ts";
@@ -533,4 +534,62 @@ test("on a phone, the drawer shows the navigation in the Space's colors of one's
   expect(
     await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? ""),
   ).toBe("#3b1a3e");
+});
+
+test("on a phone, the workflows, their editor and the start menu fit the window and work by touch", async ({
+  page,
+}) => {
+  const anna = newPerson();
+  await signUpOnPhone(page, anna);
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  // A workflow that starts by hand, published and switched on in the main channel.
+  const workflows = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: "Morgengruß",
+    emoji: "☀️",
+    description: "Sagt allen im Channel guten Morgen",
+    trigger: { kind: "manual" },
+    bot: { name: "Sonne" },
+    steps: [
+      { id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text: "Guten Morgen {{trigger.member}}" },
+    ],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
+
+  // The lightning comes with the event; it and its menu take a finger.
+  const composer = mainComposer(page);
+  await expect(composer.getByTestId("composer-workflows")).toBeVisible();
+  await expectTouchTargets(composer.getByTestId("composer-box"));
+  await composer.getByTestId("composer-workflows").tap();
+  const menu = page.getByTestId("composer-workflows-content");
+  await expect(menu).toBeVisible();
+  await expectTouchTargets(menu);
+  await expectNoSidewaysScroll(page);
+  await menu.locator('[data-testid="composer-workflow"][data-name="Morgengruß"]').tap();
+  await expect(page.getByTestId("toast-workflow-started")).toBeVisible();
+  await expect(history(page).locator('[data-testid="message"]', { hasText: "Guten Morgen" })).toBeVisible();
+
+  // The list, through the Space menu in the drawer.
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("space-menu").tap();
+  await page.getByTestId("nav-workflows").tap();
+  await expect(drawer).toBeHidden();
+  const row = page.locator('[data-testid="workflow-row"][data-name="Morgengruß"]');
+  await expect(row).toHaveAttribute("data-state", "published");
+  await expectNoSidewaysScroll(page);
+  await expectTouchTargets(page.getByTestId("workflows"));
+
+  // The editor: the header's state and actions move below the title, a step opens in place.
+  await row.getByTestId("workflow-link").tap();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  await expect(editor.getByTestId("workflow-unpublish")).toBeVisible();
+  const card = editor.getByTestId("workflow-step");
+  await card.getByTestId("workflow-step-toggle").tap();
+  await expect(card).toHaveAttribute("data-open", "true");
+  await expect(editor.getByTestId("workflow-run")).toHaveCount(1);
+  await expectNoSidewaysScroll(page);
+  await expectTouchTargets(editor);
 });
