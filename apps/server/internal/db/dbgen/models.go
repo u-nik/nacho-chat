@@ -162,6 +162,7 @@ type ExternalMember struct {
 	PeerSpaceID   uuid.UUID
 	PeerMemberID  uuid.UUID
 	PeerAccountID *uuid.UUID
+	Forgotten     bool
 }
 
 type File struct {
@@ -185,6 +186,7 @@ type File struct {
 	DeletedAt          *time.Time
 	CreatedAt          time.Time
 	ScheduledMessageID *uuid.UUID
+	OriginalID         *uuid.UUID
 }
 
 type IncomingWebhook struct {
@@ -313,6 +315,14 @@ type Message struct {
 	LabelName      *string
 	LabelEmoji     *string
 	PeerRevision   *int32
+}
+
+type MessageCopy struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	PeerSpaceID    uuid.UUID
+	OriginalID     uuid.UUID
 }
 
 type MessageSearch struct {

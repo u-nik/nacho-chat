@@ -2071,6 +2071,8 @@ export const de = {
         ? `${list.format(names)} nimmt über den anderen Space teil und wurde nicht hinzugefügt.`
         : `${list.format(names)} nehmen über den anderen Space teil und wurden nicht hinzugefügt.`,
     skippedSelf: "Du nimmst selbst über den anderen Space teil und gehörst dem neuen Channel deshalb nicht an.",
+    nobodyJoins:
+      "Alle Ausgewählten, du eingeschlossen, nehmen schon über den anderen Space teil. Wähle jemanden aus diesem Space, der dem Channel beitritt.",
     problems: {
       gone: {
         title: "Diese Einladung gilt nicht mehr",

@@ -2473,19 +2473,38 @@ paths:
       summary: Open invitations of other Spaces into channels of this one
       description: |
         Only for owners and admins (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
-        do those of a private channel the reader does not belong to. `conversationId` narrows to one channel.
+        do those of a private channel the reader does not belong to. A channel has at most one, so the list has
+        no pages.
       x-guest: forbidden
-      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
-      parameters:
-        - name: conversationId
-          in: query
-          description: Only the invitation of this channel.
-          schema:
-            type: string
-            format: uuid
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
-          description: The open invitations, the newest first; a channel has at most one
+          description: The open invitations, the newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInvitationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listChannelInvitationsOfConversation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [shared-channels]
+      summary: The open invitation of another Space into a channel
+      description: |
+        Only for owners and admins (`forbidden` otherwise), of a channel they see (`not_found` otherwise). At
+        most one.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The open invitation of the channel, if there is one
           content:
             application/json:
               schema:
@@ -2507,13 +2526,7 @@ paths:
         that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
       x-guest: forbidden
       x-error-codes:
-        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, main_channel, conversation_archived, channel_shared, internal]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ChannelInvitationCreate"
+        [unauthenticated, origin_rejected, not_found, forbidden, main_channel, conversation_archived, channel_shared, internal]
       responses:
         "201":
           description: The invitation, with its address
@@ -2622,12 +2635,13 @@ paths:
         Creates a private channel of this Space, under `name`, that shares what is said with the channel the
         invitation names: from now on every message, reply, reaction and file of either is copied into the other.
         The people of `memberIds` join it, and so does whoever accepts. Whoever is an active member of the
-        inviting Space as well takes part there instead and is left out (`skippedMemberIds`). Only owners and
-        admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more, or if it is
-        one of this Space's own).
+        inviting Space as well takes part there instead and is left out (`skippedMemberIds`); if that leaves
+        nobody of this Space, nothing is created and the invitation stays open (`member_of_other_space`). Only
+        owners and admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more,
+        or if it is one of this Space's own).
       x-guest: forbidden
       x-error-codes:
-        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, invitation_gone, channel_name_taken, limit_reached, internal]
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, invitation_gone, channel_name_taken, member_of_other_space, limit_reached, internal]
       requestBody:
         required: true
         content:
@@ -7861,13 +7875,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ChannelInvitation"
-    ChannelInvitationCreate:
-      type: object
-      required: [conversationId]
-      properties:
-        conversationId:
-          type: string
-          format: uuid
     ChannelInvitationPreview:
       type: object
       required: [spaceName, spaceIcon, channelName, expiresAt]

@@ -7,7 +7,7 @@ import { OpenChannelInvitations } from "@/components/shared-channels/open-channe
 import { SharedChannelList } from "@/components/shared-channels/shared-channel-list";
 import { useSpace } from "@/components/space/use-active-space";
 import { LIMITS } from "@/constants/limits";
-import { canManageChannels } from "@/lib/permissions";
+import { canShareChannels } from "@/lib/permissions";
 import { sharedChannelQueries } from "@/lib/queries/shared-channels";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { useMessages } from "@/messages";
@@ -15,7 +15,7 @@ import { useMessages } from "@/messages";
 export const Route = createFileRoute("/_app/s/$slug/shared-channels")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canManageChannels(space.membership.role)) {
+    if (space !== null && space.deletion == null && canShareChannels(space.membership.role)) {
       await Promise.all([
         context.queryClient.prefetchQuery(sharedChannelQueries.list(space.id)),
         context.queryClient.prefetchQuery(sharedChannelQueries.invitations(space.id)),
@@ -33,7 +33,7 @@ function SharedChannels() {
   const texts = messages.sharedChannels;
   return (
     <ContentPage title={texts.title} description={texts.description} testId="shared-channels" context={space.name}>
-      {canManageChannels(space.membership.role) ? (
+      {canShareChannels(space.membership.role) ? (
         <>
           <Section title={texts.channels.title} description={texts.channels.text}>
             <FocusKeeper testId="shared-channels-region">

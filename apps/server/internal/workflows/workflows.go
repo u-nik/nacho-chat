@@ -470,7 +470,7 @@ func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
 // it: its bot is still a member of the space, every member a step names is an active member and not the bot itself,
 // and every channel a step names is one the bot may post into (chat.AdmitBot), which lets the bot in. It locks those
 // channels in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
-func complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
+func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
 	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
 	if !workflow.botActive {
 		return apierror.WorkflowInactive(apierror.CodeWorkflowBotGone)
@@ -479,7 +479,7 @@ func complete(ctx context.Context, scope *tenant.Scope, workflow stored, made de
 	fields := &validate.Fields{}
 	missing := map[uuid.UUID]bool{}
 	for _, conversationID := range channelsNamed(made.steps) {
-		err := chat.AdmitBot(ctx, scope, conversationID, botID)
+		err := s.channels.AdmitBot(ctx, scope, conversationID, botID)
 		if errors.Is(err, chat.ErrNoSuchChannel) {
 			missing[conversationID] = true
 			continue
@@ -564,7 +564,7 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 			return invalidField("trigger.kind", apierror.FieldNotAllowed)
 		}
 		if runs {
-			if err := complete(ctx, scope, current, made); err != nil {
+			if err := s.complete(ctx, scope, current, made); err != nil {
 				return err
 			}
 		}
@@ -658,7 +658,7 @@ func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, wo
 		if err := fields.Err(); err != nil {
 			return err
 		}
-		if err := complete(ctx, scope, current, made); err != nil {
+		if err := s.complete(ctx, scope, current, made); err != nil {
 			return err
 		}
 		row, err := lockWorkflow(ctx, scope, workflowID)

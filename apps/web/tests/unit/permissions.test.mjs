@@ -23,6 +23,7 @@ import {
   canReadAuditLog,
   canRemoveFile,
   canRenameChannel,
+  canShareChannels,
   hasMemberActions,
   isDemotion,
   memberActions,
@@ -360,4 +361,8 @@ test("the member list offers nothing on somebody of another space, not even to a
     hasMemberActions(memberActions(owner, { id: "x1", role: "member", status: "active", kind: "external" })),
     false,
   );
+});
+
+test("owners and admins share channels with other spaces, as the server's ShareChannels says", () => {
+  assert.deepEqual(ANY_ROLE.map(canShareChannels), [true, true, false, false, false]);
 });

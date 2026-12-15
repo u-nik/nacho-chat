@@ -177,6 +177,12 @@ export function canManageChannels(role: Role): boolean {
   return role === "owner" || role === "admin";
 }
 
+// Whoever may share a channel with another Space, accept such an invitation, choose who takes part in a copy and end a
+// connection (docs/specification.md 3.27): owners and admins, as the server's ShareChannels says.
+export function canShareChannels(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
 export interface ChannelActor {
   memberId: string;
   role: Role;

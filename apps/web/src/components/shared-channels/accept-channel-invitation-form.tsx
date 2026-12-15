@@ -119,7 +119,10 @@ export function AcceptChannelInvitationForm({ spaces, form }: AcceptChannelInvit
         <ErrorNote
           error={form.error}
           testId="channel-invitation-error"
-          overrides={{ limit_reached: messages.channel.create.limitReached(LIMITS.channelsPerSpace) }}
+          overrides={{
+            limit_reached: messages.channel.create.limitReached(LIMITS.channelsPerSpace),
+            member_of_other_space: texts.nobodyJoins,
+          }}
         />
       )}
       <div>

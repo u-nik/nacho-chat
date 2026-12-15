@@ -29,10 +29,11 @@ const (
 	ChannelInvitationDays = 7
 	// MaxSharedChannelPeople is how many people of a space one acceptance puts into its copy at once.
 	MaxSharedChannelPeople = 100
-	// maxSharedChannels bounds the list of the shared channels of a space: a space shares few.
-	maxSharedChannels = 500
-	// maxChannelInvitations bounds the list of open invitations: a channel has at most one.
-	maxChannelInvitations = 500
+	// maxSharedChannels is as many shared channels as a space can have: each of its channels at most once. The list
+	// of them is complete without pages.
+	maxSharedChannels = MaxChannelsPerSpace
+	// maxChannelInvitations is as many open invitations as a space can have: a channel has at most one.
+	maxChannelInvitations = MaxChannelsPerSpace
 )
 
 const channelInvitationValidity = ChannelInvitationDays * 24 * time.Hour
@@ -90,10 +91,7 @@ func channelInvitationView(id, conversationID, createdBy uuid.UUID, channelName 
 // CreateChannelInvitation invites another space into a channel: a link for one use, which an owner or admin of
 // another space accepts for a channel of their own (AcceptChannelInvitation). An open invitation of the channel is
 // revoked by it.
-func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.ChannelInvitationCreate) (openapi.ChannelInvitation, error) {
-	if body.ConversationId == uuid.Nil {
-		return openapi.ChannelInvitation{}, invalidField("conversationId", apierror.FieldRequired)
-	}
+func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelInvitation, error) {
 	token, hash := secret.NewToken()
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -101,10 +99,14 @@ func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Princi
 	}
 	var result openapi.ChannelInvitation
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Like every change to the invitations of a space: behind its lock, with the role as it is then (AGENTS.md).
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
-		conversation, _, err := lock(ctx, scope, body.ConversationId)
+		conversation, _, err := lock(ctx, scope, conversationID)
 		if err != nil {
 			return err
 		}
@@ -163,12 +165,18 @@ func openChannelInvitations(ctx context.Context, scope *tenant.Scope, conversati
 	return items, nil
 }
 
-// ListChannelInvitations returns the open invitations of other spaces into channels of this one.
+// ListChannelInvitations returns the open invitations of other spaces into channels of this one, or into one channel,
+// which is not_found for whoever does not see it.
 func (s *Service) ListChannelInvitations(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, conversationID *uuid.UUID) (openapi.ChannelInvitationList, error) {
 	list := openapi.ChannelInvitationList{Items: []openapi.ChannelInvitation{}}
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
+		}
+		if conversationID != nil {
+			if err := CheckVisible(ctx, scope, *conversationID); err != nil {
+				return err
+			}
 		}
 		items, err := openChannelInvitations(ctx, scope, conversationID, nil)
 		list.Items = items
@@ -200,6 +208,9 @@ func (s *Service) GetChannelInvitation(ctx context.Context, who tenant.Principal
 // RevokeChannelInvitation takes an open invitation back.
 func (s *Service) RevokeChannelInvitation(ctx context.Context, who tenant.Principal, spaceID, invitationID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -353,11 +364,20 @@ func (s *Service) AcceptChannelInvitation(ctx context.Context, who tenant.Princi
 			return err
 		}
 		result.SkippedMemberIds = []uuid.UUID{}
+		joining := make([]uuid.UUID, 0, len(people))
 		for _, memberID := range people {
 			if slices.Contains(elsewhere, accounts[memberID]) {
 				result.SkippedMemberIds = append(result.SkippedMemberIds, memberID)
-				continue
+			} else {
+				joining = append(joining, memberID)
 			}
+		}
+		// A copy without anybody of this space would be a private channel nobody here sees: the invitation stays
+		// unused, since the transaction ends here.
+		if len(joining) == 0 {
+			return apierror.MemberOfOtherSpace()
+		}
+		for _, memberID := range joining {
 			if _, err := addMember(ctx, scope.Queries, &conversation, memberID); err != nil {
 				return err
 			}
@@ -613,6 +633,7 @@ func (s *Service) endSharingOf(ctx context.Context, tx pgx.Tx, queries *dbgen.Qu
 
 // SpaceDeleting ends every connection of a space that is being deleted, as if it ended them itself
 // (docs/specification.md 3.27): restoring the space does not bring them back. The caller holds the lock of the space.
+// The list holds every shared channel of the space (maxSharedChannels).
 func (s *Service) SpaceDeleting(ctx context.Context, change Change) error {
 	rows, err := change.Queries.ListSharedChannels(ctx, dbgen.ListSharedChannelsParams{SpaceID: change.SpaceID, ReaderID: change.Actor, MaxRows: maxSharedChannels})
 	if err != nil {
@@ -734,4 +755,21 @@ func (s *Service) AccountForgotten(ctx context.Context, change Change, memberID 
 		}
 	}
 	return nil
+}
+
+// abandoned reports whether a private channel that lost a member is left without anybody of its own space: then
+// nobody could ever enter it again, and it is deleted. Members of another space it is shared with do not count: they
+// see their own space's copy, not this channel (docs/specification.md 3.5, 3.27).
+func abandoned(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID uuid.UUID, kind string, members int32) (bool, error) {
+	if kind != kindPrivate {
+		return false, nil
+	}
+	if members == 0 {
+		return true, nil
+	}
+	own, err := queries.CountOwnMembersOf(ctx, dbgen.CountOwnMembersOfParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return false, fmt.Errorf("count members of the space in channel: %w", err)
+	}
+	return own == 0, nil
 }

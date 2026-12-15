@@ -1979,6 +1979,8 @@ export const en: Messages = {
         ? `${list.format(names)} takes part through the other space and was not added.`
         : `${list.format(names)} take part through the other space and were not added.`,
     skippedSelf: "You take part through the other space yourself, so you do not belong to the new channel.",
+    nobodyJoins:
+      "Everybody chosen, you included, takes part through the other space already. Choose somebody of this space who joins the channel.",
     problems: {
       gone: {
         title: "This invitation is no longer valid",

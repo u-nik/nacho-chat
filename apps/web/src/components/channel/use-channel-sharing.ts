@@ -9,8 +9,8 @@ import type { SharingOffer } from "@/lib/shared-channels";
 import { useMessages } from "@/messages";
 import type { ChannelInvitation, Conversation, Space } from "@/types";
 
-const INVITATIONS_PATH = "/api/v1/spaces/{spaceId}/channel-invitations";
-const INVITATION_PATH = `${INVITATIONS_PATH}/{invitationId}` as const;
+const CHANNEL_INVITATIONS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations";
+const INVITATION_PATH = "/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}";
 const SHARED_PATH = "/api/v1/spaces/{spaceId}/shared-channels/{conversationId}";
 
 export interface ChannelSharing {
@@ -41,7 +41,7 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
   const queryClient = useQueryClient();
   const spaceId = space.id;
   const conversationId = conversation.id;
-  const listOptions = sharedChannelQueries.invitations(spaceId, conversationId);
+  const listOptions = sharedChannelQueries.channelInvitations(spaceId, conversationId);
   const invitations = useQuery({ ...listOptions, enabled: offer === "invite" });
   const [created, setCreated] = useState<ChannelInvitation | null>(null);
   const [copied, setCopied] = useState(false);
@@ -49,6 +49,7 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
   // What the administration shows of the Space's shared channels and invitations follows.
   const reloadLists = () => {
     void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.invitationsOf(spaceId) });
+    void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
     void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(spaceId) });
   };
   // Usually somebody else changed the channel meanwhile: shared it, archived it, made it the main channel.
@@ -56,7 +57,7 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
     reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
   };
 
-  const creation = $api.useMutation("post", INVITATIONS_PATH, {
+  const creation = $api.useMutation("post", CHANNEL_INVITATIONS_PATH, {
     onSuccess: (invitation) => {
       // A channel has at most one open invitation: the new one replaces the previous one. Its link stays out of the
       // cache.
@@ -116,7 +117,7 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
       if (busy) {
         return;
       }
-      creation.mutate({ params: { path: { spaceId } }, body: { conversationId } });
+      creation.mutate({ params: { path: { spaceId, conversationId } } });
     },
     revoke: async (invitation) => {
       if (busy) {

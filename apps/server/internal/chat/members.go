@@ -240,7 +240,11 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
 		}
-		if conversation.Kind == kindPrivate && conversation.MemberCount == 0 {
+		empty, err := abandoned(ctx, scope.Queries, spaceID, conversationID, conversation.Kind, conversation.MemberCount)
+		if err != nil {
+			return err
+		}
+		if empty {
 			if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 				return err
 			}

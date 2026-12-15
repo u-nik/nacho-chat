@@ -156,9 +156,7 @@ func (w world) bodies() map[string]struct {
 		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
 		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
 
-		// The main channel is not shared; the outsiders are refused before that counts.
-		"createChannelInvitation": {body: object{"conversationId": w.channel.Id}},
-		"createSharedChannel":     {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
+		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
 

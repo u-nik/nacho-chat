@@ -58,6 +58,7 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: copyFiles",
 		"internal/chat/shared_sync.go: copyPictures",
 		"internal/chat/shared_sync.go: endFromPeer",
+		"internal/chat/shared_sync.go: peerEnded",
 		"internal/chat/shared_sync.go: readSourceMessage",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",

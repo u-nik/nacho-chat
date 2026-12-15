@@ -209,13 +209,20 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 		return fmt.Errorf("count members of channels: %w", err)
 	}
 	for _, channel := range channels {
-		if channel.Kind != kindPrivate || channel.MemberCount > 0 || channel.DeletedAt != nil {
+		if channel.DeletedAt != nil {
+			continue
+		}
+		empty, err := abandoned(ctx, change.Queries, change.SpaceID, channel.ID, channel.Kind, channel.MemberCount)
+		if err != nil {
+			return err
+		}
+		if !empty {
 			continue
 		}
 		if err := s.discard(ctx, change.Tx, change.Queries, change.Outbox, change.SpaceID, channel.ID); err != nil {
 			return err
 		}
-		err := audit.Record(ctx, change.Queries, change.SpaceID, audit.Event{
+		err = audit.Record(ctx, change.Queries, change.SpaceID, audit.Event{
 			Action:     audit.ChannelDeleted,
 			Actor:      change.Actor,
 			TargetType: audit.TargetConversation,

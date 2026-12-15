@@ -1749,11 +1749,6 @@ type ChannelInvitation struct {
 	Url *string `json:"url"`
 }
 
-// ChannelInvitationCreate defines model for ChannelInvitationCreate.
-type ChannelInvitationCreate struct {
-	ConversationId openapi_types.UUID `json:"conversationId"`
-}
-
 // ChannelInvitationList defines model for ChannelInvitationList.
 type ChannelInvitationList struct {
 	Items []ChannelInvitation `json:"items"`
@@ -4550,12 +4545,6 @@ type UpdateBotParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
-// ListChannelInvitationsParams defines parameters for ListChannelInvitations.
-type ListChannelInvitationsParams struct {
-	// ConversationId Only the invitation of this channel.
-	ConversationId *openapi_types.UUID `form:"conversationId,omitempty" json:"conversationId,omitempty"`
-}
-
 // ListChannelsParams defines parameters for ListChannels.
 type ListChannelsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -4844,9 +4833,6 @@ type UpdateBotJSONRequestBody = BotUpdate
 
 // CreateBotTokenJSONRequestBody defines body for CreateBotToken for application/json ContentType.
 type CreateBotTokenJSONRequestBody = BotTokenCreate
-
-// CreateChannelInvitationJSONRequestBody defines body for CreateChannelInvitation for application/json ContentType.
-type CreateChannelInvitationJSONRequestBody = ChannelInvitationCreate
 
 // CreateChannelJSONRequestBody defines body for CreateChannel for application/json ContentType.
 type CreateChannelJSONRequestBody = ChannelCreate
@@ -5186,10 +5172,7 @@ type ServerInterface interface {
 	GetBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId)
 	// ListChannelInvitations Open invitations of other Spaces into channels of this one
 	// (GET /api/v1/spaces/{spaceId}/channel-invitations)
-	ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelInvitationsParams)
-	// CreateChannelInvitation Invite another Space into a channel
-	// (POST /api/v1/spaces/{spaceId}/channel-invitations)
-	CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// DeleteChannelInvitation Revoke an invitation into a channel
 	// (DELETE /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
 	DeleteChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
@@ -5217,6 +5200,12 @@ type ServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params UpdateConversationParams)
+	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateChannelInvitation Invite another Space into a channel
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -6799,50 +6788,8 @@ func (siw *ServerInterfaceWrapper) ListChannelInvitations(w http.ResponseWriter,
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListChannelInvitationsParams
-
-	// ------------- Optional query parameter "conversationId" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "conversationId", r.URL.Query(), &params.ConversationId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "conversationId"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListChannelInvitations(w, r, spaceId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateChannelInvitation operation middleware
-func (siw *ServerInterfaceWrapper) CreateChannelInvitation(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "spaceId" -------------
-	var spaceId SpaceId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateChannelInvitation(w, r, spaceId)
+		siw.Handler.ListChannelInvitations(w, r, spaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7230,6 +7177,76 @@ func (siw *ServerInterfaceWrapper) UpdateConversation(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateConversation(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChannelInvitationsOfConversation operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelInvitationsOfConversation(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateChannelInvitation operation middleware
+func (siw *ServerInterfaceWrapper) CreateChannelInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateChannelInvitation(w, r, spaceId, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12082,7 +12099,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels", wrapper.ListPrivateChannels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels/{conversationId}", wrapper.DeletePrivateChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations", wrapper.ListChannelInvitations)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations", wrapper.CreateChannelInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations", wrapper.ListChannelInvitationsOfConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations", wrapper.CreateChannelInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}", wrapper.DeleteChannelInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}", wrapper.GetChannelInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channel-invitations/{token}", wrapper.GetChannelInvitationPreview)
@@ -13917,7 +13935,6 @@ func (response GetBotTokendefaultJSONResponse) VisitGetBotTokenResponse(w http.R
 
 type ListChannelInvitationsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
-	Params  ListChannelInvitationsParams
 }
 
 type ListChannelInvitationsResponseObject interface {
@@ -13944,60 +13961,6 @@ type ListChannelInvitationsdefaultJSONResponse struct {
 }
 
 func (response ListChannelInvitationsdefaultJSONResponse) VisitListChannelInvitationsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateChannelInvitationRequestObject struct {
-	SpaceId SpaceId `json:"spaceId"`
-	Body    *CreateChannelInvitationJSONRequestBody
-}
-
-type CreateChannelInvitationResponseObject interface {
-	VisitCreateChannelInvitationResponse(w http.ResponseWriter) error
-}
-
-type CreateChannelInvitation201ResponseHeaders struct {
-	Location string
-}
-
-type CreateChannelInvitation201JSONResponse struct {
-	Body    ChannelInvitation
-	Headers CreateChannelInvitation201ResponseHeaders
-}
-
-func (response CreateChannelInvitation201JSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Location: %w", err)
-		}
-		w.Header().Set("Location", v)
-	}
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateChannelInvitationdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateChannelInvitationdefaultJSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14397,6 +14360,100 @@ type UpdateConversationdefaultJSONResponse struct {
 }
 
 func (response UpdateConversationdefaultJSONResponse) VisitUpdateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelInvitationsOfConversationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type ListChannelInvitationsOfConversationResponseObject interface {
+	VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error
+}
+
+type ListChannelInvitationsOfConversation200JSONResponse ChannelInvitationList
+
+func (response ListChannelInvitationsOfConversation200JSONResponse) VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelInvitationsOfConversationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListChannelInvitationsOfConversationdefaultJSONResponse) VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelInvitationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type CreateChannelInvitationResponseObject interface {
+	VisitCreateChannelInvitationResponse(w http.ResponseWriter) error
+}
+
+type CreateChannelInvitation201ResponseHeaders struct {
+	Location string
+}
+
+type CreateChannelInvitation201JSONResponse struct {
+	Body    ChannelInvitation
+	Headers CreateChannelInvitation201ResponseHeaders
+}
+
+func (response CreateChannelInvitation201JSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelInvitationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateChannelInvitationdefaultJSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -19328,9 +19385,6 @@ type StrictServerInterface interface {
 	// ListChannelInvitations Open invitations of other Spaces into channels of this one
 	// (GET /api/v1/spaces/{spaceId}/channel-invitations)
 	ListChannelInvitations(ctx context.Context, request ListChannelInvitationsRequestObject) (ListChannelInvitationsResponseObject, error)
-	// CreateChannelInvitation Invite another Space into a channel
-	// (POST /api/v1/spaces/{spaceId}/channel-invitations)
-	CreateChannelInvitation(ctx context.Context, request CreateChannelInvitationRequestObject) (CreateChannelInvitationResponseObject, error)
 	// DeleteChannelInvitation Revoke an invitation into a channel
 	// (DELETE /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
 	DeleteChannelInvitation(ctx context.Context, request DeleteChannelInvitationRequestObject) (DeleteChannelInvitationResponseObject, error)
@@ -19358,6 +19412,12 @@ type StrictServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(ctx context.Context, request UpdateConversationRequestObject) (UpdateConversationResponseObject, error)
+	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	ListChannelInvitationsOfConversation(ctx context.Context, request ListChannelInvitationsOfConversationRequestObject) (ListChannelInvitationsOfConversationResponseObject, error)
+	// CreateChannelInvitation Invite another Space into a channel
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	CreateChannelInvitation(ctx context.Context, request CreateChannelInvitationRequestObject) (CreateChannelInvitationResponseObject, error)
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
@@ -20765,11 +20825,10 @@ func (sh *strictHandler) GetBotToken(w http.ResponseWriter, r *http.Request, spa
 }
 
 // ListChannelInvitations operation middleware
-func (sh *strictHandler) ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelInvitationsParams) {
+func (sh *strictHandler) ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
 	var request ListChannelInvitationsRequestObject
 
 	request.SpaceId = spaceId
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListChannelInvitations(ctx, request.(ListChannelInvitationsRequestObject))
@@ -20784,39 +20843,6 @@ func (sh *strictHandler) ListChannelInvitations(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListChannelInvitationsResponseObject); ok {
 		if err := validResponse.VisitListChannelInvitationsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateChannelInvitation operation middleware
-func (sh *strictHandler) CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
-	var request CreateChannelInvitationRequestObject
-
-	request.SpaceId = spaceId
-
-	var body CreateChannelInvitationJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateChannelInvitation(ctx, request.(CreateChannelInvitationRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateChannelInvitation")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateChannelInvitationResponseObject); ok {
-		if err := validResponse.VisitCreateChannelInvitationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -21073,6 +21099,60 @@ func (sh *strictHandler) UpdateConversation(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateConversationResponseObject); ok {
 		if err := validResponse.VisitUpdateConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChannelInvitationsOfConversation operation middleware
+func (sh *strictHandler) ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request ListChannelInvitationsOfConversationRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListChannelInvitationsOfConversation(ctx, request.(ListChannelInvitationsOfConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChannelInvitationsOfConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChannelInvitationsOfConversationResponseObject); ok {
+		if err := validResponse.VisitListChannelInvitationsOfConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateChannelInvitation operation middleware
+func (sh *strictHandler) CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateChannelInvitationRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateChannelInvitation(ctx, request.(CreateChannelInvitationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateChannelInvitation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateChannelInvitationResponseObject); ok {
+		if err := validResponse.VisitCreateChannelInvitationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

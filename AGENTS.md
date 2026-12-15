@@ -162,7 +162,9 @@ findings:
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it.
+  into channels, and `internal/spaces` for the bots themselves; neither calls it. `internal/accounts` calls
+  `internal/chat` for one thing only: it queues the job that shows a new name or picture of an account in the copies of
+  shared channels (`chat.SharedMemberShownArgs`, specification 5.14).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a

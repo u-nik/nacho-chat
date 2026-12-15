@@ -25,6 +25,7 @@ export function useSharedChannelActions(space: Space): SharedChannelActions {
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(spaceId) });
     void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.invitationsOf(spaceId) });
+    void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
   };
 
   const ending = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", {

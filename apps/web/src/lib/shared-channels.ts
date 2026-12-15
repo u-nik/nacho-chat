@@ -1,7 +1,7 @@
 import { LIMITS } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
-import { canManageChannels } from "./permissions.ts";
+import { canShareChannels } from "./permissions.ts";
 import { trimSpace } from "./text.ts";
 
 type Schemas = components["schemas"];
@@ -27,7 +27,7 @@ export function sharingOffer(
   role: Role,
   conversation: Pick<Conversation, "kind" | "isMain" | "archivedAt"> & Partial<Pick<Conversation, "shared">>,
 ): SharingOffer {
-  if (!canManageChannels(role) || !isChannel(conversation) || conversation.shared === undefined) {
+  if (!canShareChannels(role) || !isChannel(conversation) || conversation.shared === undefined) {
     return "absent";
   }
   if (conversation.shared !== null) {
@@ -41,7 +41,7 @@ export function sharingOffer(
 export function acceptingSpaces(spaces: readonly Space[], locale: string): Space[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   return spaces
-    .filter((space) => canManageChannels(space.membership.role) && space.deletion == null)
+    .filter((space) => canShareChannels(space.membership.role) && space.deletion == null)
     .sort((left, right) => collator.compare(left.name, right.name));
 }
 

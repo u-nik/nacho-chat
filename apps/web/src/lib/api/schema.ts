@@ -1345,9 +1345,34 @@ export interface paths {
         /**
          * Open invitations of other Spaces into channels of this one
          * @description Only for owners and admins (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
-         *     do those of a private channel the reader does not belong to. `conversationId` narrows to one channel.
+         *     do those of a private channel the reader does not belong to. A channel has at most one, so the list has
+         *     no pages.
          */
         get: operations["listChannelInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The open invitation of another Space into a channel
+         * @description Only for owners and admins (`forbidden` otherwise), of a channel they see (`not_found` otherwise). At
+         *     most one.
+         */
+        get: operations["listChannelInvitationsOfConversation"];
         put?: never;
         /**
          * Invite another Space into a channel
@@ -1431,9 +1456,10 @@ export interface paths {
          * @description Creates a private channel of this Space, under `name`, that shares what is said with the channel the
          *     invitation names: from now on every message, reply, reaction and file of either is copied into the other.
          *     The people of `memberIds` join it, and so does whoever accepts. Whoever is an active member of the
-         *     inviting Space as well takes part there instead and is left out (`skippedMemberIds`). Only owners and
-         *     admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more, or if it is
-         *     one of this Space's own).
+         *     inviting Space as well takes part there instead and is left out (`skippedMemberIds`); if that leaves
+         *     nobody of this Space, nothing is created and the invitation stays open (`member_of_other_space`). Only
+         *     owners and admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more,
+         *     or if it is one of this Space's own).
          */
         post: operations["createSharedChannel"];
         delete?: never;
@@ -4503,10 +4529,6 @@ export interface components {
         };
         ChannelInvitationList: {
             items: components["schemas"]["ChannelInvitation"][];
-        };
-        ChannelInvitationCreate: {
-            /** Format: uuid */
-            conversationId: string;
         };
         ChannelInvitationPreview: {
             spaceName: string;
@@ -7845,10 +7867,7 @@ export interface operations {
     };
     listChannelInvitations: {
         parameters: {
-            query?: {
-                /** @description Only the invitation of this channel. */
-                conversationId?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 spaceId: components["parameters"]["SpaceId"];
@@ -7857,7 +7876,31 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The open invitations, the newest first; a channel has at most one */
+            /** @description The open invitations, the newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannelInvitationsOfConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open invitation of the channel, if there is one */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7875,14 +7918,11 @@ export interface operations {
             header?: never;
             path: {
                 spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChannelInvitationCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description The invitation, with its address */
             201: {

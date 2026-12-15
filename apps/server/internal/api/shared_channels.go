@@ -24,11 +24,23 @@ func (s *Server) ListChannelInvitations(ctx context.Context, request openapi.Lis
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListChannelInvitations(ctx, who.Principal(), request.SpaceId, request.Params.ConversationId)
+	list, err := s.chat.ListChannelInvitations(ctx, who.Principal(), request.SpaceId, nil)
 	if err != nil {
 		return nil, err
 	}
 	return openapi.ListChannelInvitations200JSONResponse(list), nil
+}
+
+func (s *Server) ListChannelInvitationsOfConversation(ctx context.Context, request openapi.ListChannelInvitationsOfConversationRequestObject) (openapi.ListChannelInvitationsOfConversationResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListChannelInvitations(ctx, who.Principal(), request.SpaceId, &request.ConversationId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListChannelInvitationsOfConversation200JSONResponse(list), nil
 }
 
 func (s *Server) CreateChannelInvitation(ctx context.Context, request openapi.CreateChannelInvitationRequestObject) (openapi.CreateChannelInvitationResponseObject, error) {
@@ -36,10 +48,7 @@ func (s *Server) CreateChannelInvitation(ctx context.Context, request openapi.Cr
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, missingBody()
-	}
-	invitation, err := s.chat.CreateChannelInvitation(ctx, who.Principal(), request.SpaceId, *request.Body)
+	invitation, err := s.chat.CreateChannelInvitation(ctx, who.Principal(), request.SpaceId, request.ConversationId)
 	if err != nil {
 		return nil, err
 	}

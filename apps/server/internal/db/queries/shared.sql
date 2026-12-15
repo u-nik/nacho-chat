@@ -127,7 +127,7 @@ where m.space_id = @space_id
 
 -- name: GetExternalMember :one
 -- The external member that stands for a member of the other Space here.
-select e.member_id, m.status, m.display_name, m.external_space, m.avatar_id
+select e.member_id, e.forgotten, m.status, m.display_name, m.external_space, m.avatar_id
 from external_members e
 join memberships m on m.space_id = e.space_id and m.id = e.member_id
 where e.space_id = @space_id
@@ -257,20 +257,39 @@ where r.space_id = @space_id
   and r.message_id = @message_id
   and e.peer_space_id = @peer_space_id;
 
--- name: CopyFile :one
--- The copy of a file of the other Space's message: its ID, name and what was found out about it, cleared, under an
--- object of this Space.
+-- name: CreatePendingFileCopy :exec
+-- The copy of a file of the other Space's message, recorded before its object is copied: not attached and not
+-- released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further.
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, message_id, position)
-values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @media_type, @object_key, 'released', sqlc.narg('width'),
+                   thumbnail_key, thumbnail_width, thumbnail_height, original_id)
+values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @media_type, @object_key, 'uploading', sqlc.narg('width'),
         sqlc.narg('height'), sqlc.narg('thumbnail_key'), sqlc.narg('thumbnail_width'), sqlc.narg('thumbnail_height'),
-        @message_id, @position)
-on conflict do nothing
-returning *;
+        @original_id);
 
--- name: ListFileIDsOfMessage :many
--- Every file a message has carried here, also one removed since: a copied file is copied once.
-select id, deleted_at, object_key, thumbnail_key
+-- name: ListPendingFileCopies :many
+-- The copies of these files of the other Space that are recorded and not attached yet.
+select id, original_id, object_key, thumbnail_key
+from files
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and original_id = any (@original_ids::uuid[])
+  and message_id is null
+  and deleted_at is null;
+
+-- name: AttachFileCopy :execrows
+-- The object of a copied file is in place: the file joins its message, cleared like its original.
+update files
+set message_id = @message_id,
+    position   = @position,
+    status     = 'released'
+where space_id = @space_id
+  and id = @id
+  and message_id is null
+  and deleted_at is null;
+
+-- name: ListFileCopiesOfMessage :many
+-- Every file a copied message has carried here, also one removed since, with the file of the other Space it copies.
+select id, original_id, deleted_at, object_key, thumbnail_key
 from files
 where space_id = @space_id
   and message_id = @message_id;
@@ -404,6 +423,78 @@ where space_id = @space_id
 
 -- name: ForgetExternalAccount :exec
 update external_members
-set peer_account_id = null
+set peer_account_id = null,
+    forgotten       = true
 where space_id = @space_id
   and member_id = @member_id;
+
+-- name: CreateMessageCopy :exec
+insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id)
+values (@space_id, @message_id, @conversation_id, @peer_space_id, @original_id);
+
+-- name: GetMessageCopy :one
+-- Whether a message here is the copy of a message of another Space, and of which.
+select peer_space_id, original_id
+from message_copies
+where space_id = @space_id
+  and message_id = @message_id;
+
+-- name: GetCopyOfOriginal :one
+-- The copy of a message of the other Space in a conversation here.
+select message_id
+from message_copies
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and original_id = @original_id;
+
+-- name: RenamePeerSpace :exec
+-- The name the other Space goes by now, on the links to it.
+update shared_conversations
+set peer_space_name = @name::text
+where space_id = @space_id
+  and peer_space_id = @peer_space_id
+  and ended_at is null
+  and peer_space_name <> @name::text;
+
+-- name: RelinkSharedConversation :execrows
+-- The other side of a direct message is another conversation than expected: the link follows it and keeps when it
+-- began.
+update shared_conversations
+set peer_conversation_id = @peer_conversation_id
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and ended_at is null
+  and peer_space_id = @peer_space_id
+  and peer_conversation_id = @expected;
+
+-- name: CountOwnMembersOf :one
+-- How many of the members of a conversation are the Space's own, not external members.
+select count(*)
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+where cm.space_id = @space_id
+  and cm.conversation_id = @conversation_id
+  and m.kind <> 'external';
+
+-- name: ExternalMemberVisible :one
+-- Whether a reader who sees the whole Space sees this member: everybody, except an external member, whom only who sees
+-- a conversation they belong to sees, a public channel or one of their own (specification 3.27). Like the member list.
+-- A former one is only the author of what they wrote and is shown like a removed member.
+select (m.kind <> 'external'
+        or m.status = 'removed'
+        or exists (select 1
+                   from conversation_members theirs
+                   join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+                   where theirs.space_id = m.space_id
+                     and theirs.member_id = m.id
+                     and (c.kind = 'public'
+                          or exists (select 1 from conversation_members mine
+                                     where mine.space_id = theirs.space_id and mine.conversation_id = theirs.conversation_id
+                                       and mine.member_id = @viewer_id))))::boolean
+from memberships m
+where m.space_id = @space_id
+  and m.id = @member_id;
+
+-- name: RemoveClosedChannelInvitations :one
+-- Across all Spaces; the schema answers it through a function of its own.
+select nacho_remove_closed_channel_invitations(@closed_before, @max_rows);

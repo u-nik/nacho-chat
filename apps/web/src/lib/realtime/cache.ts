@@ -81,6 +81,7 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   // Sharing it with another Space begins or ends with this event (3.27): what the administration shows of it reloads.
   void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(spaceId) });
   void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.invitationsOf(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;

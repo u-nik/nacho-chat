@@ -61,7 +61,7 @@ var ErrNoSuchChannel = errors.New("chat: no such channel")
 // forbidden without the right to add others, conversation_archived for an archived channel. ErrNoSuchChannel is a
 // channel that does not exist, a direct message, and one the bot is not in and the acting member does not see. The
 // caller holds the lock of the space and admits into several channels in the order of their ID.
-func AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID) error {
+func (s *Service) AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID) error {
 	conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID})
 	if isNoRows(err) {
 		return ErrNoSuchChannel
@@ -90,7 +90,7 @@ func AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uu
 	if err := channel.Open(); err != nil {
 		return err
 	}
-	return LetBotIn(ctx, scope, channel, botID)
+	return s.LetBotIn(ctx, scope, channel, botID)
 }
 
 // Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for
@@ -106,7 +106,7 @@ func Readable(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID
 
 // LetBotIn puts the bot of a new webhook or of a workflow into a channel, as adding it by hand does, unless it is
 // there already.
-func LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botID uuid.UUID) error {
+func (s *Service) LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botID uuid.UUID) error {
 	conversation := channel.conversation
 	existing, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversation.ID, botID)
 	if err != nil || existing != nil {
@@ -120,6 +120,10 @@ func LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botI
 		return err
 	}
 	if err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversation.ID, map[string]any{"member": botID.String()}); err != nil {
+		return err
+	}
+	// In a shared channel, the other space's copy shows the bot as well (docs/specification.md 3.27).
+	if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, scope.Space.ID, conversation.ID); err != nil {
 		return err
 	}
 	conversationMembersChanged(scope.Outbox, conversation)

@@ -23,6 +23,8 @@ create table external_members (
     peer_space_id   uuid not null,
     peer_member_id  uuid not null,
     peer_account_id uuid,
+    -- The person deleted their account: the stand-in keeps no name and no picture, and no copy brings them back.
+    forgotten       boolean not null default false,
     primary key (space_id, member_id),
     unique (space_id, peer_space_id, peer_member_id),
     foreign key (space_id, member_id) references memberships (space_id, id) on delete cascade
@@ -56,6 +58,24 @@ create index shared_conversations_peer_idx on shared_conversations (space_id, pe
 -- late does not undo a newer one. Empty for every message that is not shared.
 alter table messages add column peer_revision integer;
 
+-- Which message here is the copy of which message of the other Space. A copy has an ID of its own, as every message:
+-- a conversation shared again with the same Space gets new copies, and a message copied once stays a copy, whoever its
+-- author becomes. The ID of the original belongs to the other Space and refers to nothing here.
+create table message_copies (
+    space_id        uuid not null references spaces (id) on delete cascade,
+    message_id      uuid not null,
+    conversation_id uuid not null,
+    peer_space_id   uuid not null,
+    original_id     uuid not null,
+    primary key (space_id, message_id),
+    unique (space_id, conversation_id, original_id),
+    foreign key (space_id, message_id) references messages (space_id, id) on delete cascade
+);
+
+-- The file of the other Space a file here copies; empty for every other file. A copy is recorded before its object is
+-- copied and attached to its message after: one that never gets there is withdrawn like an upload that was never sent.
+alter table files add column original_id uuid;
+
 -- An invitation of another Space into a channel of this one: a link for one use, valid for 7 days. Only the hash of
 -- its token is stored. A channel has at most one open invitation. Like every table that refers to the members of a
 -- Space, the three refer to the Space itself as well: removing it for good deletes them in the same pass, before the
@@ -80,6 +100,7 @@ create unique index channel_invitations_open_idx on channel_invitations (space_i
     where revoked_at is null and accepted_at is null;
 
 alter table external_members enable row level security;
+alter table message_copies enable row level security;
 alter table shared_conversations enable row level security;
 alter table channel_invitations enable row level security;
 
@@ -91,6 +112,11 @@ create policy external_members_update on external_members for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
 create policy external_members_delete on external_members for delete
     using (space_id = nacho_space());
+
+create policy message_copies_select on message_copies for select
+    using (space_id = nacho_space());
+create policy message_copies_insert on message_copies for insert
+    with check (space_id = nacho_space());
 
 create policy shared_conversations_select on shared_conversations for select
     using (space_id = nacho_space());
@@ -108,6 +134,7 @@ create policy channel_invitations_update on channel_invitations for update
 
 grant select, insert, update, delete on external_members to nacho_app;
 grant select, insert, update on shared_conversations to nacho_app;
+grant select, insert on message_copies to nacho_app;
 grant select, insert, update on channel_invitations to nacho_app;
 
 -- What the link of a channel invitation shows to whoever presents its token, before they accept it: the Space and the
@@ -152,6 +179,10 @@ create function nacho_accept_channel_invitation(presented bytea)
         where i.space_id = open.space_id
           and i.id = open.invitation_id
           and i.space_id <> nacho_space()
+          -- Checked again on the row as it is once locked: one revoked or accepted meanwhile is used by nobody.
+          and i.revoked_at is null
+          and i.accepted_at is null
+          and i.expires_at > now()
         returning open.space_id, open.conversation_id, open.space_name, open.channel_name
     $$;
 -- +goose StatementEnd
@@ -174,18 +205,46 @@ create function nacho_accounts_in_peer(peer uuid, accounts uuid[])
     $$;
 -- +goose StatementEnd
 
+-- Across all Spaces, like nacho_remove_closed_invitations of 00002: invitations into channels that ran out, were revoked
+-- or were used before closed_before go, with the hash of their token.
+-- +goose StatementBegin
+create function nacho_remove_closed_channel_invitations(closed_before timestamptz, max_rows integer) returns integer
+    language sql security definer
+    set search_path = public, pg_temp
+    as $$
+        with closed as (
+            select space_id, id
+            from channel_invitations
+            where expires_at < closed_before or revoked_at < closed_before or accepted_at < closed_before
+            limit max_rows
+            for update skip locked),
+        removed as (
+            delete from channel_invitations i
+            using closed
+            where i.space_id = closed.space_id and i.id = closed.id
+              and (i.expires_at < closed_before or i.revoked_at < closed_before or i.accepted_at < closed_before)
+            returning 1)
+        select count(*)::integer from removed
+    $$;
+-- +goose StatementEnd
+
 revoke all on function nacho_channel_invitation(bytea) from public;
 revoke all on function nacho_accept_channel_invitation(bytea) from public;
 revoke all on function nacho_accounts_in_peer(uuid, uuid[]) from public;
+revoke all on function nacho_remove_closed_channel_invitations(timestamptz, integer) from public;
 grant execute on function nacho_channel_invitation(bytea) to nacho_app;
 grant execute on function nacho_accept_channel_invitation(bytea) to nacho_app;
 grant execute on function nacho_accounts_in_peer(uuid, uuid[]) to nacho_app;
+grant execute on function nacho_remove_closed_channel_invitations(timestamptz, integer) to nacho_app;
 
 -- +goose Down
+drop function nacho_remove_closed_channel_invitations(timestamptz, integer);
 drop function nacho_accounts_in_peer(uuid, uuid[]);
 drop function nacho_accept_channel_invitation(bytea);
 drop function nacho_channel_invitation(bytea);
 drop table channel_invitations;
+alter table files drop column original_id;
+drop table message_copies;
 alter table messages drop column peer_revision;
 drop table shared_conversations;
 drop table external_members;

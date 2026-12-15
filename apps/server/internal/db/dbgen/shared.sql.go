@@ -93,6 +93,38 @@ func (q *Queries) ApplyPeerMembers(ctx context.Context, arg ApplyPeerMembersPara
 	return result.RowsAffected(), nil
 }
 
+const attachFileCopy = `-- name: AttachFileCopy :execrows
+update files
+set message_id = $1,
+    position   = $2,
+    status     = 'released'
+where space_id = $3
+  and id = $4
+  and message_id is null
+  and deleted_at is null
+`
+
+type AttachFileCopyParams struct {
+	MessageID *uuid.UUID
+	Position  *int32
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// The object of a copied file is in place: the file joins its message, cleared like its original.
+func (q *Queries) AttachFileCopy(ctx context.Context, arg AttachFileCopyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attachFileCopy,
+		arg.MessageID,
+		arg.Position,
+		arg.SpaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const convertStandIn = `-- name: ConvertStandIn :exec
 update memberships
 set kind           = 'person',
@@ -130,80 +162,6 @@ func (q *Queries) ConvertStandIn(ctx context.Context, arg ConvertStandInParams) 
 	return err
 }
 
-const copyFile = `-- name: CopyFile :one
-insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, message_id, position)
-values ($1, $2, $3, $4, $5, $6, $7, $8, 'released', $9,
-        $10, $11, $12, $13,
-        $14, $15)
-on conflict do nothing
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
-`
-
-type CopyFileParams struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	ConversationID  *uuid.UUID
-	UploaderID      uuid.UUID
-	Name            string
-	Size            int64
-	MediaType       string
-	ObjectKey       string
-	Width           *int32
-	Height          *int32
-	ThumbnailKey    *string
-	ThumbnailWidth  *int32
-	ThumbnailHeight *int32
-	MessageID       *uuid.UUID
-	Position        *int32
-}
-
-// The copy of a file of the other Space's message: its ID, name and what was found out about it, cleared, under an
-// object of this Space.
-func (q *Queries) CopyFile(ctx context.Context, arg CopyFileParams) (File, error) {
-	row := q.db.QueryRow(ctx, copyFile,
-		arg.SpaceID,
-		arg.ID,
-		arg.ConversationID,
-		arg.UploaderID,
-		arg.Name,
-		arg.Size,
-		arg.MediaType,
-		arg.ObjectKey,
-		arg.Width,
-		arg.Height,
-		arg.ThumbnailKey,
-		arg.ThumbnailWidth,
-		arg.ThumbnailHeight,
-		arg.MessageID,
-		arg.Position,
-	)
-	var i File
-	err := row.Scan(
-		&i.SpaceID,
-		&i.ID,
-		&i.ConversationID,
-		&i.UploaderID,
-		&i.Name,
-		&i.Size,
-		&i.MediaType,
-		&i.ObjectKey,
-		&i.Status,
-		&i.Unscanned,
-		&i.Width,
-		&i.Height,
-		&i.ThumbnailKey,
-		&i.ThumbnailWidth,
-		&i.ThumbnailHeight,
-		&i.MessageID,
-		&i.Position,
-		&i.DeletedAt,
-		&i.CreatedAt,
-		&i.ScheduledMessageID,
-	)
-	return i, err
-}
-
 const countMembersChange = `-- name: CountMembersChange :one
 update shared_conversations
 set members_seq = members_seq + 1
@@ -224,6 +182,28 @@ func (q *Queries) CountMembersChange(ctx context.Context, arg CountMembersChange
 	var members_seq int64
 	err := row.Scan(&members_seq)
 	return members_seq, err
+}
+
+const countOwnMembersOf = `-- name: CountOwnMembersOf :one
+select count(*)
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+where cm.space_id = $1
+  and cm.conversation_id = $2
+  and m.kind <> 'external'
+`
+
+type CountOwnMembersOfParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// How many of the members of a conversation are the Space's own, not external members.
+func (q *Queries) CountOwnMembersOf(ctx context.Context, arg CountOwnMembersOfParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwnMembersOf, arg.SpaceID, arg.ConversationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createChannelInvitation = `-- name: CreateChannelInvitation :one
@@ -381,6 +361,77 @@ func (q *Queries) CreateExternalMembership(ctx context.Context, arg CreateExtern
 	return err
 }
 
+const createMessageCopy = `-- name: CreateMessageCopy :exec
+insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id)
+values ($1, $2, $3, $4, $5)
+`
+
+type CreateMessageCopyParams struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	PeerSpaceID    uuid.UUID
+	OriginalID     uuid.UUID
+}
+
+func (q *Queries) CreateMessageCopy(ctx context.Context, arg CreateMessageCopyParams) error {
+	_, err := q.db.Exec(ctx, createMessageCopy,
+		arg.SpaceID,
+		arg.MessageID,
+		arg.ConversationID,
+		arg.PeerSpaceID,
+		arg.OriginalID,
+	)
+	return err
+}
+
+const createPendingFileCopy = `-- name: CreatePendingFileCopy :exec
+insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
+                   thumbnail_key, thumbnail_width, thumbnail_height, original_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, 'uploading', $9,
+        $10, $11, $12, $13,
+        $14)
+`
+
+type CreatePendingFileCopyParams struct {
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	ConversationID  *uuid.UUID
+	UploaderID      uuid.UUID
+	Name            string
+	Size            int64
+	MediaType       string
+	ObjectKey       string
+	Width           *int32
+	Height          *int32
+	ThumbnailKey    *string
+	ThumbnailWidth  *int32
+	ThumbnailHeight *int32
+	OriginalID      *uuid.UUID
+}
+
+// The copy of a file of the other Space's message, recorded before its object is copied: not attached and not
+// released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further.
+func (q *Queries) CreatePendingFileCopy(ctx context.Context, arg CreatePendingFileCopyParams) error {
+	_, err := q.db.Exec(ctx, createPendingFileCopy,
+		arg.SpaceID,
+		arg.ID,
+		arg.ConversationID,
+		arg.UploaderID,
+		arg.Name,
+		arg.Size,
+		arg.MediaType,
+		arg.ObjectKey,
+		arg.Width,
+		arg.Height,
+		arg.ThumbnailKey,
+		arg.ThumbnailWidth,
+		arg.ThumbnailHeight,
+		arg.OriginalID,
+	)
+	return err
+}
+
 const deleteExternalMember = `-- name: DeleteExternalMember :exec
 delete from external_members
 where space_id = $1
@@ -430,9 +481,43 @@ func (q *Queries) EndSharedConversation(ctx context.Context, arg EndSharedConver
 	return i, err
 }
 
+const externalMemberVisible = `-- name: ExternalMemberVisible :one
+select (m.kind <> 'external'
+        or m.status = 'removed'
+        or exists (select 1
+                   from conversation_members theirs
+                   join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+                   where theirs.space_id = m.space_id
+                     and theirs.member_id = m.id
+                     and (c.kind = 'public'
+                          or exists (select 1 from conversation_members mine
+                                     where mine.space_id = theirs.space_id and mine.conversation_id = theirs.conversation_id
+                                       and mine.member_id = $1))))::boolean
+from memberships m
+where m.space_id = $2
+  and m.id = $3
+`
+
+type ExternalMemberVisibleParams struct {
+	ViewerID uuid.UUID
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Whether a reader who sees the whole Space sees this member: everybody, except an external member, whom only who sees
+// a conversation they belong to sees, a public channel or one of their own (specification 3.27). Like the member list.
+// A former one is only the author of what they wrote and is shown like a removed member.
+func (q *Queries) ExternalMemberVisible(ctx context.Context, arg ExternalMemberVisibleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, externalMemberVisible, arg.ViewerID, arg.SpaceID, arg.MemberID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const forgetExternalAccount = `-- name: ForgetExternalAccount :exec
 update external_members
-set peer_account_id = null
+set peer_account_id = null,
+    forgotten       = true
 where space_id = $1
   and member_id = $2
 `
@@ -470,8 +555,30 @@ func (q *Queries) ForgetExternalMember(ctx context.Context, arg ForgetExternalMe
 	return err
 }
 
+const getCopyOfOriginal = `-- name: GetCopyOfOriginal :one
+select message_id
+from message_copies
+where space_id = $1
+  and conversation_id = $2
+  and original_id = $3
+`
+
+type GetCopyOfOriginalParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	OriginalID     uuid.UUID
+}
+
+// The copy of a message of the other Space in a conversation here.
+func (q *Queries) GetCopyOfOriginal(ctx context.Context, arg GetCopyOfOriginalParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getCopyOfOriginal, arg.SpaceID, arg.ConversationID, arg.OriginalID)
+	var message_id uuid.UUID
+	err := row.Scan(&message_id)
+	return message_id, err
+}
+
 const getExternalMember = `-- name: GetExternalMember :one
-select e.member_id, m.status, m.display_name, m.external_space, m.avatar_id
+select e.member_id, e.forgotten, m.status, m.display_name, m.external_space, m.avatar_id
 from external_members e
 join memberships m on m.space_id = e.space_id and m.id = e.member_id
 where e.space_id = $1
@@ -487,6 +594,7 @@ type GetExternalMemberParams struct {
 
 type GetExternalMemberRow struct {
 	MemberID      uuid.UUID
+	Forgotten     bool
 	Status        string
 	DisplayName   string
 	ExternalSpace *string
@@ -499,6 +607,7 @@ func (q *Queries) GetExternalMember(ctx context.Context, arg GetExternalMemberPa
 	var i GetExternalMemberRow
 	err := row.Scan(
 		&i.MemberID,
+		&i.Forgotten,
 		&i.Status,
 		&i.DisplayName,
 		&i.ExternalSpace,
@@ -546,6 +655,31 @@ func (q *Queries) GetMessageAnywhere(ctx context.Context, arg GetMessageAnywhere
 		&i.LabelEmoji,
 		&i.PeerRevision,
 	)
+	return i, err
+}
+
+const getMessageCopy = `-- name: GetMessageCopy :one
+select peer_space_id, original_id
+from message_copies
+where space_id = $1
+  and message_id = $2
+`
+
+type GetMessageCopyParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+type GetMessageCopyRow struct {
+	PeerSpaceID uuid.UUID
+	OriginalID  uuid.UUID
+}
+
+// Whether a message here is the copy of a message of another Space, and of which.
+func (q *Queries) GetMessageCopy(ctx context.Context, arg GetMessageCopyParams) (GetMessageCopyRow, error) {
+	row := q.db.QueryRow(ctx, getMessageCopy, arg.SpaceID, arg.MessageID)
+	var i GetMessageCopyRow
+	err := row.Scan(&i.PeerSpaceID, &i.OriginalID)
 	return i, err
 }
 
@@ -812,37 +946,39 @@ func (q *Queries) ListExternalReactions(ctx context.Context, arg ListExternalRea
 	return items, nil
 }
 
-const listFileIDsOfMessage = `-- name: ListFileIDsOfMessage :many
-select id, deleted_at, object_key, thumbnail_key
+const listFileCopiesOfMessage = `-- name: ListFileCopiesOfMessage :many
+select id, original_id, deleted_at, object_key, thumbnail_key
 from files
 where space_id = $1
   and message_id = $2
 `
 
-type ListFileIDsOfMessageParams struct {
+type ListFileCopiesOfMessageParams struct {
 	SpaceID   uuid.UUID
 	MessageID *uuid.UUID
 }
 
-type ListFileIDsOfMessageRow struct {
+type ListFileCopiesOfMessageRow struct {
 	ID           uuid.UUID
+	OriginalID   *uuid.UUID
 	DeletedAt    *time.Time
 	ObjectKey    string
 	ThumbnailKey *string
 }
 
-// Every file a message has carried here, also one removed since: a copied file is copied once.
-func (q *Queries) ListFileIDsOfMessage(ctx context.Context, arg ListFileIDsOfMessageParams) ([]ListFileIDsOfMessageRow, error) {
-	rows, err := q.db.Query(ctx, listFileIDsOfMessage, arg.SpaceID, arg.MessageID)
+// Every file a copied message has carried here, also one removed since, with the file of the other Space it copies.
+func (q *Queries) ListFileCopiesOfMessage(ctx context.Context, arg ListFileCopiesOfMessageParams) ([]ListFileCopiesOfMessageRow, error) {
+	rows, err := q.db.Query(ctx, listFileCopiesOfMessage, arg.SpaceID, arg.MessageID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListFileIDsOfMessageRow
+	var items []ListFileCopiesOfMessageRow
 	for rows.Next() {
-		var i ListFileIDsOfMessageRow
+		var i ListFileCopiesOfMessageRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.OriginalID,
 			&i.DeletedAt,
 			&i.ObjectKey,
 			&i.ThumbnailKey,
@@ -993,6 +1129,55 @@ func (q *Queries) ListPeerSpaces(ctx context.Context, spaceID uuid.UUID) ([]uuid
 			return nil, err
 		}
 		items = append(items, peer_space_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingFileCopies = `-- name: ListPendingFileCopies :many
+select id, original_id, object_key, thumbnail_key
+from files
+where space_id = $1
+  and conversation_id = $2
+  and original_id = any ($3::uuid[])
+  and message_id is null
+  and deleted_at is null
+`
+
+type ListPendingFileCopiesParams struct {
+	SpaceID        uuid.UUID
+	ConversationID *uuid.UUID
+	OriginalIds    []uuid.UUID
+}
+
+type ListPendingFileCopiesRow struct {
+	ID           uuid.UUID
+	OriginalID   *uuid.UUID
+	ObjectKey    string
+	ThumbnailKey *string
+}
+
+// The copies of these files of the other Space that are recorded and not attached yet.
+func (q *Queries) ListPendingFileCopies(ctx context.Context, arg ListPendingFileCopiesParams) ([]ListPendingFileCopiesRow, error) {
+	rows, err := q.db.Query(ctx, listPendingFileCopies, arg.SpaceID, arg.ConversationID, arg.OriginalIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingFileCopiesRow
+	for rows.Next() {
+		var i ListPendingFileCopiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OriginalID,
+			&i.ObjectKey,
+			&i.ThumbnailKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1343,6 +1528,57 @@ func (q *Queries) PreviewChannelInvitation(ctx context.Context, tokenHash []byte
 	return i, err
 }
 
+const relinkSharedConversation = `-- name: RelinkSharedConversation :execrows
+update shared_conversations
+set peer_conversation_id = $1
+where space_id = $2
+  and conversation_id = $3
+  and ended_at is null
+  and peer_space_id = $4
+  and peer_conversation_id = $5
+`
+
+type RelinkSharedConversationParams struct {
+	PeerConversationID uuid.UUID
+	SpaceID            uuid.UUID
+	ConversationID     uuid.UUID
+	PeerSpaceID        uuid.UUID
+	Expected           uuid.UUID
+}
+
+// The other side of a direct message is another conversation than expected: the link follows it and keeps when it
+// began.
+func (q *Queries) RelinkSharedConversation(ctx context.Context, arg RelinkSharedConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, relinkSharedConversation,
+		arg.PeerConversationID,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.PeerSpaceID,
+		arg.Expected,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeClosedChannelInvitations = `-- name: RemoveClosedChannelInvitations :one
+select nacho_remove_closed_channel_invitations($1, $2)
+`
+
+type RemoveClosedChannelInvitationsParams struct {
+	ClosedBefore time.Time
+	MaxRows      int32
+}
+
+// Across all Spaces; the schema answers it through a function of its own.
+func (q *Queries) RemoveClosedChannelInvitations(ctx context.Context, arg RemoveClosedChannelInvitationsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, removeClosedChannelInvitations, arg.ClosedBefore, arg.MaxRows)
+	var nacho_remove_closed_channel_invitations int32
+	err := row.Scan(&nacho_remove_closed_channel_invitations)
+	return nacho_remove_closed_channel_invitations, err
+}
+
 const removeExternalMembersOfPeer = `-- name: RemoveExternalMembersOfPeer :many
 delete from conversation_members cm
 using external_members e
@@ -1406,6 +1642,27 @@ type RemoveUnsharedExternalMembersParams struct {
 // are shown as former members and nothing picks them.
 func (q *Queries) RemoveUnsharedExternalMembers(ctx context.Context, arg RemoveUnsharedExternalMembersParams) error {
 	_, err := q.db.Exec(ctx, removeUnsharedExternalMembers, arg.SpaceID, arg.PeerSpaceID)
+	return err
+}
+
+const renamePeerSpace = `-- name: RenamePeerSpace :exec
+update shared_conversations
+set peer_space_name = $1::text
+where space_id = $2
+  and peer_space_id = $3
+  and ended_at is null
+  and peer_space_name <> $1::text
+`
+
+type RenamePeerSpaceParams struct {
+	Name        string
+	SpaceID     uuid.UUID
+	PeerSpaceID uuid.UUID
+}
+
+// The name the other Space goes by now, on the links to it.
+func (q *Queries) RenamePeerSpace(ctx context.Context, arg RenamePeerSpaceParams) error {
+	_, err := q.db.Exec(ctx, renamePeerSpace, arg.Name, arg.SpaceID, arg.PeerSpaceID)
 	return err
 }
 

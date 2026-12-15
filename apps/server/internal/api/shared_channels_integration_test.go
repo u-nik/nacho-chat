@@ -30,7 +30,11 @@ type sharing struct {
 // channelInvitation invites another space into a channel and returns the invitation with the token of its link.
 func (a *app) channelInvitation(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID) (openapi.ChannelInvitation, string) {
 	t.Helper()
-	created := into[openapi.ChannelInvitation](t, a.call(t, who, http.MethodPost, spacePath(space, "/channel-invitations"), object{"conversationId": conversation}), http.StatusCreated)
+	answered := a.call(t, who, http.MethodPost, conversationPath(space, conversation, "/channel-invitations"), nil)
+	created := into[openapi.ChannelInvitation](t, answered, http.StatusCreated)
+	if location := answered.header.Get("Location"); location != spacePath(space, "/channel-invitations/", created.Id.String()) {
+		t.Errorf("the invitation is at %q", location)
+	}
 	if created.Url == nil || !strings.HasPrefix(*created.Url, a.origin+"/channel-invitations/") {
 		t.Fatalf("channel invitation carries the address %v", created.Url)
 	}
@@ -53,8 +57,12 @@ func (a *app) sharing(t *testing.T) sharing {
 	if preview.SpaceName != "Acme" || preview.ChannelName != "launch" {
 		t.Fatalf("the preview shows %+v", preview)
 	}
-	accepted := into[openapi.SharedChannelCreated](t, a.call(t, s.bob, http.MethodPost, spacePath(s.globex, "/shared-channels"),
-		object{"token": s.invitationToken, "name": "acme-launch", "memberIds": []uuid.UUID{s.timMember}}), http.StatusCreated)
+	acceptance := a.call(t, s.bob, http.MethodPost, spacePath(s.globex, "/shared-channels"),
+		object{"token": s.invitationToken, "name": "acme-launch", "memberIds": []uuid.UUID{s.timMember}})
+	accepted := into[openapi.SharedChannelCreated](t, acceptance, http.StatusCreated)
+	if location := acceptance.header.Get("Location"); location != spacePath(s.globex, "/shared-channels/", accepted.Conversation.Id.String()) {
+		t.Errorf("the shared channel is at %q", location)
+	}
 	if len(accepted.SkippedMemberIds) != 0 || accepted.SharedChannel.Origin || accepted.SharedChannel.SpaceName != "Acme" {
 		t.Fatalf("the acceptance answers %+v", accepted)
 	}
@@ -81,6 +89,11 @@ func memberOf(t *testing.T, members []openapi.Member, name string) openapi.Membe
 	return openapi.Member{}
 }
 
+// saying is the message that says text.
+func saying(text string) func(openapi.Message) bool {
+	return func(message openapi.Message) bool { return message.Body == text }
+}
+
 // channelMembers returns the members of a conversation as who sees them.
 func (a *app) channelMembers(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID) []openapi.ConversationMember {
 	t.Helper()
@@ -98,13 +111,14 @@ func (a *app) standIn(t *testing.T, who *person, space openapi.Space, conversati
 	return openapi.MemberRef{}, false
 }
 
-// copied waits for the copy of a message to be what want says.
-func (a *app) copied(t *testing.T, who *person, space openapi.Space, conversation, message uuid.UUID, what string, want func(openapi.Message) bool) openapi.Message {
+// copied waits for a message of the history to be what want says: a copy has an ID of its own, so a test finds it
+// by its text first.
+func (a *app) copied(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID, what string, want func(openapi.Message) bool) openapi.Message {
 	t.Helper()
 	var found openapi.Message
 	eventually(t, what, func() bool {
 		for _, item := range a.history(t, who, space, conversation, "") {
-			if item.Id == message && want(item) {
+			if want(item) {
 				found = item
 				return true
 			}
@@ -135,7 +149,10 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 
 	// A message with a mention of the other space's person, as acme knows them.
 	said := a.say(t, s.ada, s.acme, s.launch.Id, "hello <@"+timThere.Id.String()+"> and <#"+s.launch.Id.String()+">")
-	copy := a.copied(t, s.tim, s.globex, s.copy.Id, said.Id, "the message in globex", func(openapi.Message) bool { return true })
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the message in globex", saying("hello <@"+s.timMember.String()+"> and <#"+s.copy.Id.String()+">"))
+	if copy.Id == said.Id {
+		t.Error("the copy has the ID of its original")
+	}
 	if copy.Author.Id != adaHere.Id || copy.Author.Kind != openapi.MemberKindExternal {
 		t.Errorf("the copy is by %+v, want Ada's stand-in", copy.Author)
 	}
@@ -147,34 +164,36 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	}
 
 	// An answer and a reaction of globex arrive in acme.
-	answered := a.reply(t, s.tim, s.globex, s.copy.Id, said.Id, "on it")
+	a.reply(t, s.tim, s.globex, s.copy.Id, copy.Id, "on it")
 	eventually(t, "the answer in acme", func() bool {
 		replies := a.replies(t, s.ada, s.acme, s.launch.Id, said.Id, "")
-		return len(replies) == 1 && replies[0].Id == answered.Id && replies[0].Author.Id == timThere.Id && replies[0].Body == "on it"
+		return len(replies) == 1 && replies[0].Author.Id == timThere.Id && replies[0].Body == "on it"
 	})
-	if got := a.call(t, s.tim, http.MethodPut, messagePath(s.globex, s.copy.Id, said.Id)+"/reactions/%F0%9F%91%8D", nil); got.status >= 300 {
+	if got := a.call(t, s.tim, http.MethodPut, messagePath(s.globex, s.copy.Id, copy.Id)+"/reactions/%F0%9F%91%8D", nil); got.status >= 300 {
 		t.Fatalf("react: status %d, body %q", got.status, got.body)
 	}
-	a.copied(t, s.ada, s.acme, s.launch.Id, said.Id, "the reaction in acme", func(message openapi.Message) bool {
-		return len(message.Reactions) == 1 && message.Reactions[0].Emoji == "👍" && message.Reactions[0].Count == 1
+	a.copied(t, s.ada, s.acme, s.launch.Id, "the reaction in acme", func(message openapi.Message) bool {
+		return message.Id == said.Id && len(message.Reactions) == 1 && message.Reactions[0].Emoji == "👍" && message.Reactions[0].Count == 1
 	})
 
 	// An edit and a deletion of the author's space follow.
 	if got := a.call(t, s.ada, http.MethodPatch, messagePath(s.acme, s.launch.Id, said.Id), object{"body": "hello everybody"}); got.status != http.StatusOK {
 		t.Fatalf("edit: status %d, body %q", got.status, got.body)
 	}
-	a.copied(t, s.tim, s.globex, s.copy.Id, said.Id, "the edit in globex", func(message openapi.Message) bool {
-		return message.Body == "hello everybody" && message.EditedAt != nil && len(message.Reactions) == 1
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the edit in globex", func(message openapi.Message) bool {
+		return message.Id == copy.Id && message.Body == "hello everybody" && message.EditedAt != nil && len(message.Reactions) == 1
 	})
 	gone := a.say(t, s.ada, s.acme, s.launch.Id, "a mistake")
-	a.copied(t, s.tim, s.globex, s.copy.Id, gone.Id, "the second message in globex", func(openapi.Message) bool { return true })
+	goneCopy := a.copied(t, s.tim, s.globex, s.copy.Id, "the second message in globex", saying("a mistake"))
 	if got := a.call(t, s.ada, http.MethodDelete, messagePath(s.acme, s.launch.Id, gone.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
-	a.copied(t, s.tim, s.globex, s.copy.Id, gone.Id, "the deletion in globex", func(message openapi.Message) bool { return message.DeletedAt != nil })
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the deletion in globex", func(message openapi.Message) bool {
+		return message.Id == goneCopy.Id && message.DeletedAt != nil
+	})
 
 	// Nobody of globex changes acme's message, and acme's people are nobody to put anywhere in globex.
-	if got := a.call(t, s.bob, http.MethodPatch, messagePath(s.globex, s.copy.Id, said.Id), object{"body": "taken over"}); !got.failed(t, http.StatusForbidden, "forbidden") {
+	if got := a.call(t, s.bob, http.MethodPatch, messagePath(s.globex, s.copy.Id, copy.Id), object{"body": "taken over"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("bob edits the copy of ada's message: status %d, body %q", got.status, got.body)
 	}
 	general := a.mainChannel(t, s.bob, s.globex)
@@ -190,7 +209,7 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 
 	// Each space finds the message in its own search.
 	found := into[openapi.SearchResultList](t, a.call(t, s.tim, http.MethodGet, spacePath(s.globex, "/messages?query=everybody"), nil), http.StatusOK)
-	if len(found.Items) != 1 || found.Items[0].Message.Id != said.Id {
+	if len(found.Items) != 1 || found.Items[0].Message.Id != copy.Id {
 		t.Errorf("tim finds %v in globex", found.Items)
 	}
 
@@ -210,8 +229,8 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	if replies := a.replies(t, s.ada, s.acme, s.launch.Id, said.Id, ""); len(replies) != 1 || replies[0].Author.Id != timThere.Id {
 		t.Errorf("acme lost tim's answer: %v", replies)
 	}
-	after := a.say(t, s.ada, s.acme, s.launch.Id, "anybody there?")
-	if slices.ContainsFunc(a.history(t, s.tim, s.globex, s.copy.Id, ""), func(message openapi.Message) bool { return message.Id == after.Id }) {
+	a.say(t, s.ada, s.acme, s.launch.Id, "anybody there?")
+	if slices.ContainsFunc(a.history(t, s.tim, s.globex, s.copy.Id, ""), saying("anybody there?")) {
 		t.Error("a message after the end reached globex")
 	}
 	if got := a.call(t, s.bob, http.MethodGet, "/api/v1/channel-invitations/"+s.invitationToken, nil); !got.failed(t, http.StatusGone, "invitation_gone") {
@@ -225,9 +244,9 @@ func TestTheFilesOfASharedChannelAreCopied(t *testing.T) {
 	s := a.sharing(t)
 	content := []byte("the plan for the launch")
 	file := a.upload(t, s.ada, s.acme, s.launch.Id, "plan.txt", content)
-	said := a.sayWith(t, s.ada, s.acme, s.launch.Id, "the plan", file.Id)
-	copy := a.copied(t, s.tim, s.globex, s.copy.Id, said.Id, "the file in globex", func(message openapi.Message) bool {
-		return len(message.Attachments) == 1 && message.Attachments[0].Status == openapi.Released
+	a.sayWith(t, s.ada, s.acme, s.launch.Id, "the plan", file.Id)
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the file in globex", func(message openapi.Message) bool {
+		return message.Body == "the plan" && len(message.Attachments) == 1 && message.Attachments[0].Status == openapi.Released
 	})
 	copied := copy.Attachments[0]
 	if copied.Name != "plan.txt" || copied.Size != int64(len(content)) {
@@ -291,6 +310,18 @@ func TestASharedChannelIsClosedToEverybodyElse(t *testing.T) {
 	if !slices.ContainsFunc(a.members(t, s.tim, s.globex), func(member openapi.Member) bool { return member.Name == "Ada" }) {
 		t.Error("tim, in the copy, does not find ada among the members")
 	}
+	// Nor do the details or the picture of a stand-in reach anybody outside the copy, and no group takes one in.
+	adaHere, _ := a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
+	if got := a.call(t, gina, http.MethodGet, memberPath(s.globex, adaHere.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("gina reads ada's stand-in: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, s.tim, http.MethodGet, memberPath(s.globex, adaHere.Id), nil); got.status != http.StatusOK {
+		t.Errorf("tim reads ada's stand-in: status %d, body %q", got.status, got.body)
+	}
+	crew := a.group(t, s.bob, s.globex, "crew", nil)
+	if got := a.call(t, s.bob, http.MethodPut, groupPath(s.globex, crew.Id, "/members/", adaHere.Id.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a stand-in joins a group: status %d, body %q", got.status, got.body)
+	}
 }
 
 // What a shared channel refuses: the main channel is not shared, a channel is shared once, a shared one is not
@@ -300,10 +331,10 @@ func TestWhatASharedChannelRefuses(t *testing.T) {
 	s := a.sharing(t)
 
 	main := a.mainChannel(t, s.ada, s.acme)
-	if got := a.call(t, s.ada, http.MethodPost, spacePath(s.acme, "/channel-invitations"), object{"conversationId": main.Id}); !got.failed(t, http.StatusConflict, "main_channel") {
+	if got := a.call(t, s.ada, http.MethodPost, conversationPath(s.acme, main.Id, "/channel-invitations"), nil); !got.failed(t, http.StatusConflict, "main_channel") {
 		t.Errorf("sharing the main channel: status %d, body %q", got.status, got.body)
 	}
-	if got := a.call(t, s.ada, http.MethodPost, spacePath(s.acme, "/channel-invitations"), object{"conversationId": s.launch.Id}); !got.failed(t, http.StatusConflict, "channel_shared") {
+	if got := a.call(t, s.ada, http.MethodPost, conversationPath(s.acme, s.launch.Id, "/channel-invitations"), nil); !got.failed(t, http.StatusConflict, "channel_shared") {
 		t.Errorf("sharing a shared channel again: status %d, body %q", got.status, got.body)
 	}
 	launch := a.conversation(t, s.ada, s.acme, s.launch.Id)
@@ -311,7 +342,7 @@ func TestWhatASharedChannelRefuses(t *testing.T) {
 		t.Errorf("archiving a shared channel: status %d, body %q", got.status, got.body)
 	}
 	other := a.channel(t, s.mia, s.acme, "mias", nil)
-	if got := a.call(t, s.mia, http.MethodPost, spacePath(s.acme, "/channel-invitations"), object{"conversationId": other.Id}); !got.failed(t, http.StatusForbidden, "forbidden") {
+	if got := a.call(t, s.mia, http.MethodPost, conversationPath(s.acme, other.Id, "/channel-invitations"), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("a member shares a channel: status %d, body %q", got.status, got.body)
 	}
 
@@ -322,6 +353,17 @@ func TestWhatASharedChannelRefuses(t *testing.T) {
 	if got := a.call(t, s.bob, http.MethodPut, conversationPath(s.globex, s.copy.Id, "/members/", bothInGlobex.String()), nil); !got.failed(t, http.StatusConflict, "member_of_other_space") {
 		t.Errorf("adding somebody of both spaces to the copy: status %d, body %q", got.status, got.body)
 	}
+	// Accepting for globex with nobody but oneself, who takes part through acme, creates nothing: the copy would be
+	// seen by nobody in globex. The invitation stays open.
+	a.call(t, s.bob, http.MethodPatch, memberPath(s.globex, bothInGlobex), object{"role": "admin"})
+	_, token := a.channelInvitation(t, s.ada, s.acme, other.Id)
+	if got := a.call(t, both, http.MethodPost, spacePath(s.globex, "/shared-channels"), object{"token": token, "name": "mias", "memberIds": []uuid.UUID{}}); !got.failed(t, http.StatusConflict, "member_of_other_space") {
+		t.Errorf("accepting for nobody: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, s.bob, http.MethodGet, "/api/v1/channel-invitations/"+token, nil); got.status != http.StatusOK {
+		t.Errorf("the invitation after the refusal: status %d, body %q", got.status, got.body)
+	}
+
 	// Only owners and admins put people into the copy.
 	if got := a.call(t, s.tim, http.MethodPut, conversationPath(s.globex, s.copy.Id, "/members/", s.bobMember.String()), nil); got.status != http.StatusOK {
 		t.Fatalf("bob is in the copy already: status %d, body %q", got.status, got.body)
@@ -356,7 +398,7 @@ func TestPeopleOfASharedChannelWriteToEachOtherDirectly(t *testing.T) {
 	if direct.Shared == nil || !direct.Shared.Origin {
 		t.Fatalf("the direct message is %+v", direct)
 	}
-	said := a.say(t, s.tim, s.globex, direct.Id, "a word in private")
+	a.say(t, s.tim, s.globex, direct.Id, "a word in private")
 	var copy openapi.Conversation
 	eventually(t, "the direct message in acme", func() bool {
 		for _, conversation := range a.conversations(t, s.ada, s.acme) {
@@ -367,11 +409,9 @@ func TestPeopleOfASharedChannelWriteToEachOtherDirectly(t *testing.T) {
 		}
 		return false
 	})
-	a.copied(t, s.ada, s.acme, copy.Id, said.Id, "the message in acme's direct message", func(message openapi.Message) bool {
-		return message.Body == "a word in private"
-	})
-	answer := a.say(t, s.ada, s.acme, copy.Id, "back to you")
-	a.copied(t, s.tim, s.globex, direct.Id, answer.Id, "the answer in globex", func(openapi.Message) bool { return true })
+	a.copied(t, s.ada, s.acme, copy.Id, "the message in acme's direct message", saying("a word in private"))
+	a.say(t, s.ada, s.acme, copy.Id, "back to you")
+	a.copied(t, s.tim, s.globex, direct.Id, "the answer in globex", saying("back to you"))
 
 	// Mia shares the channel as well, but a group with the other space is not a direct message the two can have.
 	miaHere, _ := a.standIn(t, s.tim, s.globex, s.copy.Id, "Mia")
@@ -391,15 +431,15 @@ func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
 		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
 		return ok
 	})
-	said := a.say(t, s.tim, s.globex, s.copy.Id, "greetings from globex")
-	a.copied(t, s.ada, s.acme, s.launch.Id, said.Id, "tim's message in acme", func(openapi.Message) bool { return true })
+	a.say(t, s.tim, s.globex, s.copy.Id, "greetings from globex")
+	copied := a.copied(t, s.ada, s.acme, s.launch.Id, "tim's message in acme", saying("greetings from globex"))
 
 	joined := a.join(t, s.ada, s.acme, s.tim, "member")
 	if joined.Id != timThere.Id || joined.Kind != openapi.MemberKindPerson || joined.ExternalSpace != nil {
 		t.Fatalf("tim joins acme as %+v, want the member of his stand-in %s", joined, timThere.Id)
 	}
 	for _, message := range a.history(t, s.tim, s.acme, s.launch.Id, "") {
-		if message.Id == said.Id && (message.Author.Id != joined.Id || message.Author.Kind != openapi.MemberKindPerson) {
+		if message.Id == copied.Id && (message.Author.Id != joined.Id || message.Author.Kind != openapi.MemberKindPerson) {
 			t.Errorf("tim's message in acme is by %+v", message.Author)
 		}
 	}
@@ -409,8 +449,8 @@ func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
 			return member.Member.Id == s.timMember
 		})
 	})
-	answer := a.say(t, s.bob, s.globex, s.copy.Id, "welcome to acme, tim")
-	a.copied(t, s.tim, s.acme, s.launch.Id, answer.Id, "bob's message for tim in acme", func(openapi.Message) bool { return true })
+	a.say(t, s.bob, s.globex, s.copy.Id, "welcome to acme, tim")
+	a.copied(t, s.tim, s.acme, s.launch.Id, "bob's message for tim in acme", saying("welcome to acme, tim"))
 }
 
 // A person who deletes their account is forgotten on the other side as well: their stand-in keeps what they wrote, as
@@ -424,8 +464,8 @@ func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {
 		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
 		return ok
 	})
-	said := a.say(t, s.tim, s.globex, s.copy.Id, "before I go")
-	a.copied(t, s.ada, s.acme, s.launch.Id, said.Id, "tim's message in acme", func(openapi.Message) bool { return true })
+	a.say(t, s.tim, s.globex, s.copy.Id, "before I go")
+	copied := a.copied(t, s.ada, s.acme, s.launch.Id, "tim's message in acme", saying("before I go"))
 
 	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
@@ -441,8 +481,61 @@ func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {
 		t.Error("acme still holds the ID of tim's account")
 	}
 	for _, message := range a.history(t, s.ada, s.acme, s.launch.Id, "") {
-		if message.Id == said.Id && (message.Author.Id != timThere.Id || message.Author.Name != "") {
+		if message.Id == copied.Id && (message.Author.Id != timThere.Id || message.Author.Name != "") {
 			t.Errorf("tim's message in acme is by %+v", message.Author)
 		}
 	}
+}
+
+// A channel shared anew with the same space gets a new copy there, and a reply to a message from the first connection
+// arrives in it with that message.
+func TestAChannelSharedAgainGetsANewCopy(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	root := a.say(t, s.ada, s.acme, s.launch.Id, "from the first time")
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the message in the first copy", saying("from the first time"))
+	if got := a.call(t, s.ada, http.MethodDelete, spacePath(s.acme, "/shared-channels/", s.launch.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("end: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "globex's side ends", func() bool { return a.conversation(t, s.tim, s.globex, s.copy.Id).Shared == nil })
+
+	_, token := a.channelInvitation(t, s.ada, s.acme, s.launch.Id)
+	second := into[openapi.SharedChannelCreated](t, a.call(t, s.bob, http.MethodPost, spacePath(s.globex, "/shared-channels"),
+		object{"token": token, "name": "acme-launch-again", "memberIds": []uuid.UUID{s.timMember}}), http.StatusCreated).Conversation
+	eventually(t, "acme's side is linked again", func() bool {
+		shared := a.conversation(t, s.ada, s.acme, s.launch.Id).Shared
+		return shared != nil && shared.SpaceName == "Globex"
+	})
+	a.reply(t, s.ada, s.acme, s.launch.Id, root.Id, "and once more")
+	copied := a.copied(t, s.tim, s.globex, second.Id, "the root in the new copy", saying("from the first time"))
+	eventually(t, "the reply in the new copy", func() bool {
+		replies := a.replies(t, s.tim, s.globex, second.Id, copied.Id, "")
+		return len(replies) == 1 && replies[0].Body == "and once more"
+	})
+	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, a.copied(t, s.tim, s.globex, s.copy.Id, "the first copy", saying("from the first time")).Id, ""); len(replies) != 0 {
+		t.Errorf("the reply reached the first copy: %v", replies)
+	}
+}
+
+// A copy that its own people have all left goes, like every private channel nobody is in, and ends the connection.
+func TestACopyLeftByItsPeopleGoes(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	eventually(t, "acme's people in the copy", func() bool {
+		_, ok := a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
+		return ok
+	})
+	for _, who := range []*person{s.tim, s.bob} {
+		member := s.timMember
+		if who == s.bob {
+			member = s.bobMember
+		}
+		if got := a.call(t, who, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", member.String()), nil); got.status != http.StatusNoContent {
+			t.Fatalf("leave: status %d, body %q", got.status, got.body)
+		}
+	}
+	if got := a.call(t, s.bob, http.MethodGet, conversationPath(s.globex, s.copy.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the empty copy: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "acme's side ends", func() bool { return a.conversation(t, s.ada, s.acme, s.launch.Id).Shared == nil })
 }

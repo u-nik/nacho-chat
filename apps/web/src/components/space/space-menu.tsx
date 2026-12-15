@@ -7,7 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { canEditSpaceSettings, canInvite, canManageBots, canManageChannels, seesWholeSpace } from "@/lib/permissions";
+import { canEditSpaceSettings, canInvite, canManageBots, canShareChannels, seesWholeSpace } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -66,7 +66,7 @@ export function SpaceMenu({ space }: { space: Space }) {
           </DropdownMenuItem>
         )}
         {/* Channels shared with other Spaces (3.27): owners and admins share, accept and end them. */}
-        {canManageChannels(role) && (
+        {canShareChannels(role) && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/shared-channels" params={params} data-testid="nav-shared-channels">
               <Link2 aria-hidden="true" />

@@ -263,8 +263,19 @@ func (s *Store) Create(ctx context.Context, key, contentType string, data []byte
 // a copy.
 func (s *Store) Copy(ctx context.Context, from, to string) error {
 	header := map[string]string{"X-Amz-Copy-Source": s.objectPath(from)}
-	_, _, err := s.do(ctx, "copy object", http.MethodPut, s.objectPath(to), nil, header, nil)
-	return err
+	raw, _, err := s.do(ctx, "copy object", http.MethodPut, s.objectPath(to), nil, header, nil)
+	if err != nil {
+		return err
+	}
+	// A copy that fails once the store has begun to answer still says 200, with an error in its body.
+	var refusal struct {
+		XMLName xml.Name
+		Code    string `xml:"Code"`
+	}
+	if xml.Unmarshal(raw, &refusal) == nil && refusal.XMLName.Local == "Error" {
+		return &Error{Operation: "copy object", Status: http.StatusOK, Code: refusal.Code}
+	}
+	return nil
 }
 
 // Delete removes an object for good. Removing what is not there is no error.

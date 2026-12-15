@@ -505,8 +505,10 @@ The release that brings shared channels (its release notes say "shared channels"
 precaution, once. The pods of the release before it know nothing of a link between two Spaces: a message sent or
 changed through such a pod is not copied into the other Space until somebody touches it again through a new pod (an
 edit, a reaction, a reply), such a pod shows the people of the other Space as people, and it answers the new routes with
-`404 not_found`. Let the rollout of that release finish for `api` and `worker` before anybody shares a channel. Jobs of
-the new kinds wait in the queue until a new `worker` takes them.
+`404 not_found`. Let the rollout of that release finish for `api` and `worker` before anybody shares a channel. A
+`worker` of the release before it takes jobs of the new kinds as well, fails them as unknown and logs that; the queue
+tries them again later, until a new `worker` takes them. A new name or picture of an account queues such a job for every
+Space of the account, so these failures show up during the rollout even where nobody shares a channel.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is

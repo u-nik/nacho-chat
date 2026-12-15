@@ -655,6 +655,9 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 				if err != nil {
 					return err
 				}
+				if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+					return err
+				}
 			}
 			if own, err = membershipOf(ctx, scope.Queries, spaceID, conversationID, scope.Member.ID); err != nil {
 				return err

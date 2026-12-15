@@ -67,10 +67,10 @@ export function useAcceptChannelInvitationForm(
       const self = skippedMemberIds.includes(target.membership.memberId);
       const others = skippedNames(skippedMemberIds, selected);
       const notes = [...(self ? [texts.skippedSelf] : []), ...(others.length > 0 ? [texts.skipped(others)] : [])];
-      // Whoever takes part through the inviting Space does not belong to the new private channel: the Space's shared
-      // channels show it instead.
+      // Whoever takes part through the inviting Space does not belong to the new private channel and cannot see it: they
+      // land in the Space, and the note says why.
       if (conversation.membership === null) {
-        await navigate({ to: "/s/$slug/shared-channels", params: { slug: target.slug }, replace: true });
+        await navigate({ to: "/s/$slug", params: { slug: target.slug }, replace: true });
       } else {
         // The channel's view looks for it in the person's list: the response carries it.
         adoptConversation(queryClient, target.id, conversation);

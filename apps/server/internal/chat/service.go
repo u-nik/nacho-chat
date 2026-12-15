@@ -323,11 +323,24 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 const maxNotifiedGuests = 1000
 
 // SeesMember reports whether the acting member sees the member other: everybody does, except a guest, who
-// sees themselves and whoever shares a conversation with them (docs/specification.md 3.3). It is the one
-// rule for lists, searches, suggestions, profiles, pictures, mentions and presence.
+// sees themselves and whoever shares a conversation with them (docs/specification.md 3.3), and except an external
+// member, whom only who sees a conversation they belong to sees (3.27). It is the one rule for lists, searches,
+// suggestions, profiles, pictures, mentions and presence.
 func SeesMember(ctx context.Context, scope *tenant.Scope, other uuid.UUID) (bool, error) {
-	if scope.Member.SeesWholeSpace() || other == scope.Member.ID {
+	if other == scope.Member.ID {
 		return true, nil
+	}
+	if scope.Member.SeesWholeSpace() {
+		// Except an external member, whom only who sees a conversation they belong to sees (docs/specification.md
+		// 3.27). Somebody who does not exist is left to the caller.
+		visible, err := scope.Queries.ExternalMemberVisible(ctx, dbgen.ExternalMemberVisibleParams{SpaceID: scope.Space.ID, MemberID: other, ViewerID: scope.Member.ID})
+		if isNoRows(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("check external member: %w", err)
+		}
+		return visible, nil
 	}
 	shares, err := scope.Queries.SharesConversation(ctx, dbgen.SharesConversationParams{
 		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, OtherID: other,
