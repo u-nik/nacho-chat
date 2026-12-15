@@ -783,9 +783,10 @@ func abandoned(ctx context.Context, queries *dbgen.Queries, spaceID, conversatio
 	if members == 0 {
 		return true, nil
 	}
-	own, err := queries.CountOwnMembersOf(ctx, dbgen.CountOwnMembersOfParams{SpaceID: spaceID, ConversationID: conversationID})
+	// The same count as the warnings before leaving and removing show (Conversation.shared.ownMembers).
+	counts, err := queries.CountOwnMembersAmong(ctx, dbgen.CountOwnMembersAmongParams{SpaceID: spaceID, ConversationIds: []uuid.UUID{conversationID}})
 	if err != nil {
 		return false, fmt.Errorf("count members of the space in channel: %w", err)
 	}
-	return own == 0, nil
+	return len(counts) == 0 || counts[0].Members == 0, nil
 }

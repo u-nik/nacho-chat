@@ -1422,6 +1422,8 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 				return err
 			}
 			if link != nil && link.PeerSpaceID == args.PeerSpaceID && link.PeerConversationID == args.PeerConversationID {
+				// Linked by an earlier run of this job: the look at the opener's side below is still due.
+				linked = conversation.ID
 				return nil
 			}
 		}

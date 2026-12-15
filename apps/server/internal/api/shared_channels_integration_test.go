@@ -493,7 +493,16 @@ func TestAChannelSharedAgainGetsANewCopy(t *testing.T) {
 	a := newApp(t)
 	s := a.sharing(t)
 	root := a.say(t, s.ada, s.acme, s.launch.Id, "from the first time")
-	a.copied(t, s.tim, s.globex, s.copy.Id, "the message in the first copy", saying("from the first time"))
+	first := a.copied(t, s.tim, s.globex, s.copy.Id, "the message in the first copy", saying("from the first time"))
+	// Tim reacts on the first copy, so the original notes a revision of that copy.
+	for _, emoji := range []string{"%F0%9F%91%8D", "%F0%9F%91%80"} {
+		if got := a.call(t, s.tim, http.MethodPut, messagePath(s.globex, s.copy.Id, first.Id)+"/reactions/"+emoji, nil); got.status >= 300 {
+			t.Fatalf("react: status %d, body %q", got.status, got.body)
+		}
+	}
+	a.copied(t, s.ada, s.acme, s.launch.Id, "tim's reactions in acme", func(message openapi.Message) bool {
+		return message.Id == root.Id && len(message.Reactions) == 2
+	})
 	if got := a.call(t, s.ada, http.MethodDelete, spacePath(s.acme, "/shared-channels/", s.launch.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("end: status %d, body %q", got.status, got.body)
 	}
@@ -512,9 +521,16 @@ func TestAChannelSharedAgainGetsANewCopy(t *testing.T) {
 		replies := a.replies(t, s.tim, s.globex, second.Id, copied.Id, "")
 		return len(replies) == 1 && replies[0].Body == "and once more"
 	})
-	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, a.copied(t, s.tim, s.globex, s.copy.Id, "the first copy", saying("from the first time")).Id, ""); len(replies) != 0 {
+	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, first.Id, ""); len(replies) != 0 {
 		t.Errorf("the reply reached the first copy: %v", replies)
 	}
+	// A reaction on the new copy reaches the original, although the new copy counts its revisions from the start.
+	if got := a.call(t, s.tim, http.MethodPut, messagePath(s.globex, second.Id, copied.Id)+"/reactions/%F0%9F%8E%89", nil); got.status >= 300 {
+		t.Fatalf("react on the new copy: status %d, body %q", got.status, got.body)
+	}
+	a.copied(t, s.ada, s.acme, s.launch.Id, "the reaction on the new copy in acme", func(message openapi.Message) bool {
+		return message.Id == root.Id && slices.ContainsFunc(message.Reactions, func(reaction openapi.Reaction) bool { return reaction.Emoji == "🎉" })
+	})
 }
 
 // A copy that its own people have all left goes, like every private channel nobody is in, and ends the connection.
@@ -525,14 +541,18 @@ func TestACopyLeftByItsPeopleGoes(t *testing.T) {
 		_, ok := a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
 		return ok
 	})
-	for _, who := range []*person{s.tim, s.bob} {
-		member := s.timMember
-		if who == s.bob {
-			member = s.bobMember
-		}
-		if got := a.call(t, who, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", member.String()), nil); got.status != http.StatusNoContent {
-			t.Fatalf("leave: status %d, body %q", got.status, got.body)
-		}
+	if got := a.call(t, s.tim, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.timMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	// Bob is the last of globex in it, among the stand-ins of acme: the warnings say so.
+	if shared := a.conversation(t, s.bob, s.globex, s.copy.Id).Shared; shared == nil || shared.OwnMembers == nil || *shared.OwnMembers != 1 {
+		t.Errorf("the copy shares %+v, want one member of globex", shared)
+	}
+	if bob := a.member(t, s.bob, s.globex, s.bobMember); bob.PrivateChannelsAsOnlyMember == nil || *bob.PrivateChannelsAsOnlyMember != 1 {
+		t.Errorf("bob is the only member of %v private channels, want 1", bob.PrivateChannelsAsOnlyMember)
+	}
+	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
 	}
 	if got := a.call(t, s.bob, http.MethodGet, conversationPath(s.globex, s.copy.Id), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("the empty copy: status %d, body %q", got.status, got.body)

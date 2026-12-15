@@ -225,28 +225,6 @@ func (q *Queries) CountOwnMembersAmong(ctx context.Context, arg CountOwnMembersA
 	return items, nil
 }
 
-const countOwnMembersOf = `-- name: CountOwnMembersOf :one
-select count(*)
-from conversation_members cm
-join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
-where cm.space_id = $1
-  and cm.conversation_id = $2
-  and m.kind <> 'external'
-`
-
-type CountOwnMembersOfParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-}
-
-// How many of the members of a conversation are the Space's own, not external members.
-func (q *Queries) CountOwnMembersOf(ctx context.Context, arg CountOwnMembersOfParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countOwnMembersOf, arg.SpaceID, arg.ConversationID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createChannelInvitation = `-- name: CreateChannelInvitation :one
 insert into channel_invitations (space_id, id, conversation_id, token_hash, created_by, expires_at)
 values ($1, $2, $3, $4, $5, $6)

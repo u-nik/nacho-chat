@@ -480,15 +480,6 @@ where space_id = @space_id
   and peer_space_id = @peer_space_id
   and peer_conversation_id = @expected;
 
--- name: CountOwnMembersOf :one
--- How many of the members of a conversation are the Space's own, not external members.
-select count(*)
-from conversation_members cm
-join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
-where cm.space_id = @space_id
-  and cm.conversation_id = @conversation_id
-  and m.kind <> 'external';
-
 -- name: ExternalMemberVisible :one
 -- Whether a reader who sees the whole Space sees this member: everybody, except an external member, whom only who sees
 -- a conversation they belong to sees, a public channel or one of their own (specification 3.27). Like the member list.
