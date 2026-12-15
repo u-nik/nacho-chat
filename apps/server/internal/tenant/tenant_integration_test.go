@@ -257,6 +257,12 @@ func newWorld(t *testing.T) *world {
 	exec("insert into external_members (space_id, member_id, peer_space_id, peer_member_id, peer_account_id) values ($1, $2, $3, $4, $5)",
 		w.globex, bobStandIn, w.acme, w.bobInAcme, w.bob)
 	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", w.globex, w.globexGeneral, bobStandIn)
+	// A message of bob in acme's general, copied into globex's.
+	copied := id(t)
+	exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, 1000, $4, $5, 'copied')",
+		w.globex, copied, w.globexGeneral, bobStandIn, id(t))
+	exec("insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id) values ($1, $2, $3, $4, $5)",
+		w.globex, copied, w.globexGeneral, w.acme, id(t))
 	return w
 }
 
@@ -409,7 +415,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"custom_commands": 1, "command_responses": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
-			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0,
+			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -1169,7 +1175,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
 		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps",
-		"shared_conversations", "channel_invitations", "external_members",
+		"shared_conversations", "channel_invitations", "external_members", "message_copies",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)

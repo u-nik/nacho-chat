@@ -303,9 +303,14 @@ export type LeaveWarning = "last" | "private" | "archived" | "public";
 
 // What the confirmation prompt before leaving says: a private channel disappears with its last member, nobody gets back
 // into a private one on their own, and into an archived one only once someone restores it.
-export function leaveWarning(channel: Pick<Conversation, "kind" | "memberCount" | "archivedAt">): LeaveWarning {
+export function leaveWarning(
+  channel: Pick<Conversation, "kind" | "memberCount" | "archivedAt" | "shared">,
+): LeaveWarning {
   if (channel.kind === "private") {
-    return channel.memberCount <= 1 ? "last" : "private";
+    // In a shared channel the people of the other Space count as members too, but they do not keep it: it goes with the
+    // last of this Space's own (docs/specification.md 3.27). A pod of an earlier release does not say how many there are.
+    const own = channel.shared?.ownMembers ?? channel.memberCount;
+    return own <= 1 ? "last" : "private";
   }
   return channel.archivedAt !== null ? "archived" : "public";
 }

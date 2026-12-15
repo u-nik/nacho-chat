@@ -83,11 +83,6 @@ func sourceOf(row dbgen.GetSharedMemberSourceRow) memberSource {
 	return memberSource{id: row.ID, kind: row.Kind, accountID: row.AccountID, name: row.Name, avatarID: row.AvatarID}
 }
 
-// external reports whether the member is the stand-in of somebody of another space.
-func (m memberSource) external() bool {
-	return m.kind == memberKindExternal
-}
-
 // shadow is the external member that stands for somebody of the other space here.
 type shadow struct {
 	id       uuid.UUID
@@ -439,7 +434,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 		if err != nil {
 			return fmt.Errorf("lock copy of shared conversation: %w", err)
 		}
-		if err := scope.Queries.RenamePeerSpace(ctx, dbgen.RenamePeerSpaceParams{SpaceID: scope.Space.ID, PeerSpaceID: args.SpaceID, Name: spaceName}); err != nil {
+		if err := scope.Queries.RenamePeerSpace(ctx, dbgen.RenamePeerSpaceParams{SpaceID: scope.Space.ID, ConversationID: conversation.ID, Name: spaceName}); err != nil {
 			return fmt.Errorf("note the name of the other space: %w", err)
 		}
 		applied, err := scope.Queries.ApplyPeerMembers(ctx, dbgen.ApplyPeerMembersParams{SpaceID: scope.Space.ID, ConversationID: conversation.ID, Seq: args.Seq})
@@ -834,10 +829,6 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if err != nil || other == nil {
 		return err
 	}
-	// The name of the other space as it is now (3.27).
-	if err := scope.Queries.RenamePeerSpace(ctx, dbgen.RenamePeerSpaceParams{SpaceID: spaceID, PeerSpaceID: source.link.SpaceID, Name: source.spaceName}); err != nil {
-		return fmt.Errorf("note the name of the other space: %w", err)
-	}
 	needed := make([]memberSource, 0, len(source.reactors)+1)
 	if source.origin {
 		needed = append(needed, source.author)
@@ -862,6 +853,10 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if err != nil {
 		return fmt.Errorf("lock copy of shared conversation: %w", err)
 	}
+	// The name of the other space as it is now (3.27), on this conversation's link, under its lock.
+	if err := scope.Queries.RenamePeerSpace(ctx, dbgen.RenamePeerSpaceParams{SpaceID: spaceID, ConversationID: conversation.ID, Name: source.spaceName}); err != nil {
+		return fmt.Errorf("note the name of the other space: %w", err)
+	}
 	message, exists, err := counterpart(ctx, scope, conversation.ID, source, true)
 	if err != nil {
 		return err
@@ -870,7 +865,9 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 		// The original is gone here; the reactions of the other side have nothing to go on.
 		return nil
 	}
-	if exists && message.PeerRevision != nil && *message.PeerRevision >= source.message.Revision {
+	// A copy that a later revision of the same message has reached already stays as it is. A conversation shared anew
+	// has new copies, whose revisions count from the start: only those of the same message compare.
+	if exists && message.PeerRevision != nil && sameID(message.PeerMessageID, &source.message.ID) && *message.PeerRevision >= source.message.Revision {
 		return nil
 	}
 	shadows := make(map[uuid.UUID]uuid.UUID, len(needed))
@@ -917,7 +914,7 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 			if err := s.announceErased(ctx, scope, deleted, pin); err != nil {
 				return err
 			}
-			return setPeerRevision(ctx, scope, message.ID, source.message.Revision)
+			return setPeerRevision(ctx, scope, message.ID, source.message.ID, source.message.Revision)
 		default:
 			text := translateText(source.message.Body, source.texts, standIns)
 			if text != message.Body {
@@ -956,11 +953,12 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 			return err
 		}
 	}
-	return setPeerRevision(ctx, scope, message.ID, source.message.Revision)
+	return setPeerRevision(ctx, scope, message.ID, source.message.ID, source.message.Revision)
 }
 
-func setPeerRevision(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, revision int32) error {
-	if _, err := scope.Queries.SetPeerRevision(ctx, dbgen.SetPeerRevisionParams{SpaceID: scope.Space.ID, ID: messageID, PeerRevision: revision}); err != nil {
+func setPeerRevision(ctx context.Context, scope *tenant.Scope, messageID, peerMessageID uuid.UUID, revision int32) error {
+	params := dbgen.SetPeerRevisionParams{SpaceID: scope.Space.ID, ID: messageID, PeerMessageID: peerMessageID, PeerRevision: revision}
+	if _, err := scope.Queries.SetPeerRevision(ctx, params); err != nil {
 		return fmt.Errorf("note copied revision: %w", err)
 	}
 	return nil
@@ -1028,7 +1026,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	message, err := scope.Queries.CreateCopiedMessage(ctx, dbgen.CreateCopiedMessageParams{
 		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: author, ClientID: original.ClientID,
 		Body: text, Kind: original.Kind, ThreadRootID: rootID, LabelName: original.LabelName,
-		LabelEmoji: original.LabelEmoji, CreatedAt: original.CreatedAt, PeerRevision: original.Revision,
+		LabelEmoji: original.LabelEmoji, CreatedAt: original.CreatedAt, PeerRevision: original.Revision, PeerMessageID: original.ID,
 	})
 	if err != nil {
 		return dbgen.Message{}, false, fmt.Errorf("store copy of message: %w", err)
@@ -1151,6 +1149,13 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 	var removed []uuid.UUID
 	present := false
 	err := s.tenants.InSpaceAsSystem(ctx, peerSpaceID, func(scope *tenant.Scope) error {
+		// Two runs for one message record its files one after the other: the second finds what the first recorded.
+		if _, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: peerSpaceID, ID: source.link.PeerConversationID}); err != nil {
+			if isNoRows(err) {
+				return nil
+			}
+			return fmt.Errorf("lock copy of shared conversation: %w", err)
+		}
 		message, exists, err := counterpart(ctx, scope, source.link.PeerConversationID, source, false)
 		if err != nil || !exists || message.DeletedAt != nil {
 			return err
@@ -1368,6 +1373,8 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 	}
 	var pictures []pictureCopy
 	refused := false
+	// linked is the conversation here that the job linked, uuid.Nil if it linked none.
+	linked := uuid.Nil
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		// A new external member and a new conversation come under the lock of the space.
 		if err := scope.Lock(ctx); err != nil {
@@ -1425,6 +1432,7 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if err != nil {
 			return fmt.Errorf("link copy of direct conversation: %w", err)
 		}
+		linked = conversation.ID
 		if conversation.ID != args.ConversationID {
 			relink := SharedRelinkArgs{
 				SpaceID: args.PeerSpaceID, ConversationID: args.PeerConversationID, PeerSpaceID: args.SpaceID,
@@ -1448,6 +1456,22 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		return s.endFromPeer(ctx, SharedEndArgs{
 			SpaceID: args.PeerSpaceID, ConversationID: args.PeerConversationID, PeerSpaceID: args.SpaceID, PeerConversationID: args.ConversationID,
 		})
+	}
+	// As for a channel (SharedStartWorker): the opener's side may have ended before this one was linked. It still links
+	// to the copy it expected or, until the relink arrives, to the one found here.
+	if linked != uuid.Nil {
+		ended, err := s.peerEnded(ctx, args.PeerSpaceID, args.PeerConversationID, args.SpaceID, args.ConversationID)
+		if err == nil && ended && linked != args.ConversationID {
+			ended, err = s.peerEnded(ctx, args.PeerSpaceID, args.PeerConversationID, args.SpaceID, linked)
+		}
+		if err != nil {
+			return err
+		}
+		if ended {
+			return s.endFromPeer(ctx, SharedEndArgs{
+				SpaceID: args.SpaceID, ConversationID: linked, PeerSpaceID: args.PeerSpaceID, PeerConversationID: args.PeerConversationID,
+			})
+		}
 	}
 	return s.copyPictures(ctx, args.PeerSpaceID, args.SpaceID, pictures)
 }

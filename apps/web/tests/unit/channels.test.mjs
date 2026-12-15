@@ -686,3 +686,12 @@ test("nobody removes somebody of another space from a channel; from the main cha
   assert.equal(canRemoveFromChannel(manage, main, { kind: "bot" }), true);
   assert.equal(canRemoveFromChannel(channelRights(MEMBER, CHANNEL), CHANNEL, { kind: "person" }), false);
 });
+
+test("a shared private channel warns as the last one when only one of the space's own people is left", () => {
+  const shared = (ownMembers) => ({ spaceName: "Globex", origin: false, since: "2026-12-15T10:00:00Z", ownMembers });
+  // Three stand-ins of the other space and one person of this one: leaving deletes it.
+  assert.equal(leaveWarning({ kind: "private", memberCount: 4, archivedAt: null, shared: shared(1) }), "last");
+  assert.equal(leaveWarning({ kind: "private", memberCount: 4, archivedAt: null, shared: shared(2) }), "private");
+  // From a pod that does not say: the members as they are counted.
+  assert.equal(leaveWarning({ kind: "private", memberCount: 1, archivedAt: null, shared: null }), "last");
+});

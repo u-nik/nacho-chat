@@ -54,9 +54,11 @@ create table shared_conversations (
 
 create index shared_conversations_peer_idx on shared_conversations (space_id, peer_space_id) where ended_at is null;
 
--- The revision of the other side's copy of a message that has been applied to this one, so that a copy that arrives
--- late does not undo a newer one. Empty for every message that is not shared.
+-- The revision of the other side's message that has been applied to this one, and which message that is, so that a
+-- copy that arrives late does not undo a newer one: a conversation shared anew gets new copies, whose revisions count
+-- from the beginning. Empty for every message that is not shared.
 alter table messages add column peer_revision integer;
+alter table messages add column peer_message_id uuid;
 
 -- Which message here is the copy of which message of the other Space. A copy has an ID of its own, as every message:
 -- a conversation shared again with the same Space gets new copies, and a message copied once stays a copy, whoever its
@@ -245,6 +247,7 @@ drop function nacho_channel_invitation(bytea);
 drop table channel_invitations;
 alter table files drop column original_id;
 drop table message_copies;
+alter table messages drop column peer_message_id;
 alter table messages drop column peer_revision;
 drop table shared_conversations;
 drop table external_members;

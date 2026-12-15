@@ -221,22 +221,34 @@ where space_id = @space_id
   and id = @id
 for update;
 
+-- name: CountOwnMembersAmong :many
+-- How many of the members of each of these conversations are the Space's own, not external members.
+select cm.conversation_id, count(*)::integer as members
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+where cm.space_id = @space_id
+  and cm.conversation_id = any (@conversation_ids::uuid[])
+  and m.kind <> 'external'
+group by cm.conversation_id;
+
 -- name: CreateCopiedMessage :one
 -- The copy of a message of the other Space: its ID, client ID, time and label, a sequence number of this
 -- conversation, and the external member as its author. Like CreateMessage, in the search index at once.
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, created_at, peer_revision)
+                      label_name, label_emoji, created_at, peer_revision, peer_message_id)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
-        sqlc.narg('label_name'), sqlc.narg('label_emoji'), @created_at, @peer_revision::integer)
+        sqlc.narg('label_name'), sqlc.narg('label_emoji'), @created_at, @peer_revision::integer, @peer_message_id::uuid)
 returning *;
 
 -- name: SetPeerRevision :execrows
--- Notes which revision of the other side's copy this message now reflects; nothing if a later one already is.
+-- Notes which revision of which message of the other side this message now reflects; nothing if a later one of the
+-- same message already is.
 update messages
-set peer_revision = @peer_revision::integer
+set peer_revision   = @peer_revision::integer,
+    peer_message_id = @peer_message_id::uuid
 where space_id = @space_id
   and id = @id
-  and coalesce(peer_revision, 0) < @peer_revision::integer;
+  and (peer_message_id is distinct from @peer_message_id::uuid or coalesce(peer_revision, 0) < @peer_revision::integer);
 
 -- name: ListOwnReactions :many
 -- The reactions to a message of the Space's own people and bots: what the other Space's copy is to show of them.
@@ -448,11 +460,12 @@ where space_id = @space_id
   and original_id = @original_id;
 
 -- name: RenamePeerSpace :exec
--- The name the other Space goes by now, on the links to it.
+-- The name the other Space goes by now, on the link of one conversation; the caller holds the lock of the
+-- conversation, as everybody who writes its link.
 update shared_conversations
 set peer_space_name = @name::text
 where space_id = @space_id
-  and peer_space_id = @peer_space_id
+  and conversation_id = @conversation_id
   and ended_at is null
   and peer_space_name <> @name::text;
 

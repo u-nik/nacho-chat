@@ -7833,6 +7833,12 @@ components:
         spaceName:
           type: string
           description: The name of the other Space, as of the last copy.
+        ownMembers:
+          type: integer
+          minimum: 0
+          description: |
+            How many members of the conversation are of this Space, the people of the other Space not counted: a
+            private channel goes when none is left. Missing in the answers of a pod of an earlier release.
         origin:
           type: boolean
           description: |

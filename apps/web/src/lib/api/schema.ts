@@ -4502,6 +4502,11 @@ export interface components {
             /** @description The name of the other Space, as of the last copy. */
             spaceName: string;
             /**
+             * @description How many members of the conversation are of this Space, the people of the other Space not counted: a
+             *     private channel goes when none is left. Missing in the answers of a pod of an earlier release.
+             */
+            ownMembers?: number;
+            /**
              * @description The conversation began in this Space: the channel that was shared, or the direct message opened here.
              *     `false` for the copy created by accepting an invitation.
              */

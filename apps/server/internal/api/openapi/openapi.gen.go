@@ -1997,8 +1997,12 @@ type ConversationMembership struct {
 type ConversationShare struct {
 	// Origin The conversation began in this Space: the channel that was shared, or the direct message opened here.
 	// `false` for the copy created by accepting an invitation.
-	Origin bool      `json:"origin"`
-	Since  time.Time `json:"since"`
+	Origin bool `json:"origin"`
+
+	// OwnMembers How many members of the conversation are of this Space, the people of the other Space not counted: a
+	// private channel goes when none is left. Missing in the answers of a pod of an earlier release.
+	OwnMembers *int      `json:"ownMembers,omitempty"`
+	Since      time.Time `json:"since"`
 
 	// SpaceName The name of the other Space, as of the last copy.
 	SpaceName string `json:"spaceName"`

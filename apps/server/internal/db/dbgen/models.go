@@ -315,6 +315,7 @@ type Message struct {
 	LabelName      *string
 	LabelEmoji     *string
 	PeerRevision   *int32
+	PeerMessageID  *uuid.UUID
 }
 
 type MessageCopy struct {

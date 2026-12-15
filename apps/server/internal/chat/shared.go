@@ -72,10 +72,26 @@ func annotateShared(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 	if err != nil {
 		return fmt.Errorf("load links of conversations: %w", err)
 	}
+	if len(rows) == 0 {
+		return nil
+	}
+	shared := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		shared = append(shared, row.ConversationID)
+	}
+	counts, err := queries.CountOwnMembersAmong(ctx, dbgen.CountOwnMembersAmongParams{SpaceID: spaceID, ConversationIds: shared})
+	if err != nil {
+		return fmt.Errorf("count the space's own members of shared conversations: %w", err)
+	}
+	own := make(map[uuid.UUID]int, len(counts))
+	for _, count := range counts {
+		own[count.ConversationID] = int(count.Members)
+	}
 	for _, row := range rows {
 		for i := range views {
 			if views[i].Id == row.ConversationID {
-				views[i].Shared = &openapi.ConversationShare{SpaceName: row.PeerSpaceName, Origin: row.Origin, Since: row.CreatedAt}
+				members := own[row.ConversationID]
+				views[i].Shared = &openapi.ConversationShare{SpaceName: row.PeerSpaceName, Origin: row.Origin, Since: row.CreatedAt, OwnMembers: &members}
 			}
 		}
 	}

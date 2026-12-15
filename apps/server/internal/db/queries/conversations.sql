@@ -389,11 +389,17 @@ where c.space_id = @space_id
 for update of c;
 
 -- name: CountPrivateChannelsLeftBehind :one
--- Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
+-- Of the private channels the member belongs to: in how many nobody else of the Space is, which their removal deletes
+-- (the people of another Space it is shared with do not count, 3.27),
 -- and in how many no other person is active in the Space, which their deactivation leaves without an
 -- active member (3.5; a bot does not count, 3.22). Numbers only, for whoever is about to remove or deactivate them, and for the member before
 -- leaving.
-select (count(*) filter (where c.member_count = 1))::integer as only_member,
+select (count(*) filter (where (select count(*)
+                                  from conversation_members own
+                                  join memberships m on m.space_id = own.space_id and m.id = own.member_id
+                                  where own.space_id = c.space_id
+                                    and own.conversation_id = c.id
+                                    and m.kind <> 'external') = 1))::integer as only_member,
        (count(*) filter (where not exists (
            select 1
            from conversation_members other

@@ -184,6 +184,47 @@ func (q *Queries) CountMembersChange(ctx context.Context, arg CountMembersChange
 	return members_seq, err
 }
 
+const countOwnMembersAmong = `-- name: CountOwnMembersAmong :many
+select cm.conversation_id, count(*)::integer as members
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+where cm.space_id = $1
+  and cm.conversation_id = any ($2::uuid[])
+  and m.kind <> 'external'
+group by cm.conversation_id
+`
+
+type CountOwnMembersAmongParams struct {
+	SpaceID         uuid.UUID
+	ConversationIds []uuid.UUID
+}
+
+type CountOwnMembersAmongRow struct {
+	ConversationID uuid.UUID
+	Members        int32
+}
+
+// How many of the members of each of these conversations are the Space's own, not external members.
+func (q *Queries) CountOwnMembersAmong(ctx context.Context, arg CountOwnMembersAmongParams) ([]CountOwnMembersAmongRow, error) {
+	rows, err := q.db.Query(ctx, countOwnMembersAmong, arg.SpaceID, arg.ConversationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountOwnMembersAmongRow
+	for rows.Next() {
+		var i CountOwnMembersAmongRow
+		if err := rows.Scan(&i.ConversationID, &i.Members); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countOwnMembersOf = `-- name: CountOwnMembersOf :one
 select count(*)
 from conversation_members cm
@@ -248,10 +289,10 @@ func (q *Queries) CreateChannelInvitation(ctx context.Context, arg CreateChannel
 
 const createCopiedMessage = `-- name: CreateCopiedMessage :one
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, created_at, peer_revision)
+                      label_name, label_emoji, created_at, peer_revision, peer_message_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true,
-        $10, $11, $12, $13::integer)
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision
+        $10, $11, $12, $13::integer, $14::uuid)
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id
 `
 
 type CreateCopiedMessageParams struct {
@@ -268,6 +309,7 @@ type CreateCopiedMessageParams struct {
 	LabelEmoji     *string
 	CreatedAt      time.Time
 	PeerRevision   int32
+	PeerMessageID  uuid.UUID
 }
 
 // The copy of a message of the other Space: its ID, client ID, time and label, a sequence number of this
@@ -287,6 +329,7 @@ func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessa
 		arg.LabelEmoji,
 		arg.CreatedAt,
 		arg.PeerRevision,
+		arg.PeerMessageID,
 	)
 	var i Message
 	err := row.Scan(
@@ -311,6 +354,7 @@ func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessa
 		&i.LabelName,
 		&i.LabelEmoji,
 		&i.PeerRevision,
+		&i.PeerMessageID,
 	)
 	return i, err
 }
@@ -617,7 +661,7 @@ func (q *Queries) GetExternalMember(ctx context.Context, arg GetExternalMemberPa
 }
 
 const getMessageAnywhere = `-- name: GetMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id
 from messages
 where space_id = $1
   and id = $2
@@ -654,6 +698,7 @@ func (q *Queries) GetMessageAnywhere(ctx context.Context, arg GetMessageAnywhere
 		&i.LabelName,
 		&i.LabelEmoji,
 		&i.PeerRevision,
+		&i.PeerMessageID,
 	)
 	return i, err
 }
@@ -1420,7 +1465,7 @@ func (q *Queries) ListSharedMemberSources(ctx context.Context, arg ListSharedMem
 }
 
 const lockMessageAnywhere = `-- name: LockMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id
 from messages
 where space_id = $1
   and id = $2
@@ -1457,6 +1502,7 @@ func (q *Queries) LockMessageAnywhere(ctx context.Context, arg LockMessageAnywhe
 		&i.LabelName,
 		&i.LabelEmoji,
 		&i.PeerRevision,
+		&i.PeerMessageID,
 	)
 	return i, err
 }
@@ -1649,20 +1695,21 @@ const renamePeerSpace = `-- name: RenamePeerSpace :exec
 update shared_conversations
 set peer_space_name = $1::text
 where space_id = $2
-  and peer_space_id = $3
+  and conversation_id = $3
   and ended_at is null
   and peer_space_name <> $1::text
 `
 
 type RenamePeerSpaceParams struct {
-	Name        string
-	SpaceID     uuid.UUID
-	PeerSpaceID uuid.UUID
+	Name           string
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
 }
 
-// The name the other Space goes by now, on the links to it.
+// The name the other Space goes by now, on the link of one conversation; the caller holds the lock of the
+// conversation, as everybody who writes its link.
 func (q *Queries) RenamePeerSpace(ctx context.Context, arg RenamePeerSpaceParams) error {
-	_, err := q.db.Exec(ctx, renamePeerSpace, arg.Name, arg.SpaceID, arg.PeerSpaceID)
+	_, err := q.db.Exec(ctx, renamePeerSpace, arg.Name, arg.SpaceID, arg.ConversationID)
 	return err
 }
 
@@ -1724,21 +1771,29 @@ func (q *Queries) RevokeOpenChannelInvitations(ctx context.Context, arg RevokeOp
 
 const setPeerRevision = `-- name: SetPeerRevision :execrows
 update messages
-set peer_revision = $1::integer
-where space_id = $2
-  and id = $3
-  and coalesce(peer_revision, 0) < $1::integer
+set peer_revision   = $1::integer,
+    peer_message_id = $2::uuid
+where space_id = $3
+  and id = $4
+  and (peer_message_id is distinct from $2::uuid or coalesce(peer_revision, 0) < $1::integer)
 `
 
 type SetPeerRevisionParams struct {
-	PeerRevision int32
-	SpaceID      uuid.UUID
-	ID           uuid.UUID
+	PeerRevision  int32
+	PeerMessageID uuid.UUID
+	SpaceID       uuid.UUID
+	ID            uuid.UUID
 }
 
-// Notes which revision of the other side's copy this message now reflects; nothing if a later one already is.
+// Notes which revision of which message of the other side this message now reflects; nothing if a later one of the
+// same message already is.
 func (q *Queries) SetPeerRevision(ctx context.Context, arg SetPeerRevisionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setPeerRevision, arg.PeerRevision, arg.SpaceID, arg.ID)
+	result, err := q.db.Exec(ctx, setPeerRevision,
+		arg.PeerRevision,
+		arg.PeerMessageID,
+		arg.SpaceID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
