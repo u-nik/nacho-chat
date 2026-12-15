@@ -641,6 +641,11 @@ func commandClientID(call CommandCall, clientID uuid.UUID) uuid.UUID {
 func (s *Service) PostCommandAnswer(ctx context.Context, actor Actor, call CommandCall, clientID uuid.UUID, text string) (openapi.Message, error) {
 	var message openapi.Message
 	err := s.tenants.InSpace(ctx, actor.Principal(), call.spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// Whoever has become a guest while the system answered can no longer run the space's own commands: its
+		// answer is not posted in their name (docs/specification.md 3.3).
+		if !scope.Member.SeesWholeSpace() {
+			return apierror.UnknownCommand()
+		}
 		botID, err := scope.Queries.CustomCommandBot(ctx, dbgen.CustomCommandBotParams{SpaceID: call.spaceID, ID: call.ID})
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && botID != call.botID) {
 			return apierror.NotFound()

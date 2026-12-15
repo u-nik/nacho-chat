@@ -153,6 +153,9 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(cleosPage, gil)).toBeDisabled();
   await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription("Gäste fügen nur Owner und Admins hinzu.");
+  await expect(
+    cleosPage.getByTestId("member-options").getByText("Gäste fügen nur Owner und Admins hinzu."),
+  ).toBeVisible();
   await cleosPage.keyboard.press("Escape");
 
   // A guest belongs to no group: the group's picker lists Gil locked, and Ben selectable.
@@ -165,6 +168,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(memberOption(page, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(page, gil)).toBeDisabled();
   await expect(memberOption(page, gil)).toHaveAccessibleDescription("Gäste gehören keiner Gruppe an.");
+  await expect(page.getByTestId("member-options").getByText("Gäste gehören keiner Gruppe an.")).toBeVisible();
   await expect(memberOption(page, ben)).toHaveAttribute("data-locked", "false");
   await expect(memberOption(page, ben)).toBeEnabled();
   await page.keyboard.press("Escape");

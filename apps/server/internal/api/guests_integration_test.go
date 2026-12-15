@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"image/color"
+	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -605,6 +606,26 @@ func TestACommandOfTheSpaceIsGoneForWhoBecameAGuest(t *testing.T) {
 	}
 	if got := a.run(t, mia, acme, team.Id, "/build"); !got.failed(t, http.StatusBadRequest, "unknown_command") {
 		t.Errorf("a member who became a guest runs a command of the space: status %d, body %q", got.status, got.body)
+	}
+
+	// Somebody who becomes a guest while the system answers gets no answer posted in their name either.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "member"}); got.status != http.StatusOK {
+		t.Fatalf("make mia a member again: status %d, body %q", got.status, got.body)
+	}
+	slow := a.commandReceiver(t, func(w http.ResponseWriter, _ openapi.CustomCommandCall) {
+		if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "guest"}); got.status != http.StatusOK {
+			t.Errorf("make mia a guest while the system answers: status %d, body %q", got.status, got.body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"responseType": "in_channel", "text": "deployed for <@&`+uuid.NewString()+`>"}`)
+	})
+	a.customCommand(t, ada, acme, object{"name": "deploy", "url": slow.url, "bot": object{"name": "Deployer"}})
+	before := len(a.history(t, ada, acme, team.Id, ""))
+	if got := a.run(t, mia, acme, team.Id, "/deploy"); !got.failed(t, http.StatusBadGateway, "command_failed") {
+		t.Errorf("the answer for somebody who became a guest meanwhile: status %d, body %q", got.status, got.body)
+	}
+	if after := len(a.history(t, ada, acme, team.Id, "")); after != before {
+		t.Errorf("the answer for somebody who became a guest was posted: %d messages, before %d", after, before)
 	}
 }
 
