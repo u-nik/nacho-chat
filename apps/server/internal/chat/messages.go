@@ -177,7 +177,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		}
 		// Nor buttons: a pod of the previous release deletes the message and leaves them.
 		if shown, ok := actions[message.ID]; ok && message.DeletedAt == nil {
-			if view.Actions, err = actionsView(shown, members); err != nil {
+			if view.Actions, err = actionsView(shown, members, s.now()); err != nil {
 				return nil, err
 			}
 		}

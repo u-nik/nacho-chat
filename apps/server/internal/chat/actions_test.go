@@ -61,7 +61,7 @@ func TestTheButtonsShowWhoChoseWhat(t *testing.T) {
 	at := time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
 	members := map[uuid.UUID]openapi.MemberRef{ann: {Id: ann, Name: "Ann"}, ben: {Id: ben, Name: "Ben"}}
 	row := dbgen.MessageAction{Buttons: buttons, Choosers: []uuid.UUID{ann, ben}, State: actionsDecided, ButtonID: &no, ChosenBy: &ben, ChosenAt: &at, ExpiresAt: at}
-	view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ann, ben}}, members)
+	view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ann, ben}}, members, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,11 +73,20 @@ func TestTheButtonsShowWhoChoseWhat(t *testing.T) {
 		t.Errorf("members of the buttons = %v", got)
 	}
 	// Of those named, the message shows only who belongs to the conversation.
-	if view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ben}}, members); err != nil || len(view.Choosers.Members) != 1 || view.Choosers.Everyone {
+	if view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ben}}, members, at); err != nil || len(view.Choosers.Members) != 1 || view.Choosers.Everyone {
 		t.Errorf("view with one named outside = %+v, %v", view, err)
 	}
 	open := dbgen.MessageAction{Buttons: buttons, State: actionsOpen, ExpiresAt: at}
-	if view, err = actionsView(shownActions{row: open}, members); err != nil || !view.Choosers.Everyone || len(view.Choosers.Members) != 0 || view.Choice != nil {
+	before := at.Add(-time.Second)
+	if view, err = actionsView(shownActions{row: open}, members, before); err != nil || view.State != openapi.ActionsOpen || !view.Choosers.Everyone ||
+		len(view.Choosers.Members) != 0 || view.Choice != nil {
 		t.Errorf("open view = %+v, %v", view, err)
+	}
+	// Past their time, open buttons take no choice: they show as expired before the job has marked them.
+	if view, err = actionsView(shownActions{row: open}, members, at); err != nil || view.State != openapi.ActionsExpired {
+		t.Errorf("view past the time = %+v, %v", view, err)
+	}
+	if got := ShownState(actionsDecided, at, at.Add(time.Hour)); got != openapi.ActionsDecided {
+		t.Errorf("decided buttons past their time show as %s", got)
 	}
 }

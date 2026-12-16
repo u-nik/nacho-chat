@@ -46,12 +46,22 @@ where space_id = @space_id
   and message_id = @message_id
   and state = 'open';
 
--- name: DeleteMessageActions :one
--- A deleted message takes its buttons with it; returns what they were, for the job that tells whoever waited.
+-- name: DeleteMessageActions :exec
+-- A deleted message takes its open buttons with it. The caller holds the lock of the message.
 delete from message_actions
 where space_id = @space_id
-  and message_id = @message_id
-returning state, job_id;
+  and message_id = @message_id;
+
+-- name: StripMessageActions :exec
+-- A deleted message keeps of buttons that are no longer open only what they came to: which button was chosen, by whom
+-- and when, and their state, for a run that has not taken it yet. Their labels go with the text. The caller holds the
+-- lock of the message.
+update message_actions
+set buttons = (select coalesce(jsonb_agg(button - 'label' order by position), '[]'::jsonb)
+               from jsonb_array_elements(buttons) with ordinality as listed(button, position)),
+    job_id  = null
+where space_id = @space_id
+  and message_id = @message_id;
 
 -- name: ListActionsForExport :many
 -- The buttons of the messages @message_ids, for the export.
@@ -61,15 +71,14 @@ where space_id = @space_id
   and message_id = any (@message_ids::uuid[]);
 
 -- name: ListOwnChoicesForExport :many
--- One page of the buttons @member_id chose, on messages of @conversation_ids that are not deleted, by time; after_at
--- and after_message are the last entry of the previous page.
+-- One page of the buttons @member_id chose, on messages of @conversation_ids, by time; after_at and after_message are
+-- the last entry of the previous page. A deleted message keeps the choice without the labels.
 select a.message_id, m.conversation_id, a.button_id, a.buttons, a.chosen_at::timestamptz as chosen_at
 from message_actions a
 join messages m on m.space_id = a.space_id and m.id = a.message_id
 where a.space_id = @space_id
   and a.chosen_by = @member_id
   and m.conversation_id = any (@conversation_ids::uuid[])
-  and m.deleted_at is null
   and (a.chosen_at, a.message_id) > (@after_at::timestamptz, @after_message::uuid)
 order by a.chosen_at, a.message_id
 limit @max_rows;

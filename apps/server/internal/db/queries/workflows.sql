@@ -348,13 +348,14 @@ where space_id = @space_id
 order by id;
 
 -- name: ListWaitingMessages :many
--- Of the messages @message_ids that runs wait for, those in a conversation @member_id sees: a public channel, or one
--- they belong to; with the conversation, for the history.
+-- Of the messages @message_ids that runs wait for, those not deleted in a conversation @member_id sees: a public
+-- channel, or one they belong to; with the conversation, for the history.
 select m.id, m.conversation_id
 from messages m
 join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
 where m.space_id = @space_id
   and m.id = any (@message_ids::uuid[])
+  and m.deleted_at is null
   and c.deleted_at is null
   and (c.kind = 'public' or exists (
       select 1

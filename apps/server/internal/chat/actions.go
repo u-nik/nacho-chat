@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -214,15 +216,24 @@ func actionsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Messag
 	return shown, nil
 }
 
-// actionsView shows the buttons of a message, the same for every reader, with the members it names.
-func actionsView(shown shownActions, members map[uuid.UUID]openapi.MemberRef) (*openapi.MessageActions, error) {
+// ShownState is the state buttons are shown in at a time: open buttons past their time take no choice, so they show as
+// expired also before the job that marks them has come.
+func ShownState(state string, expiresAt, now time.Time) openapi.MessageActionsState {
+	if state == actionsOpen && !now.Before(expiresAt) {
+		return openapi.ActionsExpired
+	}
+	return openapi.MessageActionsState(state)
+}
+
+// actionsView shows the buttons of a message at a time, the same for every reader, with the members it names.
+func actionsView(shown shownActions, members map[uuid.UUID]openapi.MemberRef, now time.Time) (*openapi.MessageActions, error) {
 	row := shown.row
 	buttons, err := storedButtons(row)
 	if err != nil {
 		return nil, err
 	}
 	view := &openapi.MessageActions{
-		State: openapi.MessageActionsState(row.State), Buttons: buttons, ExpiresAt: row.ExpiresAt,
+		State: ShownState(row.State, row.ExpiresAt, now), Buttons: buttons, ExpiresAt: row.ExpiresAt,
 		Choosers: openapi.MessageChoosers{Everyone: row.Choosers == nil, Members: []openapi.MemberRef{}},
 	}
 	for _, id := range shown.choosers {
@@ -277,7 +288,8 @@ type Settled struct {
 }
 
 // ActionsOf says what became of the buttons of a message: false while they are open. A message without buttons
-// (any more) is OutcomeDeleted: its buttons went with it. internal/workflows asks this when its run begins to wait,
+// (any more) is OutcomeDeleted: its open buttons went with it. Buttons decided before their message was deleted keep
+// their choice for this (eraseActions). internal/workflows asks this when its run begins to wait,
 // in case a choice came first.
 func ActionsOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (Settled, bool, error) {
 	row, err := scope.Queries.GetMessageActions(ctx, dbgen.GetMessageActionsParams{SpaceID: scope.Space.ID, MessageID: messageID})
@@ -389,22 +401,31 @@ func (s *Service) Choose(ctx context.Context, who tenant.Principal, spaceID, con
 }
 
 // eraseActions takes the buttons of a message that is being deleted with it; the caller holds the lock of the
-// message. Buttons that were still open tell whatever waited for them.
+// message. Buttons that were still open go, and tell whatever waited for them. Of buttons that were decided, expired
+// or closed, what they came to stays without their labels: a run that has not taken a choice yet, because it was made
+// in the moment before the run began to wait, still goes on with it (ActionsOf).
 func (s *Service) eraseActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) error {
-	removed, err := scope.Queries.DeleteMessageActions(ctx, dbgen.DeleteMessageActionsParams{SpaceID: scope.Space.ID, MessageID: messageID})
+	spaceID := scope.Space.ID
+	row, err := scope.Queries.GetMessageActions(ctx, dbgen.GetMessageActionsParams{SpaceID: spaceID, MessageID: messageID})
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("remove buttons of message: %w", err)
+		return fmt.Errorf("load buttons of message: %w", err)
 	}
-	if err := s.dropJob(ctx, scope, removed.JobID); err != nil {
+	if err := s.dropJob(ctx, scope, row.JobID); err != nil {
 		return err
 	}
-	if removed.State != actionsOpen {
+	if row.State != actionsOpen {
+		if err := scope.Queries.StripMessageActions(ctx, dbgen.StripMessageActionsParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return fmt.Errorf("remove labels of buttons: %w", err)
+		}
 		return nil
 	}
-	return s.settled(ctx, scope, ActionsSettledArgs{SpaceID: scope.Space.ID, MessageID: messageID, Outcome: OutcomeDeleted})
+	if err := scope.Queries.DeleteMessageActions(ctx, dbgen.DeleteMessageActionsParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return fmt.Errorf("remove buttons of message: %w", err)
+	}
+	return s.settled(ctx, scope, ActionsSettledArgs{SpaceID: spaceID, MessageID: messageID, Outcome: OutcomeDeleted})
 }
 
 // endActions expires or closes the buttons of a message if they are open, locking the message alone. jobID, if set,
@@ -513,7 +534,20 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}
-	return err
+	return keepTrying(ctx, err, job.JobRow, "buttons could not expire")
+}
+
+// actionsRetry is when a job of buttons comes back after its last attempt failed.
+const actionsRetry = time.Minute
+
+// keepTrying lets a job of buttons whose last attempt failed come back instead of being discarded: discarded, it would
+// leave the buttons open, or a run waiting for them, for good. A snooze counts no attempt.
+func keepTrying(ctx context.Context, err error, job *rivertype.JobRow, what string) error {
+	if err == nil || job.Attempt < job.MaxAttempts {
+		return err
+	}
+	slog.ErrorContext(ctx, what, "kind", job.Kind, "jobId", job.ID, "error", err)
+	return river.JobSnooze(actionsRetry)
 }
 
 // ActionsCloseArgs closes the buttons of a message that nothing waits for any more: a run of a workflow that waited
@@ -547,5 +581,5 @@ func (w *ActionsCloseWorker) Work(ctx context.Context, job *river.Job[ActionsClo
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}
-	return err
+	return keepTrying(ctx, err, job.JobRow, "buttons could not close")
 }

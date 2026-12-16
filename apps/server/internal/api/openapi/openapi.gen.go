@@ -1680,7 +1680,7 @@ type AccountExportVersion int
 
 // AccountExportSpace What the account is and wrote in a Space.
 type AccountExportSpace struct {
-	// Choices The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+	// Choices The buttons the account chose (`Message.actions`), by time, also on messages deleted since. Missing in a
 	// file of a server that did not know buttons yet.
 	Choices *[]ExportedOwnChoice `json:"choices,omitempty"`
 
@@ -2914,7 +2914,7 @@ type ExportedOwnChoice struct {
 	ChosenAt       time.Time          `json:"chosenAt"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// Label The label of the chosen button.
+	// Label The label of the chosen button; empty once the message is deleted, which takes the labels with its text.
 	Label     string             `json:"label"`
 	MessageId openapi_types.UUID `json:"messageId"`
 }

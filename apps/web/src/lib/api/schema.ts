@@ -3485,7 +3485,7 @@ export interface components {
              */
             workflowRuns?: components["schemas"]["ExportedWorkflowRun"][];
             /**
-             * @description The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+             * @description The buttons the account chose (`Message.actions`), by time, also on messages deleted since. Missing in a
              *     file of a server that did not know buttons yet.
              */
             choices?: components["schemas"]["ExportedOwnChoice"][];
@@ -3497,7 +3497,7 @@ export interface components {
             conversationId: string;
             /** Format: uuid */
             buttonId: string;
-            /** @description The label of the chosen button. */
+            /** @description The label of the chosen button; empty once the message is deleted, which takes the labels with its text. */
             label: string;
             /** Format: date-time */
             chosenAt: string;

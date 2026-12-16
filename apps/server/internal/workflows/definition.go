@@ -346,11 +346,13 @@ func readChoosers(fields *validate.Fields, path string, given *openapi.WorkflowC
 			fields.Add(path+".kind", apierror.FieldInvalid)
 		}
 	case openapi.ChoosersMembers:
+		// Each once: what publishing finds wrong with one names it by its position, which must be the request's.
 		keptIDs := []uuid.UUID{}
 		for k, id := range ids {
-			if id == uuid.Nil {
+			if id == uuid.Nil || slices.Contains(keptIDs, id) {
 				fields.Add(path+".memberIds["+strconv.Itoa(k)+"]", apierror.FieldInvalid)
-			} else if !slices.Contains(keptIDs, id) {
+			}
+			if !slices.Contains(keptIDs, id) {
 				keptIDs = append(keptIDs, id)
 			}
 		}
@@ -360,7 +362,7 @@ func readChoosers(fields *validate.Fields, path string, given *openapi.WorkflowC
 			switch {
 			case utf8.RuneCountInString(name) > maxVariableNameLength:
 				fields.Add(at, apierror.FieldTooLong)
-			case !variableName.MatchString(name):
+			case !variableName.MatchString(name) || slices.Contains(keptNames, name):
 				fields.Add(at, apierror.FieldInvalid)
 			case complete && available[name] != typeMember:
 				// Only a variable that holds a member names somebody who may choose.

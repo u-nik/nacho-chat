@@ -934,6 +934,7 @@ from messages m
 join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
 where m.space_id = $1
   and m.id = any ($2::uuid[])
+  and m.deleted_at is null
   and c.deleted_at is null
   and (c.kind = 'public' or exists (
       select 1
@@ -954,8 +955,8 @@ type ListWaitingMessagesRow struct {
 	ConversationID uuid.UUID
 }
 
-// Of the messages @message_ids that runs wait for, those in a conversation @member_id sees: a public channel, or one
-// they belong to; with the conversation, for the history.
+// Of the messages @message_ids that runs wait for, those not deleted in a conversation @member_id sees: a public
+// channel, or one they belong to; with the conversation, for the history.
 func (q *Queries) ListWaitingMessages(ctx context.Context, arg ListWaitingMessagesParams) ([]ListWaitingMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listWaitingMessages, arg.SpaceID, arg.MessageIds, arg.MemberID)
 	if err != nil {

@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // askStep is a step that sends buttons with these labels; to is its destination, nil for the channel of the run, and
@@ -295,9 +297,12 @@ func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
 	run := a.start(t, ada, acme, general.Id, quick.Id)
 	asked := a.asked(t, mia, acme, general.Id)
 	eventually(t, "the engine waiting to note the step", blocked)
-	// What a choice that committed before the engine held the message leaves behind, and its job found no run waiting.
-	a.sql(t, `update message_actions set state = 'decided', button_id = $2, chosen_by = $3, chosen_at = now(), job_id = null
+	// What a choice that committed before the engine held the message leaves behind, and its job found no run waiting;
+	// then the message was deleted as well, which keeps the choice without the labels (eraseActions).
+	a.sql(t, `update message_actions set state = 'decided', button_id = $2, chosen_by = $3, chosen_at = now(), job_id = null,
+		buttons = (select jsonb_agg(b - 'label' order by i) from jsonb_array_elements(buttons) with ordinality as e(b, i))
 		where message_id = $1`, asked.Id, buttonOf(t, asked, "No"), member.Id)
+	a.sql(t, "update messages set body = '', deleted_at = now() where id = $1", asked.Id)
 	if n := a.count(t, "select count(*) from workflow_runs where id = $1 and ended_at is null and state <> 'waiting' and job_id is not null", run.Id); n != 1 {
 		t.Fatal("the run waits, has ended or lost its job while the engine waits for the workflow")
 	}
@@ -466,6 +471,10 @@ func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
 	a.sql(t, "update message_actions set expires_at = now() - interval '1 second' where message_id = $1", asked.Id)
 	if got := a.choose(t, mia, acme, asked, "Yes"); !got.failed(t, http.StatusConflict, "action_closed") {
 		t.Errorf("choice past the time: status %d, body %q", got.status, got.body)
+	}
+	// They show as expired from their time on, before the job has marked them.
+	if early := a.message(t, mia, acme, general.Id, asked.Id); early.Actions == nil || early.Actions.State != openapi.ActionsExpired {
+		t.Errorf("buttons past their time, before the job = %+v", early.Actions)
 	}
 	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'message_actions_expire'")
 	a.actionsIn(t, mia, acme, asked, openapi.ActionsExpired)
@@ -675,5 +684,91 @@ func TestPublishingChecksWhoMayChoose(t *testing.T) {
 	})}})
 	if published := a.publish(t, ada, acme, draft.Id); published.State != openapi.WorkflowStatePublished {
 		t.Errorf("published = %+v", published)
+	}
+}
+
+// Buttons are a part of the message, a reply included: a bot posts them in a thread, a person chooses there. No step
+// sends into a thread yet, so the test posts through the entry point of sending; a person sends no buttons.
+func TestButtonsAsAReplyInAThread(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	chooser := a.join(t, ada, acme, mia, "member")
+	ops := a.channel(t, ada, acme, "ops", nil)
+	a.addTo(t, ada, acme, ops.Id, chooser.Id)
+	helper := a.bot(t, ada, acme, "Helper")
+	a.addTo(t, ada, acme, ops.Id, helper.Id)
+	root := a.say(t, ada, acme, ops.Id, "Who reviews the release notes?")
+
+	service := a.chat(t)
+	ask := chat.Post{
+		ClientID: uuid.New(), Body: "Mia, will you?", ThreadRootID: &root.Id,
+		Actions: &chat.Actions{Buttons: []chat.Button{{Label: "I will", Style: openapi.ButtonPrimary}, {Label: "Not now"}}, Choosers: []uuid.UUID{chooser.Id}, Hours: 2},
+	}
+	sent, created, err := service.Send(t.Context(), tenant.Bot(helper.Id), acme.Id, ops.Id, ask)
+	if err != nil || !created {
+		t.Fatalf("send buttons as a reply: created %v, %v", created, err)
+	}
+	if sent.ThreadRootId == nil || *sent.ThreadRootId != root.Id || sent.Actions == nil || len(sent.Actions.Buttons) != 2 ||
+		sent.Actions.Buttons[1].Style != openapi.ButtonPlain || len(sent.Actions.Choosers.Members) != 1 {
+		t.Fatalf("reply with buttons = %+v", sent)
+	}
+	replies := a.replies(t, mia, acme, ops.Id, root.Id, "")
+	if len(replies) != 1 || replies[0].Actions == nil || replies[0].Actions.State != openapi.ActionsOpen {
+		t.Fatalf("replies = %+v", replies)
+	}
+	if got := a.choose(t, ada, acme, replies[0], "I will"); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("choice of somebody not named: status %d, body %q", got.status, got.body)
+	}
+	chosen := into[openapi.Message](t, a.choose(t, mia, acme, replies[0], "I will"), http.StatusCreated)
+	if chosen.Actions.State != openapi.ActionsDecided || chosen.Actions.Choice == nil || chosen.Actions.Choice.Member.Id != chooser.Id {
+		t.Errorf("reply after the choice = %+v", chosen.Actions)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and args->>'outcome' = 'decided' and coalesce((args->>'button')::int, 0) = 0 and args->>'memberId' = $1", chooser.Id); n != 1 {
+		t.Errorf("%d jobs tell of the choice, want one with the first button", n)
+	}
+
+	// A person sends no buttons, nor does a message carry more than it may.
+	_, _, err = service.Send(t.Context(), tenant.Person(ada.id), acme.Id, ops.Id, chat.Post{
+		ClientID: uuid.New(), Body: "Mine", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes"}}, Hours: 1},
+	})
+	if refusal, ok := chat.Refusal(err); !ok || refusal != openapi.ScheduledMessageFailureInvalid {
+		t.Errorf("buttons of a person: %v", err)
+	}
+	_, _, err = service.Send(t.Context(), tenant.Bot(helper.Id), acme.Id, ops.Id, chat.Post{
+		ClientID: uuid.New(), Body: "Too many", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "1"}, {Label: "2"}, {Label: "3"}, {Label: "4"}, {Label: "5"}, {Label: "6"}}, Hours: 1},
+	})
+	if err == nil {
+		t.Error("six buttons were sent")
+	}
+}
+
+// Deleting a message whose buttons were decided keeps the choice without the labels, for a run that has not taken it
+// yet; the access request still names it, without its label.
+func TestDeletingADecidedMessageKeepsTheChoiceWithoutItsLabels(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	ask := a.running(t, ada, acme, general.Id, "Ask", object{"steps": []object{askStep("answer", "Lunch?", nil, []string{"Pizza", "Salad"}, nil)}})
+	run := a.start(t, ada, acme, general.Id, ask.Id)
+	a.waiting(t, ada, acme, run)
+	asked := a.asked(t, mia, acme, general.Id)
+	if got := a.choose(t, mia, acme, asked, "Salad"); got.status != http.StatusCreated {
+		t.Fatalf("choice: status %d, body %q", got.status, got.body)
+	}
+	a.ended(t, ada, acme, run)
+	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, asked.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, `select count(*) from message_actions where message_id = $1 and state = 'decided' and button_id = $2
+		and not exists (select 1 from jsonb_array_elements(buttons) b where b ? 'label') and jsonb_array_length(buttons) = 2`, asked.Id, buttonOf(t, asked, "Salad")); n != 1 {
+		t.Error("the deleted message does not keep its choice without the labels")
+	}
+	own := exported[openapi.AccountExport](t, a, mia, "/api/v1/account/export", "nacho-account")
+	if choices := own.Spaces[0].Choices; choices == nil || len(*choices) != 1 || (*choices)[0].Label != "" || (*choices)[0].MessageId != asked.Id {
+		t.Errorf("choices in the access request after the deletion = %+v", choices)
 	}
 }

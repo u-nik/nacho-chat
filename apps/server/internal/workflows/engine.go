@@ -612,6 +612,12 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
+	if err != nil && job.Attempt >= job.MaxAttempts {
+		// Discarded, the job would leave the run waiting for good, its buttons no longer able to tell it: the job
+		// comes back instead, as a snooze counts no attempt, until the run goes on.
+		slog.ErrorContext(ctx, "a run that waits for buttons could not go on", "spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID, "error", err)
+		return river.JobSnooze(runFailRetry)
+	}
 	return err
 }
 

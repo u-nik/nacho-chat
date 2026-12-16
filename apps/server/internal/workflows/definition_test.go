@@ -258,9 +258,12 @@ func TestAStepWithButtonsIsChecked(t *testing.T) {
 		"fields of another kind": {false, []string{ask(1, `,"choosers":{"kind":"everyone","memberIds":["`+id(9).String()+`"],"variables":["trigger.member"]}`)}, []string{
 			"steps[0].choosers.memberIds: not_allowed", "steps[0].choosers.variables: not_allowed",
 		}},
-		"a variable that is no member":  {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["trigger.channel"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
-		"its own member":                {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["steps.k.member"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
-		"members in a direct message":   {false, []string{ask(1, member+`,"choosers":{"kind":"starter"}`)}, []string{"steps[0].choosers.kind: not_allowed"}},
+		"a variable that is no member": {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["trigger.channel"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"its own member":               {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["steps.k.member"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"members in a direct message":  {false, []string{ask(1, member+`,"choosers":{"kind":"starter"}`)}, []string{"steps[0].choosers.kind: not_allowed"}},
+		"somebody twice": {false, []string{ask(1, `,"choosers":{"kind":"members","memberIds":["`+id(9).String()+`","`+id(8).String()+`","`+id(9).String()+`"],"variables":["trigger.member","trigger.member"]}`)}, []string{
+			"steps[0].choosers.memberIds[2]: invalid", "steps[0].choosers.variables[1]: invalid",
+		}},
 		"everybody in a direct message": {true, []string{ask(1, `,"key":"k"`+member+buttons+`,"choosers":{"kind":"everyone"}`)}, nil},
 	} {
 		if _, got := read(t, test.complete, manual, test.steps...); !slices.Equal(got, test.want) {
