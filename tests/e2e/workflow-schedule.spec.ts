@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { createSpace, openView, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -28,9 +28,13 @@ async function nextRun(editor: Locator): Promise<string> {
   return at ?? "";
 }
 
-async function save(page: Page, editor: Locator): Promise<void> {
+/** Saves the editor's form and waits for the saved record: its version changes, and nothing is left unsaved. */
+async function save(editor: Locator): Promise<void> {
+  const form = editor.getByTestId("workflow-form");
+  const before = (await form.getAttribute("data-etag")) ?? "";
   await editor.getByTestId("workflow-save").click();
-  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+  await expect(form).not.toHaveAttribute("data-etag", before);
+  await expect(form).not.toHaveAttribute("data-unsaved");
 }
 
 test("a weekly workflow shows its next run, and another time zone moves it", async ({ page }) => {
@@ -69,12 +73,12 @@ test("a weekly workflow shows its next run, and another time zone moves it", asy
   await expect(page.locator('[data-testid="step-variable"][data-name="trigger.channel"]')).toBeVisible();
   await page.locator('[data-testid="step-variable"][data-name="trigger.time"]').click();
   await expect(text).toHaveValue("Was steht diese Woche an? {{trigger.time}}");
-  await save(page, editor);
+  await save(editor);
   await editor.getByTestId("workflow-publish").click();
   await expect(schedule.getByTestId("trigger-weekdays-error")).toHaveAttribute("data-code", "required");
 
   await schedule.locator('[data-testid="trigger-weekday"][data-day="monday"]').click();
-  await save(page, editor);
+  await save(editor);
   await editor.getByTestId("workflow-publish").click();
   await expect(page.getByTestId("toast-workflow-published")).toBeVisible();
   const berlin = await nextRun(editor);
@@ -86,7 +90,7 @@ test("a weekly workflow shows its next run, and another time zone moves it", asy
   await expect(editor.getByTestId("workflow-time-zone")).toBeFocused();
   await editor.getByTestId("workflow-time-zone").selectOption("America/New_York");
   await expect(schedule.getByTestId("trigger-time-zone")).toHaveAttribute("data-zone", "America/New_York");
-  await save(page, editor);
+  await save(editor);
   await expect
     .poll(async () => editor.getByTestId("workflow-schedule-note").getByRole("status").getAttribute("data-at"))
     .not.toBe(berlin);
