@@ -118,6 +118,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 			id := row.Conversation.ID
 			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], pins[id], guests[id]))
 		}
+		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
+		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
 				return err
@@ -213,6 +216,9 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 			}
 			id := row.Conversation.ID
 			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
+		}
+		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
 		}
 		if more {
 			last := rows[len(rows)-1].Conversation
@@ -582,6 +588,17 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 			return err
 		}
 		changed := changedChannelFields(conversation, next)
+		// A shared channel stays in use, and the copy stays as it was created, while the connection lasts
+		// (docs/specification.md 3.27): no archive, no default or main channel, and what is private stays private.
+		if (next.ArchivedAt != nil && conversation.ArchivedAt == nil) || (next.IsDefault && !conversation.IsDefault) || (next.IsMain && !conversation.IsMain) {
+			link, err := activeLink(ctx, scope.Queries, spaceID, conversationID)
+			if err != nil {
+				return err
+			}
+			if link != nil {
+				return apierror.ChannelShared()
+			}
+		}
 		if next.IsMain && !conversation.IsMain {
 			// Guests never belong to the main channel; they leave the channel before it becomes one.
 			guests, err := guestCounts(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID})
@@ -639,6 +656,9 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 				if err != nil {
 					return err
 				}
+				if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+					return err
+				}
 			}
 			if own, err = membershipOf(ctx, scope.Queries, spaceID, conversationID, scope.Member.ID); err != nil {
 				return err
@@ -682,6 +702,10 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
 // together with what was said in it. What was to be sent there later goes at once; its authors hear of it.
 func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
+	// A channel shared with another space ends its connection as it goes; the other space keeps its copy (3.27).
+	if err := s.endSharingOf(ctx, tx, queries, outbox, spaceID, conversationID); err != nil {
+		return err
+	}
 	if err := queries.MarkConversationDeleted(ctx, dbgen.MarkConversationDeletedParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return fmt.Errorf("delete channel: %w", err)
 	}

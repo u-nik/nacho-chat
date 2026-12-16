@@ -87,6 +87,13 @@ const (
 	SubscriptionEnabled  = "subscription.enabled"
 	SubscriptionReissued = "subscription.reissued"
 	SubscriptionRemoved  = "subscription.removed"
+	// A channel and another Space (docs/specification.md 3.27): an invitation of another Space into a channel is
+	// created or revoked, the connection begins or ends. Each Space records what happens to its own channel; the
+	// data names the other Space by its name only.
+	ChannelShareInvited = "channel.share_invited"
+	ChannelShareRevoked = "channel.share_revoked"
+	ChannelShared       = "channel.shared"
+	ChannelUnshared     = "channel.unshared"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -105,6 +112,7 @@ var Actions = []string{
 	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
 	WorkflowActivated, WorkflowDeactivated,
 	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
+	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.

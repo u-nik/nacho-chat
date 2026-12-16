@@ -4,6 +4,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { summarize } from "@/lib/messages";
 import { pinOf } from "@/lib/pins";
@@ -92,6 +93,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                   </span>
                   <BotBadge kind={message.author.kind} />
                   <GuestMark guest={message.author.guest} />
+                  <ExternalMark space={externalSpaceOf(message.author)} />
                   <MessageLabel label={message.label} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
                 </span>

@@ -4,6 +4,7 @@ import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { DIRECT_OTHERS_MAX } from "@/constants/limits";
+import { directChoiceLock } from "@/lib/participants";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useNewDirectForm } from "./use-new-direct-form";
@@ -25,6 +26,11 @@ export function NewDirectForm({ space }: { space: Space }) {
           disabled={form.busy}
           none={texts.none}
           noneTestId="new-direct-none"
+          externals
+          lockOf={(member) => {
+            const lock = directChoiceLock(member, form.selected);
+            return lock === null ? null : texts.externalLocks[lock];
+          }}
         />
         <p
           role="status"

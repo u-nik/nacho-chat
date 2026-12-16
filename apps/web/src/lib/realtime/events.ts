@@ -20,7 +20,8 @@ export type RealtimeEvent =
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
-  | Schemas["ChannelGroupsChangedEvent"];
+  | Schemas["ChannelGroupsChangedEvent"]
+  | Schemas["WorkflowsChangedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -42,6 +43,8 @@ function isTime(value: unknown): value is string | null {
 
 const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactivated", "removed"];
 
+const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
+
 function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (!isRecord(value) || !isId(value.id) || typeof value.name !== "string") {
     return null;
@@ -49,10 +52,15 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
   const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
   // A pod of the previous release names no kind: everybody was a person then. Nor does it mark guests: it has none.
-  const kind = value.kind === "bot" ? "bot" : "person";
-  return status === undefined
-    ? null
-    : { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
+  const kind = MEMBER_KINDS.find((candidate) => candidate === value.kind) ?? "person";
+  if (status === undefined) {
+    return null;
+  }
+  const member = { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
+  // Somebody of another Space (3.27) carries the name of their Space wherever they appear.
+  return kind === "external"
+    ? { ...member, externalSpace: typeof value.externalSpace === "string" ? value.externalSpace : null }
+    : member;
 }
 
 function parseMembers(value: unknown): Schemas["MemberRef"][] {
@@ -326,6 +334,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
     case "conversation.changed":
+    case "workflows.changed":
       return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
     case "read.updated": {
       if (!isId(spaceId) || !isId(conversationId) || !isSeq(record.lastReadSeq, 0)) {

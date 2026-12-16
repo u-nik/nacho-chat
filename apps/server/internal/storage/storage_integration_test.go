@@ -271,3 +271,36 @@ func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
 		t.Errorf("another origin is let in: allow-origin %q", response.Header.Get("Access-Control-Allow-Origin"))
 	}
 }
+
+// Copy puts the same bytes under a new key of another Space's prefix and leaves the original as it is; copying what
+// is not there fails.
+func TestCopyPutsTheSameBytesUnderANewKey(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	from, to := randomKey(t, "spaces/")+"/a", randomKey(t, "spaces/")+"/b"
+	if err := store.Put(ctx, from, "application/pdf", []byte("a file of a shared channel")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if err := store.Copy(ctx, from, to); err != nil {
+		t.Fatalf("Copy: %v", err)
+	}
+	for _, key := range []string{from, to} {
+		reader, err := store.Open(ctx, key)
+		if err != nil {
+			t.Fatalf("Open %s: %v", key, err)
+		}
+		content, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil || string(content) != "a file of a shared channel" {
+			t.Fatalf("Open %s read %q, %v", key, content, err)
+		}
+	}
+	if err := store.Copy(ctx, from+"-missing", to+"-too"); err == nil {
+		t.Fatal("Copy of nothing succeeded")
+	}
+	for _, key := range []string{from, to} {
+		if err := store.Delete(ctx, key); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+	}
+}

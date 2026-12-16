@@ -55,7 +55,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID),
+				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace),
 				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
@@ -113,7 +113,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 				return apierror.MainChannel()
 			}
 		}
-		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID)
+		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
 		result.Role = openapi.Role(target.Role)
 
 		existing := own
@@ -125,6 +125,9 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if existing != nil {
 			result.JoinedAt = existing.JoinedAt
 			return nil
+		}
+		if err := mayJoinShared(ctx, scope, conversationID, target); err != nil {
+			return err
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
@@ -151,6 +154,9 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			return errors.New("member is missing from the conversation it was added to")
 		}
 		result.JoinedAt = joined.JoinedAt
+		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+			return err
+		}
 		if added {
 			membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberJoined, memberID)
 		}
@@ -194,6 +200,12 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if existing == nil {
 			return apierror.NotFound()
 		}
+		// The people of another space come and go with its own copy of the channel (docs/specification.md 3.27).
+		if target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID}); err != nil {
+			return fmt.Errorf("load member: %w", err)
+		} else if target.Kind == memberKindExternal {
+			return apierror.Forbidden()
+		}
 		if conversation.IsMain {
 			// Everybody belongs to the main channel, except a bot: it is there only where somebody added it,
 			// and it can leave again (docs/specification.md 3.22).
@@ -228,7 +240,14 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 				return err
 			}
 		}
-		if conversation.Kind == kindPrivate && conversation.MemberCount == 0 {
+		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
+			return err
+		}
+		empty, err := abandoned(ctx, scope.Queries, spaceID, conversationID, conversation.Kind, conversation.MemberCount)
+		if err != nil {
+			return err
+		}
+		if empty {
 			if err := s.discard(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID); err != nil {
 				return err
 			}
@@ -299,6 +318,13 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 		if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
 			return apierror.Forbidden()
 		}
+		// In the copy of a channel another space shared, its owners and admins choose the people one by one: each of
+		// them may take part through the other space instead (docs/specification.md 3.27).
+		if link, err := activeLink(ctx, scope.Queries, spaceID, conversationID); err != nil {
+			return err
+		} else if link != nil && !link.Origin {
+			return apierror.Forbidden()
+		}
 		if _, err := scope.Queries.GetGroup(ctx, dbgen.GetGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID}); errors.Is(err, pgx.ErrNoRows) {
 			return apierror.NotFound()
 		} else if err != nil {
@@ -318,6 +344,9 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 			return nil
 		}
 		if err := countMembers(ctx, scope.Queries, &conversation, int32(added)); err != nil {
+			return err
+		}
+		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
 		}
 		// Nobody asked to be put there: who did it is on record, as for a single member.
@@ -353,4 +382,36 @@ func isBot(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (bool, 
 		return false, fmt.Errorf("load member: %w", err)
 	}
 	return member.Kind == memberKindBot, nil
+}
+
+// mayJoinShared checks who may come into a shared channel (docs/specification.md 3.27). Nobody puts an external member
+// anywhere: they come and go with the other space's copy. Into the copy a space created by accepting an invitation,
+// only its owners and admins put people, as when they accept it: no guest, and nobody who is an active member of the
+// other space as well: they take part there.
+func mayJoinShared(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, target dbgen.GetMemberRefRow) error {
+	if target.Kind == memberKindExternal {
+		return apierror.Forbidden()
+	}
+	link, err := activeLink(ctx, scope.Queries, scope.Space.ID, conversationID)
+	if err != nil || link == nil || link.Origin {
+		return err
+	}
+	if !scope.Member.Can(authz.ShareChannels, scope.Settings()) || target.Role == string(authz.RoleGuest) {
+		return apierror.Forbidden()
+	}
+	member, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: target.ID})
+	if err != nil {
+		return fmt.Errorf("load member: %w", err)
+	}
+	if member.AccountID == nil {
+		return nil
+	}
+	elsewhere, err := inOtherSpace(ctx, scope.Queries, link.PeerSpaceID, []uuid.UUID{*member.AccountID})
+	if err != nil {
+		return err
+	}
+	if len(elsewhere) > 0 {
+		return apierror.MemberOfOtherSpace()
+	}
+	return nil
 }

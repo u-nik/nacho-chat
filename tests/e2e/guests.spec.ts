@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   addMember,
   apiError,
@@ -25,6 +26,7 @@ import {
   memberOption,
   messageAt,
   openChannelMembers,
+  openChannelMenu,
   openChannelSettings,
   openConversation,
   ownMemberId,
@@ -99,6 +101,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(gilsPage.getByTestId("nav-invitations")).toHaveCount(0);
   await expect(gilsPage.getByTestId("nav-groups")).toHaveCount(0);
   await expect(gilsPage.getByTestId("nav-integrations")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("nav-workflows")).toHaveCount(0);
   await gilsPage.keyboard.press("Escape");
   await expect(gilsPage.getByTestId("space-menu-content")).toBeHidden();
 
@@ -132,6 +135,27 @@ test("a guest sees only the channel they are invited into, and the others see th
   await openConversation(gilsPage, shared.name);
   await bensPage.reload();
   await openConversation(bensPage, shared.name);
+
+  // A workflow switched on in "shared" starts from Ben's composer. Gil, a guest, gets neither the lightning nor the
+  // channel's "Workflows": his browser does not even ask, which the guard would report as the server's 403.
+  const workflows = `/api/v1/spaces/${shared.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: "Gruß",
+    trigger: { kind: "manual" },
+    bot: { name: "Greeter" },
+    steps: [{ id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text: "Hallo {{trigger.member}}" }],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${shared.id}`);
+  await expect(bensPage.getByTestId("composer-workflows")).toBeVisible();
+  await expect(gilsPage.getByTestId("composer")).toBeVisible();
+  await expect(gilsPage.getByTestId("composer")).not.toHaveAttribute("data-workflows");
+  await expect(gilsPage.getByTestId("composer-workflows")).toHaveCount(0);
+  await openChannelMenu(gilsPage);
+  await expect(gilsPage.getByTestId("conversation-menu-members")).toBeVisible();
+  await expect(gilsPage.getByTestId("conversation-menu-workflows")).toHaveCount(0);
+  await gilsPage.keyboard.press("Escape");
+  await expect(gilsPage.getByTestId("conversation-menu-content")).toBeHidden();
   // The channel's header tells its members that a guest belongs to it.
   await expect(bensPage.getByTestId("conversation-guests")).toHaveAttribute("data-count", "1");
   const fromBen = await sendMessage(bensPage, "Willkommen, Gil!");

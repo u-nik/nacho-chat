@@ -22,6 +22,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   // The address of an event subscription did not answer the challenge; trying again is the person's choice.
   challenge_failed: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
+  channel_shared: { tone: "warning", retryable: false },
   // The system behind a custom command did not answer in time or not usably; running it again is the person's choice.
   command_failed: { tone: "warning", retryable: false },
   command_name_taken: { tone: "warning", retryable: false },
@@ -41,6 +42,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
+  member_of_other_space: { tone: "warning", retryable: false },
   message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
@@ -175,6 +177,17 @@ export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | 
     return null;
   }
   return isFieldErrorCode(entry.code) ? entry.code : "invalid";
+}
+
+// Every field the server names, with its error; an unknown code counts as `invalid`, as for `fieldErrorCode`.
+export function fieldErrors(error: unknown): { field: string; code: FieldErrorCode }[] {
+  if (!(error instanceof ApiError)) {
+    return [];
+  }
+  return error.fields.map((entry) => ({
+    field: entry.field,
+    code: isFieldErrorCode(entry.code) ? entry.code : "invalid",
+  }));
 }
 
 // True if the server names fields that the form does not show: then the error belongs above the whole form.

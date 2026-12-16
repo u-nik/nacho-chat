@@ -155,7 +155,7 @@ func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, w
 		if count >= MaxWorkflowsPerChannel {
 			return apierror.LimitReached("a channel has at most 20 workflows")
 		}
-		if err := chat.LetBotIn(ctx, scope, channel, workflow.row.MemberID); err != nil {
+		if err := s.channels.LetBotIn(ctx, scope, channel, workflow.row.MemberID); err != nil {
 			return err
 		}
 		err = scope.Queries.CreateWorkflowChannel(ctx, dbgen.CreateWorkflowChannelParams{

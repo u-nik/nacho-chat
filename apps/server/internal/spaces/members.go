@@ -32,8 +32,9 @@ const (
 
 // Kinds of members as the database stores them (docs/specification.md 3.22).
 const (
-	kindPerson = "person"
-	kindBot    = "bot"
+	kindPerson   = "person"
+	kindBot      = "bot"
+	kindExternal = "external"
 )
 
 // memberRow is what the queries for one member and for a page of them have in common.
@@ -49,6 +50,8 @@ type memberRow struct {
 	AvatarID     *uuid.UUID
 	GuestUntil   *time.Time
 	SpaceAvatar  bool
+	// ExternalSpace is the name of the other space an external member belongs to (docs/specification.md 3.27).
+	ExternalSpace *string
 }
 
 // memberName is the name a member goes by in the space.
@@ -85,6 +88,9 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		address := urls.MemberAvatar(spaceID.String(), row.ID.String(), row.AvatarID.String())
 		view.AvatarUrl = &address
 	}
+	if row.Kind == kindExternal {
+		view.ExternalSpace = row.ExternalSpace
+	}
 	return view
 }
 
@@ -99,8 +105,9 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	return memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-		GuestUntil:  row.GuestUntil,
-		SpaceAvatar: row.SpaceAvatar,
+		GuestUntil:    row.GuestUntil,
+		SpaceAvatar:   row.SpaceAvatar,
+		ExternalSpace: row.ExternalSpace,
 	}), nil
 }
 
@@ -174,6 +181,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			Status:    status,
 			Role:      role,
 			Guest:     guest,
+			ViewerID:  scope.Member.ID,
 			Outside:   filter.Outside,
 			Search:    search,
 			AfterName: position.Name,
@@ -188,8 +196,9 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			list.Items = append(list.Items, memberView(scope.Member, spaceID, memberRow{
 				ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
-				GuestUntil:  row.GuestUntil,
-				SpaceAvatar: row.SpaceAvatar,
+				GuestUntil:    row.GuestUntil,
+				SpaceAvatar:   row.SpaceAvatar,
+				ExternalSpace: row.ExternalSpace,
 			}))
 		}
 		if more {
@@ -322,8 +331,9 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		// A bot keeps the role Member and is changed and removed as a bot (bots.go), by those who may manage
-		// bots; the routes of members do not reach it.
-		if target.Kind == kindBot {
+		// bots; the routes of members do not reach it. Nor do they reach an external member, who stands for
+		// somebody another space manages (docs/specification.md 3.27).
+		if target.Kind == kindBot || target.Kind == kindExternal {
 			return apierror.Forbidden()
 		}
 		current := authz.Role(target.Role)
@@ -475,7 +485,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		// The mark "Guest" goes with the name wherever a member is shown: a browser that shows the member loads
 		// them once, as for a new name, instead of reloading every history.
 		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest {
-			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, next.Role == string(authz.RoleGuest)); err != nil {
+			if err := s.memberUpdated(ctx, scope, memberID, next.Role == string(authz.RoleGuest)); err != nil {
 				return err
 			}
 		}
@@ -541,7 +551,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if err != nil {
 			return err
 		}
-		if target.Kind == kindBot {
+		if target.Kind == kindBot || target.Kind == kindExternal {
 			return apierror.Forbidden()
 		}
 		self := target.ID == scope.Member.ID

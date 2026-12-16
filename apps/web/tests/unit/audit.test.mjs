@@ -335,3 +335,26 @@ test("the action select shows all, a group, one action or a selection of the URL
   assert.equal(actionsOfChoice("", ["space.created"]), undefined);
   assert.equal(actionsOfChoice("group:nonsense", undefined), undefined);
 });
+
+test("sharing a channel names the other space and which side ended it", () => {
+  const general = { type: "conversation", id: "0190cccc-0000-7000-8000-000000000001", name: "general" };
+  const shared = (overrides) => event("channel.shared", { target: general, data: { space: "Acme" }, ...overrides });
+  assert.equal(auditSentence(shared(), words(en)), "Ada shared #general with the space Acme");
+  assert.equal(auditSentence(shared(), words(de)), "Ada hat #general mit dem Space Acme geteilt");
+  // In the space that shared it, the system connects the channel once the other space accepted.
+  assert.equal(auditSentence(shared({ actor: null }), words(en)), "#general is now shared with the space Acme");
+  assert.equal(auditSentence(shared({ actor: null }), words(de)), "#general ist jetzt mit dem Space Acme geteilt");
+  const ended = (by) => event("channel.unshared", { target: general, data: { space: "Acme", by } });
+  assert.equal(auditSentence(ended("here"), words(en)), "Ada ended sharing #general with the space Acme");
+  assert.equal(auditSentence(ended("there"), words(en)), "The space Acme ended sharing #general");
+  assert.equal(auditSentence(ended("there"), words(de)), "Der Space Acme hat das Teilen von #general beendet");
+  // An entry without the name of the other space names none.
+  assert.equal(
+    auditSentence(event("channel.unshared", { target: general, data: { by: "there" } }), words(en)),
+    "The other space ended sharing #general",
+  );
+  assert.equal(
+    auditSentence(event("channel.share_invited", { target: general }), words(en)),
+    "Ada invited another space into #general",
+  );
+});

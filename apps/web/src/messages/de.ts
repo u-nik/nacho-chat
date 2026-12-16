@@ -12,6 +12,7 @@ import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
+import type { DirectChoiceLock } from "@/lib/participants";
 import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
@@ -61,6 +62,9 @@ const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
+// Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
+const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
+const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -96,6 +100,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
         : "Der Haupt-Channel bleibt öffentlich.";
     case "guests":
       return "Ein Channel mit Gästen wird erst Haupt-Channel, wenn sie ihn verlassen haben.";
+    case "shared":
+      if (field === "archived") {
+        return "Ein geteilter Channel lässt sich nicht archivieren. Beende zuerst das Teilen.";
+      }
+      if (field === "main") {
+        return "Ein geteilter Channel wird nicht Haupt-Channel. Beende zuerst das Teilen.";
+      }
+      return field === "default"
+        ? "Ein geteilter Channel wird kein Standard-Channel. Beende zuerst das Teilen."
+        : "Das geht nicht, solange der Channel geteilt ist.";
   }
 }
 
@@ -152,6 +166,8 @@ export const de = {
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
+    channel_shared:
+      "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
@@ -171,6 +187,8 @@ export const de = {
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    member_of_other_space:
+      "Die Person ist auch Mitglied des anderen Space und nimmt dort am geteilten Channel teil, nicht hier.",
     message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
@@ -215,7 +233,9 @@ export const de = {
     channels: "Gäste sehen nur die Channels, denen sie angehören.",
     groups: "Gäste sehen die Gruppen eines Space nicht.",
     integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
+    workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
+    sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -332,6 +352,8 @@ export const de = {
       groups: "Gruppen",
       invitations: "Einladungen",
       integrations: "Integrationen",
+      workflows: "Workflows",
+      sharedChannels: "Geteilte Channels",
       settings: "Einstellungen",
     },
   },
@@ -399,6 +421,7 @@ export const de = {
       failed: "Der Beitritt hat nicht geklappt",
     },
     gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+    sharedWith: (space: string) => `Geteilt mit ${space}`,
   },
   channel: {
     name: "Name",
@@ -453,6 +476,7 @@ export const de = {
       details: "Details",
       members: "Mitglieder",
       webhooks: "Webhooks",
+      workflows: "Workflows",
       leave: "Channel verlassen",
       leaveMain: "Dem Haupt-Channel gehören alle an. Niemand kann ihn verlassen.",
       delete: "Channel löschen",
@@ -546,6 +570,40 @@ export const de = {
       done: (name: string) => `#${name} ist gelöscht`,
       failed: "Der Channel wurde nicht gelöscht",
     },
+    sharing: {
+      title: "Mit einem anderen Space teilen",
+      text: (count: number) =>
+        `Owner oder Admins eines anderen Space verbinden über einen Link einen ihrer Channels mit diesem. Der Link gilt einmal und ${days(count)} lang. Danach wird, was in einem der beiden Channels gesagt wird, in den anderen kopiert.`,
+      create: "Einladungslink erstellen",
+      renew: "Neuen Link erstellen",
+      renewHint: "Ein neuer Link zieht den offenen zurück.",
+      openInvitations: "Offene Einladung",
+      openInvitation: "Offener Einladungslink",
+      validUntil: (date: string) => `Gültig bis ${date}.`,
+      revoke: "Zurückziehen",
+      revoked: "Die Einladung ist zurückgezogen",
+      revokeFailed: "Die Einladung wurde nicht zurückgezogen",
+      confirmRevoke: {
+        title: "Einladung zurückziehen?",
+        text: "Der Link funktioniert dann nicht mehr. Niemand kann damit noch einen Channel seines Space verbinden.",
+        confirm: "Zurückziehen",
+      },
+      titleShared: "Mit einem anderen Space geteilt",
+      sharedWith: (space: string) => `Geteilt mit ${space}`,
+      sharedSince: (date: string) => `Dieser Space hat den Channel am ${date} geteilt.`,
+      acceptedSince: (date: string) =>
+        `Dieser Space hat die Einladung am ${date} angenommen: Der Channel ist seine Kopie.`,
+      end: "Teilen beenden",
+      endHint:
+        "Owner und Admins beider Spaces können es beenden. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde.",
+      ended: (name: string) => `#${name} ist nicht mehr geteilt`,
+      endFailed: "Das Teilen wurde nicht beendet",
+      confirmEnd: {
+        title: (name: string, space: string) => `Teilen von #${name} mit ${space} beenden?`,
+        text: "Danach wird nichts mehr kopiert. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; die Personen des anderen Space verlassen ihn, bleiben aber Autoren dessen, was sie geschrieben haben.",
+        confirm: "Teilen beenden",
+      },
+    },
   },
   memberPicker: {
     search: "Personen suchen",
@@ -553,6 +611,7 @@ export const de = {
     options: "Personen",
     searching: "Mitglieder werden gesucht …",
     noMatch: "Niemand passt zur Suche.",
+    external: "Gehört zu einem anderen Space und kommt mit dessen geteilten Channels.",
   },
   direct: {
     title: "Neue Direktnachricht",
@@ -561,6 +620,10 @@ export const de = {
     selected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
     full: (max: number) => `Mehr als ${max} Personen passen nicht in eine Direktnachricht.`,
     unavailable: "Mindestens eine der gewählten Personen ist in diesem Space nicht mehr aktiv. Bitte wähle neu.",
+    externalLocks: {
+      external: "Mit einer Person eines anderen Space schreibst du nur zu zweit.",
+      withExternal: "Du hast eine Person eines anderen Space gewählt: Mit ihr schreibst du nur zu zweit.",
+    } satisfies Record<DirectChoiceLock, string>,
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
@@ -932,6 +995,7 @@ export const de = {
     channelLabel: (name: string) => `Nachricht an #${name}`,
     // The placeholder on a phone: the field is too narrow for the name.
     placeholderNarrow: "Nachricht schreiben",
+    placeholderShort: "Nachricht",
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
     hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
@@ -1078,6 +1142,11 @@ export const de = {
     guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
     bot: "Bot",
+    // Jemand eines anderen Space (3.27), mit dem Namen seines Space neben dem eigenen.
+    external: {
+      of: (space: string) => `Mitglied des Space ${space}`,
+      unnamed: "Anderer Space",
+    },
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -1514,6 +1583,10 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "channel.share_invited": "Space in einen Channel eingeladen",
+        "channel.share_revoked": "Einladung in einen Channel zurückgezogen",
+        "channel.shared": "Channel mit einem Space geteilt",
+        "channel.unshared": "Teilen eines Channels beendet",
         "group.created": "Gruppe angelegt",
         "group.updated": "Gruppe geändert",
         "group.deleted": "Gruppe gelöscht",
@@ -1662,6 +1735,18 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "channel.share_invited": ({ actor, target }) => `${actor} hat einen anderen Space in ${target} eingeladen`,
+      "channel.share_revoked": ({ actor, target }) =>
+        `${actor} hat die Einladung eines anderen Space in ${target} zurückgezogen`,
+      // Im Space, der den Channel geteilt hat, verbindet ihn das System, sobald der andere Space angenommen hat.
+      "channel.shared": ({ actor, system, target, space }) =>
+        system
+          ? `${target} ist jetzt mit ${toSpace(space)} geteilt`
+          : `${actor} hat ${target} mit ${toSpace(space)} geteilt`,
+      "channel.unshared": ({ actor, target, space, by }) =>
+        by === "there"
+          ? `${theSpace(space)} hat das Teilen von ${target} beendet`
+          : `${actor} hat das Teilen von ${target} mit ${toSpace(space)} beendet`,
       "group.created": ({ actor, target }) => `${actor} hat die Gruppe ${target} angelegt`,
       "group.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2117,6 +2202,341 @@ export const de = {
       copyExample: "Beispiel kopieren",
       exampleCopied: "Beispiel kopiert",
       done: "Fertig",
+    },
+  },
+  workflows: {
+    title: "Workflows",
+    description: "Schritte, die in den Channels, in denen sie eingeschaltet sind, von selbst ablaufen.",
+    text: (max: number) =>
+      `Ein Workflow handelt als Bot. Wer Bots verwalten darf, baut ihn; wer in einem Channel ist, startet die dort eingeschalteten. Ein Space hat höchstens ${max} Workflows.`,
+    create: "Neuer Workflow",
+    empty: "Dieser Space hat noch keine Workflows.",
+    list: "Workflows dieses Space",
+    trigger: { manual: "Von Hand" },
+    triggerUnknown: "Anderer Auslöser",
+    channelCount: (count: number) =>
+      count === 0
+        ? "In keinem Channel eingeschaltet"
+        : plural.select(count) === "one"
+          ? `In ${count} Channel eingeschaltet`
+          : `In ${count} Channels eingeschaltet`,
+    badge: { draft: "Entwurf", published: "Veröffentlicht", inactive: "Läuft nicht" },
+    reason: {
+      draft: "Ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
+      failing:
+        "Abgeschaltet, weil seine Läufe immer wieder fehlschlugen. Veröffentliche ihn erneut, dann ist er wieder eingeschaltet.",
+      bot_gone: "Sein Bot wurde aus dem Space entfernt. Der Workflow läuft nirgends mehr; entferne ihn.",
+      no_access: "Sein Bot ist nicht mehr in diesem Channel. Füge den Bot wieder hinzu, dann läuft er wieder.",
+      archived: "Der Channel ist archiviert.",
+      unknown: "Er läuft gerade nicht.",
+    },
+    form: {
+      title: "Neuer Workflow",
+      description:
+        "Ein Workflow handelt als Bot. Danach richtest du ihn im Editor ein; er läuft nirgends, bis du ihn veröffentlichst und in einem Channel einschaltest.",
+      name: "Name",
+      nameHint: "Nachrichten des Workflows tragen seinen Namen neben dem des Bots.",
+      bot: "Handelt als",
+      newBot: "Neuer Bot",
+      botHint: "Der Bot lässt sich später nicht ändern. Ein neuer Bot erscheint danach auch unter Integrationen.",
+      botName: "Name des neuen Bots",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      submit: "Anlegen und öffnen",
+      submitting: "Wird angelegt …",
+      limitReached: (workflows: number, bots: number) =>
+        `Eine Grenze ist erreicht: Ein Space hat höchstens ${workflows} Workflows und ${bots} Bots.`,
+    },
+    editor: {
+      title: "Workflow",
+      description: "Einrichten, veröffentlichen und in Channels einschalten.",
+      about: {
+        title: "Allgemein",
+        name: "Name",
+        emoji: "Emoji",
+        emojiHint: "Genau ein Emoji. Steht in Nachrichten und Menüs vor dem Namen.",
+        description: "Beschreibung",
+        descriptionHint: "Was der Workflow tut. Das Menü am Eingabefeld zeigt sie.",
+        timeZone: "Zeitzone",
+        timeZoneHint: "Zeiten in seinen Nachrichten stehen in dieser Zeitzone.",
+        bot: "Handelt als",
+        botHint: "Der Bot wurde beim Anlegen des Workflows festgelegt.",
+        mentionChannel: "Darf alle ansprechen",
+        mentionChannelHint: "Seine Nachrichten dürfen dann @channel und @here verwenden und große Gruppen erwähnen.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        emojiInvalid: "Bitte genau ein Emoji eingeben.",
+      },
+      trigger: {
+        title: "Auslöser",
+        label: "Was ihn startet",
+        hint: {
+          manual: "Wer in einem Channel ist, in dem er eingeschaltet ist, startet ihn am Eingabefeld mit dem Blitz.",
+        },
+        locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
+      },
+      steps: {
+        title: "Schritte",
+        text: (max: number) => `Sie laufen nacheinander in dieser Reihenfolge ab. Höchstens ${max} Schritte.`,
+        list: "Schritte",
+        empty: "Noch keine Schritte. Füge den ersten hinzu.",
+        add: "Schritt hinzufügen",
+        type: { send_message: "Nachricht senden" },
+        number: (position: number) => `Schritt ${position}`,
+        actions: (position: number) => `Aktionen für Schritt ${position}`,
+        moveUp: "Nach oben",
+        moveDown: "Nach unten",
+        remove: "Entfernen",
+        removeConfirm: {
+          title: (position: number) => `Schritt ${position} entfernen?`,
+          text: "Er ist weg, sobald du speicherst.",
+          confirm: "Entfernen",
+        },
+        problem: "Unvollständig oder fehlerhaft. Öffne ihn, um zu sehen, was fehlt.",
+        limitReached: (max: number) => `Ein Workflow hat höchstens ${max} Schritte.`,
+      },
+      sendMessage: {
+        to: "Senden an",
+        chooseDestination: "Wählen, wohin sie geht",
+        runChannel: "Den Channel, in dem der Lauf startet",
+        channel: "Einen anderen Channel",
+        member: "Ein Mitglied, als Direktnachricht",
+        variable: (label: string) => `${label}, als Direktnachricht`,
+        channelLabel: "Channel",
+        chooseChannel: "Channel wählen",
+        hiddenChannel: "Ein Channel, den du nicht siehst",
+        memberLabel: "Mitglied",
+        noMembers: "Niemand sonst ist im Space.",
+        text: "Nachricht",
+        textHint:
+          "Markdown wie in Nachrichten. {{name}} steht für eine Variable, \\{{ schreibt zwei geschweifte Klammern als Text. @channel und @here sprechen alle an, wenn der Workflow darf.",
+        insert: "Variable einfügen",
+        variables: "Verfügbare Variablen",
+        types: { member: "Mitglied", channel: "Channel", time: "Zeit", text: "Text" },
+        textInvalid: "Ein Platzhalter nennt keine Variable, die an diesem Schritt verfügbar ist.",
+        channelInvalid:
+          "Diesen Channel gibt es nicht mehr, er ist archiviert, oder du darfst den Bot nicht hinzufügen.",
+        memberInvalid: "Dieses Mitglied ist nicht mehr aktiv.",
+        variableInvalid: "Diese Variable enthält kein Mitglied.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      },
+      summary: {
+        runChannel: "Nachricht in den Channel des Laufs",
+        channel: (name: string) => `Nachricht an #${name}`,
+        someChannel: "Nachricht an einen anderen Channel",
+        member: (name: string) => `Direktnachricht an ${name}`,
+        someMember: "Direktnachricht",
+        variable: (label: string) => `Direktnachricht an ${label}`,
+        nowhere: "Nachricht senden",
+      },
+      variables: {
+        "trigger.member": "die Person, die den Lauf gestartet hat",
+        "trigger.channel": "den Channel des Laufs",
+        "trigger.time": "den Start des Laufs",
+        "workflow.name": "den Namen des Workflows",
+      },
+      variableNames: {
+        "trigger.member": "Wer den Lauf gestartet hat",
+        "trigger.channel": "Channel des Laufs",
+        "trigger.time": "Start des Laufs",
+        "workflow.name": "Name des Workflows",
+      },
+      save: "Speichern",
+      saving: "Wird gespeichert …",
+      saved: "Workflow gespeichert",
+      unsaved: "Ungespeicherte Änderungen",
+      unsavedPublish: "Ungespeicherte Änderungen. Speichere sie, bevor du veröffentlichst.",
+      invalid: "Nicht gespeichert: Korrigiere, was oben markiert ist.",
+      state: "Status",
+      publish: "Veröffentlichen",
+      unpublish: "Zum Entwurf machen",
+      published: "Workflow veröffentlicht",
+      unpublished: "Der Workflow ist wieder ein Entwurf",
+      publishInvalid: "Nicht veröffentlicht: Vervollständige, was unten markiert ist.",
+      publishFailed: "Nicht veröffentlicht",
+      unpublishFailed: "Der Workflow wurde nicht zum Entwurf gemacht",
+      remove: {
+        title: "Workflow entfernen",
+        text: "Schaltet ihn in allen Channels aus und bricht seine Läufe ab, die noch nicht beendet sind. Sein Bot und was er geschrieben hat bleiben.",
+        button: "Workflow entfernen",
+        confirmTitle: (name: string) => `${name} entfernen?`,
+        confirmText: (channels: number) =>
+          channels === 0
+            ? "Seine Läufe, die noch nicht beendet sind, werden abgebrochen. Sein Bot und was er geschrieben hat bleiben."
+            : plural.select(channels) === "one"
+              ? `Er wird in ${channels} Channel ausgeschaltet, und seine Läufe, die noch nicht beendet sind, werden abgebrochen. Sein Bot und was er geschrieben hat bleiben.`
+              : `Er wird in ${channels} Channels ausgeschaltet, und seine Läufe, die noch nicht beendet sind, werden abgebrochen. Sein Bot und was er geschrieben hat bleiben.`,
+        confirm: "Entfernen",
+        removed: (name: string) => `${name} entfernt`,
+        failed: "Der Workflow wurde nicht entfernt",
+      },
+    },
+    channels: {
+      title: "Channels",
+      text: (max: number) => `Wo er läuft. Beim Einschalten kommt sein Bot in den Channel. Höchstens ${max} Channels.`,
+      list: "Channels dieses Workflows",
+      empty: "Noch in keinem Channel eingeschaltet.",
+      hidden: (count: number) =>
+        plural.select(count) === "one"
+          ? `Außerdem in ${count} privaten Channel eingeschaltet, dem du nicht angehörst.`
+          : `Außerdem in ${count} privaten Channels eingeschaltet, denen du nicht angehörst.`,
+      activatedBy: (name: string, date: string) => `Eingeschaltet von ${name} am ${date}`,
+      unknownChannel: "Ein Channel",
+      channel: "Channel",
+      choose: "Channel wählen",
+      none: "Du gehörst keinem weiteren Channel an, der einen Workflow aufnimmt.",
+      activate: "Einschalten",
+      deactivate: "Ausschalten",
+      activated: (name: string) => `In #${name} eingeschaltet`,
+      deactivated: "Ausgeschaltet",
+      activateFailed: "Nicht eingeschaltet",
+      deactivateFailed: "Nicht ausgeschaltet",
+      limitReached: (perWorkflow: number, perChannel: number) =>
+        `Eine Grenze ist erreicht: Ein Workflow ist in höchstens ${perWorkflow} Channels eingeschaltet, ein Channel hat höchstens ${perChannel} Workflows.`,
+      full: (max: number) => `Er ist in ${max} Channels eingeschaltet, mehr gehen nicht.`,
+      confirm: {
+        title: (channel: string) => `In #${channel} einschalten?`,
+        text: (bot: string) =>
+          `Sein Bot ${bot} kommt in den Channel, falls er noch nicht dort ist. Er bleibt dort, wenn der Workflow ausgeschaltet wird.`,
+        confirm: "Einschalten",
+      },
+    },
+    runs: {
+      title: "Läufe",
+      text: "Der Verlauf, der neueste zuerst. Er zeigt, was jeder Schritt ergeben hat, nie was gesendet wurde; ein Lauf verschwindet 30 Tage nach seinem Ende.",
+      list: "Läufe dieses Workflows",
+      filter: "Status",
+      all: "Alle",
+      refresh: "Aktualisieren",
+      empty: "Noch keine Läufe.",
+      emptyFiltered: "Keine Läufe in diesem Status.",
+      state: {
+        queued: "Wartet auf Start",
+        running: "Läuft",
+        waiting: "Wartet",
+        succeeded: "Erfolgreich",
+        failed: "Fehlgeschlagen",
+        cancelled: "Abgebrochen",
+      },
+      hiddenChannel: "Ein privater Channel",
+      unknownChannel: "Ein Channel",
+      startedBy: (name: string) => `Gestartet von ${name}`,
+      startedByNobody: "Von niemandem gestartet",
+      startedByHidden: "Gestartet in einem Channel, dem du nicht angehörst",
+      details: (time: string) => `Lauf vom ${time}`,
+      steps: "Schritte des Laufs",
+      noSteps: "Noch ist kein Schritt gelaufen.",
+      stepRemoved: "Ein Schritt, den der Workflow nicht mehr hat",
+      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen" },
+      failure: {
+        bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
+        no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
+        archived: "Der Channel war archiviert.",
+        mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
+        recipient_gone: "Das Mitglied, für das die Direktnachricht war, war nicht mehr aktiv.",
+        invalid:
+          "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+        error: "Der Server konnte den Schritt nicht ausführen.",
+      },
+      failedAt: (position: number, reason: string) => `Schritt ${position} ist fehlgeschlagen: ${reason}`,
+      failedStep: (reason: string) => `Ein Schritt ist fehlgeschlagen: ${reason}`,
+      cancel: "Abbrechen",
+      cancelConfirm: {
+        title: "Diesen Lauf abbrechen?",
+        text: "Er beginnt keinen weiteren Schritt. Was er schon gesendet hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden.",
+        confirm: "Lauf abbrechen",
+        cancel: "Weiterlaufen lassen",
+      },
+      cancelled: "Lauf abgebrochen",
+      alreadyEnded: "Der Lauf war schon beendet. Er zeigt jetzt, wie er ausgegangen ist.",
+      cancelFailed: "Der Lauf wurde nicht abgebrochen",
+    },
+    channelDialog: {
+      title: (name: string) => `Workflows in #${name}`,
+      description: "Was in diesem Channel läuft. Was von Hand startet, startest du am Eingabefeld mit dem Blitz.",
+      list: "Workflows dieses Channels",
+      empty: "In diesem Channel ist kein Workflow eingeschaltet.",
+      startable: "Startet am Eingabefeld",
+      notStartable: "Lässt sich gerade nicht starten",
+      edit: "Bearbeiten",
+      editLabel: (name: string) => `${name} bearbeiten`,
+      deactivate: "Ausschalten",
+      deactivateLabel: (name: string) => `${name} ausschalten`,
+      activateLabel: "Workflow einschalten",
+      choose: "Workflow wählen",
+      activate: "Einschalten",
+      noneLeft: "Jeder veröffentlichte Workflow dieses Space ist hier schon eingeschaltet.",
+      archived: "Dieser Channel ist archiviert: Er nimmt keinen neuen Workflow auf.",
+    },
+    start: {
+      label: "Workflow starten",
+      menu: "Workflows dieses Channels",
+      started: (name: string) => `${name} gestartet`,
+    },
+  },
+  sharedChannels: {
+    title: "Geteilte Channels",
+    description:
+      "Die Channels, die dieser Space mit anderen Spaces teilt, und die offenen Einladungen anderer Spaces in seine Channels.",
+    channels: {
+      title: "Geteilte Channels",
+      text: "Private Channels, denen du nicht angehörst, stehen nicht darin.",
+      empty: "Dieser Space teilt keinen Channel.",
+      with: (space: string) => `Geteilt mit ${space}`,
+      since: (date: string) => `seit ${date}`,
+      origin: "Von diesem Space geteilt",
+      copy: "Einladung angenommen",
+      members,
+      end: "Teilen beenden",
+    },
+    invitations: {
+      title: "Offene Einladungen",
+      text: (count: number) =>
+        `Links für eine Verwendung, ${days(count)} gültig. Einen neuen erstellst du in den Einstellungen eines Channels.`,
+      empty: "Keine Einladung ist offen.",
+      validUntil: (date: string) => `Gültig bis ${date}`,
+      revoke: "Zurückziehen",
+    },
+  },
+  channelInvitation: {
+    title: (space: string) => `${space} teilt einen Channel`,
+    text: (channel: string) =>
+      `Der Space lädt einen deiner Spaces in #${channel} ein. Nimmst du an, bekommt dein Space einen eigenen privaten Channel, und was in einem der beiden gesagt wird, wird in den anderen kopiert.`,
+    expires: (date: string) => `Die Einladung gilt bis ${date}.`,
+    form: "Einladung annehmen",
+    space: "Dein Space",
+    spaceChoose: "Space wählen",
+    spaceHint: "Annehmen können nur Spaces, deren Owner oder Admin du bist.",
+    noSpace:
+      "Du bist in keinem Space Owner oder Admin. Schick den Link an Owner oder Admins deines Space: Sie nehmen die Einladung an.",
+    name: "Name in deinem Space",
+    people: "Wer außer dir beitritt",
+    peopleHint: (max: number) =>
+      `Aktive Personen des Space, höchstens ${max}. Wer auch Mitglied des einladenden Space ist, nimmt dort teil.`,
+    peopleNone: "Außer dir ist niemand in diesem Space aktiv.",
+    locks: {
+      guest: "Gäste treten keinem geteilten Channel bei.",
+      bot: "Bots treten keinem geteilten Channel bei.",
+    },
+    selected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
+    full: (max: number) => `Höchstens ${max} Personen treten auf einmal bei. Weitere fügst du danach hinzu.`,
+    submit: "Annehmen",
+    submitting: "Wird angenommen …",
+    accepted: (name: string) => `#${name} ist jetzt geteilt`,
+    skipped: (names: readonly string[]) =>
+      names.length === 1
+        ? `${list.format(names)} nimmt über den anderen Space teil und wurde nicht hinzugefügt.`
+        : `${list.format(names)} nehmen über den anderen Space teil und wurden nicht hinzugefügt.`,
+    skippedSelf: "Du nimmst selbst über den anderen Space teil und gehörst dem neuen Channel deshalb nicht an.",
+    nobodyJoins:
+      "Alle Ausgewählten, du eingeschlossen, nehmen schon über den anderen Space teil. Wähle jemanden aus diesem Space, der dem Channel beitritt.",
+    problems: {
+      gone: {
+        title: "Diese Einladung gilt nicht mehr",
+        text: "Sie ist abgelaufen, wurde zurückgezogen oder schon verwendet, oder den Channel gibt es so nicht mehr. Bitte den anderen Space um einen neuen Link.",
+      },
+      notFound: {
+        title: "Einladung nicht gefunden",
+        text: "Der Link ist unvollständig oder falsch. Kopiere ihn noch einmal aus der Nachricht, mit der er kam.",
+      },
     },
   },
   invitation: {

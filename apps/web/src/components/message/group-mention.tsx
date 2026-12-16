@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Badge } from "@/components/ui/badge";
 import { Dotted } from "@/components/ui/dotted";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { groupQueries } from "@/lib/queries/groups";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -119,6 +120,7 @@ export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMe
                   <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
                   <span className="min-w-0 flex-1 truncate">{member.id === ownMemberId ? texts.own(name) : name}</span>
                   <BotBadge kind={member.kind} />
+                  <ExternalMark space={externalSpaceOf(member)} />
                   {member.status === "active" ? (
                     <MemberPresence spaceId={spaceId} memberId={member.id} />
                   ) : (

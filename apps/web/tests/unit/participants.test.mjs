@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DIRECT_OTHERS_MAX, LIMITS } from "../../src/constants/limits.ts";
-import { isDirectSelection, offeredMembers, toggleSelected } from "../../src/lib/participants.ts";
+import { directChoiceLock, isDirectSelection, offeredMembers, toggleSelected } from "../../src/lib/participants.ts";
 
 const member = (id, name = id) => ({ id, name });
 
@@ -47,4 +47,22 @@ test("a group may include the person themselves; whoever is in it already is not
     offeredMembers(found, null, [], ["b"]).map((member) => member.id),
     ["self", "a"],
   );
+});
+
+test("somebody of another space is written to one to one, never in a group", () => {
+  const ada = { id: "m-ada", kind: "person" };
+  const ben = { id: "m-ben" };
+  const eve = { id: "m-eve", kind: "external" };
+  // Nobody chosen yet: anybody can be chosen.
+  assert.equal(directChoiceLock(eve, []), null);
+  assert.equal(directChoiceLock(ada, []), null);
+  // Somebody of this space chosen: nobody of another space joins.
+  assert.equal(directChoiceLock(eve, [ada]), "external");
+  assert.equal(directChoiceLock(ben, [ada]), null);
+  // Somebody of another space chosen: nobody joins them.
+  assert.equal(directChoiceLock(ada, [eve]), "withExternal");
+  assert.equal(directChoiceLock({ id: "m-fay", kind: "external" }, [eve]), "external");
+  // Whoever is chosen can always be deselected.
+  assert.equal(directChoiceLock(eve, [eve]), null);
+  assert.equal(directChoiceLock(ada, [ada, eve]), null);
 });

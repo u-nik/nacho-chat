@@ -540,3 +540,8 @@ test("the number of pins an event names replaces the member's; the rest of the l
   const watched = channel("c3", "c", { membership: null });
   assert.equal(pinned(watched, 4), watched);
 });
+
+test("somebody of another space in a direct message has no status here", () => {
+  const eve = { ...BEN, id: "m-eve", name: "Eve", kind: "external", externalSpace: "Acme" };
+  assert.equal(directPeer(direct("d1", [ADA, eve]), ADA.id), undefined);
+});

@@ -329,7 +329,7 @@ func (q *Queries) ForgetMentionNotifications(ctx context.Context, arg ForgetMent
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id
 from messages
 where space_id = $1
   and id = $2
@@ -364,6 +364,8 @@ func (q *Queries) GetMessageByID(ctx context.Context, arg GetMessageByIDParams) 
 		&i.SearchIndexed,
 		&i.LabelName,
 		&i.LabelEmoji,
+		&i.PeerRevision,
+		&i.PeerMessageID,
 	)
 	return i, err
 }

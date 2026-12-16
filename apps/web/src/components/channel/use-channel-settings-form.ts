@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
+import { type FormDialogGuard, useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
@@ -43,9 +43,16 @@ interface ChannelSettingsForm {
   error: unknown;
 }
 
+const IDLE: FormDialogGuard = { dirty: false, busy: false };
+
 // A channel's details and properties as one form with If-Match: draft and ETag come from the same response. Only what
-// the person may change and what the server accepts in this combination can be operated.
-export function useChannelSettingsForm(space: Space, conversation: Conversation): ChannelSettingsForm {
+// the person may change and what the server accepts in this combination can be operated. `alongside` is what else the
+// dialog holds (sharing the channel): closing it asks or waits for that too.
+export function useChannelSettingsForm(
+  space: Space,
+  conversation: Conversation,
+  alongside: FormDialogGuard = IDLE,
+): ChannelSettingsForm {
   const texts = useMessages().channel.settings;
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
@@ -83,7 +90,7 @@ export function useChannelSettingsForm(space: Space, conversation: Conversation)
   }
   const locks = channelLocks(rights, base, form.draft);
   const busy = mutation.isPending || mutation.isSuccess || confirming;
-  useFormDialogGuard({ dirty: form.dirty, busy });
+  useFormDialogGuard({ dirty: form.dirty || alongside.dirty, busy: busy || alongside.busy });
 
   // Only what the person changed is validated: a value that is already saved does not hold up saving.
   const { changes } = form;

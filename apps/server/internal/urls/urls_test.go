@@ -101,3 +101,15 @@ func TestLocalPath(t *testing.T) {
 		}
 	}
 }
+
+// The link of an invitation into a shared channel leads to the page of the web client that accepts it, with the
+// token as one segment of the path.
+func TestAddressOfAChannelInvitation(t *testing.T) {
+	p := public(t, "https://app.nacho.localhost:8443")
+	if got := p.ChannelInvitation("abc_DEF-123"); got != "https://app.nacho.localhost:8443/channel-invitations/abc_DEF-123" {
+		t.Errorf("ChannelInvitation = %q", got)
+	}
+	if got := p.ChannelInvitation("a/b"); got != "https://app.nacho.localhost:8443/channel-invitations/a%2Fb" {
+		t.Errorf("ChannelInvitation = %q", got)
+	}
+}

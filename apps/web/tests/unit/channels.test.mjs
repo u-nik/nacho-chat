@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import {
+  canRemoveFromChannel,
   carriedDraft,
+  channelAdding,
   channelCreate,
   channelDraft,
   channelLocks,
@@ -265,7 +267,7 @@ test("deselecting the default channel also withdraws adding everyone", () => {
   assert.equal(withChannelField(base, "name", "neu").name, "neu");
 });
 
-const ALL = { rename: true, describe: true, manage: true, add: true, member: true, guests: false };
+const ALL = { rename: true, describe: true, manage: true, add: true, member: true, guests: false, shared: false };
 const locks = (rights, channel, edit = {}) =>
   channelLocks(rights, channelDraft(channel), { ...channelDraft(channel), ...edit });
 
@@ -282,7 +284,15 @@ test("whoever may do everything can use every field on an ordinary channel", () 
 });
 
 test("without the right a field is locked, whatever state the channel is in", () => {
-  const none = { rename: false, describe: false, manage: false, add: false, member: false, guests: false };
+  const none = {
+    rename: false,
+    describe: false,
+    manage: false,
+    add: false,
+    member: false,
+    guests: false,
+    shared: false,
+  };
   const all = locks(none, CHANNEL);
   assert.deepEqual(new Set(Object.values(all)), new Set(["right"]));
   assert.equal(isEditable(all), false);
@@ -402,7 +412,15 @@ const MEMBER = { memberId: "m2", role: "member" };
 const OUTSIDE = { ...CHANNEL, membership: null };
 
 test("the rights on a channel follow role, authorship and membership", () => {
-  const none = { rename: false, describe: false, manage: false, add: false, member: false, guests: false };
+  const none = {
+    rename: false,
+    describe: false,
+    manage: false,
+    add: false,
+    member: false,
+    guests: false,
+    shared: false,
+  };
   assert.deepEqual(channelRights(OWNER, CHANNEL), ALL);
   assert.deepEqual(channelRights(ADMIN, OUTSIDE), { ...ALL, member: false });
   assert.deepEqual(channelRights(CREATOR, CHANNEL), { ...ALL, manage: false });
@@ -422,6 +440,7 @@ test("a guest in a channel changes nothing on it and adds nobody", () => {
     add: false,
     member: true,
     guests: false,
+    shared: false,
   });
   assert.equal(isEditable(locks(channelRights(guest, CHANNEL), CHANNEL)), false);
 });
@@ -608,4 +627,71 @@ test("the search goes to the server without whitespace at the edges; anything lo
   assert.equal(channelSearch("𠀀".repeat(LIMITS.channelNameLength)), "𠀀".repeat(LIMITS.channelNameLength));
   assert.equal(channelSearch("a".repeat(LIMITS.channelNameLength + 1)), null);
   assert.equal(channelSearch("a\0b"), null);
+});
+
+const SHARE = { spaceName: "Acme", origin: true, since: "2026-12-01T10:00:00Z" };
+
+test("a shared channel is neither archived nor made a default or the main channel", () => {
+  const shared = { ...CHANNEL, shared: SHARE };
+  const rights = channelRights(OWNER, shared);
+  assert.equal(rights.shared, true);
+  // A server of the previous release does not share channels, nor does a channel without a connection.
+  assert.equal(channelRights(OWNER, CHANNEL).shared, false);
+  assert.equal(channelRights(OWNER, { ...CHANNEL, shared: null }).shared, false);
+  assert.deepEqual(locks(rights, shared), {
+    name: null,
+    topic: null,
+    description: null,
+    private: null,
+    default: "shared",
+    main: "shared",
+    archived: "shared",
+  });
+  // What it is already can still be taken away: a default channel stops being one.
+  const standard = { ...shared, isDefault: true };
+  const held = locks(channelRights(OWNER, standard), standard);
+  assert.equal(held.default, null);
+  assert.equal(held.archived, "default");
+  // The copy is private, and stays so for the reasons of every private channel.
+  const copy = { ...CHANNEL, kind: "private", shared: { ...SHARE, origin: false } };
+  const copied = locks(channelRights(OWNER, copy), copy);
+  assert.equal(copied.private, "private");
+  assert.equal(copied.default, "private");
+  assert.equal(copied.archived, "shared");
+  // Whoever may not manage channels learns about the right first.
+  assert.equal(locks(channelRights(MEMBER, shared), shared).archived, "right");
+});
+
+test("in the copy of a shared channel only owners and admins add, and only people", () => {
+  const copy = { ...CHANNEL, kind: "private", shared: { ...SHARE, origin: false } };
+  assert.deepEqual(channelAdding(channelRights(OWNER, copy), copy), { people: true, groups: false });
+  assert.deepEqual(channelAdding(channelRights(MEMBER, copy), copy), { people: false, groups: false });
+  // The channel that was shared keeps its rules, as does every other channel.
+  const origin = { ...CHANNEL, shared: SHARE };
+  assert.deepEqual(channelAdding(channelRights(MEMBER, origin), origin), { people: true, groups: true });
+  assert.deepEqual(channelAdding(channelRights(MEMBER, CHANNEL), CHANNEL), { people: true, groups: true });
+  // An archived channel takes in nobody.
+  const archived = { ...CHANNEL, archivedAt: "2026-02-01T00:00:00Z" };
+  assert.deepEqual(channelAdding(channelRights(OWNER, archived), archived), { people: false, groups: false });
+  assert.deepEqual(channelAdding(channelRights(MEMBER, OUTSIDE), OUTSIDE), { people: false, groups: false });
+});
+
+test("nobody removes somebody of another space from a channel; from the main channel only bots", () => {
+  const manage = channelRights(OWNER, CHANNEL);
+  assert.equal(canRemoveFromChannel(manage, CHANNEL, { kind: "person" }), true);
+  assert.equal(canRemoveFromChannel(manage, CHANNEL, { kind: "external" }), false);
+  assert.equal(canRemoveFromChannel(manage, CHANNEL, {}), true);
+  const main = { ...CHANNEL, isMain: true };
+  assert.equal(canRemoveFromChannel(manage, main, { kind: "person" }), false);
+  assert.equal(canRemoveFromChannel(manage, main, { kind: "bot" }), true);
+  assert.equal(canRemoveFromChannel(channelRights(MEMBER, CHANNEL), CHANNEL, { kind: "person" }), false);
+});
+
+test("a shared private channel warns as the last one when only one of the space's own people is left", () => {
+  const shared = (ownMembers) => ({ spaceName: "Globex", origin: false, since: "2026-12-15T10:00:00Z", ownMembers });
+  // Three stand-ins of the other space and one person of this one: leaving deletes it.
+  assert.equal(leaveWarning({ kind: "private", memberCount: 4, archivedAt: null, shared: shared(1) }), "last");
+  assert.equal(leaveWarning({ kind: "private", memberCount: 4, archivedAt: null, shared: shared(2) }), "private");
+  // From a pod that does not say: the members as they are counted.
+  assert.equal(leaveWarning({ kind: "private", memberCount: 1, archivedAt: null, shared: null }), "last");
 });
