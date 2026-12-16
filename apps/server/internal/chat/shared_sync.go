@@ -1240,7 +1240,8 @@ func copiedRoot(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 
 // storeCopy stores the copy of a message of the other space, as its external member wrote it here: with an ID of its
 // own, the client ID, time and label of the original, and the next sequence number of this conversation or of its
-// thread. It reports whether there was a place for it: a reply whose root is deleted here without answers has none.
+// thread. It reports whether there was a place for it: a reply whose root is not in this conversation, or is a reply
+// itself, has none (noteCopiedReply).
 // The caller holds the lock of the conversation.
 func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, source sourceMessage, author, rootAuthor uuid.UUID, standIns map[uuid.UUID]uuid.UUID) (dbgen.Message, bool, error) {
 	spaceID := scope.Space.ID
@@ -1264,7 +1265,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 		}
 		if root, err = s.noteCopiedReply(ctx, scope, conversation.ID, id, author); err != nil {
 			if isNotFound(err) {
-				// The root is not in this conversation: the reply has nowhere to go.
+				// The root is not in this conversation, or is a reply itself: the reply has nowhere to go.
 				return dbgen.Message{}, false, nil
 			}
 			return dbgen.Message{}, false, err

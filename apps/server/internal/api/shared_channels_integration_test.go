@@ -760,9 +760,16 @@ func TestTheStandInOfADeletedAccountIsForgottenAfterTheCopyIsGone(t *testing.T) 
 	eventually(t, "globex's copy and its links are gone", func() bool {
 		return a.count(t, "select count(*) from shared_conversations where space_id = $1", s.globex.Id) == 0
 	})
+	// Where somebody has stand-ins the schema tells only for an account that is being deleted.
+	if n := a.count(t, "select count(*) from nacho_spaces_with_stand_ins_of($1)", s.tim.id); n != 0 {
+		t.Errorf("the schema names %d spaces with stand-ins of a live account", n)
+	}
 
 	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	if n := a.count(t, "select count(*) from nacho_spaces_with_stand_ins_of($1)", s.tim.id); n != 1 {
+		t.Errorf("the schema names %d spaces with stand-ins of the account being deleted, want acme", n)
 	}
 	if err := a.finishDeletion(t, s.tim); err != nil {
 		t.Fatalf("finish deletion: %v", err)
@@ -858,11 +865,30 @@ func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *te
 		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
 		return ok
 	})
-	// A membership of tim in acme that no hand-off saw.
+	membersCopied := func() {
+		t.Helper()
+		eventually(t, "the copies of the members", func() bool {
+			return a.count(t, "select count(*) from river.river_job where kind = $1 and state <> 'completed'", chat.SharedMembersArgs{}.Kind()) == 0
+		})
+	}
+	inCopy := func() bool {
+		return slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	}
+	// A membership of tim in acme that no hand-off saw, deactivated first: that is no active member of acme, and he
+	// goes on taking part through globex. Anything that copies the members again will do: tim's name in globex.
 	timInAcme := uuid.New()
-	a.sql(t, "insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, 'member', 'active')", s.acme.Id, timInAcme, s.tim.id)
-	// Anything that copies the members again: tim's name in globex.
+	a.sql(t, "insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, 'member', 'deactivated')", s.acme.Id, timInAcme, s.tim.id)
 	if got := a.call(t, s.tim, http.MethodPatch, memberPath(s.globex, s.timMember), object{"displayName": "Timothy"}); got.status >= 300 {
+		t.Fatalf("rename: status %d, body %q", got.status, got.body)
+	}
+	membersCopied()
+	if !inCopy() {
+		t.Fatal("a deactivated membership in acme took tim out of globex's copy")
+	}
+	a.sql(t, "update memberships set status = 'active' where space_id = $1 and id = $2", s.acme.Id, timInAcme)
+	if got := a.call(t, s.tim, http.MethodPatch, memberPath(s.globex, s.timMember), object{"displayName": "Tim"}); got.status >= 300 {
 		t.Fatalf("rename: status %d, body %q", got.status, got.body)
 	}
 	eventually(t, "tim in acme's channel as its member", func() bool {
@@ -870,11 +896,7 @@ func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *te
 			return member.Member.Id == timInAcme
 		})
 	})
-	eventually(t, "tim leaves globex's copy", func() bool {
-		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
-			return member.Member.Id == s.timMember
-		})
-	})
+	eventually(t, "tim leaves globex's copy", func() bool { return !inCopy() })
 	if slices.ContainsFunc(a.channelMembers(t, s.ada, s.acme, s.launch.Id), func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id }) {
 		t.Error("tim's stand-in is still in acme's channel")
 	}
