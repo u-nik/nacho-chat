@@ -315,7 +315,7 @@ func (s *Service) UpdateBot(ctx context.Context, actor Actor, spaceID, botID uui
 		// Whoever shows the bot next to its messages shows its new name (docs/specification.md 5.8), and so does
 		// the input next to the commands that answer as it.
 		if next.Name != current.Name {
-			if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, botID, false); err != nil {
+			if err := s.memberUpdated(ctx, scope, botID, false); err != nil {
 				return err
 			}
 			if err := botCommandsChanged(ctx, scope, botID); err != nil {
@@ -444,7 +444,7 @@ func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botI
 		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, botID); err != nil {
 			return err
 		}
-		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, botID, false); err != nil {
+		if err := s.memberUpdated(ctx, scope, botID, false); err != nil {
 			return err
 		}
 		row, err := loadBot(ctx, scope.Queries, spaceID, botID)

@@ -52,7 +52,7 @@ func (s *Service) noteMemberAvatar(ctx context.Context, actor Actor, spaceID, me
 		if err := change(scope.Queries); err != nil {
 			return err
 		}
-		if err := memberUpdated(ctx, scope.Queries, scope.Outbox, spaceID, memberID, target.Role == string(authz.RoleGuest)); err != nil {
+		if err := s.memberUpdated(ctx, scope, memberID, target.Role == string(authz.RoleGuest)); err != nil {
 			return err
 		}
 		view, err = loadMember(ctx, scope.Queries, scope.Member, spaceID, memberID)

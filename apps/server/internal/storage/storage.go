@@ -152,6 +152,10 @@ func (s *Store) send(ctx context.Context, operation, method, path string, query 
 	if condition, ok := header["If-None-Match"]; ok {
 		signed["if-none-match"] = condition
 	}
+	// Every x-amz- header of a request is signed (AWS Signature Version 4).
+	if source, ok := header["X-Amz-Copy-Source"]; ok {
+		signed["x-amz-copy-source"] = source
+	}
 	target := presign(s.credentials(), method, s.cfg.Endpoint, path, query, signed, s.now().UTC(), time.Minute)
 	var payload io.Reader
 	if body != nil {
@@ -251,6 +255,27 @@ func (s *Store) Create(ctx context.Context, key, contentType string, data []byte
 	header := map[string]string{"Content-Type": contentType, "If-None-Match": "*"}
 	_, _, err := s.do(ctx, "create object", http.MethodPut, s.objectPath(key), nil, header, data)
 	return err
+}
+
+// Copy puts a copy of the object under from under the key to, inside the object store: a file of a message that
+// another Space keeps a copy of (docs/specification.md 5.14). Objects are never overwritten: to is a new key the
+// caller has drawn, as for every upload. The condition of Create is not sent, because not every store takes it on
+// a copy.
+func (s *Store) Copy(ctx context.Context, from, to string) error {
+	header := map[string]string{"X-Amz-Copy-Source": s.objectPath(from)}
+	raw, _, err := s.do(ctx, "copy object", http.MethodPut, s.objectPath(to), nil, header, nil)
+	if err != nil {
+		return err
+	}
+	// A copy that fails once the store has begun to answer still says 200, with an error in its body.
+	var refusal struct {
+		XMLName xml.Name
+		Code    string `xml:"Code"`
+	}
+	if xml.Unmarshal(raw, &refusal) == nil && refusal.XMLName.Local == "Error" {
+		return &Error{Operation: "copy object", Status: http.StatusOK, Code: refusal.Code}
+	}
+	return nil
 }
 
 // Delete removes an object for good. Removing what is not there is no error.

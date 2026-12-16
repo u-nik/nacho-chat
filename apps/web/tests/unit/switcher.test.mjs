@@ -80,7 +80,7 @@ test("people: active ones with a name, not oneself and not whoever already has a
   assert.deepEqual(names(groups.conversations), ["bau", "Ben", "neubau"]);
   // The target carries the image URL so that the list shows it.
   assert.deepEqual(groups.people, [
-    { kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea", bot: false },
+    { kind: "member", id: "m-bea", name: "Bea", avatarUrl: "/bild-von-bea", bot: false, externalSpace: null },
   ]);
   assert.deepEqual(switcherGroups(SOURCES, "cy", "de", 6).people, []);
   assert.deepEqual(switcherGroups(SOURCES, "ada", "de", 6).people, []);
@@ -113,4 +113,13 @@ test("a bot and a direct message with one carry the mark of a bot", () => {
     [["Deployer", true]],
   );
   assert.equal(switcherGroups(sources, "ben", "de", 6).conversations[0].bot, false);
+});
+
+test("somebody of another space is offered with the name of their space", () => {
+  const eve = { id: "m-eve", kind: "external", name: "Eve", status: "active", avatarUrl: null, externalSpace: "Acme" };
+  const groups = switcherGroups({ ...SOURCES, members: [...SOURCES.members, eve] }, "eve", "de", 6);
+  assert.deepEqual(
+    groups.people.map((item) => [item.name, item.externalSpace]),
+    [["Eve", "Acme"]],
+  );
 });

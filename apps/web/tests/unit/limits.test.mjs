@@ -96,3 +96,9 @@ test("the references of a message are looked up a page of channels at a time", (
   const ids = parameters.find((parameter) => parameter.name === "id");
   assert.equal(ids.schema.maxItems, LIMITS.pageSizeMax);
 });
+
+test("the token of an invitation into a shared channel has the length of every invitation token", () => {
+  assert.equal(schemas.SharedChannelCreate.properties.token.minLength, INVITATION_TOKEN_LENGTH);
+  assert.equal(schemas.SharedChannelCreate.properties.token.maxLength, INVITATION_TOKEN_LENGTH);
+  assert.equal(schemas.SharedChannelCreate.properties.memberIds.maxItems, LIMITS.sharedChannelPeoplePerRequest);
+});

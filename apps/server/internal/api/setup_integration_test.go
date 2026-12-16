@@ -341,7 +341,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation), spaceService, chatService, caller, workflows.NewService(tenants, jobs, chatService))
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflows.NewService(tenants, jobs, chatService))
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)

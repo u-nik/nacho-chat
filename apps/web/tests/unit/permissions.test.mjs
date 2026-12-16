@@ -23,6 +23,7 @@ import {
   canReadAuditLog,
   canRemoveFile,
   canRenameChannel,
+  canShareChannels,
   hasMemberActions,
   isDemotion,
   memberActions,
@@ -352,4 +353,16 @@ test("a group up to 50 active members may be mentioned by anybody; a larger one 
   assert.equal(canMentionGroup("admin", off, "public", 1000), true);
   assert.equal(canMentionGroup("member", off, "dm", 1000), true, "in a direct message everybody may");
   assert.equal(canMentionGroup("member", off, "group_dm", 1000), true);
+});
+
+test("the member list offers nothing on somebody of another space, not even to an owner", () => {
+  const owner = { memberId: "m1", role: "owner" };
+  assert.equal(
+    hasMemberActions(memberActions(owner, { id: "x1", role: "member", status: "active", kind: "external" })),
+    false,
+  );
+});
+
+test("owners and admins share channels with other spaces, as the server's ShareChannels says", () => {
+  assert.deepEqual(ANY_ROLE.map(canShareChannels), [true, true, false, false, false]);
 });

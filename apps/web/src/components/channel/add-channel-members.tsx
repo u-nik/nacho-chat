@@ -12,6 +12,8 @@ interface AddChannelMembersProps {
   conversation: Conversation;
   selected: readonly Member[];
   onToggle: (member: Member) => void;
+  // Groups are offered: not in the copy of a shared channel (3.27).
+  groups: boolean;
   // The IDs of the chosen groups: their active members join the channel once.
   selectedGroups: readonly string[];
   onToggleGroup: (group: Group) => void;
@@ -27,6 +29,7 @@ export function AddChannelMembers({
   conversation,
   selected,
   onToggle,
+  groups,
   selectedGroups,
   onToggleGroup,
   onAdd,
@@ -75,13 +78,15 @@ export function AddChannelMembers({
           lockOf={lockOf}
         />
       </div>
-      <div className="flex flex-col gap-3" data-testid="add-channel-groups">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-heading">{texts.groups}</h3>
-          <p className="text-caption text-muted">{texts.groupsHint}</p>
+      {groups && (
+        <div className="flex flex-col gap-3" data-testid="add-channel-groups">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-heading">{texts.groups}</h3>
+            <p className="text-caption text-muted">{texts.groupsHint}</p>
+          </div>
+          <GroupPicker spaceId={space.id} selected={selectedGroups} onToggle={onToggleGroup} disabled={busy} />
         </div>
-        <GroupPicker spaceId={space.id} selected={selectedGroups} onToggle={onToggleGroup} disabled={busy} />
-      </div>
+      )}
       <DialogFooter>
         <Button variant="secondary" disabled={busy} onClick={onBack} data-testid="add-channel-members-back">
           {messages.common.back}

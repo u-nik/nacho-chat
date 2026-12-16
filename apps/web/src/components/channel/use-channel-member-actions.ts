@@ -133,8 +133,9 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
       } catch (error) {
         // The mutation's toast reports the error; whoever is already added appears in the list after the reload.
         // Whoever the server does not know, because they are no longer active, drops out of the selection, as does a
-        // group that no longer exists: otherwise every new attempt would fail on them.
-        const gone = hasErrorCode(error, "not_found");
+        // group that no longer exists, and so does whoever takes part in a shared channel through the other Space
+        // (3.27): otherwise every new attempt would fail on them.
+        const gone = hasErrorCode(error, "not_found") || hasErrorCode(error, "member_of_other_space");
         if (groupsLeft.length > 0) {
           return { memberIds: left, groupIds: gone ? groupsLeft.slice(1) : groupsLeft };
         }

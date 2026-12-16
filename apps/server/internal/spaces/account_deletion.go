@@ -220,7 +220,11 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 		}
 	}
 	var deleted bool
-	err = w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err = w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		// Every space that holds a stand-in of the account forgets it, with the account (docs/specification.md 3.27).
+		if err := w.spaces.channels.ForgetAccount(ctx, tx, queries, accountID); err != nil {
+			return err
+		}
 		var err error
 		deleted, err = queries.DeleteAccount(ctx, accountID)
 		return err

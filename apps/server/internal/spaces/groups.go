@@ -375,7 +375,8 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 		// and turning somebody into a guest take it. A guest belongs to no group: for the groups of the space
 		// they are not there, as the groups are not there for them (docs/specification.md 3.3).
 		target, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: spaceID, ID: memberID})
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (target.Status != statusActive || !authz.JoinsGroups(authz.Role(target.Role)))) {
+		// Nor does an external member, who stands for somebody of another space (3.27).
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (target.Status != statusActive || !authz.JoinsGroups(authz.Role(target.Role)) || target.Kind == kindExternal)) {
 			return apierror.NotFound()
 		}
 		if err != nil {

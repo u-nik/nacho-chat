@@ -61,16 +61,23 @@ func (p *Public) Absolute(path string) string {
 // The routes of the web client that the server links to. They are the only places where a path of the
 // client is spelled out on the server (apps/web/src/routes).
 const (
-	invitationPrefix    = "/invitations/"
-	spacePrefix         = "/s/"
-	conversationSegment = "/c/"
-	messageSegment      = "/m/"
+	invitationPrefix        = "/invitations/"
+	channelInvitationPrefix = "/channel-invitations/"
+	spacePrefix             = "/s/"
+	conversationSegment     = "/c/"
+	messageSegment          = "/m/"
 )
 
 // Invitation is the address behind which somebody accepts the invitation with this token; it goes into
 // e-mails and is what a link invitation hands out.
 func (p *Public) Invitation(token string) string {
 	return p.Absolute(invitationPrefix + url.PathEscape(token))
+}
+
+// ChannelInvitation is the address behind which an owner or admin of another space accepts the invitation into a
+// shared channel with this token (docs/specification.md 3.27).
+func (p *Public) ChannelInvitation(token string) string {
+	return p.Absolute(channelInvitationPrefix + url.PathEscape(token))
 }
 
 // Space is the address of a space.

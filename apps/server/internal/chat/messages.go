@@ -90,7 +90,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			// picture of a member they do not see: its route would answer them 404.
 			avatar = nil
 		}
-		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar)
+		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)
 	}
 	groups := map[uuid.UUID]openapi.GroupRef{}
 	if len(groupIDs) > 0 && !narrowed {
@@ -543,6 +543,9 @@ type messageChange struct {
 	occurred tenant.OccurrenceKind
 	// mentioned are the members a new message names, or an edit names anew.
 	mentioned []uuid.UUID
+	// actor, if set, is who caused what occurred: the stand-in whose message or reaction a copy from the other space
+	// of a shared conversation brings (5.14), where no member of this space acts.
+	actor uuid.UUID
 }
 
 // sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
@@ -711,22 +714,25 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
 		Reaction: change.reaction, Pin: change.pin,
 	})
-	if change.occurred == "" {
-		return nil
+	if change.occurred != "" {
+		occurrence := tenant.Occurrence{
+			Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
+			Mentioned: change.mentioned, Actor: scope.Member.ID,
+		}
+		if change.occurred == tenant.MessageCreated {
+			// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
+			occurrence.Actor = message.Author.Id
+		}
+		if change.actor != uuid.Nil {
+			occurrence.Actor = change.actor
+		}
+		if change.reaction != nil {
+			occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
+		}
+		scope.Outbox.Occur(occurrence)
 	}
-	occurrence := tenant.Occurrence{
-		Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
-		Mentioned: change.mentioned, Actor: scope.Member.ID,
-	}
-	if change.occurred == tenant.MessageCreated {
-		// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
-		occurrence.Actor = message.Author.Id
-	}
-	if change.reaction != nil {
-		occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
-	}
-	scope.Outbox.Occur(occurrence)
-	return nil
+	// What changes about a message of a shared conversation reaches the other space's copy as well (5.14).
+	return s.shareMessage(ctx, scope, message.ConversationId, message.Id)
 }
 
 // narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what any
@@ -836,18 +842,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 			if named, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
-			message, err = scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: spaceID, ID: messageID, Body: text})
-			if err != nil {
-				return fmt.Errorf("update message: %w", err)
-			}
-			if err := recordMentions(ctx, scope, message, named, &before); err != nil {
-				return err
-			}
-			if err := index(ctx, scope, message.ID); err != nil {
-				return err
-			}
-			// Previews of links that are gone go, new links get theirs.
-			if err := s.notePreviews(ctx, scope, message, false); err != nil {
+			if message, err = s.rewrite(ctx, scope, messageID, text, named, before); err != nil {
 				return err
 			}
 		}
@@ -857,19 +852,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{
-			occurred: tenant.MessageChanged, mentioned: without(named.members, before.members),
-		}); err != nil {
-			return err
-		}
-		if err := s.renotify(ctx, scope, message, before, named); err != nil {
-			return err
-		}
-		if message.ThreadRootID != nil {
-			// Whoever an answer mentions from now on follows its thread.
-			return s.followMentioned(ctx, scope, message, named, before)
-		}
-		return mentionCountsChanged(ctx, scope, message, before, named)
+		return s.announceRewrite(ctx, scope, message, result, named, before, uuid.Nil)
 	})
 	return result, err
 }
@@ -920,34 +903,9 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
-		deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: messageID})
-		if err != nil {
-			return fmt.Errorf("delete message: %w", err)
-		}
-		// With the text goes what hung on it: nobody is mentioned by a message that says nothing.
-		if err := recordMentions(ctx, scope, deleted, mentioned{}, &mentioned{}); err != nil {
-			return err
-		}
-		if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-			return fmt.Errorf("clear reactions: %w", err)
-		}
-		pin, err := unpinDeleted(ctx, scope, deleted)
+		deleted, pin, err := s.erase(ctx, scope, messageID)
 		if err != nil {
 			return err
-		}
-		if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-			return fmt.Errorf("remove from search index: %w", err)
-		}
-		if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-			return fmt.Errorf("remove notifications: %w", err)
-		}
-		// So are the previews of its links, which say what the text linked to.
-		if err := scope.Queries.RemovePreviewsOfMessage(ctx, dbgen.RemovePreviewsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-			return fmt.Errorf("remove previews: %w", err)
-		}
-		// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
-		if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
-			return fmt.Errorf("delete files of message: %w", err)
 		}
 		if message.AuthorID != scope.Member.ID {
 			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
@@ -961,13 +919,92 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 				return err
 			}
 		}
-		shown, err := s.show(ctx, scope, deleted)
-		if err != nil {
-			return err
-		}
-		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted}); err != nil {
-			return err
-		}
-		return nil
+		return s.announceErased(ctx, scope, deleted, pin, uuid.Nil)
 	})
+}
+
+// erase deletes a message whose lock the caller holds, after whatever checks its path makes: the text is gone at
+// once, and with it what hung on it. It returns the message as it is now and the pin it lost, if any.
+func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (dbgen.Message, *openapi.PinChange, error) {
+	spaceID := scope.Space.ID
+	deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: messageID})
+	if err != nil {
+		return deleted, nil, fmt.Errorf("delete message: %w", err)
+	}
+	// With the text goes what hung on it: nobody is mentioned by a message that says nothing.
+	if err := recordMentions(ctx, scope, deleted, mentioned{}, &mentioned{}); err != nil {
+		return deleted, nil, err
+	}
+	if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("clear reactions: %w", err)
+	}
+	pin, err := unpinDeleted(ctx, scope, deleted)
+	if err != nil {
+		return deleted, nil, err
+	}
+	if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("remove from search index: %w", err)
+	}
+	if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("remove notifications: %w", err)
+	}
+	// So are the previews of its links, which say what the text linked to.
+	if err := scope.Queries.RemovePreviewsOfMessage(ctx, dbgen.RemovePreviewsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("remove previews: %w", err)
+	}
+	// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
+	if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("delete files of message: %w", err)
+	}
+	return deleted, pin, nil
+}
+
+// announceErased tells the conversation, and the bots that hear of it (3.26), that a message is gone. actor is who did
+// it where no member of this space acts (a copy, 5.14); uuid.Nil leaves it to the acting member.
+func (s *Service) announceErased(ctx context.Context, scope *tenant.Scope, deleted dbgen.Message, pin *openapi.PinChange, actor uuid.UUID) error {
+	shown, err := s.show(ctx, scope, deleted)
+	if err != nil {
+		return err
+	}
+	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted, actor: actor})
+}
+
+// rewrite stores the new text of a message whose lock the caller holds, after whatever checks its path makes, with
+// whom it mentions now and before.
+func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, text string, named, before mentioned) (dbgen.Message, error) {
+	message, err := scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: scope.Space.ID, ID: messageID, Body: text})
+	if err != nil {
+		return message, fmt.Errorf("update message: %w", err)
+	}
+	if err := recordMentions(ctx, scope, message, named, &before); err != nil {
+		return message, err
+	}
+	if err := index(ctx, scope, message.ID); err != nil {
+		return message, err
+	}
+	// Previews of links that are gone go, new links get theirs.
+	if err := s.notePreviews(ctx, scope, message, false); err != nil {
+		return message, err
+	}
+	return message, nil
+}
+
+// announceRewrite tells the conversation, and the bots that hear of it (3.26), about a new text and settles what
+// follows for those it mentions now or mentioned before. shown is the message as the API hands it out; actor is as for
+// announceErased.
+func (s *Service) announceRewrite(ctx context.Context, scope *tenant.Scope, message dbgen.Message, shown openapi.Message, named, before mentioned, actor uuid.UUID) error {
+	err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{
+		occurred: tenant.MessageChanged, mentioned: without(named.members, before.members), actor: actor,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.renotify(ctx, scope, message, before, named); err != nil {
+		return err
+	}
+	if message.ThreadRootID != nil {
+		// Whoever an answer mentions from now on follows its thread.
+		return s.followMentioned(ctx, scope, message, named, before)
+	}
+	return mentionCountsChanged(ctx, scope, message, before, named)
 }

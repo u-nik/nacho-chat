@@ -73,6 +73,10 @@ const (
 	AuditActionChannelDeleted       AuditAction = "channel.deleted"
 	AuditActionChannelMemberAdded   AuditAction = "channel.member_added"
 	AuditActionChannelMemberRemoved AuditAction = "channel.member_removed"
+	AuditActionChannelShareInvited  AuditAction = "channel.share_invited"
+	AuditActionChannelShareRevoked  AuditAction = "channel.share_revoked"
+	AuditActionChannelShared        AuditAction = "channel.shared"
+	AuditActionChannelUnshared      AuditAction = "channel.unshared"
 	AuditActionChannelUpdated       AuditAction = "channel.updated"
 	AuditActionCommandCreated       AuditAction = "command.created"
 	AuditActionCommandRemoved       AuditAction = "command.removed"
@@ -135,6 +139,14 @@ func (e AuditAction) Valid() bool {
 	case AuditActionChannelMemberAdded:
 		return true
 	case AuditActionChannelMemberRemoved:
+		return true
+	case AuditActionChannelShareInvited:
+		return true
+	case AuditActionChannelShareRevoked:
+		return true
+	case AuditActionChannelShared:
+		return true
+	case AuditActionChannelUnshared:
 		return true
 	case AuditActionChannelUpdated:
 		return true
@@ -810,14 +822,17 @@ func (e Locale) Valid() bool {
 
 // Defines values for MemberKind.
 const (
-	MemberKindBot    MemberKind = "bot"
-	MemberKindPerson MemberKind = "person"
+	MemberKindBot      MemberKind = "bot"
+	MemberKindExternal MemberKind = "external"
+	MemberKindPerson   MemberKind = "person"
 )
 
 // Valid indicates whether the value is a known member of the MemberKind enum.
 func (e MemberKind) Valid() bool {
 	switch e {
 	case MemberKindBot:
+		return true
+	case MemberKindExternal:
 		return true
 	case MemberKindPerson:
 		return true
@@ -1906,6 +1921,36 @@ type ChannelGroupsChangedEvent struct {
 // ChannelGroupsChangedEventType defines model for ChannelGroupsChangedEvent.Type.
 type ChannelGroupsChangedEventType string
 
+// ChannelInvitation defines model for ChannelInvitation.
+type ChannelInvitation struct {
+	ChannelName    string             `json:"channelName"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+
+	// CreatedBy Member ID of who created it.
+	CreatedBy openapi_types.UUID `json:"createdBy"`
+	ExpiresAt time.Time          `json:"expiresAt"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Url The invitation link; only set in the response to creating it.
+	Url *string `json:"url"`
+}
+
+// ChannelInvitationList defines model for ChannelInvitationList.
+type ChannelInvitationList struct {
+	Items []ChannelInvitation `json:"items"`
+}
+
+// ChannelInvitationPreview defines model for ChannelInvitationPreview.
+type ChannelInvitationPreview struct {
+	ChannelName string    `json:"channelName"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+
+	// SpaceIcon The emoji of the inviting Space, empty without one; its picture is not shown here.
+	SpaceIcon string `json:"spaceIcon"`
+	SpaceName string `json:"spaceName"`
+}
+
 // ChannelWorkflow A published workflow that is switched on in a channel, as every person in the channel sees it.
 type ChannelWorkflow struct {
 	Description string             `json:"description"`
@@ -2052,7 +2097,11 @@ type Conversation struct {
 
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
-	Topic        string      `json:"topic"`
+
+	// Shared The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
+	// the answers of a pod of an earlier release.
+	Shared *ConversationShare `json:"shared"`
+	Topic  string             `json:"topic"`
 }
 
 // ConversationChangedEvent A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
@@ -2128,6 +2177,22 @@ type ConversationMembership struct {
 
 	// UnreadCount Messages after the read state. Replies in threads do not count.
 	UnreadCount int64 `json:"unreadCount"`
+}
+
+// ConversationShare The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
+// is copied into the other.
+type ConversationShare struct {
+	// Origin The conversation began in this Space: the channel that was shared, or the direct message opened here.
+	// `false` for the copy created by accepting an invitation.
+	Origin bool `json:"origin"`
+
+	// OwnMembers How many members of the conversation are of this Space, the people of the other Space not counted: a
+	// private channel goes when none is left. Missing in the answers of a pod of an earlier release.
+	OwnMembers *int      `json:"ownMembers,omitempty"`
+	Since      time.Time `json:"since"`
+
+	// SpaceName The name of the other Space, as of the last copy.
+	SpaceName string `json:"spaceName"`
 }
 
 // ConversationUpdate defines model for ConversationUpdate.
@@ -2663,7 +2728,9 @@ type ExportedMember struct {
 	JoinedAt time.Time          `json:"joinedAt"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+	// person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+	// author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
 	Kind MemberKind `json:"kind"`
 
 	// Name As with `Member`; empty for a deleted account.
@@ -3274,6 +3341,9 @@ type Member struct {
 	// entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
 	Email *string `json:"email"`
 
+	// ExternalSpace With `kind: external`, the name of the Space the member belongs to; empty otherwise.
+	ExternalSpace *string `json:"externalSpace"`
+
 	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
 	// and admins and in the guest's own entry.
 	GuestUntil *time.Time         `json:"guestUntil"`
@@ -3281,7 +3351,9 @@ type Member struct {
 	JoinedAt   time.Time          `json:"joinedAt"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+	// person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+	// author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
 	Kind MemberKind `json:"kind"`
 
 	// Name The name under which the member appears in the Space: `displayName`, otherwise the name of the
@@ -3311,7 +3383,9 @@ type Member struct {
 }
 
 // MemberKind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+// through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+// person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+// author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
 type MemberKind string
 
 // MemberList defines model for MemberList.
@@ -3343,12 +3417,17 @@ type MemberRef struct {
 	// AvatarUrl As on `Member`.
 	AvatarUrl *string `json:"avatarUrl"`
 
+	// ExternalSpace As on `Member`.
+	ExternalSpace *string `json:"externalSpace"`
+
 	// Guest The member is a guest; everybody sees it next to their name.
 	Guest bool               `json:"guest"`
 	Id    openapi_types.UUID `json:"id"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
+	// through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+	// person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+	// author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
 	Kind MemberKind `json:"kind"`
 
 	// Name The name under which the member appears in the Space; empty if their account is deleted.
@@ -3949,6 +4028,54 @@ type SearchResult struct {
 type SearchResultList struct {
 	Items      []SearchResult `json:"items"`
 	NextCursor *string        `json:"nextCursor"`
+}
+
+// SharedChannel defines model for SharedChannel.
+type SharedChannel struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// Kind Public or private channel, direct message between two or as a group.
+	Kind ConversationKind `json:"kind"`
+
+	// MemberCount Members of the channel in this Space, the people of the other Space included.
+	MemberCount int `json:"memberCount"`
+
+	// Name The name of the channel in this Space.
+	Name string `json:"name"`
+
+	// Origin As on `ConversationShare`.
+	Origin bool      `json:"origin"`
+	Since  time.Time `json:"since"`
+
+	// SpaceName The name of the other Space.
+	SpaceName string `json:"spaceName"`
+}
+
+// SharedChannelCreate defines model for SharedChannelCreate.
+type SharedChannelCreate struct {
+	// MemberIds Members of this Space who join the channel besides whoever accepts: active people, no guests and no
+	// bots, at most `sharedChannelPeoplePerRequest`.
+	MemberIds []openapi_types.UUID `json:"memberIds"`
+
+	// Name The name of the channel in this Space, with the rules of every channel name.
+	Name string `json:"name"`
+
+	// Token The token of the invitation link.
+	Token string `json:"token"`
+}
+
+// SharedChannelCreated defines model for SharedChannelCreated.
+type SharedChannelCreated struct {
+	Conversation  Conversation  `json:"conversation"`
+	SharedChannel SharedChannel `json:"sharedChannel"`
+
+	// SkippedMemberIds Who was left out because they are an active member of the other Space and take part there.
+	SkippedMemberIds []openapi_types.UUID `json:"skippedMemberIds"`
+}
+
+// SharedChannelList defines model for SharedChannelList.
+type SharedChannelList struct {
+	Items []SharedChannel `json:"items"`
 }
 
 // SidebarSection Whether the sidebar shows one of its sections collapsed (specification 3.24). It belongs to the membership,
@@ -5187,6 +5314,9 @@ type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
 
+// CreateSharedChannelJSONRequestBody defines body for CreateSharedChannel for application/json ContentType.
+type CreateSharedChannelJSONRequestBody = SharedChannelCreate
+
 // CreateWorkflowJSONRequestBody defines body for CreateWorkflow for application/json ContentType.
 type CreateWorkflowJSONRequestBody = WorkflowCreate
 
@@ -5364,6 +5494,9 @@ type ServerInterface interface {
 	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request, params GetBootstrapParams)
+	// GetChannelInvitationPreview The channel behind an invitation link
+	// (GET /api/v1/channel-invitations/{token})
+	GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request, token InvitationToken)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
@@ -5466,6 +5599,15 @@ type ServerInterface interface {
 	// GetBotToken A token of a bot, without its secret
 	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
 	GetBotToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, tokenId TokenId)
+	// ListChannelInvitations Open invitations of other Spaces into channels of this one
+	// (GET /api/v1/spaces/{spaceId}/channel-invitations)
+	ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteChannelInvitation Revoke an invitation into a channel
+	// (DELETE /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
+	DeleteChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
+	// GetChannelInvitation An open invitation into a channel
+	// (GET /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
+	GetChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelsParams)
@@ -5487,6 +5629,12 @@ type ServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params UpdateConversationParams)
+	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateChannelInvitation Invite another Space into a channel
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -5751,6 +5899,18 @@ type ServerInterface interface {
 	// UpdateScheduledMessage Change the text or the time of a scheduled message
 	// (PATCH /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
 	UpdateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, scheduledMessageId ScheduledMessageId, params UpdateScheduledMessageParams)
+	// ListSharedChannels Channels this Space shares with other Spaces
+	// (GET /api/v1/spaces/{spaceId}/shared-channels)
+	ListSharedChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// CreateSharedChannel Accept an invitation into a channel of another Space
+	// (POST /api/v1/spaces/{spaceId}/shared-channels)
+	CreateSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteSharedChannel End the connection of a shared channel
+	// (DELETE /api/v1/spaces/{spaceId}/shared-channels/{conversationId})
+	DeleteSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// GetSharedChannel The connection of a shared channel
+	// (GET /api/v1/spaces/{spaceId}/shared-channels/{conversationId})
+	GetSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
@@ -6117,6 +6277,32 @@ func (siw *ServerInterfaceWrapper) GetBootstrap(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBootstrap(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChannelInvitationPreview operation middleware
+func (siw *ServerInterfaceWrapper) GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "token" -------------
+	var token InvitationToken
+
+	err = runtime.BindStyledParameterWithOptions("simple", "token", r.PathValue("token"), &token, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChannelInvitationPreview(w, r, token)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7471,6 +7657,102 @@ func (siw *ServerInterfaceWrapper) GetBotToken(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListChannelInvitations operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelInvitations(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteChannelInvitation operation middleware
+func (siw *ServerInterfaceWrapper) DeleteChannelInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "invitationId" -------------
+	var invitationId InvitationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitationId", r.PathValue("invitationId"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteChannelInvitation(w, r, spaceId, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChannelInvitation operation middleware
+func (siw *ServerInterfaceWrapper) GetChannelInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "invitationId" -------------
+	var invitationId InvitationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitationId", r.PathValue("invitationId"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChannelInvitation(w, r, spaceId, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListChannels operation middleware
 func (siw *ServerInterfaceWrapper) ListChannels(w http.ResponseWriter, r *http.Request) {
 
@@ -7779,6 +8061,76 @@ func (siw *ServerInterfaceWrapper) UpdateConversation(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateConversation(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChannelInvitationsOfConversation operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelInvitationsOfConversation(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateChannelInvitation operation middleware
+func (siw *ServerInterfaceWrapper) CreateChannelInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateChannelInvitation(w, r, spaceId, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11661,6 +12013,128 @@ func (siw *ServerInterfaceWrapper) UpdateScheduledMessage(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// ListSharedChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListSharedChannels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSharedChannels(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSharedChannel operation middleware
+func (siw *ServerInterfaceWrapper) CreateSharedChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSharedChannel(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSharedChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSharedChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSharedChannel(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSharedChannel operation middleware
+func (siw *ServerInterfaceWrapper) GetSharedChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSharedChannel(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListThreads operation middleware
 func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Request) {
 
@@ -12518,6 +12992,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels", wrapper.ListPrivateChannels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/private-channels/{conversationId}", wrapper.DeletePrivateChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations", wrapper.ListChannelInvitations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations", wrapper.ListChannelInvitationsOfConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations", wrapper.CreateChannelInvitation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}", wrapper.DeleteChannelInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}", wrapper.GetChannelInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channel-invitations/{token}", wrapper.GetChannelInvitationPreview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels", wrapper.ListSharedChannels)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels", wrapper.CreateSharedChannel)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.DeleteSharedChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.GetSharedChannel)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.OpenDirectConversation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.DeleteConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.GetConversation)
@@ -13205,6 +13689,45 @@ type GetBootstrapdefaultJSONResponse struct {
 }
 
 func (response GetBootstrapdefaultJSONResponse) VisitGetBootstrapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelInvitationPreviewRequestObject struct {
+	Token InvitationToken `json:"token"`
+}
+
+type GetChannelInvitationPreviewResponseObject interface {
+	VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error
+}
+
+type GetChannelInvitationPreview200JSONResponse ChannelInvitationPreview
+
+func (response GetChannelInvitationPreview200JSONResponse) VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelInvitationPreviewdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetChannelInvitationPreviewdefaultJSONResponse) VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14766,6 +15289,119 @@ func (response GetBotTokendefaultJSONResponse) VisitGetBotTokenResponse(w http.R
 	return err
 }
 
+type ListChannelInvitationsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListChannelInvitationsResponseObject interface {
+	VisitListChannelInvitationsResponse(w http.ResponseWriter) error
+}
+
+type ListChannelInvitations200JSONResponse ChannelInvitationList
+
+func (response ListChannelInvitations200JSONResponse) VisitListChannelInvitationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelInvitationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListChannelInvitationsdefaultJSONResponse) VisitListChannelInvitationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteChannelInvitationRequestObject struct {
+	SpaceId      SpaceId      `json:"spaceId"`
+	InvitationId InvitationId `json:"invitationId"`
+}
+
+type DeleteChannelInvitationResponseObject interface {
+	VisitDeleteChannelInvitationResponse(w http.ResponseWriter) error
+}
+
+type DeleteChannelInvitation204Response struct {
+}
+
+func (response DeleteChannelInvitation204Response) VisitDeleteChannelInvitationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteChannelInvitationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteChannelInvitationdefaultJSONResponse) VisitDeleteChannelInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelInvitationRequestObject struct {
+	SpaceId      SpaceId      `json:"spaceId"`
+	InvitationId InvitationId `json:"invitationId"`
+}
+
+type GetChannelInvitationResponseObject interface {
+	VisitGetChannelInvitationResponse(w http.ResponseWriter) error
+}
+
+type GetChannelInvitation200JSONResponse ChannelInvitation
+
+func (response GetChannelInvitation200JSONResponse) VisitGetChannelInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChannelInvitationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetChannelInvitationdefaultJSONResponse) VisitGetChannelInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListChannelsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListChannelsParams
@@ -15080,6 +15716,100 @@ type UpdateConversationdefaultJSONResponse struct {
 }
 
 func (response UpdateConversationdefaultJSONResponse) VisitUpdateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelInvitationsOfConversationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type ListChannelInvitationsOfConversationResponseObject interface {
+	VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error
+}
+
+type ListChannelInvitationsOfConversation200JSONResponse ChannelInvitationList
+
+func (response ListChannelInvitationsOfConversation200JSONResponse) VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChannelInvitationsOfConversationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListChannelInvitationsOfConversationdefaultJSONResponse) VisitListChannelInvitationsOfConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelInvitationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type CreateChannelInvitationResponseObject interface {
+	VisitCreateChannelInvitationResponse(w http.ResponseWriter) error
+}
+
+type CreateChannelInvitation201ResponseHeaders struct {
+	Location string
+}
+
+type CreateChannelInvitation201JSONResponse struct {
+	Body    ChannelInvitation
+	Headers CreateChannelInvitation201ResponseHeaders
+}
+
+func (response CreateChannelInvitation201JSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChannelInvitationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateChannelInvitationdefaultJSONResponse) VisitCreateChannelInvitationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -19074,6 +19804,173 @@ func (response UpdateScheduledMessagedefaultJSONResponse) VisitUpdateScheduledMe
 	return err
 }
 
+type ListSharedChannelsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListSharedChannelsResponseObject interface {
+	VisitListSharedChannelsResponse(w http.ResponseWriter) error
+}
+
+type ListSharedChannels200JSONResponse SharedChannelList
+
+func (response ListSharedChannels200JSONResponse) VisitListSharedChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedChannelsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListSharedChannelsdefaultJSONResponse) VisitListSharedChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedChannelRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateSharedChannelJSONRequestBody
+}
+
+type CreateSharedChannelResponseObject interface {
+	VisitCreateSharedChannelResponse(w http.ResponseWriter) error
+}
+
+type CreateSharedChannel201ResponseHeaders struct {
+	Location string
+}
+
+type CreateSharedChannel201JSONResponse struct {
+	Body    SharedChannelCreated
+	Headers CreateSharedChannel201ResponseHeaders
+}
+
+func (response CreateSharedChannel201JSONResponse) VisitCreateSharedChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSharedChanneldefaultJSONResponse) VisitCreateSharedChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSharedChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type DeleteSharedChannelResponseObject interface {
+	VisitDeleteSharedChannelResponse(w http.ResponseWriter) error
+}
+
+type DeleteSharedChannel204Response struct {
+}
+
+func (response DeleteSharedChannel204Response) VisitDeleteSharedChannelResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSharedChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSharedChanneldefaultJSONResponse) VisitDeleteSharedChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedChannelRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type GetSharedChannelResponseObject interface {
+	VisitGetSharedChannelResponse(w http.ResponseWriter) error
+}
+
+type GetSharedChannel200JSONResponse SharedChannel
+
+func (response GetSharedChannel200JSONResponse) VisitGetSharedChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSharedChanneldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSharedChanneldefaultJSONResponse) VisitGetSharedChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListThreadsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListThreadsParams
@@ -19766,6 +20663,9 @@ type StrictServerInterface interface {
 	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
+	// GetChannelInvitationPreview The channel behind an invitation link
+	// (GET /api/v1/channel-invitations/{token})
+	GetChannelInvitationPreview(ctx context.Context, request GetChannelInvitationPreviewRequestObject) (GetChannelInvitationPreviewResponseObject, error)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(ctx context.Context, request GetInvitationRequestObject) (GetInvitationResponseObject, error)
@@ -19868,6 +20768,15 @@ type StrictServerInterface interface {
 	// GetBotToken A token of a bot, without its secret
 	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId})
 	GetBotToken(ctx context.Context, request GetBotTokenRequestObject) (GetBotTokenResponseObject, error)
+	// ListChannelInvitations Open invitations of other Spaces into channels of this one
+	// (GET /api/v1/spaces/{spaceId}/channel-invitations)
+	ListChannelInvitations(ctx context.Context, request ListChannelInvitationsRequestObject) (ListChannelInvitationsResponseObject, error)
+	// DeleteChannelInvitation Revoke an invitation into a channel
+	// (DELETE /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
+	DeleteChannelInvitation(ctx context.Context, request DeleteChannelInvitationRequestObject) (DeleteChannelInvitationResponseObject, error)
+	// GetChannelInvitation An open invitation into a channel
+	// (GET /api/v1/spaces/{spaceId}/channel-invitations/{invitationId})
+	GetChannelInvitation(ctx context.Context, request GetChannelInvitationRequestObject) (GetChannelInvitationResponseObject, error)
 	// ListChannels Public channels to browse
 	// (GET /api/v1/spaces/{spaceId}/channels)
 	ListChannels(ctx context.Context, request ListChannelsRequestObject) (ListChannelsResponseObject, error)
@@ -19889,6 +20798,12 @@ type StrictServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(ctx context.Context, request UpdateConversationRequestObject) (UpdateConversationResponseObject, error)
+	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	ListChannelInvitationsOfConversation(ctx context.Context, request ListChannelInvitationsOfConversationRequestObject) (ListChannelInvitationsOfConversationResponseObject, error)
+	// CreateChannelInvitation Invite another Space into a channel
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
+	CreateChannelInvitation(ctx context.Context, request CreateChannelInvitationRequestObject) (CreateChannelInvitationResponseObject, error)
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
@@ -20153,6 +21068,18 @@ type StrictServerInterface interface {
 	// UpdateScheduledMessage Change the text or the time of a scheduled message
 	// (PATCH /api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId})
 	UpdateScheduledMessage(ctx context.Context, request UpdateScheduledMessageRequestObject) (UpdateScheduledMessageResponseObject, error)
+	// ListSharedChannels Channels this Space shares with other Spaces
+	// (GET /api/v1/spaces/{spaceId}/shared-channels)
+	ListSharedChannels(ctx context.Context, request ListSharedChannelsRequestObject) (ListSharedChannelsResponseObject, error)
+	// CreateSharedChannel Accept an invitation into a channel of another Space
+	// (POST /api/v1/spaces/{spaceId}/shared-channels)
+	CreateSharedChannel(ctx context.Context, request CreateSharedChannelRequestObject) (CreateSharedChannelResponseObject, error)
+	// DeleteSharedChannel End the connection of a shared channel
+	// (DELETE /api/v1/spaces/{spaceId}/shared-channels/{conversationId})
+	DeleteSharedChannel(ctx context.Context, request DeleteSharedChannelRequestObject) (DeleteSharedChannelResponseObject, error)
+	// GetSharedChannel The connection of a shared channel
+	// (GET /api/v1/spaces/{spaceId}/shared-channels/{conversationId})
+	GetSharedChannel(ctx context.Context, request GetSharedChannelRequestObject) (GetSharedChannelResponseObject, error)
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
@@ -20576,6 +21503,32 @@ func (sh *strictHandler) GetBootstrap(w http.ResponseWriter, r *http.Request, pa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBootstrapResponseObject); ok {
 		if err := validResponse.VisitGetBootstrapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetChannelInvitationPreview operation middleware
+func (sh *strictHandler) GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request, token InvitationToken) {
+	var request GetChannelInvitationPreviewRequestObject
+
+	request.Token = token
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetChannelInvitationPreview(ctx, request.(GetChannelInvitationPreviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChannelInvitationPreview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChannelInvitationPreviewResponseObject); ok {
+		if err := validResponse.VisitGetChannelInvitationPreviewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -21551,6 +22504,86 @@ func (sh *strictHandler) GetBotToken(w http.ResponseWriter, r *http.Request, spa
 	}
 }
 
+// ListChannelInvitations operation middleware
+func (sh *strictHandler) ListChannelInvitations(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListChannelInvitationsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListChannelInvitations(ctx, request.(ListChannelInvitationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChannelInvitations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChannelInvitationsResponseObject); ok {
+		if err := validResponse.VisitListChannelInvitationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteChannelInvitation operation middleware
+func (sh *strictHandler) DeleteChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId) {
+	var request DeleteChannelInvitationRequestObject
+
+	request.SpaceId = spaceId
+	request.InvitationId = invitationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteChannelInvitation(ctx, request.(DeleteChannelInvitationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteChannelInvitation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteChannelInvitationResponseObject); ok {
+		if err := validResponse.VisitDeleteChannelInvitationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetChannelInvitation operation middleware
+func (sh *strictHandler) GetChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId) {
+	var request GetChannelInvitationRequestObject
+
+	request.SpaceId = spaceId
+	request.InvitationId = invitationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetChannelInvitation(ctx, request.(GetChannelInvitationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChannelInvitation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChannelInvitationResponseObject); ok {
+		if err := validResponse.VisitGetChannelInvitationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListChannels operation middleware
 func (sh *strictHandler) ListChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListChannelsParams) {
 	var request ListChannelsRequestObject
@@ -21746,6 +22779,60 @@ func (sh *strictHandler) UpdateConversation(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateConversationResponseObject); ok {
 		if err := validResponse.VisitUpdateConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChannelInvitationsOfConversation operation middleware
+func (sh *strictHandler) ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request ListChannelInvitationsOfConversationRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListChannelInvitationsOfConversation(ctx, request.(ListChannelInvitationsOfConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChannelInvitationsOfConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChannelInvitationsOfConversationResponseObject); ok {
+		if err := validResponse.VisitListChannelInvitationsOfConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateChannelInvitation operation middleware
+func (sh *strictHandler) CreateChannelInvitation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateChannelInvitationRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateChannelInvitation(ctx, request.(CreateChannelInvitationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateChannelInvitation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateChannelInvitationResponseObject); ok {
+		if err := validResponse.VisitCreateChannelInvitationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24337,6 +25424,119 @@ func (sh *strictHandler) UpdateScheduledMessage(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateScheduledMessageResponseObject); ok {
 		if err := validResponse.VisitUpdateScheduledMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSharedChannels operation middleware
+func (sh *strictHandler) ListSharedChannels(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListSharedChannelsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSharedChannels(ctx, request.(ListSharedChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSharedChannels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSharedChannelsResponseObject); ok {
+		if err := validResponse.VisitListSharedChannelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSharedChannel operation middleware
+func (sh *strictHandler) CreateSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateSharedChannelRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateSharedChannelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSharedChannel(ctx, request.(CreateSharedChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSharedChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSharedChannelResponseObject); ok {
+		if err := validResponse.VisitCreateSharedChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSharedChannel operation middleware
+func (sh *strictHandler) DeleteSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request DeleteSharedChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSharedChannel(ctx, request.(DeleteSharedChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSharedChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSharedChannelResponseObject); ok {
+		if err := validResponse.VisitDeleteSharedChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSharedChannel operation middleware
+func (sh *strictHandler) GetSharedChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request GetSharedChannelRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSharedChannel(ctx, request.(GetSharedChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSharedChannel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSharedChannelResponseObject); ok {
+		if err := validResponse.VisitGetSharedChannelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

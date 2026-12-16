@@ -47,6 +47,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"create a group, members may not", authz.CreateGroup, open, true, true, false, false},
 		{"manage bots, members may", authz.ManageBots, everything, true, true, true, false},
 		{"manage bots, members may not", authz.ManageBots, open, true, true, false, false},
+		{"share channels with another space", authz.ShareChannels, everything, true, true, false, false},
 		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {
@@ -359,5 +360,13 @@ func TestABotDoesNotBrowseChannels(t *testing.T) {
 	bot.Bot = true
 	if bot.BrowsesChannels() {
 		t.Error("a bot browses channels")
+	}
+}
+
+// A bot shares no channel, even where it has the role of an admin by mistake: no token lets another company in.
+func TestNoBotSharesAChannel(t *testing.T) {
+	bot := authz.Member{Role: authz.RoleAdmin, Bot: true}
+	if bot.Can(authz.ShareChannels, authz.Settings{}) {
+		t.Fatal("a bot may share a channel")
 	}
 }

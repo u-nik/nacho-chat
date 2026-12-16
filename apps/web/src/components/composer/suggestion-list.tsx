@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
@@ -50,19 +51,22 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
           <span className="relative flex shrink-0">
             <Avatar id={suggestion.id} name={suggestion.name} src={suggestion.avatarUrl} size="sm" />
             {/* At the avatar's corner, as everywhere (`badge`). The row sizes its icons at 16 px; the moon for away keeps
-                its 10 px (`>` outranks it, being later). */}
-            <MemberPresence
-              spaceId={spaceId}
-              memberId={suggestion.id}
-              badge
-              className="absolute -right-1 -bottom-1 [&>svg]:size-2.5"
-            />
+                its 10 px (`>` outranks it, being later). Somebody of another Space has no status here (3.27). */}
+            {suggestion.externalSpace === null && (
+              <MemberPresence
+                spaceId={spaceId}
+                memberId={suggestion.id}
+                badge
+                className="absolute -right-1 -bottom-1 [&>svg]:size-2.5"
+              />
+            )}
           </span>
           <span className="truncate">
             <Marked text={suggestion.name} query={query} />
           </span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
           <GuestMark guest={suggestion.guest} />
+          <ExternalMark space={suggestion.externalSpace} />
         </>
       );
     case "group":

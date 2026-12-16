@@ -246,7 +246,7 @@ func runAPI(ctx context.Context) error {
 	// api starts the runs of workflows and counts those it cancels; worker executes them.
 	workflowService := workflows.NewService(tenants, jobs, chatService)
 	registry.MustRegister(workflowService)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation), spaceService, chatService, caller, workflowService)
+	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")

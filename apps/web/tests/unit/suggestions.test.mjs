@@ -46,8 +46,33 @@ test("only whoever is active and has a name can be mentioned", () => {
     { id: "3", name: "", status: "active", avatarUrl: null, role: "member" },
   ];
   assert.deepEqual(memberSuggestions(members), [
-    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false, guest: false },
+    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false, guest: false, externalSpace: null },
   ]);
+});
+
+test("somebody of another space can be mentioned and carries the name of their space", () => {
+  const members = [
+    { id: "1", kind: "person", name: "Ada", status: "active", avatarUrl: null, role: "member" },
+    {
+      id: "2",
+      kind: "external",
+      name: "Eve",
+      status: "active",
+      avatarUrl: null,
+      role: "member",
+      externalSpace: "Acme",
+    },
+    { id: "3", kind: "external", name: "Fay", status: "active", avatarUrl: null, role: "member" },
+  ];
+  assert.deepEqual(
+    memberSuggestions(members).map((suggestion) => [suggestion.name, suggestion.externalSpace]),
+    [
+      ["Ada", null],
+      ["Eve", "Acme"],
+      // A server that leaves out the name of the space still marks the member as one of another space.
+      ["Fay", ""],
+    ],
+  );
 });
 
 test("a bot can be mentioned like anybody, and the list marks it", () => {

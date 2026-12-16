@@ -7,12 +7,13 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { MemberPicker } from "@/components/members/member-picker";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
@@ -144,6 +145,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
                   <span className="truncate">{name}</span>
                   {self && <Badge variant="accent">{messages.members.you}</Badge>}
                   <BotBadge kind={member.kind} />
+                  <ExternalMark space={externalSpaceOf(member)} />
                 </p>
                 {member.status !== "active" && (
                   <Badge variant="warning" data-testid="group-member-status">

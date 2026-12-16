@@ -42,6 +42,8 @@ export function ConversationAvatar({ space, conversation }: ConversationAvatarPr
     );
   }
   const active = first.status === "active";
+  // Somebody of another Space has no status here (3.27).
+  const present = active && first.kind !== "external";
   return (
     <span className="relative -mx-1 flex shrink-0" data-testid="conversation-avatar">
       <Avatar
@@ -52,7 +54,7 @@ export function ConversationAvatar({ space, conversation }: ConversationAvatarPr
         letters={1}
         className={cn(!active && "opacity-50 grayscale")}
       />
-      {active && (
+      {present && (
         <MemberPresence spaceId={space.id} memberId={first.id} badge className="absolute -right-1 -bottom-1" />
       )}
     </span>

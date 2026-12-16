@@ -6,10 +6,11 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
@@ -220,6 +221,7 @@ export const MessageRow = memo(function MessageRow({
             </span>
             <BotBadge kind={message.author.kind} />
             <GuestMark guest={message.author.guest} />
+            <ExternalMark space={externalSpaceOf(message.author)} />
             <MessageLabel label={message.label} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>

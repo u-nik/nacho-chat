@@ -11,9 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -32,12 +35,19 @@ type Service struct {
 	push    *push.Sender
 	// spaceCreation says who may create spaces, which the profile tells the web client.
 	spaceCreation installation.SpaceCreation
+	// jobs takes what a new name or picture asks of the spaces the account shares conversations with.
+	jobs Jobs
+}
+
+// Jobs is the part of the job client the service needs.
+type Jobs interface {
+	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
 // NewService builds the service. pushSender says whether the environment offers Web Push and which
 // addresses of browsers it takes.
-func NewService(pool *pgxpool.Pool, tenants *tenant.Tenants, pushSender *push.Sender, spaceCreation installation.SpaceCreation) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), tenants: tenants, push: pushSender, spaceCreation: spaceCreation}
+func NewService(pool *pgxpool.Pool, tenants *tenant.Tenants, pushSender *push.Sender, spaceCreation installation.SpaceCreation, jobs Jobs) *Service {
+	return &Service{pool: pool, queries: dbgen.New(pool), tenants: tenants, push: pushSender, spaceCreation: spaceCreation, jobs: jobs}
 }
 
 // maxAnnouncedSpaces bounds in how many spaces a new name or picture is announced. The limit of spaces per
@@ -46,16 +56,26 @@ const maxAnnouncedSpaces = 1000
 
 // announce tells every space in which the account is an active member that its name or picture has
 // changed: the browsers there load the member once and show the new one wherever they show it
-// (docs/specification.md 5.8). The events go out after the commit of the transaction.
-func announce(ctx context.Context, work *tenant.Account) error {
+// (docs/specification.md 5.8). The events go out after the commit of the transaction. The spaces the account
+// shares conversations with see it through the copies (3.27): a job per space looks for them, since this
+// transaction sees no space.
+func (s *Service) announce(ctx context.Context, work *tenant.Account) error {
 	memberships, err := work.Queries.ListOwnMemberships(ctx, maxAnnouncedSpaces)
 	if err != nil {
 		return fmt.Errorf("list memberships of account: %w", err)
 	}
+	shown := make([]river.InsertManyParams, 0, len(memberships))
 	for _, membership := range memberships {
 		work.Outbox.Emit(events.ToSpace(membership.SpaceID), openapi.MemberUpdatedEvent{
 			Type: openapi.MemberUpdated, SpaceId: membership.SpaceID, MemberId: membership.ID,
 		})
+		shown = append(shown, river.InsertManyParams{Args: chat.SharedMemberShownArgs{SpaceID: membership.SpaceID, MemberID: membership.ID}})
+	}
+	if len(shown) == 0 || s.jobs == nil {
+		return nil
+	}
+	if _, err := s.jobs.InsertManyTx(ctx, work.Tx, shown); err != nil {
+		return fmt.Errorf("queue copies of the new name: %w", err)
 	}
 	return nil
 }
@@ -196,7 +216,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		if row.Name == current.Name {
 			return nil
 		}
-		return announce(ctx, work)
+		return s.announce(ctx, work)
 	})
 	if err != nil {
 		return openapi.Account{}, err
