@@ -558,23 +558,22 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	defer cancel()
 	told := s.tenants.InSpaceAsSystem(tellCtx, args.SpaceID, func(scope *tenant.Scope) error {
 		// Under the lock of the message, as every change of its buttons: what it says now, not what it said when the
-		// job was due. A message or buttons gone are a deletion, which told the run already or tells it now.
-		outcome := OutcomeExpired
-		if _, err := scope.Queries.LockMessageByID(tellCtx, dbgen.LockMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID}); isNoRows(err) {
-			outcome = OutcomeDeleted
-		} else if err != nil {
+		// job was due.
+		var row *dbgen.MessageAction
+		if _, err := scope.Queries.LockMessageByID(tellCtx, dbgen.LockMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID}); err != nil && !isNoRows(err) {
 			return fmt.Errorf("lock message: %w", err)
-		} else {
-			row, err := scope.Queries.GetMessageActions(tellCtx, dbgen.GetMessageActionsParams{SpaceID: args.SpaceID, MessageID: args.MessageID})
-			switch {
-			case isNoRows(err):
-				outcome = OutcomeDeleted
-			case err != nil:
+		} else if err == nil {
+			found, err := scope.Queries.GetMessageActions(tellCtx, dbgen.GetMessageActionsParams{SpaceID: args.SpaceID, MessageID: args.MessageID})
+			if err != nil && !isNoRows(err) {
 				return fmt.Errorf("load buttons of message: %w", err)
-			case row.State != actionsOpen || s.now().Before(row.ExpiresAt):
-				// Decided, closed or marked meanwhile: whatever did it told the run.
-				return nil
 			}
+			if err == nil {
+				row = &found
+			}
+		}
+		outcome, tell := lastWord(row, s.now())
+		if !tell {
+			return nil
 		}
 		return s.settled(tellCtx, scope, ActionsSettledArgs{SpaceID: args.SpaceID, MessageID: args.MessageID, Outcome: outcome})
 	})
@@ -585,6 +584,21 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	// The run knows; the buttons were not marked, which an open page learns only on its next read. The job ends as
 	// discarded, so that the alert on discarded jobs says so.
 	return err
+}
+
+// lastWord is what the job that expires buttons tells whatever waits for them when its last attempt failed: row is the
+// buttons as they are now, nil when they or their message are gone. Gone is a deletion, which told the run already or
+// tells it now; open buttons past their time expired. Decided, closed, marked or not yet due buttons say nothing:
+// whatever changed them told the run.
+func lastWord(row *dbgen.MessageAction, now time.Time) (string, bool) {
+	switch {
+	case row == nil:
+		return OutcomeDeleted, true
+	case row.State == actionsOpen && !now.Before(row.ExpiresAt):
+		return OutcomeExpired, true
+	default:
+		return "", false
+	}
 }
 
 // actionsRetry is when the job that expires buttons comes back if even its last word could not be written, and

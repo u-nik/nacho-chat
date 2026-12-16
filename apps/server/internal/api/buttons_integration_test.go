@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -861,10 +862,12 @@ func TestTheHistoryLeadsOnlyToAMessageARunWaitsFor(t *testing.T) {
 		t.Errorf("run whose message is deleted = %+v, want it waiting without a link", detail)
 	}
 	listed := into[openapi.WorkflowRunList](t, a.call(t, ada, http.MethodGet, workflowPath(acme, ask.Id, "/runs"), nil), http.StatusOK)
-	for _, run := range listed.Items {
-		if run.Id == deleted.Id && run.WaitingFor != nil {
-			t.Errorf("the history leads to a deleted message: %+v", run.WaitingFor)
-		}
+	found := slices.IndexFunc(listed.Items, func(run openapi.WorkflowRun) bool { return run.Id == deleted.Id })
+	if found < 0 {
+		t.Fatalf("the history lacks the run: %v", runIDs(listed.Items))
+	}
+	if run := listed.Items[found]; run.State != "waiting" || run.WaitingFor != nil {
+		t.Errorf("run whose message is deleted, in the list = %+v, want it waiting without a link", run)
 	}
 
 	ended := a.start(t, ada, acme, general.Id, ask.Id)
@@ -873,5 +876,49 @@ func TestTheHistoryLeadsOnlyToAMessageARunWaitsFor(t *testing.T) {
 	a.sql(t, "update workflow_runs set state = 'cancelled', position = null, job_id = null, ended_at = now() where id = $1", ended.Id)
 	if detail := read(ended); detail.State != "cancelled" || detail.WaitingFor != nil {
 		t.Errorf("run ended by a pod of the previous release = %+v, want no link", detail)
+	}
+}
+
+// When the job that expires buttons fails every attempt, its last attempt still tells the run what became of them, and
+// the job ends as discarded, so that the alert on discarded jobs reports it.
+func TestTheLastAttemptOfAnExpiryStillEndsTheRun(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	ask := a.running(t, ada, acme, general.Id, "Ask", object{"steps": []object{
+		askStep("answer", "Still there?", nil, []string{"Yes"}, object{"expiresInHours": 1}),
+		sendStep("not reached", nil),
+	}})
+	run := a.start(t, ada, acme, general.Id, ask.Id)
+	a.waiting(t, ada, acme, run)
+	asked := a.asked(t, ada, acme, general.Id)
+	a.sql(t, "update message_actions set expires_at = now() - interval '1 second' where message_id = $1", asked.Id)
+	// Marking these buttons fails, however often the job tries.
+	a.sql(t, `create function refuse_marking() returns trigger language plpgsql as $$
+		begin raise exception 'marking refused by the test'; end $$`)
+	a.sql(t, fmt.Sprintf(`create trigger refuse_marking before update on message_actions for each row
+		when (old.message_id = '%s') execute function refuse_marking()`, asked.Id))
+	t.Cleanup(func() {
+		a.sql(t, "drop trigger if exists refuse_marking on message_actions")
+		a.sql(t, "drop function if exists refuse_marking()")
+	})
+	// The next attempt is the last.
+	a.sql(t, `update river.river_job set max_attempts = attempt + 1, state = 'available', scheduled_at = now()
+		where kind = 'message_actions_expire'`)
+	detail := a.ended(t, ada, acme, run)
+	if detail.State != "expired" || len(detail.Steps) != 1 || detail.Steps[0].Outcome != "expired" {
+		t.Fatalf("run = %+v", detail)
+	}
+	eventually(t, "the job ending as discarded", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_expire' and state = 'discarded'") == 1
+	})
+	if n := a.count(t, "select count(*) from message_actions where message_id = $1 and state = 'open'", asked.Id); n != 1 {
+		t.Error("the buttons were marked although marking was refused")
+	}
+	// They show as expired all the same.
+	if read := a.message(t, ada, acme, general.Id, asked.Id); read.Actions == nil || read.Actions.State != openapi.ActionsExpired {
+		t.Errorf("buttons = %+v", read.Actions)
 	}
 }

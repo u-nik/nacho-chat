@@ -90,3 +90,29 @@ func TestTheButtonsShowWhoChoseWhat(t *testing.T) {
 		t.Errorf("decided buttons past their time show as %s", got)
 	}
 }
+
+// When the job that expires buttons fails its last attempt, it tells whatever waits for them what the buttons are now:
+// gone is a deletion, open past their time expired, and anything else was told by whoever changed it.
+func TestTheLastWordOfTheExpiryFollowsTheButtonsAsTheyAreNow(t *testing.T) {
+	at := time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
+	row := func(state string) *dbgen.MessageAction {
+		return &dbgen.MessageAction{State: state, ExpiresAt: at}
+	}
+	for name, test := range map[string]struct {
+		row     *dbgen.MessageAction
+		now     time.Time
+		outcome string
+		tell    bool
+	}{
+		"gone with the message":  {nil, at, OutcomeDeleted, true},
+		"open past their time":   {row(actionsOpen), at, OutcomeExpired, true},
+		"open before their time": {row(actionsOpen), at.Add(-time.Second), "", false},
+		"decided meanwhile":      {row(actionsDecided), at, "", false},
+		"closed meanwhile":       {row(actionsClosed), at, "", false},
+		"marked meanwhile":       {row(actionsExpired), at, "", false},
+	} {
+		if outcome, tell := lastWord(test.row, test.now); outcome != test.outcome || tell != test.tell {
+			t.Errorf("%s: %q, %v; want %q, %v", name, outcome, tell, test.outcome, test.tell)
+		}
+	}
+}
