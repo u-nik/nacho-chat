@@ -44,6 +44,7 @@ function SyncSwitch({ recording }: { recording: boolean }) {
           <Button
             variant="secondary"
             size="sm"
+            disabled={lock !== null}
             onClick={() => (failure === null ? sync.reload() : turn(true))}
             data-testid="shortcuts-sync-retry"
           >

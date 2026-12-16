@@ -2107,14 +2107,41 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await openConversation(page, main.name);
+  const dialog = page.getByTestId("shortcuts-dialog");
   const sync = page.getByTestId("shortcuts-sync");
+  const syncError = page.getByTestId("shortcuts-sync-error");
+  const row = shortcut(page, "threads.open");
 
-  // Turned on while the account keeps nothing yet: it takes the device's bindings. A change goes to the account.
+  // A pod of the previous release does not know the route (specification section 9): turning on fails, the dialog
+  // says so and the switch stays off. The error goes with the dialog.
+  const settingUrl = (url: URL) => SHORTCUTS_SETTING_PATH.test(url.pathname);
+  const unknown = (route: Route) => route.fulfill(apiError(404, "not_found"));
+  guard.allowStatus(404, SHORTCUTS_SETTING_PATH);
+  await page.route(settingUrl, unknown);
   await page.keyboard.press("ControlOrMeta+/");
   await expect(sync).toHaveAttribute("aria-checked", "false");
   await sync.click();
+  await expect(syncError).toHaveAttribute("data-code", "not_found");
+  await expect(sync).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.unroute(settingUrl, unknown);
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(dialog).toBeVisible();
+  await expect(syncError).toHaveCount(0);
+
+  // While a row records, the switch stays as it is: the recording would catch the keys of a confirmation.
+  await row.getByTestId("shortcut-change").click();
+  await expect(row.getByTestId("shortcut-recording")).toBeVisible();
+  await expect(sync).toBeDisabled();
+  await expect(page.getByTestId("shortcuts-sync-lock")).toHaveAttribute("data-lock", "recording");
+  await page.keyboard.press("Escape");
+  await expect(row).toHaveAttribute("data-recording", "false");
+  await expect(sync).toBeEnabled();
+
+  // Turned on while the account keeps nothing yet: it takes the device's bindings. A change goes to the account.
+  await sync.click();
   await expect(sync).toHaveAttribute("aria-checked", "true");
-  const row = shortcut(page, "threads.open");
   await expect(row.getByTestId("shortcut-change")).toBeEnabled();
   const saved = page.waitForResponse(
     (response) => response.request().method() === "PUT" && SHORTCUTS_SETTING_PATH.test(new URL(response.url()).pathname),
