@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -397,8 +396,7 @@ func candidates(ctx context.Context, scope *tenant.Scope, args EventArgs) ([]can
 	for _, row := range rows {
 		made, err := readStored(row.Workflow.Trigger, row.Workflow.Steps)
 		if errors.Is(err, errUnknownDefinition) {
-			slog.WarnContext(ctx, "workflow holds what this version does not know; it does not start here",
-				"spaceId", scope.Space.ID, "workflowId", row.Workflow.ID)
+			// Only during a rollout; no line per change, which would fill the log of a busy channel.
 			continue
 		}
 		if err != nil {

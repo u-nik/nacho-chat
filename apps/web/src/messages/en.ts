@@ -2170,7 +2170,7 @@ export const en: Messages = {
           message_posted:
             "Starts when somebody writes a message with one of the keywords in a channel it is switched on in. Upper and lower case do not matter, and a keyword also counts inside a word. Messages of bots and edits start nothing.",
           reaction_added:
-            "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji, in any skin tone. Reactions of bots start nothing.",
+            "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
           member_joined:
             "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. Bots start nothing.",
         },
