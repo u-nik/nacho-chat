@@ -1,5 +1,5 @@
 import { LIMITS } from "../constants/limits.ts";
-import { INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflows.ts";
+import { INACTIVE_REASONS, LAST_DAY_OF_MONTH, RUN_FAILURES, RUN_STATES, WEEKDAYS } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
@@ -15,6 +15,7 @@ type ConversationKind = Schema<"ConversationKind">;
 type Workflow = Schema<"Workflow">;
 type WorkflowStep = Schema<"WorkflowStep">;
 type WorkflowTrigger = Schema<"WorkflowTrigger">;
+type ScheduleTrigger = Schema<"WorkflowTriggerSchedule">;
 type WorkflowDestination = Schema<"WorkflowDestination">;
 type InactiveReason = Schema<"WorkflowInactiveReason">;
 type RunFailure = Schema<"WorkflowRunFailure">;
@@ -59,6 +60,12 @@ const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = 
     { name: "trigger.time", type: "time" },
     { name: "workflow.name", type: "text" },
   ],
+  // Nobody starts a run of a schedule; `trigger.time` is the time it was planned for.
+  schedule: [
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+  ],
 };
 
 // Whether a trigger starts a run on a message: a step can then reply in its thread, and the workflow reads the
@@ -67,7 +74,8 @@ export function hasMessage(kind: WorkflowTrigger["kind"]): boolean {
   return kind === "message_posted" || kind === "reaction_added";
 }
 
-// A trigger of this kind as the editor starts it: without keywords or an emoji, which publishing asks for.
+// A trigger of this kind as the editor starts it: without keywords or an emoji, which publishing asks for; a schedule
+// every Monday at nine.
 export function newTrigger(kind: WorkflowTrigger["kind"]): WorkflowTrigger {
   switch (kind) {
     case "manual":
@@ -78,18 +86,51 @@ export function newTrigger(kind: WorkflowTrigger["kind"]): WorkflowTrigger {
       return { kind, emoji: "" };
     case "member_joined":
       return { kind };
+    case "schedule":
+      return { kind, repeat: "weekly", time: "09:00", weekdays: ["monday"] };
   }
 }
 
+// Another repetition of a schedule keeps its time and nothing of the field of the one before: each takes only its own.
+// A weekly one starts on Monday and a monthly one on the first, which the person changes; "once" has no date yet.
+export function withRepeat(trigger: ScheduleTrigger, repeat: ScheduleTrigger["repeat"]): ScheduleTrigger {
+  if (trigger.repeat === repeat) {
+    return trigger;
+  }
+  const kept = { kind: trigger.kind, repeat, time: trigger.time };
+  switch (repeat) {
+    case "once":
+      return { ...kept, date: "" };
+    case "daily":
+      return kept;
+    case "weekly":
+      return { ...kept, weekdays: ["monday"] };
+    case "monthly":
+      return { ...kept, dayOfMonth: 1 };
+  }
+}
+
+// The weekdays of a weekly schedule with one day switched on or off, each once and Monday first, as the server keeps
+// them.
+export function withWeekday(weekdays: readonly Schema<"Weekday">[], day: Schema<"Weekday">, on: boolean) {
+  return WEEKDAYS.filter((known) => (known === day ? on : weekdays.includes(known)));
+}
+
 // The labels of the variables for a trigger: `trigger.member` is somebody else for each kind, whoever started the run,
-// wrote the message, reacted or joined.
+// wrote the message, reacted or joined, and `trigger.time` of a schedule is the time the run was planned for.
 export function variableLabels(
   kind: WorkflowTrigger["kind"],
   labels: Readonly<Record<string, string>>,
   members: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
+  times: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> = {},
 ): Readonly<Record<string, string>> {
   const member = members[kind];
-  return member === undefined ? labels : { ...labels, "trigger.member": member };
+  const time = times[kind];
+  return {
+    ...labels,
+    ...(member === undefined ? {} : { "trigger.member": member }),
+    ...(time === undefined ? {} : { "trigger.time": time }),
+  };
 }
 
 // The lists of steps a step holds itself. No type holds any yet; `allSteps` and `variablesAt` follow them already, the
@@ -291,9 +332,69 @@ function triggerProblems(
       }
       return;
     }
+    case "schedule":
+      scheduleProblems(trigger, complete, add);
+      return;
     case "manual":
     case "member_joined":
       return;
+  }
+}
+
+const TIME_OF_DAY = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const DATE_OF_ONCE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+
+// Whether a date as `YYYY-MM-DD` is a day of the calendar: not the 30th of February.
+function isDate(value: string): boolean {
+  const parts = DATE_OF_ONCE.exec(value);
+  if (parts === null) {
+    return false;
+  }
+  const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// What a schedule takes: a time as HH:MM, and the field of its repetition, the date of "once", the weekdays of a weekly
+// and the day of a monthly one. A field of another repetition is not allowed. A draft may leave out what it takes. Whether
+// the time of "once" has passed only the server says, when publishing.
+function scheduleProblems(
+  trigger: ScheduleTrigger,
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  const time = trimSpace(trigger.time);
+  if (time === "") {
+    if (complete) {
+      add("trigger.time", "required");
+    }
+  } else if (!TIME_OF_DAY.test(time)) {
+    add("trigger.time", "invalid");
+  }
+  const date = trimSpace(trigger.date ?? "");
+  const weekdays = trigger.weekdays ?? [];
+  const takes = (field: string, own: boolean, present: boolean) => {
+    if (!own && present) {
+      add(`trigger.${field}`, "not_allowed");
+    } else if (own && !present && complete) {
+      add(`trigger.${field}`, "required");
+    }
+    return own && present;
+  };
+  if (takes("date", trigger.repeat === "once", date !== "") && !isDate(date)) {
+    add("trigger.date", "invalid");
+  }
+  if (takes("weekdays", trigger.repeat === "weekly", weekdays.length > 0) && weekdays.length > WEEKDAYS.length) {
+    add("trigger.weekdays", "too_long");
+  }
+  const day = trigger.dayOfMonth;
+  if (
+    takes("dayOfMonth", trigger.repeat === "monthly", day !== undefined) &&
+    day !== undefined &&
+    day !== LAST_DAY_OF_MONTH &&
+    (day < 1 || day > 31)
+  ) {
+    add("trigger.dayOfMonth", "invalid");
   }
 }
 
@@ -438,6 +539,7 @@ export interface TriggerDetailTexts {
   message_posted: (keywords: string) => string;
   reaction_added: (emoji: string) => string;
   member_joined: string;
+  schedule: string;
 }
 
 // What starts a workflow, in a sentence for everybody in a channel it is switched on in. Null for the start by hand,
@@ -455,10 +557,36 @@ export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailText
       return texts.reaction_added(trigger.emoji);
     case "member_joined":
       return texts.member_joined;
+    case "schedule":
+      return texts.schedule;
     case "manual":
       return null;
   }
   return null;
+}
+
+// What the editor and the list say about the times of a schedule: when it runs next, in the reader's own time zone;
+// when a "once" ran; that a draft runs once it is published. Null for every other trigger, and where a published
+// schedule has no next time for a reason the state of the workflow tells.
+export type ScheduleNote = { kind: "next"; at: string } | { kind: "ran"; at: string } | { kind: "draft" };
+
+export function scheduleNote(
+  workflow: Pick<Workflow, "trigger" | "state" | "nextRunAt" | "lastScheduledAt">,
+): ScheduleNote | null {
+  const { trigger } = workflow;
+  if (trigger.kind !== "schedule") {
+    return null;
+  }
+  // A pod of the previous release sends neither field: they are absent then, not null.
+  const next = workflow.nextRunAt ?? null;
+  const last = workflow.lastScheduledAt ?? null;
+  if (next !== null) {
+    return { kind: "next", at: next };
+  }
+  if (trigger.repeat === "once" && last !== null) {
+    return { kind: "ran", at: last };
+  }
+  return workflow.state === "draft" ? { kind: "draft" } : null;
 }
 
 // The words a summary is built from; the language catalogs hold them.

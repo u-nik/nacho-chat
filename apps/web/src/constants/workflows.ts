@@ -7,7 +7,28 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "message_posted",
   "reaction_added",
   "member_joined",
+  "schedule",
 ];
+
+// How often a schedule runs, and the days of a week as a weekly one names them, Monday first, as the server keeps them.
+export const SCHEDULE_REPEATS: readonly Schema<"WorkflowTriggerSchedule">["repeat"][] = [
+  "once",
+  "daily",
+  "weekly",
+  "monthly",
+];
+export const WEEKDAYS: readonly Schema<"Weekday">[] = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
+
+// The day of a monthly schedule that stands for the last day of every month.
+export const LAST_DAY_OF_MONTH = -1;
 export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message"];
 
 // Where a step that sends a message sends it, in the order the editor offers it.

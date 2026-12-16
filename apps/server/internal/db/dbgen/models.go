@@ -539,24 +539,27 @@ type UserGroupMember struct {
 }
 
 type Workflow struct {
-	SpaceID        uuid.UUID
-	ID             uuid.UUID
-	Name           string
-	Description    string
-	Emoji          string
-	TimeZone       string
-	MemberID       uuid.UUID
-	Trigger        []byte
-	Steps          []byte
-	State          string
-	StateReason    *string
-	MentionChannel bool
-	FailedRuns     int32
-	Version        int32
-	CreatedBy      uuid.UUID
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	RemovedAt      *time.Time
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	Name            string
+	Description     string
+	Emoji           string
+	TimeZone        string
+	MemberID        uuid.UUID
+	Trigger         []byte
+	Steps           []byte
+	State           string
+	StateReason     *string
+	MentionChannel  bool
+	FailedRuns      int32
+	Version         int32
+	CreatedBy       uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	RemovedAt       *time.Time
+	ScheduleJobID   *int64
+	NextRunAt       *time.Time
+	LastScheduledAt *time.Time
 }
 
 type WorkflowCappedStart struct {

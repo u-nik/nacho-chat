@@ -201,20 +201,25 @@ func views(ctx context.Context, scope *tenant.Scope, rows []stored) ([]openapi.W
 	for _, one := range rows {
 		row := one.row
 		view := openapi.Workflow{
-			Id:             row.ID,
-			Etag:           etag.Of(row.Version),
-			Name:           row.Name,
-			Description:    row.Description,
-			Emoji:          row.Emoji,
-			TimeZone:       row.TimeZone,
-			Bot:            refs[row.MemberID],
-			State:          openapi.WorkflowState(row.State),
-			InactiveReason: inactiveReason(row.State, one.botActive),
-			MentionChannel: row.MentionChannel,
-			ChannelCount:   int(one.channelCount),
-			CreatedBy:      refs[row.CreatedBy],
-			CreatedAt:      row.CreatedAt,
-			UpdatedAt:      row.UpdatedAt,
+			Id:              row.ID,
+			Etag:            etag.Of(row.Version),
+			Name:            row.Name,
+			Description:     row.Description,
+			Emoji:           row.Emoji,
+			TimeZone:        row.TimeZone,
+			Bot:             refs[row.MemberID],
+			State:           openapi.WorkflowState(row.State),
+			InactiveReason:  inactiveReason(row.State, one.botActive),
+			MentionChannel:  row.MentionChannel,
+			ChannelCount:    int(one.channelCount),
+			LastScheduledAt: row.LastScheduledAt,
+			CreatedBy:       refs[row.CreatedBy],
+			CreatedAt:       row.CreatedAt,
+			UpdatedAt:       row.UpdatedAt,
+		}
+		// A workflow whose bot is gone runs nowhere again, so it has no next time, even while its job waits.
+		if row.State == statePublished && one.botActive {
+			view.NextRunAt = row.NextRunAt
 		}
 		if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {
 			return nil, fmt.Errorf("read trigger of workflow: %w", err)
@@ -607,6 +612,12 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if saved.mentionChannel && !row.MentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
 			return apierror.Forbidden()
 		}
+		// Another schedule or time zone of a published workflow replaces the job of its next time.
+		if row.State == statePublished && (slices.Contains(changed, "trigger") || slices.Contains(changed, "timeZone")) {
+			if err := s.plan(ctx, scope, row, made.trigger, saved.timeZone); err != nil {
+				return err
+			}
+		}
 		err = scope.Queries.UpdateWorkflow(ctx, dbgen.UpdateWorkflowParams{
 			SpaceID: spaceID, ID: workflowID, Name: saved.name, Description: saved.description, Emoji: saved.emoji,
 			TimeZone: saved.timeZone, Trigger: trigger, Steps: list, MentionChannel: saved.mentionChannel,
@@ -669,6 +680,10 @@ func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, wo
 			return err
 		}
 		if row.State != statePublished {
+			// A schedule starts with the job of its next time; one whose time has passed is refused first.
+			if err := s.plan(ctx, scope, row, made.trigger, row.TimeZone); err != nil {
+				return err
+			}
 			if err := s.setState(ctx, scope, row, statePublished, audit.WorkflowPublished); err != nil {
 				return err
 			}
@@ -691,6 +706,9 @@ func (s *Service) Unpublish(ctx context.Context, who tenant.Principal, spaceID, 
 		}
 		row, err := lockWorkflow(ctx, scope, workflowID)
 		if err != nil || row.State == stateDraft {
+			return err
+		}
+		if err := s.unplan(ctx, scope, row); err != nil {
 			return err
 		}
 		return s.setState(ctx, scope, row, stateDraft, audit.WorkflowUnpublished)
@@ -729,6 +747,9 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err := tellChannels(ctx, scope, workflowID); err != nil {
 			return err
 		}
+		if err := s.unplan(ctx, scope, row); err != nil {
+			return err
+		}
 		if err := scope.Queries.RemoveWorkflow(ctx, dbgen.RemoveWorkflowParams{SpaceID: spaceID, ID: workflowID}); err != nil {
 			return fmt.Errorf("remove workflow: %w", err)
 		}
@@ -757,8 +778,8 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 	return err
 }
 
-// dropJob deletes the job a run no longer needs. One that is running right now stays: it finds that it is no
-// longer the one due.
+// dropJob deletes the job a run or a schedule no longer needs. One that is running right now stays: it finds that it
+// is no longer the one due.
 func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64) error {
 	if jobID == nil {
 		return nil
@@ -767,5 +788,5 @@ func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64
 	if err == nil || errors.Is(err, rivertype.ErrNotFound) || errors.Is(err, rivertype.ErrJobRunning) {
 		return nil
 	}
-	return fmt.Errorf("drop job of run: %w", err)
+	return fmt.Errorf("drop job of workflow: %w", err)
 }

@@ -1354,6 +1354,39 @@ func (e TypingSignalType) Valid() bool {
 	}
 }
 
+// Defines values for Weekday.
+const (
+	Friday    Weekday = "friday"
+	Monday    Weekday = "monday"
+	Saturday  Weekday = "saturday"
+	Sunday    Weekday = "sunday"
+	Thursday  Weekday = "thursday"
+	Tuesday   Weekday = "tuesday"
+	Wednesday Weekday = "wednesday"
+)
+
+// Valid indicates whether the value is a known member of the Weekday enum.
+func (e Weekday) Valid() bool {
+	switch e {
+	case Friday:
+		return true
+	case Monday:
+		return true
+	case Saturday:
+		return true
+	case Sunday:
+		return true
+	case Thursday:
+		return true
+	case Tuesday:
+		return true
+	case Wednesday:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowDestinationKind.
 const (
 	WorkflowDestinationKindChannel    WorkflowDestinationKind = "channel"
@@ -1534,6 +1567,45 @@ const (
 func (e WorkflowTriggerReactionAddedKind) Valid() bool {
 	switch e {
 	case ReactionAdded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerScheduleKind.
+const (
+	Schedule WorkflowTriggerScheduleKind = "schedule"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerScheduleKind enum.
+func (e WorkflowTriggerScheduleKind) Valid() bool {
+	switch e {
+	case Schedule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerScheduleRepeat.
+const (
+	Daily   WorkflowTriggerScheduleRepeat = "daily"
+	Monthly WorkflowTriggerScheduleRepeat = "monthly"
+	Once    WorkflowTriggerScheduleRepeat = "once"
+	Weekly  WorkflowTriggerScheduleRepeat = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerScheduleRepeat enum.
+func (e WorkflowTriggerScheduleRepeat) Valid() bool {
+	switch e {
+	case Daily:
+		return true
+	case Monthly:
+		return true
+	case Once:
+		return true
+	case Weekly:
 		return true
 	default:
 		return false
@@ -2016,8 +2088,9 @@ type ChannelWorkflow struct {
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+	// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -2959,8 +3032,9 @@ type ExportedWorkflow struct {
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+	// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4510,6 +4584,9 @@ type Version struct {
 	Build string `json:"build"`
 }
 
+// Weekday defines model for Weekday.
+type Weekday string
+
 // Workflow A trigger and steps that a Space sets up without code and switches on in the channels where they should
 // run (specification 3.25).
 type Workflow struct {
@@ -4538,11 +4615,19 @@ type Workflow struct {
 	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
+	// LastScheduledAt The time its schedule last came due, the time it was planned for; `null` if it never did. For a `once`,
+	// when it ran.
+	LastScheduledAt *time.Time `json:"lastScheduledAt"`
+
 	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
 	MentionChannel bool `json:"mentionChannel"`
 
 	// Name 1 to `workflowNameLength` characters on one line; the label of what a run sends.
 	Name string `json:"name"`
+
+	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
+	// draft, for one that is switched off or whose bot is gone, and once a `once` has run.
+	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
 	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
@@ -4558,8 +4643,9 @@ type Workflow struct {
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+	// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4605,8 +4691,9 @@ type WorkflowCreate struct {
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+	// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -4777,8 +4864,9 @@ type WorkflowStepSendMessageType string
 // WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 // keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-// client that does not know a kind shows the workflow without changing its trigger.
+// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+// workflow without changing its trigger.
 type WorkflowTrigger struct {
 	union json.RawMessage
 }
@@ -4842,6 +4930,42 @@ type WorkflowTriggerReactionAdded struct {
 // WorkflowTriggerReactionAddedKind defines model for WorkflowTriggerReactionAdded.Kind.
 type WorkflowTriggerReactionAddedKind string
 
+// WorkflowTriggerSchedule The workflow starts at a time somebody chose: once (`once`, with `date`), every day (`daily`), on certain
+// weekdays (`weekly`, with `weekdays`) or once a month (`monthly`, with `dayOfMonth`), always at `time`. Times
+// are wall-clock times in the time zone of the workflow, to the minute. At its time, every channel the
+// workflow is switched on in and runs in gets a run of its own. A time that the clocks skip when they go
+// forward runs at the first minute after the gap; one they pass twice when they go back runs once, the first
+// time. Day 29, 30 or 31 runs on the last day of a month without it. Times that pass while the server cannot
+// run the workflow are not made up for: it runs once when it can, and plans the next time from then on. It
+// provides `trigger.time` (the time the run was planned for, a time), `trigger.channel` and
+// `workflow.name`; nobody starts the run, so there is no `trigger.member`. A field that does not belong to the
+// kind of repetition is `not_allowed`; a draft may leave out what its kind takes, and `time` empty.
+// Publishing, and saving a published workflow with another schedule or time zone, refuses a time that has
+// passed (`trigger.date` is `invalid`).
+type WorkflowTriggerSchedule struct {
+	// Date For `once`, the day as `YYYY-MM-DD`.
+	Date *string `json:"date,omitempty"`
+
+	// DayOfMonth For `monthly`, the day from 1 to 31, or `-1` for the last day of the month.
+	DayOfMonth *int                        `json:"dayOfMonth,omitempty"`
+	Kind       WorkflowTriggerScheduleKind `json:"kind"`
+
+	// Repeat How often it runs.
+	Repeat WorkflowTriggerScheduleRepeat `json:"repeat"`
+
+	// Time The time of day as `HH:MM`, 24 hours, such as `09:00`; empty in a draft that has none yet.
+	Time string `json:"time"`
+
+	// Weekdays For `weekly`, the days it runs on, at least one; the server keeps each once, Monday first.
+	Weekdays *[]Weekday `json:"weekdays,omitempty"`
+}
+
+// WorkflowTriggerScheduleKind defines model for WorkflowTriggerSchedule.Kind.
+type WorkflowTriggerScheduleKind string
+
+// WorkflowTriggerScheduleRepeat How often it runs.
+type WorkflowTriggerScheduleRepeat string
+
 // WorkflowUpdate The whole record of a workflow as its form saves it; the bot stays the one it was created with.
 type WorkflowUpdate struct {
 	Description    string         `json:"description"`
@@ -4854,8 +4978,9 @@ type WorkflowUpdate struct {
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. And
+	// a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -5657,6 +5782,40 @@ func (t *WorkflowTrigger) MergeWorkflowTriggerMemberJoined(v WorkflowTriggerMemb
 	return err
 }
 
+// AsWorkflowTriggerSchedule returns the union data inside the WorkflowTrigger as a WorkflowTriggerSchedule
+func (t WorkflowTrigger) AsWorkflowTriggerSchedule() (WorkflowTriggerSchedule, error) {
+	var body WorkflowTriggerSchedule
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerSchedule overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerSchedule
+func (t *WorkflowTrigger) FromWorkflowTriggerSchedule(v WorkflowTriggerSchedule) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"schedule"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerSchedule performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerSchedule
+func (t *WorkflowTrigger) MergeWorkflowTriggerSchedule(v WorkflowTriggerSchedule) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"schedule"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowTrigger) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -5679,6 +5838,8 @@ func (t WorkflowTrigger) ValueByDiscriminator() (any, error) {
 		return t.AsWorkflowTriggerMessagePosted()
 	case "reaction_added":
 		return t.AsWorkflowTriggerReactionAdded()
+	case "schedule":
+		return t.AsWorkflowTriggerSchedule()
 	default:
 		return nil, errors.New("unknown discriminator value: " + discriminator)
 	}

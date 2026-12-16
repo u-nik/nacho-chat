@@ -300,6 +300,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, workflows.NewScheduleWorker(workflowService)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
 		return nil, err
 	}

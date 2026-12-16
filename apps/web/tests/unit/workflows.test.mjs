@@ -28,6 +28,7 @@ import {
   runFailure,
   runOpen,
   runState,
+  scheduleNote,
   startableWorkflows,
   startListProblem,
   stepSummary,
@@ -38,6 +39,8 @@ import {
   variableLabels,
   variablesAt,
   withMentionChannel,
+  withRepeat,
+  withWeekday,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -373,7 +376,7 @@ test("the composer offers what starts by hand and can be started now", () => {
   const workflows = [
     { id: "a", trigger: MANUAL, startable: true },
     { id: "b", trigger: MANUAL, startable: false },
-    { id: "c", trigger: { kind: "schedule" }, startable: true },
+    { id: "c", trigger: { kind: "webhook" }, startable: true },
   ];
   assert.deepEqual(
     startableWorkflows(workflows).map((entry) => entry.id),
@@ -555,6 +558,7 @@ test("another kind of trigger starts without what the one before took", () => {
   assert.deepEqual(newTrigger("message_posted"), { kind: "message_posted", keywords: [], includeReplies: false });
   assert.deepEqual(newTrigger("reaction_added"), { kind: "reaction_added", emoji: "" });
   assert.deepEqual(newTrigger("member_joined"), { kind: "member_joined" });
+  assert.deepEqual(newTrigger("schedule"), { kind: "schedule", repeat: "weekly", time: "09:00", weekdays: ["monday"] });
 });
 
 test("whoever `trigger.member` is depends on the trigger", () => {
@@ -570,6 +574,7 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
     message_posted: (keywords) => `Stichwörter: ${keywords}`,
     reaction_added: (emoji) => `Reaktion ${emoji}`,
     member_joined: "Wer dazukommt",
+    schedule: "Zu festen Zeiten",
   };
   assert.equal(
     triggerDetail({ ...POSTED, keywords: ["outage", " ", " Störung "] }, texts),
@@ -577,7 +582,94 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
   );
   assert.equal(triggerDetail(REACTED, texts), "Reaktion 🎫");
   assert.equal(triggerDetail(JOINED, texts), "Wer dazukommt");
+  assert.equal(triggerDetail(WEEKLY, texts), "Zu festen Zeiten");
   assert.equal(triggerDetail(MANUAL, texts), null);
   // A kind a later server added says nothing; the list names it by its label or as another trigger.
-  assert.equal(triggerDetail({ kind: "schedule" }, texts), null);
+  assert.equal(triggerDetail({ kind: "webhook" }, texts), null);
+});
+
+const WEEKLY = { kind: "schedule", repeat: "weekly", time: "09:00", weekdays: ["monday"] };
+
+test("a schedule provides the channel, the planned time and the name, and nobody who started the run", () => {
+  const names = variablesAt(WEEKLY, [send(STEP_A)], STEP_A).map((variable) => variable.name);
+  assert.deepEqual(names, ["trigger.channel", "trigger.time", "workflow.name"]);
+  assert.equal(hasMessage("schedule"), false);
+  const toWhoever = draft([send(STEP_A, { kind: "variable", variable: "trigger.member" }, "Hallo")], {
+    trigger: WEEKLY,
+  });
+  assert.deepEqual(draftProblems(toWhoever, true), [{ field: "steps[0].to.variable", code: "invalid" }]);
+  const greeting = draft([send(STEP_A, { kind: "run_channel" }, "Hallo {{trigger.member}}")], { trigger: WEEKLY });
+  assert.deepEqual(draftProblems(greeting, true), [{ field: "steps[0].text", code: "invalid" }]);
+  const reply = draft([send(STEP_A, { kind: "thread" }, "Hallo")], { trigger: WEEKLY });
+  assert.deepEqual(draftProblems(reply, true), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  const plans = draft([send(STEP_A, { kind: "run_channel" }, "Pläne für {{trigger.time}} in {{trigger.channel}}?")], {
+    trigger: WEEKLY,
+  });
+  assert.deepEqual(draftProblems(plans, true), []);
+  // `trigger.time` is the time the run was planned for.
+  const labels = { "trigger.time": "Start des Laufs", "trigger.channel": "Channel" };
+  assert.equal(variableLabels("schedule", labels, {}, { schedule: "Geplante Zeit" })["trigger.time"], "Geplante Zeit");
+  assert.equal(variableLabels("manual", labels, {}, { schedule: "Geplante Zeit" })["trigger.time"], "Start des Laufs");
+});
+
+test("a schedule takes a time and the field of its repetition; a draft may leave them out, publishing asks for them", () => {
+  const step = [send(STEP_A, { kind: "run_channel" }, "Hallo")];
+  const problems = (trigger, complete) => draftProblems(draft(step, { trigger }), complete);
+  const once = { kind: "schedule", repeat: "once", time: "23:59", date: "2028-02-29" };
+  const daily = { kind: "schedule", repeat: "daily", time: "00:00" };
+  const monthly = { kind: "schedule", repeat: "monthly", time: "09:00", dayOfMonth: -1 };
+  for (const trigger of [WEEKLY, once, daily, monthly, { ...monthly, dayOfMonth: 31 }]) {
+    assert.deepEqual(problems(trigger, true), [], trigger.repeat);
+  }
+  const bare = { kind: "schedule", repeat: "weekly", time: "", weekdays: [] };
+  assert.deepEqual(problems(bare, false), []);
+  assert.deepEqual(problems(bare, true), [
+    { field: "trigger.time", code: "required" },
+    { field: "trigger.weekdays", code: "required" },
+  ]);
+  assert.deepEqual(problems({ ...once, date: "" }, true), [{ field: "trigger.date", code: "required" }]);
+  assert.deepEqual(problems({ kind: "schedule", repeat: "monthly", time: "09:00" }, true), [
+    { field: "trigger.dayOfMonth", code: "required" },
+  ]);
+  for (const time of ["24:00", "9:00", "09:00:00", "09:60"]) {
+    assert.deepEqual(problems({ ...daily, time }, false), [{ field: "trigger.time", code: "invalid" }], time);
+  }
+  assert.deepEqual(problems({ ...once, date: "2027-02-29" }, false), [{ field: "trigger.date", code: "invalid" }]);
+  assert.deepEqual(problems({ ...once, date: "29.02.2028" }, false), [{ field: "trigger.date", code: "invalid" }]);
+  for (const dayOfMonth of [0, 32, -2]) {
+    assert.deepEqual(problems({ ...monthly, dayOfMonth }, false), [{ field: "trigger.dayOfMonth", code: "invalid" }]);
+  }
+  assert.deepEqual(problems({ ...daily, date: "2028-01-01", weekdays: ["monday"], dayOfMonth: 1 }, false), [
+    { field: "trigger.date", code: "not_allowed" },
+    { field: "trigger.weekdays", code: "not_allowed" },
+    { field: "trigger.dayOfMonth", code: "not_allowed" },
+  ]);
+});
+
+test("another repetition keeps the time and only the field it takes", () => {
+  const nine = { kind: "schedule", repeat: "weekly", time: "08:30", weekdays: ["friday"] };
+  assert.deepEqual(withRepeat(nine, "weekly"), nine);
+  assert.deepEqual(withRepeat(nine, "once"), { kind: "schedule", repeat: "once", time: "08:30", date: "" });
+  assert.deepEqual(withRepeat(nine, "daily"), { kind: "schedule", repeat: "daily", time: "08:30" });
+  assert.deepEqual(withRepeat(nine, "monthly"), { kind: "schedule", repeat: "monthly", time: "08:30", dayOfMonth: 1 });
+  assert.deepEqual(withRepeat(withRepeat(nine, "daily"), "weekly"), { ...nine, weekdays: ["monday"] });
+  // The weekdays stay each once and Monday first, as the server keeps them.
+  assert.deepEqual(withWeekday(["friday"], "monday", true), ["monday", "friday"]);
+  assert.deepEqual(withWeekday(["monday", "friday"], "friday", false), ["monday"]);
+  assert.deepEqual(withWeekday(["monday"], "monday", true), ["monday"]);
+});
+
+test("a schedule says when it runs next, when a once ran, and that a draft runs once published", () => {
+  const at = "2027-01-18T08:00:00Z";
+  const of = (extra) => ({ trigger: WEEKLY, state: "published", nextRunAt: null, lastScheduledAt: null, ...extra });
+  assert.deepEqual(scheduleNote(of({ nextRunAt: at })), { kind: "next", at });
+  assert.deepEqual(scheduleNote(of({ state: "draft" })), { kind: "draft" });
+  // Switched off or its bot gone: the state of the workflow says why it does not run.
+  assert.equal(scheduleNote(of({ state: "disabled", lastScheduledAt: at })), null);
+  const once = { kind: "schedule", repeat: "once", time: "09:00", date: "2027-01-18" };
+  assert.deepEqual(scheduleNote(of({ trigger: once, lastScheduledAt: at })), { kind: "ran", at });
+  assert.deepEqual(scheduleNote(of({ trigger: once, nextRunAt: at, lastScheduledAt: at })), { kind: "next", at });
+  assert.equal(scheduleNote(of({ trigger: MANUAL, nextRunAt: at })), null);
+  // Next to a pod of the previous release the fields are absent.
+  assert.deepEqual(scheduleNote({ trigger: WEEKLY, state: "draft" }), { kind: "draft" });
 });

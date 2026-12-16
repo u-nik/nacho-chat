@@ -1,22 +1,32 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { labelFor, workflowStatus } from "@/lib/workflows";
-import { useMessages } from "@/messages";
+import { formatDue } from "@/lib/format";
+import { labelFor, scheduleNote, workflowStatus } from "@/lib/workflows";
+import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { WorkflowEmoji } from "./workflow-emoji";
 import { WorkflowStateBadge } from "./workflow-state-badge";
 
-// A workflow in the list: emoji, name, what starts it, in how many channels it is switched on, and its state with the
-// reason it does not run. The row opens the editor.
+// A workflow in the list: emoji, name, what starts it, when a schedule runs next, in how many channels it is switched
+// on, and its state with the reason it does not run. The row opens the editor.
 export function WorkflowRow({ space, workflow }: { space: Space; workflow: Workflow }) {
   const texts = useMessages().workflows;
+  const locale = useLocale();
   const { badge, reason } = workflowStatus(workflow);
+  const note = scheduleNote(workflow);
   const details = [
     labelFor(texts.trigger, workflow.trigger.kind) ?? texts.triggerUnknown,
+    ...(note?.kind === "next" ? [texts.nextRun(formatDue(locale, note.at, new Date()))] : []),
     texts.channelCount(workflow.channelCount),
   ];
   return (
-    <li data-testid="workflow-row" data-workflow-id={workflow.id} data-name={workflow.name} data-state={badge}>
+    <li
+      data-testid="workflow-row"
+      data-workflow-id={workflow.id}
+      data-name={workflow.name}
+      data-state={badge}
+      data-next-run-at={note?.kind === "next" ? note.at : undefined}
+    >
       <Link
         to="/s/$slug/workflows/$workflowId"
         params={{ slug: space.slug, workflowId: workflow.id }}

@@ -1,12 +1,17 @@
 import { Plus, SmilePlus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
+import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS, TRIGGER_KEYWORD_INPUT_MAX_LENGTH } from "@/constants/limits";
+import { LAST_DAY_OF_MONTH, SCHEDULE_REPEATS, WEEKDAYS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import { type FieldProblem, problemAt } from "@/lib/workflows";
+import { type FieldProblem, problemAt, withRepeat, withWeekday } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowTrigger } from "@/types";
 
@@ -14,16 +19,29 @@ interface TriggerFieldsProps {
   trigger: WorkflowTrigger;
   problems: readonly FieldProblem[];
   onChange: (trigger: WorkflowTrigger) => void;
+  // The time zone of the workflow, in which a schedule's times count, and what leads to its field in "About".
+  timeZone: string;
+  onShowTimeZone: () => void;
 }
 
 // What a trigger takes beyond its kind: the keywords of a message, as a list of entries, with the switch for replies,
-// and the emoji of a reaction, from the emoji picker (specification 3.25).
-export function TriggerFields({ trigger, problems, onChange }: TriggerFieldsProps) {
+// the emoji of a reaction, from the emoji picker, and the times of a schedule (specification 3.25).
+export function TriggerFields({ trigger, problems, onChange, timeZone, onShowTimeZone }: TriggerFieldsProps) {
   switch (trigger.kind) {
     case "message_posted":
       return <KeywordFields trigger={trigger} problems={problems} onChange={onChange} />;
     case "reaction_added":
       return <EmojiField trigger={trigger} problems={problems} onChange={onChange} />;
+    case "schedule":
+      return (
+        <ScheduleFields
+          trigger={trigger}
+          problems={problems}
+          onChange={onChange}
+          timeZone={timeZone}
+          onShowTimeZone={onShowTimeZone}
+        />
+      );
     case "manual":
     case "member_joined":
       return null;
@@ -242,5 +260,190 @@ function EmojiField({
         </p>
       )}
     </fieldset>
+  );
+}
+
+type Schedule = Extract<WorkflowTrigger, { kind: "schedule" }>;
+
+const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
+
+// The times of a schedule: how often, at what time in the time zone of the workflow, shown next to it with the way to
+// change it, and the date of "once", the weekdays of a weekly and the day of a monthly one.
+function ScheduleFields({
+  trigger,
+  problems,
+  onChange,
+  timeZone,
+  onShowTimeZone,
+}: {
+  trigger: Schedule;
+  problems: readonly FieldProblem[];
+  onChange: (trigger: WorkflowTrigger) => void;
+  timeZone: string;
+  onShowTimeZone: () => void;
+}) {
+  const messages = useMessages();
+  const texts = messages.workflows.editor.trigger;
+  const weekdaysLegend = useId();
+  const weekdaysError = useId();
+  const repeatError = problemAt(problems, "trigger.repeat");
+  const timeError = problemAt(problems, "trigger.time");
+  const dateError = problemAt(problems, "trigger.date");
+  const weekdaysCode = problemAt(problems, "trigger.weekdays");
+  const dayError = problemAt(problems, "trigger.dayOfMonth");
+  const weekdays = trigger.weekdays ?? [];
+  const text = (code: FieldErrorCode | null, required: string, invalid: string) =>
+    code === null ? null : code === "required" ? required : code === "invalid" ? invalid : messages.fieldErrors[code];
+
+  return (
+    <div className="flex flex-col gap-6" data-testid="trigger-schedule">
+      <FormField
+        label={texts.repeat}
+        error={repeatError === null ? null : messages.fieldErrors[repeatError]}
+        errorCode={repeatError}
+        testId="trigger-repeat"
+      >
+        {(control) => (
+          <div className="max-w-sm">
+            <NativeSelect
+              {...control}
+              value={trigger.repeat}
+              onChange={(event) => {
+                const repeat = SCHEDULE_REPEATS.find((candidate) => candidate === event.target.value);
+                if (repeat !== undefined) {
+                  onChange(withRepeat(trigger, repeat));
+                }
+              }}
+              data-testid="trigger-repeat"
+            >
+              {SCHEDULE_REPEATS.map((repeat) => (
+                <option key={repeat} value={repeat}>
+                  {texts.repeats[repeat]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        )}
+      </FormField>
+      {trigger.repeat === "once" && (
+        <FormField
+          label={texts.date}
+          error={text(dateError, texts.dateRequired, texts.datePassed)}
+          errorCode={dateError}
+          testId="trigger-date"
+        >
+          {(control) => (
+            <Input
+              {...control}
+              type="date"
+              value={trigger.date ?? ""}
+              onChange={(event) => onChange({ ...trigger, date: event.target.value })}
+              className="w-48"
+              data-testid="trigger-date"
+            />
+          )}
+        </FormField>
+      )}
+      {trigger.repeat === "weekly" && (
+        <fieldset
+          aria-labelledby={weekdaysLegend}
+          aria-describedby={weekdaysCode === null ? undefined : weekdaysError}
+          className="flex min-w-0 flex-col gap-2"
+          data-testid="trigger-weekdays"
+        >
+          <p id={weekdaysLegend} className="text-label">
+            {texts.weekdays}
+          </p>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+            {WEEKDAYS.map((day) => (
+              <li key={day} className="flex items-center gap-2">
+                <Checkbox
+                  id={`${weekdaysLegend}-${day}`}
+                  checked={weekdays.includes(day)}
+                  onCheckedChange={(checked) =>
+                    onChange({ ...trigger, weekdays: withWeekday(weekdays, day, checked === true) })
+                  }
+                  data-testid="trigger-weekday"
+                  data-day={day}
+                />
+                <Label htmlFor={`${weekdaysLegend}-${day}`}>{texts.weekday[day]}</Label>
+              </li>
+            ))}
+          </ul>
+          {weekdaysCode !== null && (
+            <p
+              id={weekdaysError}
+              role="alert"
+              className="text-caption text-danger"
+              data-testid="trigger-weekdays-error"
+              data-code={weekdaysCode}
+            >
+              {weekdaysCode === "required" ? texts.weekdaysRequired : messages.fieldErrors[weekdaysCode]}
+            </p>
+          )}
+        </fieldset>
+      )}
+      {trigger.repeat === "monthly" && (
+        <FormField
+          label={texts.dayOfMonth}
+          hint={texts.dayOfMonthHint}
+          error={text(dayError, texts.dayOfMonthRequired, messages.fieldErrors.invalid)}
+          errorCode={dayError}
+          testId="trigger-day-of-month"
+        >
+          {(control) => (
+            <div className="w-48">
+              <NativeSelect
+                {...control}
+                value={trigger.dayOfMonth === undefined ? "" : String(trigger.dayOfMonth)}
+                onChange={(event) => onChange({ ...trigger, dayOfMonth: Number(event.target.value) })}
+                data-testid="trigger-day-of-month"
+              >
+                {trigger.dayOfMonth === undefined && <option value="" disabled />}
+                {DAYS_OF_MONTH.map((day) => (
+                  <option key={day} value={day}>
+                    {texts.day(day)}
+                  </option>
+                ))}
+                <option value={LAST_DAY_OF_MONTH}>{texts.lastDay}</option>
+              </NativeSelect>
+            </div>
+          )}
+        </FormField>
+      )}
+      <FormField
+        label={texts.time}
+        hint={texts.clocksHint}
+        error={text(timeError, texts.timeRequired, texts.timeInvalid)}
+        errorCode={timeError}
+        testId="trigger-time"
+      >
+        {(control) => (
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              {...control}
+              type="time"
+              step={60}
+              value={trigger.time}
+              onChange={(event) => onChange({ ...trigger, time: event.target.value })}
+              className="w-36"
+              data-testid="trigger-time"
+            />
+            <span className="text-caption text-muted" data-testid="trigger-time-zone" data-zone={timeZone}>
+              {texts.timeZone(timeZone)}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onShowTimeZone}
+              aria-label={`${texts.changeTimeZone}: ${messages.workflows.editor.about.timeZone}`}
+              data-testid="trigger-time-zone-change"
+            >
+              {texts.changeTimeZone}
+            </Button>
+          </div>
+        )}
+      </FormField>
+    </div>
   );
 }

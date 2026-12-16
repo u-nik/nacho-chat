@@ -1,0 +1,363 @@
+//go:build integration
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+)
+
+// weekly is the trigger of a workflow that runs on weekdays at a time.
+func weekly(clock string, days ...string) object {
+	return object{"kind": "schedule", "repeat": "weekly", "time": clock, "weekdays": days}
+}
+
+// scheduleJob is a job of the schedule of a workflow, as the queue holds it.
+type scheduleJob struct {
+	id    int64
+	state string
+	// at is the time the job is planned for, as it carries it; space the space it names.
+	at    time.Time
+	space uuid.UUID
+}
+
+// scheduleJobs returns the jobs of the schedule of a workflow, oldest first.
+func (a *app) scheduleJobs(t *testing.T, workflow uuid.UUID) []scheduleJob {
+	t.Helper()
+	if a.owner == nil {
+		a.owner = a.database.Owner(t)
+	}
+	rows, err := a.owner.Query(context.Background(),
+		"select id, state, args from river.river_job where kind = 'workflow_schedule' and args->>'workflowId' = $1 order by id", workflow.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var found []scheduleJob
+	for rows.Next() {
+		var job scheduleJob
+		var raw []byte
+		if err := rows.Scan(&job.id, &job.state, &raw); err != nil {
+			t.Fatal(err)
+		}
+		var args struct {
+			SpaceID uuid.UUID `json:"spaceId"`
+			At      time.Time `json:"at"`
+		}
+		if err := json.Unmarshal(raw, &args); err != nil {
+			t.Fatal(err)
+		}
+		job.at, job.space = args.At, args.SpaceID
+		found = append(found, job)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// waiting returns the one job of a workflow's schedule that waits for its time, and fails if there is not exactly one.
+func (a *app) waiting(t *testing.T, workflow uuid.UUID) scheduleJob {
+	t.Helper()
+	var found []scheduleJob
+	for _, job := range a.scheduleJobs(t, workflow) {
+		if job.state == "scheduled" {
+			found = append(found, job)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("jobs of the schedule waiting: %+v, want one", found)
+	}
+	return found[0]
+}
+
+// fire lets a job of a schedule run now, also one that ran before: the clock of the test says that its time has come.
+// It runs with the time it carries.
+func (a *app) fire(t *testing.T, job int64) {
+	t.Helper()
+	a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), finalized_at = null, attempt = 0
+		where id = $1`, job)
+	eventually(t, "the job of the schedule", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'completed'", job) == 1
+	})
+	eventually(t, "the runs of the schedule", func() bool {
+		return a.count(t, `select count(*) from river.river_job
+			where kind = 'workflow_run' and state not in ('completed', 'discarded', 'cancelled')`) == 0
+	})
+}
+
+// A workflow set to every Monday at 09:00 in Europe/Berlin has the job of its next Monday once it is published, shows
+// that time, and at that time posts in each channel it runs in, with the time it was planned for; an archived channel
+// and one its bot left get none. The job run again starts nothing twice, and a job that names another space finds no
+// workflow there (docs/specification.md 3.25).
+func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	ops := a.channel(t, ada, acme, "ops", nil)
+	old := a.channel(t, ada, acme, "old", nil)
+	quiet := a.channel(t, ada, acme, "quiet", nil)
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plans := a.workflow(t, ada, acme, "Weekly plans", object{
+		"timeZone": "Europe/Berlin", "trigger": weekly("09:00", "monday"),
+		"steps": []object{sendStep("Plans for the week? {{trigger.time}} in {{trigger.channel}} by {{workflow.name}}", nil)},
+	})
+	if plans.NextRunAt != nil || len(a.scheduleJobs(t, plans.Id)) != 0 {
+		t.Fatalf("a draft has a next time: %v", plans.NextRunAt)
+	}
+	for _, channel := range []uuid.UUID{team.Id, ops.Id, old.Id, quiet.Id} {
+		a.activate(t, ada, acme, plans.Id, channel)
+	}
+	before := time.Now()
+	plans = a.publish(t, ada, acme, plans.Id)
+	job := a.waiting(t, plans.Id)
+	next := job.at.In(berlin)
+	if next.Weekday() != time.Monday || next.Hour() != 9 || next.Minute() != 0 || !next.After(before) || next.After(before.AddDate(0, 0, 7)) {
+		t.Fatalf("the job of the schedule is planned for %v, want the next Monday at 09:00 in Berlin", next)
+	}
+	if plans.NextRunAt == nil || !plans.NextRunAt.Equal(job.at) || plans.LastScheduledAt != nil {
+		t.Errorf("published: nextRunAt %v, lastScheduledAt %v, want %v and none", plans.NextRunAt, plans.LastScheduledAt, job.at)
+	}
+	listed := into[openapi.WorkflowList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/workflows"), nil), http.StatusOK)
+	if len(listed.Items) != 1 || listed.Items[0].NextRunAt == nil || !listed.Items[0].NextRunAt.Equal(job.at) {
+		t.Errorf("the list shows %+v", listed.Items)
+	}
+	if got := a.channelWorkflows(t, ada, acme, team.Id); len(got) != 1 || got[0].Startable {
+		t.Errorf("a schedule is started by nobody in its channel: %+v", got)
+	}
+
+	// The channel archived, the bot out of another one.
+	if got := a.patchChannel(t, ada, acme, a.conversation(t, ada, acme, old.Id), object{"archived": true}); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, quiet.Id, plans.Bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take the bot out: status %d, body %q", got.status, got.body)
+	}
+	// Another space, whose workflow runs at the same time, gets nothing from acme's job.
+	globex := a.space(t, bob, "globex")
+	lab := a.channel(t, bob, globex, "lab", nil)
+	theirs := a.running(t, bob, globex, lab.Id, "Their plans", object{"timeZone": "Europe/Berlin", "trigger": weekly("09:00", "monday")})
+
+	a.fire(t, job.id)
+	if n := a.runsOf(t, plans.Id); n != 2 {
+		t.Fatalf("%d runs at the time, want one in each of the two channels it runs in", n)
+	}
+	when := next.Format("2006-01-02 15:04 MST")
+	for _, channel := range []uuid.UUID{team.Id, ops.Id} {
+		said := a.byBot(t, ada, acme, channel, plans.Bot.Id)
+		want := "Plans for the week? " + when + " in <#" + channel.String() + "> by Weekly plans"
+		if len(said) != 1 || said[0].Body != want {
+			t.Errorf("the bot said in %s: %+v, want %q", channel, said, want)
+		}
+	}
+	for _, channel := range []uuid.UUID{old.Id, quiet.Id} {
+		if said := a.byBot(t, ada, acme, channel, plans.Bot.Id); len(said) != 0 {
+			t.Errorf("the bot said in a channel it does not run in: %+v", said)
+		}
+	}
+	runs := into[openapi.WorkflowRunList](t, a.call(t, ada, http.MethodGet, workflowPath(acme, plans.Id, "/runs"), nil), http.StatusOK)
+	for _, run := range runs.Items {
+		if run.StartedBy != nil || run.State != "succeeded" {
+			t.Errorf("a run of the schedule: %+v, want one nobody started that succeeded", run)
+		}
+	}
+	// The next Monday is planned, from the time it was due.
+	after := a.waiting(t, plans.Id)
+	if want := next.AddDate(0, 0, 7); !after.at.Equal(want) {
+		t.Errorf("the next job is planned for %v, want %v", after.at.In(berlin), want)
+	}
+	plans = a.getWorkflow(t, ada, acme, plans.Id)
+	if plans.NextRunAt == nil || !plans.NextRunAt.Equal(after.at) || plans.LastScheduledAt == nil || !plans.LastScheduledAt.Equal(job.at) {
+		t.Errorf("after the run: nextRunAt %v, lastScheduledAt %v", plans.NextRunAt, plans.LastScheduledAt)
+	}
+	if n := a.runsOf(t, theirs.Id); n != 0 {
+		t.Errorf("acme's job started %d runs of another space", n)
+	}
+
+	// The job comes again, as after an attempt that died after its commit: it starts nothing twice.
+	a.sql(t, "update workflows set schedule_job_id = $1 where id = $2", job.id, plans.Id)
+	a.fire(t, job.id)
+	if n := a.runsOf(t, plans.Id); n != 2 {
+		t.Errorf("%d runs after the job came again, want still 2", n)
+	}
+	if said := a.byBot(t, ada, acme, team.Id, plans.Bot.Id); len(said) != 1 {
+		t.Errorf("the bot said %d messages in team after the job came again, want 1", len(said))
+	}
+	// A job that is no longer named does nothing: the one planned before the repetition.
+	a.fire(t, after.id)
+	if n := a.runsOf(t, plans.Id); n != 2 {
+		t.Errorf("%d runs after a job that is not named, want still 2", n)
+	}
+
+	// A job that names another space finds no workflow of acme there.
+	named := a.waiting(t, plans.Id)
+	a.sql(t, `update river.river_job set args = jsonb_set(args, '{spaceId}', to_jsonb($1::text)) where id = $2`, globex.Id.String(), named.id)
+	a.fire(t, named.id)
+	if n := a.runsOf(t, plans.Id) + a.runsOf(t, theirs.Id); n != 2 {
+		t.Errorf("a job naming another space started runs: %d in all, want the 2 from before", n)
+	}
+	if got := a.getWorkflow(t, ada, acme, plans.Id); got.NextRunAt == nil || !got.NextRunAt.Equal(named.at) {
+		t.Errorf("a job naming another space changed acme's schedule: %v", got.NextRunAt)
+	}
+}
+
+// The job follows its workflow: another time or time zone replaces it, unpublishing and removing delete it,
+// publishing enqueues it again, "once" plans nothing after it ran and is refused once its time has passed, and the
+// system switching a failing workflow off ends its schedule (docs/specification.md 3.25).
+func TestAScheduleFollowsItsWorkflow(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"timeZone": "Europe/Berlin", "trigger": daily})
+	first := a.waiting(t, standup.Id)
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := first.at.In(berlin); at.Hour() != 9 || at.Minute() != 0 {
+		t.Fatalf("planned for %v, want 09:00 in Berlin", at)
+	}
+
+	// Another time replaces the job; so does another time zone, and the time moves with it.
+	standup = a.save(t, ada, acme, standup, object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": "10:30"}})
+	moved := a.waiting(t, standup.Id)
+	if at := moved.at.In(berlin); moved.id == first.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(moved.at) {
+		t.Errorf("after another time: job %+v, nextRunAt %v", moved, standup.NextRunAt)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where id = $1", first.id); n != 0 {
+		t.Errorf("the job of the old time is still there")
+	}
+	standup = a.save(t, ada, acme, standup, object{"timeZone": "America/New_York"})
+	york, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zoned := a.waiting(t, standup.Id)
+	if at := zoned.at.In(york); zoned.id == moved.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(zoned.at) {
+		t.Errorf("after another time zone: job %+v (%v), nextRunAt %v", zoned, zoned.at.In(york), standup.NextRunAt)
+	}
+	// A change that is neither keeps the job.
+	standup = a.save(t, ada, acme, standup, object{"description": "Every morning"})
+	if kept := a.waiting(t, standup.Id); kept.id != zoned.id {
+		t.Errorf("a new description replaced the job")
+	}
+
+	// Unpublishing deletes it, publishing enqueues it again, removing deletes it.
+	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, standup.Id, "/publication"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("unpublish: status %d, body %q", got.status, got.body)
+	}
+	if jobs := a.scheduleJobs(t, standup.Id); len(jobs) != 0 {
+		t.Errorf("jobs after unpublishing: %+v", jobs)
+	}
+	if got := a.getWorkflow(t, ada, acme, standup.Id); got.NextRunAt != nil {
+		t.Errorf("a draft has a next time: %v", got.NextRunAt)
+	}
+	standup = a.publish(t, ada, acme, standup.Id)
+	if again := a.waiting(t, standup.Id); standup.NextRunAt == nil || !standup.NextRunAt.Equal(again.at) {
+		t.Errorf("published again: nextRunAt %v, job %+v", standup.NextRunAt, again)
+	}
+	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, standup.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	if jobs := a.scheduleJobs(t, standup.Id); len(jobs) != 0 {
+		t.Errorf("jobs after removing: %+v", jobs)
+	}
+
+	// Once runs at its time and plans nothing after it; the workflow stays published and says when it ran.
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	once := a.running(t, ada, acme, team.Id, "Invoices", object{
+		"trigger": object{"kind": "schedule", "repeat": "once", "time": "09:00", "date": tomorrow},
+	})
+	due := a.waiting(t, once.Id)
+	if want, _ := time.Parse(time.DateOnly+" 15:04", tomorrow+" 09:00"); !due.at.Equal(want) {
+		t.Errorf("once is planned for %v, want %v", due.at, want)
+	}
+	a.fire(t, due.id)
+	once = a.getWorkflow(t, ada, acme, once.Id)
+	if n := a.runsOf(t, once.Id); n != 1 || once.NextRunAt != nil || once.LastScheduledAt == nil || !once.LastScheduledAt.Equal(due.at) || once.State != openapi.WorkflowStatePublished {
+		t.Errorf("once after its time: %d runs, nextRunAt %v, lastScheduledAt %v, state %s", n, once.NextRunAt, once.LastScheduledAt, once.State)
+	}
+	if jobs := a.scheduleJobs(t, once.Id); len(jobs) != 1 {
+		t.Errorf("once planned another job: %+v", jobs)
+	}
+	// Saving it otherwise keeps it so; another date that has passed is refused, as is publishing one.
+	once = a.save(t, ada, acme, once, object{"name": "Invoices, done"})
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	past := object{"trigger": object{"kind": "schedule", "repeat": "once", "time": "09:00", "date": yesterday}}
+	if got := a.call(t, ada, http.MethodPut, workflowPath(acme, once.Id), saved(once, past), ifMatch(once.Etag)); !got.failed(t, http.StatusBadRequest, "invalid_request") ||
+		!slices.Equal(got.fields(t), []string{"trigger.date: invalid"}) {
+		t.Errorf("a published once moved into the past: status %d, body %q", got.status, got.body)
+	}
+	late := a.workflow(t, ada, acme, "Too late", past)
+	if got := a.call(t, ada, http.MethodPut, workflowPath(acme, late.Id, "/publication"), nil); !got.failed(t, http.StatusBadRequest, "invalid_request") ||
+		!slices.Equal(got.fields(t), []string{"trigger.date: invalid"}) {
+		t.Errorf("publishing a once that has passed: status %d, body %q", got.status, got.body)
+	}
+
+	// A workflow that keeps failing is switched off, and its schedule with it.
+	failing := a.running(t, ada, acme, team.Id, "Shouting", object{
+		"trigger": daily, "steps": []object{sendStep("<@channel> wake up", nil)},
+	})
+	a.sql(t, "update workflows set failed_runs = $1 where id = $2", 19, failing.Id)
+	a.fire(t, a.waiting(t, failing.Id).id)
+	eventually(t, "the workflow to be switched off", func() bool {
+		return a.getWorkflow(t, ada, acme, failing.Id).State == openapi.WorkflowStateDisabled
+	})
+	if got := a.getWorkflow(t, ada, acme, failing.Id); got.NextRunAt != nil {
+		t.Errorf("a workflow switched off has a next time: %v", got.NextRunAt)
+	}
+	for _, job := range a.scheduleJobs(t, failing.Id) {
+		if job.state == "scheduled" {
+			t.Errorf("a workflow switched off keeps its job: %+v", job)
+		}
+	}
+}
+
+// A job that runs late, because worker was down at the time, starts the runs once, with the time they were planned
+// for, and plans the next time from then on: the times that passed meanwhile are not made up for
+// (docs/specification.md 3.25).
+func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	nine := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{
+		"trigger": nine, "steps": []object{sendStep("Standup of {{trigger.time}}", nil)},
+	})
+	job := a.waiting(t, standup.Id)
+	// Days late: the job carries the time it was planned for then.
+	planned := job.at.AddDate(0, 0, -4)
+	a.sql(t, `update river.river_job set args = jsonb_set(args, '{at}', to_jsonb($1::text)) where id = $2`, planned.Format(time.RFC3339Nano), job.id)
+	before := time.Now()
+	a.fire(t, job.id)
+	said := a.byBot(t, ada, acme, team.Id, standup.Bot.Id)
+	if want := "Standup of " + planned.Format("2006-01-02 15:04 MST"); a.runsOf(t, standup.Id) != 1 || len(said) != 1 || said[0].Body != want {
+		t.Fatalf("a late job: %d runs, said %+v, want one run saying %q", a.runsOf(t, standup.Id), said, want)
+	}
+	next := a.waiting(t, standup.Id)
+	if !next.at.After(before) || next.at.After(before.Add(24*time.Hour)) || next.at.Hour() != 9 || next.at.Minute() != 0 {
+		t.Errorf("the next time is %v, want the first 09:00 UTC after the late run", next.at)
+	}
+	if got := a.getWorkflow(t, ada, acme, standup.Id); got.LastScheduledAt == nil || !got.LastScheduledAt.Equal(planned) || !got.NextRunAt.Equal(next.at) {
+		t.Errorf("after the late run: lastScheduledAt %v, nextRunAt %v", got.LastScheduledAt, got.NextRunAt)
+	}
+}

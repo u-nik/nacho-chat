@@ -20,14 +20,15 @@ import (
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by
-// hand and what happens in a channel (a message with a keyword, a reaction, a person joining); the step is
-// send_message. Every later part adds a kind here.
+// hand, what happens in a channel (a message with a keyword, a reaction, a person joining) and a schedule; the step
+// is send_message. Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
 	triggerMessagePosted = string(openapi.MessagePosted)
 	triggerReactionAdded = string(openapi.ReactionAdded)
 	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
+	triggerSchedule      = string(openapi.Schedule)
 	stepSendMessage      = string(openapi.SendMessage)
 
 	// variableWorkflowName is the one variable every trigger provides.
@@ -93,6 +94,12 @@ var triggerVariables = map[string]map[string]varType{
 		variableTime:         typeTime,
 		variableWorkflowName: typeText,
 	},
+	// Nobody starts a run of a schedule: there is no trigger.member, and trigger.time is the time it was planned for.
+	triggerSchedule: {
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
 }
 
 // hasMessage reports whether a trigger starts a run on a message, which a step can then reply to in its thread.
@@ -107,6 +114,8 @@ type trigger struct {
 	keywords       []string
 	includeReplies bool
 	emoji          string
+	// schedule is that of the trigger schedule.
+	schedule schedule
 }
 
 // api returns the trigger as the API carries it and the database stores it.
@@ -126,6 +135,8 @@ func (t trigger) api() (openapi.WorkflowTrigger, error) {
 		err = kind.FromWorkflowTriggerReactionAdded(openapi.WorkflowTriggerReactionAdded{Kind: openapi.ReactionAdded, Emoji: t.emoji})
 	case triggerMemberJoined:
 		err = kind.FromWorkflowTriggerMemberJoined(openapi.WorkflowTriggerMemberJoined{Kind: openapi.WorkflowTriggerMemberJoinedKindMemberJoined})
+	case triggerSchedule:
+		err = kind.FromWorkflowTriggerSchedule(t.schedule.api())
 	default:
 		err = kind.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual})
 	}
@@ -256,7 +267,8 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 }
 
 // readTrigger checks what a trigger of a known kind takes: the keywords of message_posted, each on one line and
-// without the space around it, and the emoji of reaction_added. A draft may leave both out, and a keyword empty.
+// without the space around it, the emoji of reaction_added and the time of schedule (readSchedule). A draft may leave
+// out what its kind takes, and a keyword empty.
 func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTrigger, complete bool) trigger {
 	found := trigger{kind: kind}
 	minLength := 0
@@ -295,6 +307,13 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 		case found.emoji != "" && !validate.IsEmoji(found.emoji):
 			fields.Add("trigger.emoji", apierror.FieldInvalid)
 		}
+	case triggerSchedule:
+		planned, err := given.AsWorkflowTriggerSchedule()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.schedule = readSchedule(fields, planned, complete)
 	}
 	return found
 }

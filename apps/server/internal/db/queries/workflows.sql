@@ -516,3 +516,53 @@ from workflow_capped_starts
 where space_id = @space_id
   and workflow_id = @workflow_id
   and hour > now() - interval '24 hours';
+
+-- name: SetWorkflowSchedule :exec
+-- The job of the schedule that is due and its time: a new one when the workflow is published or its schedule or time
+-- zone changes, none when it is unpublished, removed or switched off. The version stays: no form saved anything.
+update workflows
+set schedule_job_id = sqlc.narg('schedule_job_id'),
+    next_run_at     = sqlc.narg('next_run_at')
+where space_id = @space_id
+  and id = @id;
+
+-- name: NoteWorkflowScheduleDue :exec
+-- The schedule came due at @due_at: the job of the next time and that time, or none after the last one.
+update workflows
+set schedule_job_id   = sqlc.narg('schedule_job_id'),
+    next_run_at       = sqlc.narg('next_run_at'),
+    last_scheduled_at = @due_at
+where space_id = @space_id
+  and id = @id;
+
+-- name: HoldScheduleConversations :many
+-- Holds the channels a workflow is switched on in that are not deleted, in the order of their ID, as the job of its
+-- schedule does before it locks the workflow: the runs refer to them, and whoever locks one with for update, such as
+-- archiving it, waits for the job, and the other way round (HoldConversation).
+select c.id
+from workflow_channels wc
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and c.deleted_at is null
+order by c.id
+for key share of c;
+
+-- name: ListScheduleActivations :many
+-- The activations of a workflow among the channels @conversation_ids, in the order of their channel's ID, with
+-- whether the workflow runs there now: its bot in the channel, and the channel neither archived nor deleted. The
+-- caller holds those channels and the workflow.
+select wc.id, wc.conversation_id,
+       (c.archived_at is null and c.deleted_at is null and exists (
+           select 1
+           from conversation_members cm
+           where cm.space_id = w.space_id
+             and cm.conversation_id = wc.conversation_id
+             and cm.member_id = w.member_id))::boolean as runs
+from workflow_channels wc
+join workflows w on w.space_id = wc.space_id and w.id = wc.workflow_id
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and wc.conversation_id = any (@conversation_ids::uuid[])
+order by wc.conversation_id;

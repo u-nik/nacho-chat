@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
@@ -19,10 +19,19 @@ import {
 } from "@/constants/limits";
 import { TRIGGER_KINDS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
+import { formatDue, timeZoneName } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
-import { allSteps, hasMessage, newTrigger, problemAt, timeZoneOptions, withMentionChannel } from "@/lib/workflows";
-import { useMessages } from "@/messages";
+import {
+  allSteps,
+  hasMessage,
+  newTrigger,
+  problemAt,
+  scheduleNote,
+  timeZoneOptions,
+  withMentionChannel,
+} from "@/lib/workflows";
+import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { StepList } from "./step-list";
 import { TriggerFields } from "./trigger-fields";
@@ -54,6 +63,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   const triggerError = problemAt(problems, "trigger.kind");
   const stepsError = problemAt(problems, "steps");
   const draftOnly = workflow.state === "draft";
+  const zoneField = useRef<HTMLSelectElement>(null);
 
   return (
     <form
@@ -136,6 +146,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
               <div className="max-w-sm">
                 <NativeSelect
                   {...control}
+                  ref={zoneField}
                   value={draft.timeZone}
                   onChange={(event) => form.setField("timeZone", event.target.value)}
                   data-testid="workflow-time-zone"
@@ -211,7 +222,13 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
             trigger={draft.trigger}
             problems={problems}
             onChange={(trigger) => form.setField("trigger", trigger)}
+            timeZone={draft.timeZone}
+            onShowTimeZone={() => {
+              zoneField.current?.scrollIntoView({ block: "center" });
+              zoneField.current?.focus();
+            }}
           />
+          {draft.trigger.kind === "schedule" && <ScheduleNoteLine workflow={workflow} unsaved={form.dirty} />}
           {hasMessage(draft.trigger.kind) && (
             <Notice tone="info" testId="workflow-reads-messages">
               {texts.trigger.readsMessages}
@@ -274,5 +291,29 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
         </div>
       </div>
     </form>
+  );
+}
+
+// Below the schedule: when the saved workflow runs next, in the reader's own time zone, when a "once" ran, or that a
+// draft runs once it is published. Unsaved changes to the schedule count only once they are saved.
+function ScheduleNoteLine({ workflow, unsaved }: { workflow: Workflow; unsaved: boolean }) {
+  const texts = useMessages().workflows.editor.trigger;
+  const locale = useLocale();
+  const note = scheduleNote(workflow);
+  if (note === null) {
+    return null;
+  }
+  const now = new Date();
+  return (
+    <div className="flex flex-col gap-1" data-testid="workflow-schedule-note" data-kind={note.kind}>
+      <p role="status" className="text-label" data-at={note.kind === "draft" ? undefined : note.at}>
+        {note.kind === "next"
+          ? texts.nextRun(formatDue(locale, note.at, now), timeZoneName())
+          : note.kind === "ran"
+            ? texts.ran(formatDue(locale, note.at, now))
+            : texts.draft}
+      </p>
+      {unsaved && note.kind !== "ran" && <p className="text-caption text-muted">{texts.unsaved}</p>}
+    </div>
   );
 }

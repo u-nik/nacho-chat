@@ -304,7 +304,7 @@ func TestAWorkflowIsSavedWithTheVersionThatWasRead(t *testing.T) {
 		"a long description":  {object{"description": strings.Repeat("d", workflows.MaxWorkflowDescriptionLength+1)}, []string{"description: too_long"}},
 		"text as an emoji":    {object{"emoji": "sun"}, []string{"emoji: invalid"}},
 		"an unknown zone":     {object{"timeZone": "Mars/Olympus"}, []string{"timeZone: invalid"}},
-		"an unknown trigger":  {object{"trigger": object{"kind": "schedule"}}, []string{"trigger.kind: invalid"}},
+		"an unknown trigger":  {object{"trigger": object{"kind": "webhook"}}, []string{"trigger.kind: invalid"}},
 		"an unknown step":     {object{"steps": []object{{"id": uuid.NewString(), "type": "delay"}}}, []string{"steps[0].type: invalid"}},
 		"too many steps":      {object{"steps": manySteps(workflows.MaxStepsPerWorkflow + 1)}, []string{"steps: too_long"}},
 		"a text too long":     {object{"steps": []object{sendStep(strings.Repeat("t", 10001), nil)}}, []string{"steps[0].text: too_long"}},
