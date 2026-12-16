@@ -25,7 +25,8 @@ import (
 // events of a change (tenant.Outbox.Occur), the same note the event subscriptions of bots hear (3.26); right before
 // the change commits, Enqueue asks which workflows listen in the conversation and compares their keywords and emoji
 // with what happened, then and there: an edit that adds a keyword before the job runs starts nothing. For those that
-// match it queues one job, conversation_event, in the change's transaction. The job checks what may have changed
+// match it queues one job, conversation_event, in the change's transaction. The text of a message it reads there itself:
+// the note carries none. The job checks what may have changed
 // since (the message deleted, the reaction taken back, whoever joined gone again, the workflow unpublished) and a bot
 // as the author, and starts the runs, each with a key that keeps a repeated job from starting a run twice.
 
@@ -105,7 +106,8 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		return nil
 	}
 	spaceID := occurred[0].SpaceID
-	rows, err := dbgen.New(tx).ListListeningWorkflows(ctx, dbgen.ListListeningWorkflowsParams{
+	queries := dbgen.New(tx)
+	rows, err := queries.ListListeningWorkflows(ctx, dbgen.ListListeningWorkflowsParams{
 		SpaceID: spaceID, ConversationIds: conversations, Kinds: kinds,
 	})
 	if err != nil {
@@ -121,17 +123,40 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		if kind == "" || (kind == triggerMemberJoined && joined[o.ConversationID]) {
 			continue
 		}
-		what := event{text: o.Text, reply: o.Reply, emoji: o.Emoji, joined: kind == triggerMemberJoined}
-		args := EventArgs{SpaceID: spaceID, ConversationID: o.ConversationID, Trigger: kind}
+		type listener struct {
+			id      uuid.UUID
+			trigger trigger
+			at      time.Time
+		}
+		var listeners []listener
 		for _, row := range rows {
-			if row.ConversationID != o.ConversationID {
+			// A trigger a later release wrote is left to its pods; this one does not know what it matches.
+			if t, ok := storedTrigger(row.Trigger); ok && row.ConversationID == o.ConversationID && t.kind == kind {
+				listeners = append(listeners, listener{id: row.WorkflowID, trigger: t, at: row.At})
+			}
+		}
+		if len(listeners) == 0 {
+			continue
+		}
+		what := event{emoji: o.Emoji, joined: kind == triggerMemberJoined}
+		if kind == triggerMessagePosted {
+			// The message as it is sent, read here and not carried by the note: what a person wrote, or nothing.
+			message, err := queries.GetTriggerMessage(ctx, dbgen.GetTriggerMessageParams{
+				SpaceID: spaceID, ConversationID: o.ConversationID, ID: o.MessageID,
+			})
+			if isNoRows(err) || (err == nil && !message.ByPerson) {
 				continue
 			}
-			// A trigger a later release wrote is left to its pods; this one does not know what it matches.
-			t, ok := storedTrigger(row.Trigger)
-			if ok && t.kind == kind && matches(t, what) {
-				args.WorkflowIDs = append(args.WorkflowIDs, row.WorkflowID)
-				args.JoinedAt = &row.At
+			if err != nil {
+				return fmt.Errorf("read sent message: %w", err)
+			}
+			what.text, what.reply = message.Body, message.ThreadRootID != nil
+		}
+		args := EventArgs{SpaceID: spaceID, ConversationID: o.ConversationID, Trigger: kind}
+		for _, one := range listeners {
+			if matches(one.trigger, what) {
+				args.WorkflowIDs = append(args.WorkflowIDs, one.id)
+				args.JoinedAt = &one.at
 			}
 		}
 		if len(args.WorkflowIDs) == 0 {
@@ -191,8 +216,9 @@ func (w *EventWorker) Work(ctx context.Context, job *river.Job[EventArgs]) error
 	if err != nil {
 		return err
 	}
+	// The metric and the history of the workflow say how often; a line per change would fill the log of a busy
+	// channel while the cap holds.
 	if capped > 0 {
-		slog.InfoContext(ctx, "caps kept runs of workflows from starting", "spaceId", job.Args.SpaceID, "count", capped)
 		w.service.ended.WithLabelValues(job.Args.Trigger, runCapped).Add(float64(capped))
 	}
 	return nil
@@ -550,7 +576,8 @@ func pendingRunOf(args EventArgs, one candidate, unit start, what *happening, no
 }
 
 // store queues the jobs of the runs in one statement and then stores the runs, each naming its job, in the order of
-// their workflow and their key.
+// their workflow and their key. A job is matched to its run by the run it names: the statement returns the jobs in no
+// promised order.
 func (s *Service) store(ctx context.Context, scope *tenant.Scope, pending []pendingRun) error {
 	if len(pending) == 0 {
 		return nil
@@ -563,11 +590,20 @@ func (s *Service) store(ctx context.Context, scope *tenant.Scope, pending []pend
 	if err != nil {
 		return fmt.Errorf("queue runs: %w", err)
 	}
-	if len(queued) != len(pending) {
-		return fmt.Errorf("queued %d jobs for %d runs", len(queued), len(pending))
+	jobOf := make(map[uuid.UUID]int64, len(queued))
+	for _, result := range queued {
+		var args RunArgs
+		if err := json.Unmarshal(result.Job.EncodedArgs, &args); err != nil {
+			return fmt.Errorf("read queued job of run: %w", err)
+		}
+		jobOf[args.RunID] = result.Job.ID
 	}
-	for i, run := range pending {
-		run.params.JobID = &queued[i].Job.ID
+	for _, run := range pending {
+		jobID, ok := jobOf[run.params.ID]
+		if !ok {
+			return fmt.Errorf("no job was queued for run %s", run.params.ID)
+		}
+		run.params.JobID = &jobID
 		if err := scope.Queries.CreateTriggeredWorkflowRun(ctx, run.params); err != nil {
 			return fmt.Errorf("store run: %w", err)
 		}

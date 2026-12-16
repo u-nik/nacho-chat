@@ -4828,7 +4828,8 @@ type WorkflowTriggerMessagePostedKind string
 // WorkflowTriggerReactionAdded A person reacts with the emoji to a message of a channel the workflow is switched on in, a reply included,
 // whoever wrote it. Reactions are compared by their key, and the skin tone does not count: every skin tone and
 // spelling of the emoji matches. The same person on the same message with the same emoji starts it once,
-// also after taking the reaction back and giving it again; a reaction of a bot starts nothing. It provides
+// also after taking the reaction back and giving it again, as long as that run is kept (30 days after it
+// ended); a reaction of a bot starts nothing. It provides
 // `trigger.member` (who reacted, a member), `trigger.emoji` (the emoji as the message carries it, a text),
 // `trigger.message.author` (who wrote the message, a member), `trigger.message.text`, `trigger.message.link`,
 // `trigger.channel`, `trigger.time` (when the run started) and `workflow.name`.

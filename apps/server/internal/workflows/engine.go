@@ -215,8 +215,8 @@ func threadOf(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID
 	if !ok || held.Type != typeMessage {
 		return nil, nil
 	}
-	messageID, err := uuid.Parse(held.Value)
-	if err != nil {
+	messageID, ok := heldMessage(held)
+	if !ok {
 		return nil, nil
 	}
 	message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: scope.Space.ID, ConversationID: conversationID, ID: messageID})
@@ -232,6 +232,12 @@ func threadOf(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID
 	return &message.ID, nil
 }
 
+// heldMessage returns the message a value of a run names; ok is false for one nobody reads.
+func heldMessage(held value) (uuid.UUID, bool) {
+	id, err := uuid.Parse(held.Value)
+	return id, err == nil
+}
+
 // resolve returns the values of a run with what a step's text asks of the message of its trigger read now: its text
 // as the bot reads it, empty once it is deleted, and its link. A run keeps the message, never its text
 // (docs/specification.md 3.25). It returns why the step refused, as act does.
@@ -243,8 +249,8 @@ func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, text
 		if !ok || (held.Type != typeMessageText && held.Type != typeMessageLink) {
 			continue
 		}
-		messageID, err := uuid.Parse(held.Value)
-		if err != nil {
+		messageID, ok := heldMessage(held)
+		if !ok {
 			return nil, openapi.WorkflowRunFailureInvalid, nil
 		}
 		if held.Type == typeMessageLink {

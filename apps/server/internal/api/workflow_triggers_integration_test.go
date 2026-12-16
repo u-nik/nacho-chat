@@ -302,6 +302,18 @@ func TestWhoeverJoinsIsWelcomedEveryWayIn(t *testing.T) {
 	a.addTo(t, ada, acme, onboarding.Id, bot.Id)
 	expect("again, and a bot", welcomed(inOnboarding, onboarding.Id),
 		map[uuid.UUID]int{bobMember.Id: 2, cyMember.Id: 1, danMember.Id: 1, eveMember.Id: 1, fayMember.Id: 1})
+
+	// A guest who becomes a member joins the main channel and the default channels, as if joining the space; the
+	// lobby, where gus is already, does not welcome him again.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, gusMember.Id), object{"role": "member"}); got.status != http.StatusOK {
+		t.Fatalf("gus becomes a member: status %d, body %q", got.status, got.body)
+	}
+	everybody[gusMember.Id] = 1
+	expect("a guest who became a member, in the main channel", welcomed(inGeneral, general.Id), everybody)
+	expect("a guest who became a member, in a default channel", welcomed(inOnboarding, onboarding.Id),
+		map[uuid.UUID]int{bobMember.Id: 2, cyMember.Id: 1, danMember.Id: 1, eveMember.Id: 1, fayMember.Id: 1, gusMember.Id: 1})
+	expect("a guest who became a member, where he was", welcomed(inLobby, lobby.Id),
+		map[uuid.UUID]int{gusMember.Id: 1, bobMember.Id: 1, cyMember.Id: 1, danMember.Id: 1, eveMember.Id: 1, fayMember.Id: 1})
 }
 
 // The job that comes again for the same change starts nothing twice: a run carries the key of what started it.

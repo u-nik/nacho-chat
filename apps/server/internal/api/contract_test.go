@@ -236,6 +236,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"unfinishedRunsPerWorkflow":      workflows.MaxUnfinishedRunsPerWorkflow,
 		"unfinishedRunsPerSpace":         workflows.MaxUnfinishedRunsPerSpace,
 		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
+		"triggerKeywords":                workflows.MaxTriggerKeywords,
+		"triggerKeywordLength":           workflows.MaxTriggerKeywordLength,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

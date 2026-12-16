@@ -722,7 +722,6 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 		if change.occurred == tenant.MessageCreated {
 			// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
 			occurrence.Actor = message.Author.Id
-			occurrence.Text, occurrence.Reply = message.Body, message.ThreadRootId != nil
 		}
 		if change.actor != uuid.Nil {
 			occurrence.Actor = change.actor

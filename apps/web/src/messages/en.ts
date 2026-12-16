@@ -2175,7 +2175,8 @@ export const en: Messages = {
             "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. Bots start nothing.",
         },
         locked: "The trigger changes only while the workflow is a draft.",
-        readsMessages: "It reads the messages of the channels it is switched on in; everybody there sees that.",
+        readsMessages:
+          "It reads the messages of the channels it is switched on in; a channel's list of workflows says so.",
         keywords: "Keywords",
         keywordsHint: (max, length) => `Up to ${max} words or phrases of at most ${length} characters.`,
         keyword: (position) => `Keyword ${position}`,

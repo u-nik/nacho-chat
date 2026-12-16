@@ -72,11 +72,6 @@ type Occurrence struct {
 	MemberID uuid.UUID
 	// Emoji is the reaction, as the message carries it.
 	Emoji string
-	// Text is what a new message says and Reply whether it is one in a thread, for the workflows that start on a
-	// keyword: they compare it when it is sent, as an edit starts nothing (docs/specification.md 3.25). It is
-	// nowhere stored.
-	Text  string
-	Reply bool
 	// Mentioned are the members a new message names, or an edit names anew.
 	Mentioned []uuid.UUID
 	// Actor is who caused it: the bot of a subscription hears nothing of what it did itself.

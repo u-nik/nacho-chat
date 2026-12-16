@@ -2272,7 +2272,8 @@ export const de = {
             "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Bots starten nichts.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
-        readsMessages: "Er liest die Nachrichten der Channels, in denen er eingeschaltet ist; das sieht jeder dort.",
+        readsMessages:
+          "Er liest die Nachrichten der Channels, in denen er eingeschaltet ist; die Liste der Workflows eines Channels sagt das.",
         keywords: "Stichwörter",
         keywordsHint: (max: number, length: number) =>
           `Bis zu ${max} Wörter oder Wendungen mit höchstens ${length} Zeichen.`,
