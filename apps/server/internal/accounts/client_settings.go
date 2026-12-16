@@ -95,6 +95,22 @@ func (s *Service) PutClientSetting(ctx context.Context, accountID uuid.UUID, key
 	}
 	var setting openapi.ClientSetting
 	err = s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		current, err := work.Queries.GetClientSetting(ctx, dbgen.GetClientSettingParams{AccountID: accountID, Key: key})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.PreconditionFailed()
+		}
+		if err != nil {
+			return fmt.Errorf("load client setting: %w", err)
+		}
+		if current.Version != version {
+			return apierror.PreconditionFailed()
+		}
+		// A change that changes nothing keeps the version (docs/specification.md 5.7): another device that read it
+		// can still write. Both values are written without spaces, so their bytes compare.
+		if bytes.Equal(current.Value, value.Bytes()) {
+			setting = clientSettingView(current.Key, current.Value, current.Version, current.UpdatedAt)
+			return nil
+		}
 		row, err := work.Queries.UpdateClientSetting(ctx, dbgen.UpdateClientSettingParams{
 			AccountID: accountID, Key: key, Value: value.Bytes(), Version: version,
 		})

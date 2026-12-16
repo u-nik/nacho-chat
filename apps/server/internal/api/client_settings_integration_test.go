@@ -67,8 +67,19 @@ func TestAClientSettingIsKeptWithItsVersion(t *testing.T) {
 		t.Errorf("a second first value: status %d, body %q", got.status, got.body)
 	}
 	changed := into[openapi.ClientSetting](t, a.putSetting(t, ada, "hotkeys-mac", `{"value": {"threads.open": "Mod+Shift+T"}}`, ifMatch(*first.Etag)), http.StatusOK)
-	if changed.Etag == nil || *changed.Etag != `"2"` || string(changed.Value) != `{"threads.open":"Mod+Shift+T"}` {
+	if changed.Etag == nil || *changed.Etag != `"2"` || string(changed.Value) != `{"threads.open":"Mod+Shift+T"}` || changed.UpdatedAt == nil {
 		t.Fatalf("changed = %+v", changed)
+	}
+	// A change that changes nothing keeps the version and the time, also with other spaces: another device that read
+	// the version can still write with it. An outdated version stays outdated.
+	same := a.putSetting(t, ada, "hotkeys-mac", `{"value": { "threads.open" : "Mod+Shift+T" }}`, ifMatch(*changed.Etag))
+	kept := into[openapi.ClientSetting](t, same, http.StatusOK)
+	if kept.Etag == nil || *kept.Etag != *changed.Etag || same.header.Get("ETag") != *changed.Etag ||
+		kept.UpdatedAt == nil || !kept.UpdatedAt.Equal(*changed.UpdatedAt) || string(kept.Value) != `{"threads.open":"Mod+Shift+T"}` {
+		t.Fatalf("an unchanged value = %+v with ETag header %q, want it as %+v", kept, same.header.Get("ETag"), changed)
+	}
+	if got := a.putSetting(t, ada, "hotkeys-mac", `{"value": {"threads.open": "Mod+Shift+T"}}`, ifMatch(*first.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
+		t.Errorf("an unchanged value with an outdated version: status %d, body %q", got.status, got.body)
 	}
 	for _, stale := range []string{*first.Etag, `"3"`, "*", "nonsense"} {
 		if got := a.putSetting(t, ada, "hotkeys-mac", `{"value": {}}`, ifMatch(stale)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
@@ -84,6 +95,11 @@ func TestAClientSettingIsKeptWithItsVersion(t *testing.T) {
 	}
 	if read := a.setting(t, ada, "hotkeys-mac"); string(read.Value) != `{"threads.open":"Mod+Shift+T"}` {
 		t.Errorf("another key changed this one to %s", read.Value)
+	}
+	// The version the unchanged value kept is the one the next change names.
+	next := into[openapi.ClientSetting](t, a.putSetting(t, ada, "hotkeys-mac", `{"value": {"threads.open": "Mod+Shift+Y"}}`, ifMatch(*kept.Etag)), http.StatusOK)
+	if next.Etag == nil || *next.Etag != `"3"` || string(next.Value) != `{"threads.open":"Mod+Shift+Y"}` {
+		t.Errorf("the change after an unchanged value = %+v", next)
 	}
 }
 

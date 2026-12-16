@@ -165,9 +165,10 @@ export interface paths {
          * @description Stores `value`, any JSON value of at most `clientSettingBytes` bytes once written without spaces, under the
          *     key; a larger one is `invalid_request` with the field `value` (`too_long`). The first value of a key comes
          *     without `If-Match`. After that a change needs the `etag` that was read: without it `precondition_required`,
-         *     with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. An account
-         *     keeps at most `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a
-         *     change the next time they ask.
+         *     with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. A value equal
+         *     to the stored one once written without spaces keeps the version and the time. An account keeps at most
+         *     `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a change the
+         *     next time they ask.
          */
         put: operations["putClientSetting"];
         post?: never;
