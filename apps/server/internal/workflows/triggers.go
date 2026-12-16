@@ -326,7 +326,7 @@ func matches(t trigger, what event) bool {
 }
 
 // folded returns a text with every character as the least of those it equals without regard to case, by Unicode's
-// simple case folding: "Σ", "σ" and "ς" become one, and so do "K", "k" and the Kelvin sign. What folds only into
+// simple case folding: "Σ", "σ" and "ς" become one, and so do "Μ", "μ" and the micro sign "µ". What folds only into
 // several characters stays apart: "ß" does not match "ss" (docs/specification.md 3.25).
 func folded(text string) string {
 	return strings.Map(func(r rune) rune {

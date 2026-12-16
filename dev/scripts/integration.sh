@@ -86,9 +86,9 @@ done
 
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
-# Each package gets 17 minutes instead of go test's default of 10: internal/api alone takes about that long with -race
-# on the CI runner. This stays below the 20 minutes of the CI job, with room for the containers and the build. An
-# argument -timeout given to this script comes later and wins.
+# Each package gets 17 minutes instead of go test's default of 10: internal/api alone takes eight to ten with -race on
+# the CI runner, and longer on a slow one. That is about the most the 20 minutes of the CI job allow, with a minute for
+# the containers and the build. An argument -timeout given to this script comes later and wins.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
