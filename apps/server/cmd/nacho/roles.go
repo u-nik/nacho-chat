@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -328,7 +330,8 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "worker")
-	limitMemory(cfg.MemoryLimit)
+	// Beside worker, the decoder of one image runs in the same container, with a limit of its own.
+	limitMemory(cfg.MemoryLimit - sandbox.Memory)
 	stopTraces, err := startTraces(ctx, cfg.Traces, "worker")
 	if err != nil {
 		return err
@@ -367,6 +370,13 @@ func runWorker(ctx context.Context) error {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
 	store := objectStore(cfg.ObjectStore)
+	// The images whose header does not bound what decoding takes go to the binary itself, in a process of
+	// its own (docs/specification.md 3.11).
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the binary for the decoder of images: %w", err)
+	}
+	thumbnails := sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, self, "thumbnail")
 	var previews chat.Fetcher
 	var integrations spaces.EventCaller
 	if cfg.LinkPreviews || cfg.OutboundIntegrations {
@@ -398,6 +408,7 @@ func runWorker(ctx context.Context) error {
 		Presence:     realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:         pusher,
 		Scanner:      scanner,
+		Sandbox:      thumbnails,
 		Installation: cfg.Installation,
 		Previews:     previews,
 		Integrations: integrations,

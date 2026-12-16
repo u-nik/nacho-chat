@@ -197,42 +197,23 @@ func withRawAlpha(t *testing.T, data []byte) []byte {
 	return append(out, body...)
 }
 
-// animated makes of a lossy WebP an animation with it as the only frame.
-func animated(t *testing.T, data []byte) []byte {
+// readTestdata reads a picture of testdata. The stills were made from one pattern with cwebp, the
+// animations from two frames with img2webp (libwebp 1.6).
+func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
-	config, err := decodeConfig(TypeWebP, data)
-	if err != nil || string(data[12:16]) != "VP8 " {
-		t.Fatalf("not a simple lossy WebP: %v", err)
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
 	}
-	w, h := config.Width-1, config.Height-1
-	size := []byte{byte(w), byte(w >> 8), byte(w >> 16), byte(h), byte(h >> 8), byte(h >> 16)}
-	header := append([]byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x02, 0, 0, 0}, size...)
-	// Background colour and number of loops.
-	header = append(header, 'A', 'N', 'I', 'M', 6, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-	// At the top left, for 100 ms, then the frame chunk itself.
-	frame := append(append([]byte{0, 0, 0, 0, 0, 0}, size...), 100, 0, 0, 0)
-	frame = append(frame, data[12:]...)
-	chunk := binary.LittleEndian.AppendUint32([]byte("ANMF"), uint32(len(frame)))
-	chunk = append(chunk, frame...)
-	if len(frame)%2 == 1 {
-		chunk = append(chunk, 0)
-	}
-	body := append(append([]byte("WEBP"), header...), chunk...)
-	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)))
-	return append(out, body...)
+	return data
 }
 
-// A WebP gets a preview only where its header bounds what decoding takes: lossy, with an alpha channel only
-// if that is uncompressed. What the lossless decoder needs (also for a compressed alpha channel) no header
-// tells, whatever colour model it names. The pictures were made from one pattern with cwebp (libwebp 1.6).
-func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
-	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join("testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
+// A WebP gets a preview in the worker only where its header bounds what decoding takes: lossy, with an
+// alpha channel only if that is uncompressed. What the lossless decoder needs (also for a compressed alpha
+// channel) no header tells, whatever colour model it names, and neither does the header of an animation:
+// such a WebP is unbounded, and only a process of its own decodes it.
+func TestAWebPGetsAPreviewInTheWorkerOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
+	read := func(name string) []byte { return readTestdata(t, name) }
 	lossy, lossless := read("lossy.webp"), read("lossless.webp")
 	for _, c := range []struct {
 		name string
@@ -288,25 +269,27 @@ func TestAWebPGetsAPreviewOnlyWhereItsHeaderBoundsTheDecoding(t *testing.T) {
 	if _, err := decodedBytesPerPixel(TypeWebP, claiming, config.ColorModel); !errors.Is(err, ErrNotAnImage) {
 		t.Errorf("a chunk that claims more than the file has: %v, want ErrNotAnImage", err)
 	}
-	// An animation has no image chunk at the top. Its header reads all the same.
-	moving := animated(t, lossy)
+	// An animation has no image chunk at the top, and its header does not bound its frames: it is decoded
+	// in a process of its own (MakeWebPPreview). Its header reads all the same.
+	moving := animation(t, 640, 480, 0, 0, lossy)
 	config, err = decodeConfig(TypeWebP, moving)
 	if err != nil {
 		t.Fatalf("the header of the animation does not read: %v", err)
 	}
-	if _, err := decodedBytesPerPixel(TypeWebP, moving, config.ColorModel); !errors.Is(err, ErrNotAnImage) {
-		t.Errorf("an animation: %v, want ErrNotAnImage", err)
+	if _, err := decodedBytesPerPixel(TypeWebP, moving, config.ColorModel); !errors.Is(err, ErrUnbounded) {
+		t.Errorf("an animation: %v, want ErrUnbounded", err)
 	}
 	for _, c := range []struct {
 		name string
 		data []byte
 		want error
 	}{
-		{"lossless", lossless, errUnbounded},
-		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), errUnbounded},
-		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), errUnbounded},
+		{"lossless", lossless, ErrUnbounded},
+		{"lossless behind a header that names no alpha", behindVP8X(t, lossless), ErrUnbounded},
+		{"lossy with a compressed alpha channel", read("lossy-with-alpha.webp"), ErrUnbounded},
 		{"lossy with a chunk that claims more than the file has", claiming, ErrNotAnImage},
-		{"an animation of one lossy frame", moving, ErrNotAnImage},
+		{"an animation of one lossy frame", moving, ErrUnbounded},
+		{"an animation made with img2webp", read("animated.webp"), ErrUnbounded},
 	} {
 		if _, err := MakePreview(TypeWebP, c.data, 720, 540, decodedBound); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)

@@ -12,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
@@ -49,6 +51,15 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
+
+// The test binary is also the decoder of images that worker starts in a process of its own, as the
+// server's binary is: started with "thumbnail", it serves as `nacho thumbnail` does.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "thumbnail" {
+		os.Exit(sandbox.Serve(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 // app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
 // the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
@@ -346,6 +357,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
+		Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 	}
 	if a.integrations {
 		deps.Integrations = a.commands

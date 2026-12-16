@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 )
 
@@ -258,6 +260,76 @@ func TestAnImageGetsAPreviewOnceItIsReleased(t *testing.T) {
 	}
 	if got := original.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "inline") {
 		t.Errorf("Content-Disposition of the image = %q, want it shown in place", got)
+	}
+}
+
+// A WebP whose header does not bound what decoding takes, here one stored losslessly, gets its preview
+// from a process of its own (docs/specification.md 3.11).
+func TestALosslessWebPGetsAPreviewFromAProcessOfItsOwn(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	picture := image.NewNRGBA(image.Rect(0, 0, 1440, 360))
+	for y := range 360 {
+		for x := range 1440 {
+			picture.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: 120, A: 255})
+		}
+	}
+	file := a.upload(t, ada, acme, channel.Id, "chart.webp", imagingtest.Lossless(picture))
+	if file.MediaType != "image/webp" {
+		t.Fatalf("media type = %q, want image/webp", file.MediaType)
+	}
+	a.sayWith(t, ada, acme, channel.Id, "", file.Id)
+
+	a.startWorker(t)
+	var shown openapi.File
+	eventually(t, "the preview", func() bool {
+		shown = a.file(t, ada, acme, file.Id)
+		return shown.Thumbnail != nil
+	})
+	if shown.Image == nil || shown.Image.Width != 1440 || shown.Image.Height != 360 {
+		t.Errorf("image = %+v, want 1440x360", shown.Image)
+	}
+	if shown.Thumbnail.Width != 720 || shown.Thumbnail.Height != 180 {
+		t.Errorf("preview = %+v, want 720x180", shown.Thumbnail)
+	}
+	response, body := a.download(t, ada, shown.Thumbnail.Url)
+	preview, format, err := image.Decode(bytes.NewReader(body))
+	if err != nil || format != "jpeg" || preview.Bounds().Dx() != 720 {
+		t.Errorf("the preview is %s %v, %v; want a JPEG 720 wide", format, preview, err)
+	}
+	if got := response.Header.Get("Content-Type"); got != "image/jpeg" {
+		t.Errorf("Content-Type of the preview = %q", got)
+	}
+}
+
+// A crafted WebP that claims a small image and decodes large costs the process that decodes it, not
+// worker: worker's memory stays flat while the image is processed, and it stays a file to download.
+func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	channel := a.mainChannel(t, ada, acme)
+	// 204 x 204 pixels, whose codes take 218 MB to decode; the file ends before the pixels.
+	crafted := imagingtest.ManyTables(false)
+	file := a.upload(t, ada, acme, channel.Id, "crafted.webp", crafted)
+	a.sayWith(t, ada, acme, channel.Id, "", file.Id)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	a.startWorker(t)
+	eventually(t, "the preview job", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'file_thumbnail' and state = 'completed'") == 1
+	})
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64_000_000 {
+		t.Errorf("worker allocated %d MB while it processed the image", allocated/1_000_000)
+	}
+	shown := a.file(t, ada, acme, file.Id)
+	if shown.Status != openapi.Released || shown.Thumbnail != nil || shown.Image != nil {
+		t.Errorf("the crafted image is %s with preview %+v, want released without one", shown.Status, shown.Thumbnail)
 	}
 }
 
