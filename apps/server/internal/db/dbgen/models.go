@@ -86,6 +86,14 @@ type ChannelGroupEntry struct {
 	Position       int32
 }
 
+type ClientSetting struct {
+	AccountID uuid.UUID
+	Key       string
+	Value     []byte
+	Version   int32
+	UpdatedAt time.Time
+}
+
 type CommandResponse struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID

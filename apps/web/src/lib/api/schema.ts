@@ -83,7 +83,8 @@ export interface paths {
         /**
          * Export of what is stored about the account
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-         *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
+         *     sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
+         *     with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -136,6 +137,41 @@ export interface paths {
          * @description Afterwards clients show the initials again. Without a picture the call changes nothing.
          */
         delete: operations["deleteAccountAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/client-settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A setting of the web client, kept with the account
+         * @description What the web client keeps under `key` with the account for the person's other devices: their own keyboard
+         *     shortcuts once they sync them, one key for macOS (`hotkeys-mac`) and one for every other system
+         *     (`hotkeys-other`), because Command and Ctrl do not translate (specification 3.16). The server stores the
+         *     value without reading it. A key under which nothing is stored answers with `value` `null` and without `etag`
+         *     and `updatedAt`; a key that is not of the form of `ClientSettingKey` is `invalid_request`.
+         */
+        get: operations["getClientSetting"];
+        /**
+         * Keep a setting of the web client with the account
+         * @description Stores `value`, any JSON value of at most `clientSettingBytes` bytes once written without spaces, under the
+         *     key; a larger one is `invalid_request` with the field `value` (`too_long`). The first value of a key comes
+         *     without `If-Match`. After that a change needs the `etag` that was read: without it `precondition_required`,
+         *     with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. An account
+         *     keeps at most `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a
+         *     change the next time they ask.
+         */
+        put: operations["putClientSetting"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3199,6 +3235,8 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
+            /** @description What the web client keeps with the account (`putClientSetting`), by key. */
+            clientSettings: components["schemas"]["ExportedClientSetting"][];
             /**
              * @description The Spaces in which the account is an active member, by name; including deleted ones as long as
              *     they can be restored.
@@ -3250,6 +3288,14 @@ export interface components {
             service: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description A setting of the web client as the account keeps it (`ClientSetting`). */
+        ExportedClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description The value as the web client stored it. */
+            value: unknown;
+            /** Format: date-time */
+            updatedAt: string;
         };
         /** @description What the account is and wrote in a Space. */
         AccountExportSpace: {
@@ -4405,6 +4451,30 @@ export interface components {
             collapsed?: boolean;
             /** @description The group's place among the member's groups, counted from 0; beyond the end, it goes last. */
             position?: number;
+        };
+        /**
+         * @description The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+         *     hyphens, for example `hotkeys-mac`.
+         */
+        ClientSettingKey: string;
+        /**
+         * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
+         *     stores the value as it came, without spaces, and never reads it.
+         */
+        ClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description What the web client stored; `null` without `etag` while nothing is stored under the key. */
+            value: unknown;
+            etag?: components["schemas"]["ETag"];
+            /**
+             * Format: date-time
+             * @description When the value was last stored; missing while nothing is stored under the key.
+             */
+            updatedAt?: string;
+        };
+        ClientSettingUpdate: {
+            /** @description Any JSON value, at most `clientSettingBytes` bytes once written without spaces. */
+            value: unknown;
         };
         /**
          * @description A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
@@ -5901,6 +5971,7 @@ export interface components {
         MemberId: string;
         ChannelGroupId: string;
         Section: components["schemas"]["SidebarSectionName"];
+        ClientSettingKey: components["schemas"]["ClientSettingKey"];
         InvitationId: string;
         /** @description The member ID of the bot. */
         BotId: string;
@@ -6169,6 +6240,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getClientSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting, or that nothing is stored under the key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putClientSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientSettingUpdate"];
+            };
+        };
+        responses: {
+            /** @description The setting as it is stored now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
                 };
             };
             default: components["responses"]["Error"];

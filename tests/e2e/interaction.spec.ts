@@ -77,6 +77,8 @@ const REPLY_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messag
 // What the web client keeps of a thread's replies at most: 20 pages of 50 (apps/web/src/constants/chat.ts).
 const REPLIES_PAGE = 50;
 const REPLIES_KEPT = 20 * REPLIES_PAGE;
+// Where the account keeps the keyboard shortcuts, one key for macOS and one for the other systems.
+const SHORTCUTS_SETTING_PATH = /^\/api\/v1\/account\/client-settings\/hotkeys-(mac|other)$/;
 // The conversations of a member in a Space.
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 // The counters of the account, which the page asks for again after `threads.changed`.
@@ -2017,6 +2019,133 @@ test("column widths can be dragged and are remembered on the device", async ({ p
   await expect(thread(page).getByTestId("thread-scroller")).toBeVisible();
   await expect.poll(async () => Math.abs((await widthOf(sidebar)) - sidebarAfter)).toBeLessThan(2);
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) - threadAfter)).toBeLessThan(2);
+
+  // In a much wider window the sidebar keeps its pixels, also after a reload; the thread keeps its share of the area.
+  const viewport = page.viewportSize();
+  if (viewport === null) {
+    throw new Error("The test needs a fixed window size");
+  }
+  const area = async () => (await widthOf(page.getByTestId("space-columns"))) - (await widthOf(sidebar));
+  const share = threadAfter / (await area());
+  await page.setViewportSize({ width: viewport.width + 600, height: viewport.height });
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(thread(page).getByTestId("thread-scroller")).toBeVisible();
+  await expect.poll(async () => Math.abs((await widthOf(sidebar)) - sidebarAfter)).toBeLessThan(2);
+  await expect.poll(async () => Math.abs((await widthOf(thread(page))) / (await area()) - share)).toBeLessThan(0.02);
+});
+
+test("a shortcut of two keys one after the other fires outside text fields, not while typing", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const dialog = page.getByTestId("shortcuts-dialog");
+  const row = shortcut(page, "threads.open");
+  const problem = row.getByTestId("shortcut-problem");
+  const input = page.getByTestId("composer-input");
+
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(dialog).toBeVisible();
+  await row.getByTestId("shortcut-change").click();
+  await expect(row.getByTestId("shortcut-recording")).toBeVisible();
+  // A sequence that starts with the quick switcher's combination would open the switcher at its first step.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("t");
+  await expect(problem).toContainText("Schon belegt");
+  await expect(row).toHaveAttribute("data-recording", "true");
+  // An arrow operates the page: no step of a sequence. After a rejection the recording starts again from its first key.
+  await page.keyboard.press("g");
+  await page.keyboard.press("ArrowDown");
+  await expect(problem).toContainText("Pfeile");
+  await expect(row).toHaveAttribute("data-recording", "true");
+  await expect(row).toHaveAttribute("data-custom", "false");
+
+  // The second key within a second.
+  await page.keyboard.press("g");
+  await page.keyboard.press("t");
+  await expect(row).toHaveAttribute("data-custom", "true");
+  await expect(row).toHaveAttribute("data-recording", "false");
+  await expect(row.getByTestId("shortcut-keys")).toHaveText("G dann T");
+  await expect(problem).toHaveCount(0);
+  // It starts without Ctrl or Command: the dialog says that it works only outside text fields.
+  await expect(row.getByTestId("shortcut-outside-text")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // In the composer the keys write.
+  await input.focus();
+  await page.keyboard.press("g");
+  await page.keyboard.press("t");
+  await expect(input).toHaveValue("gt");
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("threads")).toHaveCount(0);
+
+  // Outside a text field they open the threads.
+  await input.blur();
+  await page.keyboard.press("g");
+  await page.keyboard.press("t");
+  await expect(page.getByTestId("threads")).toBeVisible();
+});
+
+test("keyboard shortcuts set once apply on every device of the account that uses them", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const sync = page.getByTestId("shortcuts-sync");
+
+  // Turned on while the account keeps nothing yet: it takes the device's bindings. A change goes to the account.
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(sync).toHaveAttribute("aria-checked", "false");
+  await sync.click();
+  await expect(sync).toHaveAttribute("aria-checked", "true");
+  const row = shortcut(page, "threads.open");
+  await expect(row.getByTestId("shortcut-change")).toBeEnabled();
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PUT" && SHORTCUTS_SETTING_PATH.test(new URL(response.url()).pathname),
+  );
+  await row.getByTestId("shortcut-change").click();
+  await page.keyboard.press("g");
+  await page.keyboard.press("t");
+  expect((await saved).ok()).toBe(true);
+  await expect(row).toHaveAttribute("data-custom", "true");
+
+  // A second computer: without the switch it keeps its own bindings.
+  guard.allowSignedOut();
+  const elsewhere = await newSession();
+  await elsewhere.goto("/");
+  await expectSignInPage(elsewhere);
+  await signIn(elsewhere, person);
+  await expectShell(elsewhere, person);
+  await railItem(elsewhere, space.slug).click();
+  await expectInSpace(elsewhere, space);
+  await elsewhere.keyboard.press("ControlOrMeta+/");
+  const there = shortcut(elsewhere, "threads.open");
+  await expect(there).toHaveAttribute("data-custom", "false");
+  const own = shortcut(elsewhere, "search.open");
+  await own.getByTestId("shortcut-change").click();
+  await expect(own.getByTestId("shortcut-recording")).toBeVisible();
+  await elsewhere.keyboard.press("ControlOrMeta+j");
+  await expect(own).toHaveAttribute("data-custom", "true");
+
+  // Turned on there, the account's bindings replace the device's own once the person confirms it.
+  await elsewhere.getByTestId("shortcuts-sync").click();
+  await confirmAlert(elsewhere);
+  await expect(elsewhere.getByTestId("shortcuts-sync")).toHaveAttribute("aria-checked", "true");
+  await expect(there.getByTestId("shortcut-keys")).toHaveText("G dann T");
+  await expect(own).toHaveAttribute("data-custom", "false");
+  await elsewhere.keyboard.press("Escape");
+  await expect(elsewhere.getByTestId("shortcuts-dialog")).toBeHidden();
+  await elsewhere.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await elsewhere.keyboard.press("g");
+  await elsewhere.keyboard.press("t");
+  await expect(elsewhere.getByTestId("threads")).toBeVisible();
 });
 
 test("the quick switcher leads to conversations, people, channels, and Spaces", async ({ page, newSession, guard }) => {

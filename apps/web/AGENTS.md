@@ -113,11 +113,18 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   focus opens its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
   `PopoverContent`): shortcuts meant to work in it are bound by a component inside it. A popover that merely runs
   alongside a text field turns this off with `keepsHotkeys={false}`.
-- A custom binding needs Ctrl or Meta; Alt is enough only with a key that types nothing (`needsModifier` in
-  `src/lib/shortcuts.ts`). Only what `findConflicts` reports as free is accepted; this also applies to the default on
-  reset, because `resetCustomHotkey` checks nothing itself. Recording intercepts the keys at the document (Tab and
-  Shift+Tab end it, Backspace removes the binding): whatever should stay keyboard-operable in the meantime is recognized
-  by `validate` from the event's target.
+- A custom binding of one key press needs Ctrl or Meta; Alt is enough only with a key that types nothing
+  (`needsModifier` in `src/lib/shortcuts.ts`). A sequence of two presses may also start with a key that types a
+  character (`isSequenceStep`, `recordingProblem`): it then fires only outside text fields, which `declaredFor` in
+  `src/lib/hotkeys.ts` hands to the library for shortcuts that declare `ignoreInputs`. Only what `findConflicts` reports
+  as free is accepted, prefixes of sequences included; this also applies to the default on reset, because
+  `resetCustomHotkey` checks nothing itself. Recording intercepts the keys at the document (Escape, Tab and Shift+Tab end
+  it, Backspace removes the last key or the binding): whatever should stay keyboard-operable in the meantime gets the key
+  before it, from a listener on the window that stops it there (Enter and Space on "Cancel").
+- Custom bindings go through `useAccountHotkeys`: on the device, or with "Use my shortcuts on all my devices" as the
+  client setting of the account (`hotkeys-mac`, `hotkeys-other`; `clientSettingQueries`), with a copy on the device.
+  A client setting is for what follows the person to every device without meaning anything to the server; a setting
+  the server or other people read belongs on the account or the membership.
 - Whoever switches to a conversation by keyboard calls `requestComposerFocus` from `src/lib/composer-focus.ts` first:
   its composer takes focus as soon as it is in place. A dialog that was open at the time passes focus on with
   `grantComposerFocus` when closing, instead of taking it back. Likewise, the search field of the open search registers
@@ -333,8 +340,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: drafts (`draft:<conversationId>`), the last opened Space (`last-space`) and the
   last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
-  startup knows before the first response which Space the address shows), column widths (`panels:<group>`), custom
-  keyboard shortcuts (`hotkeys`), whether the bar about notifications has been dismissed (`notification-prompt`), the
+  startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
+  sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
+  and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
   colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
   account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer

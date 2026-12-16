@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
@@ -234,6 +235,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"unfinishedRunsPerWorkflow":      workflows.MaxUnfinishedRunsPerWorkflow,
 		"unfinishedRunsPerSpace":         workflows.MaxUnfinishedRunsPerSpace,
 		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
+		"clientSettingBytes":             accounts.MaxClientSettingBytes,
+		"clientSettingsPerAccount":       accounts.MaxClientSettingsPerAccount,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

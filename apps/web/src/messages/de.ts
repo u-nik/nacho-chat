@@ -991,7 +991,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen. Die Belegung gilt an diesem Gerät.",
+    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1017,11 +1017,28 @@ export const de = {
     reset: "Zurücksetzen",
     resetFor: (name: string) => `Kürzel für „${name}“ zurücksetzen`,
     cancel: "Abbrechen",
-    recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    recording:
+      "Drücke die neue Tastenkombination oder zwei Tasten nacheinander, die zweite innerhalb einer Sekunde. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    // Steht zwischen den beiden Tasten einer Folge: „G dann T“.
+    sequenceStep: "dann",
     conflict: (name: string) => `Schon belegt: ${name}`,
     needsModifier:
-      "Ein Kürzel braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+      "Ein Kürzel aus einer Taste braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+    operatesPage:
+      "Jede Taste einer Folge muss ein Zeichen schreiben oder mit Strg, Alt oder der Befehlstaste gedrückt werden. Enter, Leertaste und Pfeile bedienen die Seite.",
+    outsideText: "Wirkt nur, solange kein Textfeld den Fokus hat.",
     rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
+    sync: {
+      label: "Meine Kürzel auf allen meinen Geräten verwenden",
+      hint: "Deine Belegungen werden mit deinem Konto gespeichert, getrennt für macOS und alle anderen Systeme. Ohne diese Einstellung gelten sie nur an diesem Gerät.",
+      confirmTitle: "Belegungen des Kontos übernehmen?",
+      confirmText:
+        "Dein Konto hat schon eigene Belegungen. Sie ersetzen die Belegungen, die du an diesem Gerät vorgenommen hast.",
+      confirm: "Übernehmen",
+      saving: "Wird mit deinem Konto gespeichert …",
+      failed:
+        "Die Kürzel ließen sich nicht mit deinem Konto speichern. Vielleicht wurden sie an einem anderen Gerät geändert; versuche es noch einmal.",
+    },
   },
   switcher: {
     title: "Schnellwechsler",

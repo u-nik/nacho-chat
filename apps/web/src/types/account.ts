@@ -8,6 +8,9 @@ export type EmojiSkinTone = Schema<"EmojiSkinTone">;
 export type ColorScheme = Schema<"ColorScheme">;
 export type AccountInvitation = Schema<"AccountInvitation">;
 export type AccountDeletionCheck = Schema<"AccountDeletionCheck">;
+// A setting of the web client that the account keeps for all of its devices, such as the keyboard shortcuts.
+export type ClientSetting = Schema<"ClientSetting">;
+export type ClientSettingKey = Schema<"ClientSettingKey">;
 
 // The draft in the "Profile" form. The three ways of notification and the sound are separate: only what has changed is
 // saved.

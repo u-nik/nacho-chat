@@ -1,9 +1,10 @@
 import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
-import { Fragment, useEffect } from "react";
+import { Fragment, type RefObject, useEffect, useState } from "react";
+import type { PanelImperativeHandle } from "react-resizable-panels";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
 import { NO_PANEL_FRAME, PANEL_FRAME } from "@/components/layout/frame";
-import { usePanelLayout } from "@/components/layout/use-panel-layout";
+import { useSidebarWidth } from "@/components/layout/use-sidebar-width";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { useConversationHotkeys } from "@/components/sidebar/use-conversation-hotkeys";
 import { DeletedSpace } from "@/components/space/deleted-space";
@@ -13,6 +14,7 @@ import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { channelGroupQueries } from "@/lib/queries/channel-groups";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { readSidebarWidth, SIDEBAR_WIDTH } from "@/lib/sidebar-width";
 import { writeAccountValue } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -31,41 +33,47 @@ export const Route = createFileRoute("/_app/s/$slug")({
   component: SpaceLayout,
 });
 
-// The library also sets a column's ID as `data-testid`: it must not equal one of the app's own.
-const COLUMNS = ["sidebar-column", "content-column"];
-const CONTENT_ONLY = ["content-column"];
+interface SidebarColumnProps {
+  space: Space;
+  sidebarRef: RefObject<PanelImperativeHandle | null>;
+}
+
+// The sidebar's column with the width remembered on the device; it reads the width again whenever it appears. The
+// library also sets a column's ID as `data-testid`: it must not equal one of the app's own.
+function SidebarColumn({ space, sidebarRef }: SidebarColumnProps) {
+  const account = useSignedInAccount();
+  const [width] = useState(() => readSidebarWidth(account.id));
+  return (
+    <ResizablePanel
+      id="sidebar-column"
+      panelRef={sidebarRef}
+      defaultSize={width}
+      minSize={SIDEBAR_WIDTH.min}
+      maxSize={SIDEBAR_WIDTH.max}
+      groupResizeBehavior="preserve-pixel-size"
+      // On the shell, also for what shows in place of the sidebar when it fails.
+      className="nav-scope flex min-w-0 flex-col"
+      style={{ overflow: "hidden" }}
+    >
+      <Area>
+        <SpaceSidebar space={space} />
+      </Area>
+    </ResizablePanel>
+  );
+}
 
 // Sidebar and content side by side, with adjustable width. In a narrow window the sidebar is in the navigation drawer
 // (app shell), and the content has the width to itself; it stays the same element in the tree either way.
 function SpaceColumns({ space }: { space: Space }) {
   const messages = useMessages();
   const wide = useWideLayout();
-  const layout = usePanelLayout("space", wide ? COLUMNS : CONTENT_ONLY);
+  const { sidebarRef, onLayoutChanged } = useSidebarWidth();
   useConversationHotkeys(space);
   return (
     // The sidebar lies on the shell up to the window's edge.
     <div className={cn("flex min-h-0 min-w-0 flex-1", wide && NO_PANEL_FRAME)}>
-      <ResizablePanelGroup
-        id="space-columns"
-        defaultLayout={layout.defaultLayout}
-        onLayoutChanged={layout.onLayoutChanged}
-      >
-        {wide && (
-          <ResizablePanel
-            id="sidebar-column"
-            defaultSize={256}
-            minSize={208}
-            maxSize={416}
-            groupResizeBehavior="preserve-pixel-size"
-            // On the shell, also for what shows in place of the sidebar when it fails.
-            className="nav-scope flex min-w-0 flex-col"
-            style={{ overflow: "hidden" }}
-          >
-            <Area>
-              <SpaceSidebar space={space} />
-            </Area>
-          </ResizablePanel>
-        )}
+      <ResizablePanelGroup id="space-columns" onLayoutChanged={onLayoutChanged}>
+        {wide && <SidebarColumn space={space} sidebarRef={sidebarRef} />}
         {wide && <ResizableHandle aria-label={messages.sidebar.resize} data-testid="sidebar-resize" />}
         {/* A panel clips its own content; the column leaves its shadow visible. */}
         <ResizablePanel
