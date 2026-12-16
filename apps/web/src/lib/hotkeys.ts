@@ -6,6 +6,7 @@ import {
   parseHotkey,
 } from "@tanstack/react-hotkeys";
 import { HOTKEYS, type HotkeyId, isHotkeyId } from "../constants/hotkeys.ts";
+import type { ClientSetting } from "../types/index.ts";
 import { readAccountValue, removeAccountValue, writeAccountValue } from "./storage.ts";
 
 // Nobody has checked what is stored: only a key sequence that the library understands counts.
@@ -28,6 +29,12 @@ export function sanitizeHotkeys(value: unknown): CustomHotkeys {
     }
   }
   return custom;
+}
+
+// The account's bindings out of its client setting: it keeps some only once a value came back with a version; null: it
+// keeps none yet.
+export function accountHotkeys(setting: ClientSetting | undefined): CustomHotkeys | null {
+  return setting?.etag === undefined ? null : sanitizeHotkeys(setting.value);
 }
 
 // The custom bindings of the keyboard shortcuts: on the device, per account. Only what differs from the default is

@@ -124,7 +124,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Custom bindings go through `useAccountHotkeys`: on the device, or with "Use my shortcuts on all my devices" as the
   client setting of the account (`hotkeys-mac`, `hotkeys-other`; `clientSettingQueries`), with a copy on the device.
   A client setting is for what follows the person to every device without meaning anything to the server; a setting
-  the server or other people read belongs on the account or the membership.
+  the server or other people read belongs on the account or the membership. A key is never deleted and counts against
+  the account's 20 for good: a changed format keeps its key and reads what is stored there leniently, as
+  `sanitizeHotkeys` does.
 - Whoever switches to a conversation by keyboard calls `requestComposerFocus` from `src/lib/composer-focus.ts` first:
   its composer takes focus as soon as it is in place. A dialog that was open at the time passes focus on with
   `grantComposerFocus` when closing, instead of taking it back. Likewise, the search field of the open search registers

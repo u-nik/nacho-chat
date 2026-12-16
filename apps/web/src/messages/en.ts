@@ -977,6 +977,7 @@ export const en: Messages = {
       confirmText: "Your account already keeps assignments of its own. They replace the ones you made on this device.",
       confirm: "Use them",
       saving: "Saving with your account …",
+      recording: "Stays as it is while a shortcut is being recorded.",
       failed:
         "Your shortcuts could not be saved with your account. They may have been changed on another device; try again.",
     },

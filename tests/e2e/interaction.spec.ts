@@ -2033,6 +2033,15 @@ test("column widths can be dragged and are remembered on the device", async ({ p
   await expect(thread(page).getByTestId("thread-scroller")).toBeVisible();
   await expect.poll(async () => Math.abs((await widthOf(sidebar)) - sidebarAfter)).toBeLessThan(2);
   await expect.poll(async () => Math.abs((await widthOf(thread(page))) / (await area()) - share)).toBeLessThan(0.02);
+
+  // With the keyboard as well: End widens the sidebar to its limit, and that is what stays after a reload.
+  const column = page.getByTestId("sidebar-column");
+  await page.getByTestId("sidebar-resize").focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => Math.abs((await widthOf(column)) - 416)).toBeLessThan(2);
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect.poll(async () => Math.abs((await widthOf(column)) - 416)).toBeLessThan(2);
 });
 
 test("a shortcut of two keys one after the other fires outside text fields, not while typing", async ({ page }) => {

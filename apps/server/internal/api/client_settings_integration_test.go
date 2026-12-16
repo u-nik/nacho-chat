@@ -106,6 +106,10 @@ func TestClientSettingsHaveTheirLimits(t *testing.T) {
 	if got := a.putSetting(t, ada, "spaced", spaced); got.status != http.StatusOK {
 		t.Errorf("a value under the limit without its spaces: status %d, body %q", got.status, got.body)
 	}
+	// Bytes that are no UTF-8 pass the decoder; PostgreSQL would refuse them.
+	if got := a.putSetting(t, ada, "broken", "{\"value\": \"\xff\"}"); !got.failed(t, http.StatusBadRequest, "invalid_request") || !strings.Contains(string(got.body), `"invalid"`) {
+		t.Fatalf("a value that is no UTF-8: %d %s", got.status, got.body)
+	}
 	for name, body := range map[string]string{"no value": `{}`, "no object": `[1]`, "no JSON": `{"value": }`} {
 		if got := a.putSetting(t, ada, "broken", body); !got.failed(t, http.StatusBadRequest, "invalid_request") {
 			t.Errorf("%s: status %d, body %q", name, got.status, got.body)

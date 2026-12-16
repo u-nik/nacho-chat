@@ -10,28 +10,43 @@ import { useMessages } from "@/messages";
 import { useHotkeySync } from "./hotkey-sync";
 import { ShortcutRow } from "./shortcut-row";
 
-// "Use my shortcuts on all my devices", with what keeps the bindings from being changed right now.
-function SyncSwitch() {
+// "Use my shortcuts on all my devices", with what keeps the bindings from being changed right now. While a row is
+// recording, the switch stays as it is: the recording would catch the keys of the confirmation, and a binding it records
+// would come too late for the start.
+function SyncSwitch({ recording }: { recording: boolean }) {
   const messages = useMessages();
   const texts = messages.hotkeys.sync;
   const sync = useHotkeySync();
+  // Why turning it on failed, as long as the dialog is open.
+  const [failure, setFailure] = useState<unknown>(null);
+  const turn = (on: boolean) => {
+    setFailure(null);
+    sync.turn(on).catch(setFailure);
+  };
+  const lock = sync.pending ? "saving" : recording ? "recording" : null;
+  const error = failure ?? sync.loadError;
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col rounded-surface border border-border">
         <SettingSwitch
           label={texts.label}
           hint={texts.hint}
-          lock={sync.pending ? texts.saving : null}
-          lockCode={sync.pending ? "saving" : null}
+          lock={lock === null ? null : texts[lock]}
+          lockCode={lock}
           checked={sync.on}
-          onCheckedChange={sync.turn}
+          onCheckedChange={turn}
           testId="shortcuts-sync"
         />
       </ul>
-      {sync.error !== null && (
+      {error !== null && (
         <div className="flex flex-col items-start gap-2">
-          <ErrorNote error={sync.error} testId="shortcuts-sync-error" />
-          <Button variant="secondary" size="sm" onClick={sync.retry} data-testid="shortcuts-sync-retry">
+          <ErrorNote error={error} testId="shortcuts-sync-error" />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => (failure === null ? sync.reload() : turn(true))}
+            data-testid="shortcuts-sync-retry"
+          >
             {messages.errorView.retry}
           </Button>
         </div>
@@ -113,7 +128,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
         </DialogHeader>
         <Area fallback={(error) => <ErrorNote error={error} testId="shortcuts-error" />}>
           <div className="flex flex-col gap-4">
-            <SyncSwitch />
+            <SyncSwitch recording={recording !== null} />
             <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
           </div>
         </Area>

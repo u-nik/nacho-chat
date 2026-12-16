@@ -3,6 +3,7 @@ import test, { afterEach, beforeEach } from "node:test";
 import { createAppHotkeysStore } from "@tanstack/react-hotkeys";
 import { HOTKEYS } from "../../src/constants/hotkeys.ts";
 import {
+  accountHotkeys,
   declaredFor,
   hotkeysSettingKey,
   onlyOutsideText,
@@ -92,6 +93,16 @@ test("turning on syncing: the account's bindings win, the device's own go only a
   assert.deepEqual(syncStart(device, account), { kind: "confirm", hotkeys: account });
   // Defaults in the account count as bindings of their own.
   assert.deepEqual(syncStart(device, {}), { kind: "confirm", hotkeys: {} });
+});
+
+test("the account keeps bindings only once its value has a version", () => {
+  assert.equal(accountHotkeys(undefined), null);
+  assert.equal(accountHotkeys({ key: "hotkeys-mac", value: null }), null);
+  assert.deepEqual(accountHotkeys({ key: "hotkeys-mac", value: {}, etag: '"1"' }), {});
+  assert.deepEqual(
+    accountHotkeys({ key: "hotkeys-mac", value: { "threads.open": ["G", "T"], "gone.away": "Mod+J" }, etag: '"2"' }),
+    { "threads.open": ["G", "T"] },
+  );
 });
 
 test("bindings are the same if every shortcut has the same one", () => {

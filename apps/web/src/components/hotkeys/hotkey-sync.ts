@@ -8,10 +8,11 @@ export interface HotkeySync {
   pending: boolean;
   // The account's bindings are not here (not loaded yet, or loading them failed): until then they cannot be changed.
   waiting: boolean;
-  // Why loading the account's bindings or turning it on failed; null: nothing failed.
-  error: unknown;
-  retry: () => void;
-  turn: (on: boolean) => void;
+  // Why loading the account's bindings failed while they are not here; null: nothing failed.
+  loadError: unknown;
+  reload: () => void;
+  // Fails with the reason if turning it on fails; the caller shows it.
+  turn: (on: boolean) => Promise<void>;
 }
 
 export const HotkeySyncContext = createContext<HotkeySync | null>(null);

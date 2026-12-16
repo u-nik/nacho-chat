@@ -4,8 +4,9 @@ import { readAccountValue, removeAccountValue, storedLayout, writeAccountValue }
 // width; the column next to it takes the rest.
 export const SIDEBAR_WIDTH = { initial: 256, min: 208, max: 416 } as const;
 
-// Up to v0.46 the width was remembered as a share of the area, under the key of the panel library (usePanelLayout).
-const SHARE_KEY = "panels:react-resizable-panels:space:sidebar-column,content-column";
+// Before v0.49 the width was remembered as a share of the area, under the key the panel library builds from the group's
+// ID and its columns, joined by colons (usePanelLayout).
+const SHARE_KEY = "panels:react-resizable-panels:space:sidebar-column:content-column";
 
 export function clampSidebarWidth(width: number): number {
   return Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)));

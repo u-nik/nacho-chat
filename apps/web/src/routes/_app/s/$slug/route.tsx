@@ -67,7 +67,7 @@ function SidebarColumn({ space, sidebarRef }: SidebarColumnProps) {
 function SpaceColumns({ space }: { space: Space }) {
   const messages = useMessages();
   const wide = useWideLayout();
-  const { sidebarRef, onLayoutChanged } = useSidebarWidth();
+  const { sidebarRef, contentRef, onLayoutChanged } = useSidebarWidth();
   useConversationHotkeys(space);
   return (
     // The sidebar lies on the shell up to the window's edge.
@@ -78,6 +78,7 @@ function SpaceColumns({ space }: { space: Space }) {
         {/* A panel clips its own content; the column leaves its shadow visible. */}
         <ResizablePanel
           id="content-column"
+          panelRef={contentRef}
           minSize="40%"
           className={cn("flex min-w-0", wide && PANEL_FRAME)}
           style={{ overflow: wide ? "visible" : "hidden" }}

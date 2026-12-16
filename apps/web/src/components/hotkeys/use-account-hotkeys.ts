@@ -5,6 +5,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { alert } from "@/lib/alertdialog";
 import { $api, api } from "@/lib/api/client";
 import {
+  accountHotkeys,
   hotkeysSettingKey,
   readCustomHotkeys,
   readHotkeySync,
@@ -16,15 +17,9 @@ import {
 import { adoptResponse, cacheStamp } from "@/lib/queries/changes";
 import { clientSettingQueries } from "@/lib/queries/client-settings";
 import { useMessages } from "@/messages";
-import type { ClientSetting } from "@/types";
 import type { HotkeySync } from "./hotkey-sync";
 
 const SETTING_PATH = "/api/v1/account/client-settings/{key}";
-
-// The account keeps bindings only once a value came back with a version; null: it keeps none yet.
-function accountHotkeys(setting: ClientSetting | undefined): CustomHotkeys | null {
-  return setting?.etag === undefined ? null : sanitizeHotkeys(setting.value);
-}
 
 interface AccountHotkeys {
   custom: CustomHotkeys;
@@ -44,7 +39,6 @@ export function useAccountHotkeys(): AccountHotkeys {
   const [on, setOn] = useState(() => readHotkeySync(account.id));
   const [local, setLocal] = useState(() => readCustomHotkeys(account.id));
   const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState<unknown>(null);
   const setting = useQuery({ ...query, enabled: on });
   // What the cache held when the change went out: the response does not replace what arrived after it unseen.
   const stampBefore = useRef("");
@@ -91,7 +85,6 @@ export function useAccountHotkeys(): AccountHotkeys {
   // If the account keeps none yet, it gets the device's.
   const turnOn = async () => {
     setStarting(true);
-    setStartError(null);
     try {
       const current = await queryClient.fetchQuery({ ...query, staleTime: 0 });
       const start = syncStart(local, accountHotkeys(current));
@@ -112,8 +105,6 @@ export function useAccountHotkeys(): AccountHotkeys {
       }
       writeHotkeySync(account.id, true);
       setOn(true);
-    } catch (error) {
-      setStartError(error);
     } finally {
       setStarting(false);
     }
@@ -127,24 +118,19 @@ export function useAccountHotkeys(): AccountHotkeys {
   };
 
   const pending = starting || save.isPending;
+  const waiting = on && setting.data === undefined;
   const sync: HotkeySync = {
     on,
     pending,
-    waiting: on && setting.data === undefined,
-    error: startError ?? (on && setting.data === undefined ? setting.error : null),
-    retry: () => {
-      if (startError === null) {
-        void setting.refetch();
-      } else {
-        void turnOn();
-      }
-    },
-    turn: (next) => {
+    waiting,
+    loadError: waiting ? setting.error : null,
+    reload: () => void setting.refetch(),
+    turn: async (next) => {
       if (pending || next === on) {
         return;
       }
       if (next) {
-        void turnOn();
+        await turnOn();
       } else {
         turnOff();
       }

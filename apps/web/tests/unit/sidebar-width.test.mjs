@@ -23,7 +23,9 @@ function fakeStorage() {
   };
 }
 
-const SHARE_KEY = "nacho-a1-panels:react-resizable-panels:space:sidebar-column,content-column";
+// Where v0.46 kept the share: `panelStorage` puts `panels:` before the key that react-resizable-panels builds for the
+// group "space" with its two columns.
+const SHARE_KEY = "nacho-a1-panels:react-resizable-panels:space:sidebar-column:content-column";
 
 beforeEach(() => {
   globalThis.window = { localStorage: fakeStorage() };

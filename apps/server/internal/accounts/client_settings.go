@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -73,6 +74,9 @@ func (s *Service) PutClientSetting(ctx context.Context, accountID uuid.UUID, key
 	switch {
 	case len(body.Value) == 0:
 		fields.Add("value", apierror.FieldRequired)
+	case !utf8.Valid(body.Value):
+		// The decoder lets bytes through that are no UTF-8; PostgreSQL would refuse them.
+		fields.Add("value", apierror.FieldInvalid)
 	case json.Compact(&value, body.Value) != nil:
 		// The body was read as JSON already; this cannot happen to a value that came through it.
 		fields.Add("value", apierror.FieldInvalid)

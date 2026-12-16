@@ -1036,6 +1036,7 @@ export const de = {
         "Dein Konto hat schon eigene Belegungen. Sie ersetzen die Belegungen, die du an diesem Gerät vorgenommen hast.",
       confirm: "Übernehmen",
       saving: "Wird mit deinem Konto gespeichert …",
+      recording: "Bleibt so, solange ein Kürzel aufgenommen wird.",
       failed:
         "Die Kürzel ließen sich nicht mit deinem Konto speichern. Vielleicht wurden sie an einem anderen Gerät geändert; versuche es noch einmal.",
     },
