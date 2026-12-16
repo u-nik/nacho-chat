@@ -351,7 +351,9 @@ function isDate(value: string): boolean {
     return false;
   }
   const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  // Not `Date.UTC`, which reads the years 0 to 99 as 1900 to 1999.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
@@ -566,8 +568,9 @@ export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailText
 }
 
 // What the editor and the list say about the times of a schedule: when it runs next, in the reader's own time zone;
-// when a "once" ran; that a draft runs once it is published. Null for every other trigger, and where a published
-// schedule has no next time for a reason the state of the workflow tells.
+// when a published "once" ran; that a draft runs once it is published. Null for every other trigger, and where a
+// schedule has no next time for a reason the state of the workflow tells. The trigger may be the editor's, not yet
+// saved; the times are those of the saved workflow.
 export type ScheduleNote = { kind: "next"; at: string } | { kind: "ran"; at: string } | { kind: "draft" };
 
 export function scheduleNote(
@@ -583,10 +586,12 @@ export function scheduleNote(
   if (next !== null) {
     return { kind: "next", at: next };
   }
-  if (trigger.repeat === "once" && last !== null) {
-    return { kind: "ran", at: last };
+  if (workflow.state === "draft") {
+    return { kind: "draft" };
   }
-  return workflow.state === "draft" ? { kind: "draft" } : null;
+  return workflow.state === "published" && trigger.repeat === "once" && last !== null
+    ? { kind: "ran", at: last }
+    : null;
 }
 
 // The words a summary is built from; the language catalogs hold them.

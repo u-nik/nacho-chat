@@ -330,14 +330,12 @@ func names(row dbgen.Workflow, jobID int64) bool {
 // transaction, and returns how many runs the caps kept from starting. It locks no space: like a start by hand, it
 // lines up behind the starts of the space (LockWorkflowRunQuota), holds the channels the workflow is switched on in
 // with for key share, in the order of their ID, and then locks the workflow, whose job it replaces. A channel
-// switched on after the channels were held takes part from the next time on.
+// switched on after the channels were held takes part from the next time on. In a deleted space it starts nothing
+// but plans the next time all the same: a space that is restored runs its schedules on.
 func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int64) (int, error) {
 	capped := 0
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		capped = 0
-		if scope.Space.DeletedAt != nil {
-			return nil
-		}
 		spaceID := scope.Space.ID
 		// Without a lock first: a job that is no longer named, after a change of the schedule, does nothing.
 		unlocked, err := scope.Queries.ReadWorkflow(ctx, dbgen.ReadWorkflowParams{SpaceID: spaceID, ID: args.WorkflowID})
@@ -387,7 +385,7 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 			return fmt.Errorf("load time zone of workflow: %w", err)
 		}
 		due := args.At.UTC()
-		if current.BotActive && len(made.steps) > 0 {
+		if current.BotActive && scope.Space.DeletedAt == nil && len(made.steps) > 0 {
 			if capped, err = s.startScheduled(ctx, scope, row, made.steps[0].id, held, due); err != nil {
 				return err
 			}

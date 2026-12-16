@@ -636,6 +636,8 @@ test("a schedule takes a time and the field of its repetition; a draft may leave
   }
   assert.deepEqual(problems({ ...once, date: "2027-02-29" }, false), [{ field: "trigger.date", code: "invalid" }]);
   assert.deepEqual(problems({ ...once, date: "29.02.2028" }, false), [{ field: "trigger.date", code: "invalid" }]);
+  // As the server reads it: the years before 100 are years too, which publishing refuses as passed.
+  assert.deepEqual(problems({ ...once, date: "0099-12-31" }, false), []);
   for (const dayOfMonth of [0, 32, -2]) {
     assert.deepEqual(problems({ ...monthly, dayOfMonth }, false), [{ field: "trigger.dayOfMonth", code: "invalid" }]);
   }
@@ -668,6 +670,8 @@ test("a schedule says when it runs next, when a once ran, and that a draft runs 
   assert.equal(scheduleNote(of({ state: "disabled", lastScheduledAt: at })), null);
   const once = { kind: "schedule", repeat: "once", time: "09:00", date: "2027-01-18" };
   assert.deepEqual(scheduleNote(of({ trigger: once, lastScheduledAt: at })), { kind: "ran", at });
+  // A draft that ran before runs once it is published again, on whatever schedule it has then.
+  assert.deepEqual(scheduleNote(of({ trigger: once, state: "draft", lastScheduledAt: at })), { kind: "draft" });
   assert.deepEqual(scheduleNote(of({ trigger: once, nextRunAt: at, lastScheduledAt: at })), { kind: "next", at });
   assert.equal(scheduleNote(of({ trigger: MANUAL, nextRunAt: at })), null);
   // Next to a pod of the previous release the fields are absent.

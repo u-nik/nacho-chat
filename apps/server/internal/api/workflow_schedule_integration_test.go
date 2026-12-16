@@ -361,3 +361,62 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 		t.Errorf("after the late run: lastScheduledAt %v, nextRunAt %v", got.LastScheduledAt, got.NextRunAt)
 	}
 }
+
+// Where a schedule cannot run: a workflow whose bot was removed starts nothing and plans no further time; one a pod
+// of the previous release unpublished without taking its job back ends its schedule when the job comes; in a deleted
+// space the job starts nothing but plans on, so that the space, restored, runs its schedule on
+// (docs/specification.md 3.25).
+func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	ended := func(workflow uuid.UUID) bool {
+		return a.count(t, "select count(*) from workflows where id = $1 and schedule_job_id is null and next_run_at is null", workflow) == 1
+	}
+
+	// The bot removed from the space: nothing starts, nothing is planned.
+	orphaned := a.running(t, ada, acme, team.Id, "Orphaned", object{"trigger": daily})
+	if got := a.call(t, ada, http.MethodDelete, botPath(acme, orphaned.Bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the bot: status %d, body %q", got.status, got.body)
+	}
+	if got := a.getWorkflow(t, ada, acme, orphaned.Id); got.NextRunAt != nil {
+		t.Errorf("a workflow whose bot is gone shows a next time: %v", got.NextRunAt)
+	}
+	due := a.waiting(t, orphaned.Id)
+	a.fire(t, due.id)
+	if n := a.runsOf(t, orphaned.Id); n != 0 || !ended(orphaned.Id) {
+		t.Errorf("with its bot gone: %d runs, schedule ended %v", n, ended(orphaned.Id))
+	}
+	if got := a.getWorkflow(t, ada, acme, orphaned.Id); got.LastScheduledAt == nil || !got.LastScheduledAt.Equal(due.at) {
+		t.Errorf("with its bot gone: lastScheduledAt %v, want %v", got.LastScheduledAt, due.at)
+	}
+
+	// Unpublished as a pod of the previous release does it, which leaves the job: the job ends the schedule.
+	left := a.running(t, ada, acme, team.Id, "Left behind", object{"trigger": daily})
+	a.sql(t, "update workflows set state = 'draft' where id = $1", left.Id)
+	a.fire(t, a.waiting(t, left.Id).id)
+	if n := a.runsOf(t, left.Id); n != 0 || !ended(left.Id) || len(a.scheduleJobs(t, left.Id)) != 1 {
+		t.Errorf("unpublished by an older pod: %d runs, schedule ended %v, jobs %+v", n, ended(left.Id), a.scheduleJobs(t, left.Id))
+	}
+
+	// In a deleted space nothing starts, and the next time is planned; restored, the space runs it.
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": daily})
+	first := a.waiting(t, standup.Id)
+	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", acme.Id)
+	a.fire(t, first.id)
+	if n := a.runsOf(t, standup.Id); n != 0 {
+		t.Errorf("%d runs in a deleted space", n)
+	}
+	second := a.waiting(t, standup.Id)
+	if !second.at.Equal(first.at.AddDate(0, 0, 1)) {
+		t.Errorf("in a deleted space the next time is %v, want %v", second.at, first.at.AddDate(0, 0, 1))
+	}
+	a.sql(t, "update spaces set deleted_at = null, purge_at = null where id = $1", acme.Id)
+	a.fire(t, second.id)
+	if n := a.runsOf(t, standup.Id); n != 1 {
+		t.Errorf("%d runs once the space is restored, want 1", n)
+	}
+}

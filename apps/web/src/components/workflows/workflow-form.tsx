@@ -32,7 +32,7 @@ import {
   withMentionChannel,
 } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
-import type { Space, Workflow } from "@/types";
+import type { Space, Workflow, WorkflowTrigger } from "@/types";
 import { StepList } from "./step-list";
 import { TriggerFields } from "./trigger-fields";
 import { useStepNames } from "./use-step-names";
@@ -228,7 +228,9 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
               zoneField.current?.focus();
             }}
           />
-          {draft.trigger.kind === "schedule" && <ScheduleNoteLine workflow={workflow} unsaved={form.dirty} />}
+          {draft.trigger.kind === "schedule" && (
+            <ScheduleNoteLine workflow={workflow} trigger={draft.trigger} unsaved={form.dirty} />
+          )}
           {hasMessage(draft.trigger.kind) && (
             <Notice tone="info" testId="workflow-reads-messages">
               {texts.trigger.readsMessages}
@@ -294,12 +296,21 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   );
 }
 
-// Below the schedule: when the saved workflow runs next, in the reader's own time zone, when a "once" ran, or that a
-// draft runs once it is published. Unsaved changes to the schedule count only once they are saved.
-function ScheduleNoteLine({ workflow, unsaved }: { workflow: Workflow; unsaved: boolean }) {
+// Below the schedule: when the saved workflow runs next, in the reader's own time zone, when a published "once" ran, or
+// that a draft runs once it is published, also before the schedule is saved. Unsaved changes to the schedule of a
+// published workflow count only once they are saved, and a line says so.
+function ScheduleNoteLine({
+  workflow,
+  trigger,
+  unsaved,
+}: {
+  workflow: Workflow;
+  trigger: WorkflowTrigger;
+  unsaved: boolean;
+}) {
   const texts = useMessages().workflows.editor.trigger;
   const locale = useLocale();
-  const note = scheduleNote(workflow);
+  const note = scheduleNote({ ...workflow, trigger });
   if (note === null) {
     return null;
   }
@@ -313,7 +324,7 @@ function ScheduleNoteLine({ workflow, unsaved }: { workflow: Workflow; unsaved: 
             ? texts.ran(formatDue(locale, note.at, now))
             : texts.draft}
       </p>
-      {unsaved && note.kind !== "ran" && <p className="text-caption text-muted">{texts.unsaved}</p>}
+      {unsaved && note.kind === "next" && <p className="text-caption text-muted">{texts.unsaved}</p>}
     </div>
   );
 }
