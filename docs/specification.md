@@ -1383,10 +1383,10 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
   |---|---|---|---|
   | Before, without the hook's second listener | 5 / 7 ms | 20 / 32 / 38 ms | at most 9 ms |
   | After, no workflow in the channel | 4 / 6 ms | 20 / 31 / 35 ms | at most 16 ms |
-  | After, a workflow whose keyword no message contains | 5 / 7 ms | 20 / 32 / 38 ms | at most 13 ms |
-  | After, a workflow that answers every message in its thread | 5 / 10 ms | 21 / 42 / 58 ms | at most 27 ms |
+  | After, a workflow whose keyword no message contains | 5 / 8 ms | 21 / 33 / 40 ms | at most 20 ms |
+  | After, a workflow that answers every message in its thread | 6 / 18 ms | 23 / 45 / 59 ms | at most 34 ms |
 
-  Sending in a channel without workflows costs what it cost before: the hook asks one read by an index and finds nothing. A workflow whose keyword does not match queues no job. Where every message starts a run, each also starts a job and the bot's reply doubles the messages of the channel; all 600 runs succeeded, and every target still held.
+  Sending in a channel without workflows costs what it cost before: the hook asks one read by an index and finds nothing. Where a keyword workflow listens, the hook also reads the message it compares; one whose keyword does not match queues no job. The two rows with a workflow were measured last, on the final build, while the machine was still settling after the browser tests. Where every message starts a run, each also starts a job and the bot's reply doubles the messages of the channel; all 600 runs succeeded, and every target still held.
 - A connection costs `realtime` around 120 KB of memory (485 MB in use at 4000 connections, a good 8000 goroutines). Of this, only about 30 KB and two stacks are live, as a heap profile in the test shows; the largest item is the buffer for 256 pending events. The garbage collector keeps the rest as headroom as long as no limit pushes it. Hence the limit of 5000 per pod, with room for bursts, and the autoscaling target of 2000 in the production example (5.8, 7.1).
 - `message_notify` takes 32 ms on average for an ordinary message; for `@channel` to 10,000 members, 1.2 to 2.2 s, in 20 transactions of 500 (5.9). The presence store never failed at 10,000 connections, and no browser was disconnected as too slow.
 - Not measured: large data volumes (the search ran over a few hundred messages), threads with many followers, joins and leaves under load, files, multiple nodes and real networks. The targets of the table count as proven only once a production environment shows them (9).
