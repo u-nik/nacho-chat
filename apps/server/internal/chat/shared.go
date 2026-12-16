@@ -596,7 +596,9 @@ func (s *Service) endLink(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 }
 
 // endDirectLinks ends the links of the direct messages with the people of another space once this space shares no
-// channel with it any more. The other space does the same when its side of the last channel ends.
+// channel with it any more. The other space does the same when its side of the last channel ends. It locks each direct
+// message, in the order of their IDs, after the channel its caller holds: every caller holds the lock of the space as
+// well, so no other transaction locks them the other way round.
 func (s *Service) endDirectLinks(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, peerSpaceID uuid.UUID) error {
 	remaining, err := queries.ListSharedConversationsWithPeer(ctx, dbgen.ListSharedConversationsWithPeerParams{SpaceID: spaceID, PeerSpaceID: peerSpaceID})
 	if err != nil {
@@ -616,15 +618,23 @@ func (s *Service) endDirectLinks(ctx context.Context, tx pgx.Tx, queries *dbgen.
 		}
 		direct = append(direct, conversation)
 	}
+	slices.SortFunc(direct, func(a, b dbgen.Conversation) int { return slices.Compare(a.ID[:], b.ID[:]) })
 	for _, conversation := range direct {
-		link, err := activeLink(ctx, queries, spaceID, conversation.ID)
+		locked, err := queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: spaceID, ID: conversation.ID})
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("lock shared direct message: %w", err)
+		}
+		link, err := activeLink(ctx, queries, spaceID, locked.ID)
 		if err != nil {
 			return err
 		}
 		if link == nil {
 			continue
 		}
-		if err := s.endLink(ctx, tx, queries, outbox, conversation, *link, uuid.Nil, endedHere); err != nil {
+		if err := s.endLink(ctx, tx, queries, outbox, locked, *link, uuid.Nil, endedHere); err != nil {
 			return err
 		}
 	}
@@ -647,8 +657,8 @@ func (s *Service) endSharingOf(ctx context.Context, tx pgx.Tx, queries *dbgen.Qu
 	return s.unshare(ctx, tx, queries, outbox, conversation, *link, uuid.Nil)
 }
 
-// SpaceDeleting ends every connection of a space that is being deleted, as if it ended them itself
-// (docs/specification.md 3.27): restoring the space does not bring them back. The caller holds the lock of the space.
+// SpaceDeleting ends every connection of a space that is being deleted, as if it ended them itself, and revokes its
+// open channel invitations (docs/specification.md 3.27): restoring the space does not bring them back. The caller holds the lock of the space.
 // The list holds every shared channel of the space (maxSharedChannels).
 func (s *Service) SpaceDeleting(ctx context.Context, change Change) error {
 	rows, err := change.Queries.ListSharedChannels(ctx, dbgen.ListSharedChannelsParams{SpaceID: change.SpaceID, ReaderID: change.Actor, MaxRows: maxSharedChannels})
@@ -670,6 +680,10 @@ func (s *Service) SpaceDeleting(ctx context.Context, change Change) error {
 		if err := s.unshare(ctx, change.Tx, change.Queries, change.Outbox, conversation, link, change.Actor); err != nil {
 			return err
 		}
+	}
+	// What is still open goes too: restoring the space within the week would make its links valid again.
+	if _, err := change.Queries.RevokeOpenChannelInvitationsOfSpace(ctx, change.SpaceID); err != nil {
+		return fmt.Errorf("revoke open channel invitations: %w", err)
 	}
 	return nil
 }
@@ -704,17 +718,15 @@ func (s *Service) SharedMemberShown(ctx context.Context, tx pgx.Tx, queries *dbg
 	return nil
 }
 
-// StandInOf returns the external member that stands for the account in the space, through a membership the account
-// has in another space, nil if there is none: an account that joins the space becomes that member (StandInJoined).
-func StandInOf(ctx context.Context, queries *dbgen.Queries, spaceID, accountID uuid.UUID) (*dbgen.GetStandInOfAccountRow, error) {
-	row, err := queries.GetStandInOfAccount(ctx, dbgen.GetStandInOfAccountParams{SpaceID: spaceID, AccountID: &accountID})
-	if isNoRows(err) {
-		return nil, nil
-	}
+// StandInsOf returns the external members that stand for the account in the space, through memberships the account
+// has in other spaces, the oldest first: an account that joins the space becomes the oldest (StandInJoined), and the
+// others make way for its membership (StandInReturned), as all of them do for one who comes back.
+func StandInsOf(ctx context.Context, queries *dbgen.Queries, spaceID, accountID uuid.UUID) ([]dbgen.ListAccountStandInsRow, error) {
+	rows, err := queries.ListAccountStandIns(ctx, dbgen.ListAccountStandInsParams{SpaceID: spaceID, AccountID: &accountID})
 	if err != nil {
-		return nil, fmt.Errorf("look for the account's stand-in: %w", err)
+		return nil, fmt.Errorf("look for the account's stand-ins: %w", err)
 	}
-	return &row, nil
+	return rows, nil
 }
 
 // StandInJoined settles what follows when an account that had a stand-in in the space joins it itself and the stand-in
@@ -722,7 +734,7 @@ func StandInOf(ctx context.Context, queries *dbgen.Queries, spaceID, accountID u
 // through the conversation of the space that shared it. Where this space shared the channel, the person leaves the other
 // space's copy; where this space holds the copy, they leave it here. Both happen by a job, which locks the conversation
 // in its turn; the caller holds the lock of the space and has the stand-in's row as it was.
-func (s *Service) StandInJoined(ctx context.Context, change Change, standIn dbgen.GetStandInOfAccountRow) error {
+func (s *Service) StandInJoined(ctx context.Context, change Change, standIn dbgen.ListAccountStandInsRow) error {
 	conversations, err := change.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: change.SpaceID, MemberID: standIn.MemberID})
 	if err != nil {
 		return fmt.Errorf("list shared conversations of the stand-in: %w", err)
@@ -756,18 +768,92 @@ func (s *Service) StandInJoined(ctx context.Context, change Change, standIn dbge
 	return nil
 }
 
-// AccountForgotten has every space this one has shared a conversation with forget the stand-in of a member whose
-// account is being deleted (docs/specification.md 3.1, 3.27): it shows no name and no picture any more, and the
-// account's ID goes. The caller calls it before the member leaves the space's channels.
-func (s *Service) AccountForgotten(ctx context.Context, change Change, memberID uuid.UUID) error {
-	peers, err := change.Queries.ListPeerSpaces(ctx, change.SpaceID)
+// StandInReturned settles what follows when an account that has a stand-in in the space is a member of it itself under
+// another member ID: one who was removed and comes back, or the account of a second stand-in (docs/specification.md
+// 3.27). Somebody in both spaces takes part through the conversation of the space that shared it: in a channel this
+// space shared with the stand-in's space, the member takes the stand-in's place and leaves that space's copy. In a
+// copy here the stand-in stays, as the person who takes part through the other space. A stand-in that belongs to
+// nothing shared any more counts as a former member and stays the author of what it wrote. The caller holds the lock of
+// the space.
+func (s *Service) StandInReturned(ctx context.Context, change Change, standIn dbgen.ListAccountStandInsRow, memberID uuid.UUID) error {
+	conversations, err := change.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: change.SpaceID, MemberID: standIn.MemberID})
 	if err != nil {
-		return fmt.Errorf("list spaces shared with: %w", err)
+		return fmt.Errorf("list shared conversations of the stand-in: %w", err)
 	}
-	for _, peer := range peers {
-		forget := SharedForgetArgs{SpaceID: peer, PeerSpaceID: change.SpaceID, PeerMemberID: memberID}
-		if _, err := s.jobs.InsertTx(ctx, change.Tx, forget, nil); err != nil {
-			return fmt.Errorf("queue forgetting the stand-in: %w", err)
+	// In the order of their IDs (AGENTS.md), as the list comes.
+	for _, conversationID := range conversations {
+		link, err := activeLink(ctx, change.Queries, change.SpaceID, conversationID)
+		if err != nil {
+			return err
+		}
+		if link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {
+			continue
+		}
+		if err := s.takeStandInsPlace(ctx, change.Tx, change.Queries, change.Outbox, *link, standIn.MemberID, memberID, standIn.PeerMemberID); err != nil {
+			return err
+		}
+	}
+	if err := change.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: change.SpaceID, PeerSpaceID: standIn.PeerSpaceID}); err != nil {
+		return fmt.Errorf("mark the other space's people as gone: %w", err)
+	}
+	return nil
+}
+
+// takeStandInsPlace puts a member of this space into a channel it shared, in place of the stand-in standIn (uuid.Nil for
+// none) of the same person, and has the other space's copy let go of them (peerMemberID): somebody in both spaces takes
+// part through the space that shared the channel (docs/specification.md 3.27). The caller holds the lock of the space.
+func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, link dbgen.SharedConversation, standIn, memberID, peerMemberID uuid.UUID) error {
+	spaceID := link.SpaceID
+	conversation, err := queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: spaceID, ID: link.ConversationID})
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock shared channel: %w", err)
+	}
+	if standIn != uuid.Nil {
+		removed, err := queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{SpaceID: spaceID, ConversationID: conversation.ID, MemberID: standIn})
+		if err != nil {
+			return fmt.Errorf("take stand-in out of shared channel: %w", err)
+		}
+		if removed > 0 {
+			if err := forgetChannel(ctx, queries, spaceID, conversation.ID, standIn); err != nil {
+				return err
+			}
+			if err := countMembers(ctx, queries, &conversation, -1); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := addMember(ctx, queries, &conversation, memberID); err != nil {
+		return err
+	}
+	leave := SharedLeaveArgs{SpaceID: link.PeerSpaceID, ConversationID: link.PeerConversationID, MemberID: peerMemberID}
+	if _, err := s.jobs.InsertTx(ctx, tx, leave, nil); err != nil {
+		return fmt.Errorf("queue leaving the other side: %w", err)
+	}
+	// The other side shows the person as one of this space's people now.
+	if err := s.sharedMembersChanged(ctx, tx, queries, spaceID, conversation.ID); err != nil {
+		return err
+	}
+	conversationsChanged(outbox, spaceID, memberID)
+	conversationMembersChanged(outbox, conversation)
+	return nil
+}
+
+// ForgetAccount has every space that holds a stand-in of an account that is being deleted forget it (docs/specification.md
+// 3.1, 3.27): it shows no name and no picture any more, and the account's ID goes. It looks for the stand-ins themselves,
+// across spaces, not for the links of the spaces the account was a member of: those may be gone with a copy or a space
+// that was removed meanwhile. A copy that read the person before the deletion began does not name them after it
+// either (markGone). queries belong to a transaction without a space (tenant.Unbound).
+func (s *Service) ForgetAccount(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, accountID uuid.UUID) error {
+	spaces, err := queries.SpacesWithStandInsOf(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("list spaces with stand-ins of account: %w", err)
+	}
+	for _, spaceID := range spaces {
+		if _, err := s.jobs.InsertTx(ctx, tx, SharedForgetArgs{SpaceID: spaceID, AccountID: accountID}, nil); err != nil {
+			return fmt.Errorf("queue forgetting the stand-ins: %w", err)
 		}
 	}
 	return nil

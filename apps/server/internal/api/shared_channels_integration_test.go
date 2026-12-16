@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 // sharing is two spaces that share a channel (docs/specification.md 3.27): acme shared "launch", globex accepted it
@@ -634,5 +637,247 @@ func TestTheAuthorOfACopyIsShownWithoutTheChannel(t *testing.T) {
 	})
 	if tim := a.member(t, s.ada, s.acme, copied.Author.Id); tim.Status != openapi.MemberStatusRemoved {
 		t.Errorf("after the reaction, tim's stand-in is %s", tim.Status)
+	}
+}
+
+// copyAgain queues a job that copies a message into the other space and waits until it has run: a job that read the
+// message as the test has put it, at a moment a job could have read it, and runs after the others.
+func (a *app) copyAgain(t *testing.T, space openapi.Space, message uuid.UUID) {
+	t.Helper()
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inserted, err := jobs.Insert(context.Background(), chat.SharedMessageArgs{SpaceID: space.Id, MessageID: message}, nil)
+	if err != nil {
+		t.Fatalf("queue copy of message: %v", err)
+	}
+	eventually(t, "the copy job queued by the test", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'completed'", inserted.Job.ID) == 1
+	})
+}
+
+// A message deleted right after it was sent does not come back in the other space, nor its file: the job that saw it
+// deleted leaves a tombstone, and a job that read it before the deletion and runs after that one copies nothing.
+func TestAMessageDeletedBeforeItWasCopiedStaysGone(t *testing.T) {
+	a := newApp(t)
+	s := a.acceptedSharing(t)
+	secret := a.upload(t, s.tim, s.globex, s.copy.Id, "secret.txt", []byte("hunter2"))
+	said := a.sayWith(t, s.tim, s.globex, s.copy.Id, "the password, sorry", secret.Id)
+	if got := a.call(t, s.tim, http.MethodDelete, messagePath(s.globex, s.copy.Id, said.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %q", got.status, got.body)
+	}
+	a.startWorker(t)
+	a.linked(t, s)
+	a.copiesWorked(t, said.Id)
+	if n := a.count(t, "select count(*) from message_copies where space_id = $1 and original_id = $2 and message_id is null", s.acme.Id, said.Id); n != 1 {
+		t.Fatalf("acme holds %d tombstones of the message, want 1", n)
+	}
+
+	// What a job read that came before the deletion: the message as sent, with its released file.
+	a.sql(t, "update messages set deleted_at = null, body = 'the password, sorry' where space_id = $1 and id = $2", s.globex.Id, said.Id)
+	a.sql(t, "update files set deleted_at = null, status = 'released' where space_id = $1 and id = $2", s.globex.Id, secret.Id)
+	a.copyAgain(t, s.globex, said.Id)
+	if n := a.count(t, "select count(*) from messages where space_id = $1 and peer_message_id = $2", s.acme.Id, said.Id); n != 0 {
+		t.Errorf("acme holds %d copies of the deleted message", n)
+	}
+	if n := a.count(t, "select count(*) from files where space_id = $1 and original_id = $2", s.acme.Id, secret.Id); n != 0 {
+		t.Errorf("acme holds %d copies of the deleted message's file", n)
+	}
+}
+
+// A job that read a message while its file was still in the scan does not take the file from the copy that a later
+// job has given it: a copy loses only a file the original has lost.
+func TestAnOlderReadOfAMessageLeavesTheFilesOfItsCopy(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	plan := a.upload(t, s.ada, s.acme, s.launch.Id, "plan.txt", []byte("the plan for the launch"))
+	said := a.sayWith(t, s.ada, s.acme, s.launch.Id, "the plan", plan.Id)
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the plan with its file in globex", func(message openapi.Message) bool {
+		return message.Body == "the plan" && len(message.Attachments) == 1 && message.Attachments[0].Status == openapi.Released
+	})
+	a.copiesWorked(t, said.Id)
+
+	// What a job read before the scan released the file, at the revision the copy shows.
+	a.sql(t, "update files set status = 'scanning' where space_id = $1 and id = $2", s.acme.Id, plan.Id)
+	a.copyAgain(t, s.acme, said.Id)
+	a.sql(t, "update files set status = 'released' where space_id = $1 and id = $2", s.acme.Id, plan.Id)
+	if n := a.count(t, "select count(*) from files where space_id = $1 and id = $2 and deleted_at is null", s.globex.Id, copy.Attachments[0].Id); n != 1 {
+		t.Error("the older read took the file from the copy")
+	}
+}
+
+// A reply under a root from before the connection that was deleted since reaches the other space under the root's
+// placeholder, deleted as it is there, and the reply waits for no copy of the root that never comes.
+func TestAReplyUnderADeletedOlderRootArrivesWithThePlaceholder(t *testing.T) {
+	a := newApp(t)
+	s := a.acceptedSharing(t)
+	// Before acme's side is linked: nothing of this is copied unless a reply needs it.
+	root := a.say(t, s.ada, s.acme, s.launch.Id, "an old question")
+	a.reply(t, s.mia, s.acme, s.launch.Id, root.Id, "an old answer")
+	if got := a.call(t, s.ada, http.MethodDelete, messagePath(s.acme, s.launch.Id, root.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the root: status %d, body %q", got.status, got.body)
+	}
+	a.startWorker(t)
+	a.linked(t, s)
+	a.copiesWorked(t, root.Id)
+
+	a.reply(t, s.mia, s.acme, s.launch.Id, root.Id, "a new answer")
+	placeholder := a.copied(t, s.tim, s.globex, s.copy.Id, "the root's placeholder in globex", func(message openapi.Message) bool {
+		return message.DeletedAt != nil && message.Body == "" && message.Thread != nil && message.Thread.ReplyCount == 1
+	})
+	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, placeholder.Id, ""); len(replies) != 1 || replies[0].Body != "a new answer" {
+		t.Errorf("the placeholder holds %v, want the new answer", replies)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1 and args->>'messageId' = $2 and args ? 'root'",
+		chat.SharedMessageArgs{}.Kind(), root.Id.String()); n != 0 {
+		t.Errorf("%d jobs were queued to copy the deleted root", n)
+	}
+}
+
+// A person who deletes their account is forgotten wherever they have a stand-in, also once the space they took part
+// from has removed its copy, and with it every link to the other space.
+func TestTheStandInOfADeletedAccountIsForgottenAfterTheCopyIsGone(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	var timThere openapi.MemberRef
+	eventually(t, "tim in acme's channel", func() bool {
+		var ok bool
+		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	a.say(t, s.tim, s.globex, s.copy.Id, "before we go")
+	a.copied(t, s.ada, s.acme, s.launch.Id, "tim's message in acme", saying("before we go"))
+	for _, member := range []uuid.UUID{s.timMember, s.bobMember} {
+		who := s.tim
+		if member == s.bobMember {
+			who = s.bob
+		}
+		if got := a.call(t, who, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", member.String()), nil); got.status != http.StatusNoContent {
+			t.Fatalf("leave: status %d, body %q", got.status, got.body)
+		}
+	}
+	eventually(t, "globex's copy and its links are gone", func() bool {
+		return a.count(t, "select count(*) from shared_conversations where space_id = $1", s.globex.Id) == 0
+	})
+
+	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	if err := a.finishDeletion(t, s.tim); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	eventually(t, "acme forgets tim's stand-in", func() bool {
+		member := a.member(t, s.ada, s.acme, timThere.Id)
+		return member.Name == "" && member.Status == openapi.MemberStatusRemoved && member.AvatarUrl == nil
+	})
+	if n := a.count(t, "select count(*) from external_members where member_id = $1 and peer_account_id is not null", timThere.Id); n != 0 {
+		t.Error("acme still holds the ID of tim's account")
+	}
+}
+
+// A copy that read a person before they began to delete their account does not name them after it began: the stand-in
+// it makes for them is forgotten from the start, whatever becomes of the deletion's own jobs.
+func TestAStandInMadeAfterItsAccountBeganToGoHasNoName(t *testing.T) {
+	a := newApp(t)
+	s := a.acceptedSharing(t)
+	said := a.say(t, s.tim, s.globex, s.copy.Id, "a last word")
+	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	// The deletion itself waits: only the copy runs, and reads tim as he was.
+	a.sql(t, "update river.river_job set state = 'scheduled', scheduled_at = now() + interval '1 day' where kind = 'account_delete'")
+	a.startWorker(t)
+	a.linked(t, s)
+	copied := a.copied(t, s.ada, s.acme, s.launch.Id, "tim's message in acme", saying("a last word"))
+	a.copiesWorked(t, said.Id)
+	if copied.Author.Name != "" || copied.Author.Kind != openapi.MemberKindExternal {
+		t.Errorf("tim's message in acme is by %+v, want a stand-in without a name", copied.Author)
+	}
+	if n := a.count(t, "select count(*) from external_members where member_id = $1 and forgotten and peer_account_id is null", copied.Author.Id); n != 1 {
+		t.Error("the stand-in is not forgotten")
+	}
+}
+
+// Somebody who was a member of the space that shared the channel, took part through the other space's copy since, and
+// comes back takes part as that member again: they take their stand-in's place in the channel and leave the copy
+// (3.27), instead of being in the channel twice.
+func TestAMemberWhoComesBackTakesTheStandInsPlace(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	eventually(t, "tim in acme's channel", func() bool {
+		_, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	// Tim joins acme (his stand-in becomes his membership), is removed again, and globex takes him back into its copy.
+	timInAcme := a.join(t, s.ada, s.acme, s.tim, "member").Id
+	eventually(t, "tim leaves globex's copy", func() bool {
+		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	})
+	if got := a.call(t, s.ada, http.MethodDelete, memberPath(s.acme, timInAcme), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove tim from acme: status %d, body %q", got.status, got.body)
+	}
+	a.addTo(t, s.bob, s.globex, s.copy.Id, s.timMember)
+	var timThere openapi.MemberRef
+	eventually(t, "tim's new stand-in in acme's channel", func() bool {
+		var ok bool
+		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+
+	// He comes back to acme under the member ID he had.
+	if back := a.join(t, s.ada, s.acme, s.tim, "member"); back.Id != timInAcme {
+		t.Fatalf("tim comes back as %s, want %s", back.Id, timInAcme)
+	}
+	members := a.channelMembers(t, s.ada, s.acme, s.launch.Id)
+	if !slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timInAcme }) {
+		t.Error("tim is not in acme's channel as its member")
+	}
+	if slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id }) {
+		t.Error("tim's stand-in is still in acme's channel")
+	}
+	eventually(t, "tim leaves globex's copy again", func() bool {
+		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	})
+	if standIn := a.member(t, s.ada, s.acme, timThere.Id); standIn.Status != openapi.MemberStatusRemoved {
+		t.Errorf("tim's stand-in is %s, want a former member", standIn.Status)
+	}
+}
+
+// Somebody of the other space who is a member of the space that shared the channel as well, by whatever way that came
+// about, is not mirrored as a stand-in there: the next copy of the members puts them in as that member and has the copy
+// let go of them.
+func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	var timThere openapi.MemberRef
+	eventually(t, "tim in acme's channel", func() bool {
+		var ok bool
+		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	// A membership of tim in acme that no hand-off saw.
+	timInAcme := uuid.New()
+	a.sql(t, "insert into memberships (space_id, id, account_id, role, status) values ($1, $2, $3, 'member', 'active')", s.acme.Id, timInAcme, s.tim.id)
+	// Anything that copies the members again: tim's name in globex.
+	if got := a.call(t, s.tim, http.MethodPatch, memberPath(s.globex, s.timMember), object{"displayName": "Timothy"}); got.status >= 300 {
+		t.Fatalf("rename: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "tim in acme's channel as its member", func() bool {
+		return slices.ContainsFunc(a.channelMembers(t, s.ada, s.acme, s.launch.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == timInAcme
+		})
+	})
+	eventually(t, "tim leaves globex's copy", func() bool {
+		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	})
+	if slices.ContainsFunc(a.channelMembers(t, s.ada, s.acme, s.launch.Id), func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id }) {
+		t.Error("tim's stand-in is still in acme's channel")
 	}
 }

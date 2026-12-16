@@ -263,6 +263,9 @@ func newWorld(t *testing.T) *world {
 		w.globex, copied, w.globexGeneral, bobStandIn, id(t))
 	exec("insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id) values ($1, $2, $3, $4, $5)",
 		w.globex, copied, w.globexGeneral, w.acme, id(t))
+	// And the tombstone of a message of acme that was deleted before it was copied.
+	exec("insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id) values ($1, null, $2, $3, $4)",
+		w.globex, w.globexGeneral, w.acme, id(t))
 	return w
 }
 
@@ -458,6 +461,11 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
+			"update shared_conversations set ended_at = now() where space_id = $1",
+			"update channel_invitations set revoked_at = null, accepted_at = null where space_id = $1",
+			"update external_members set forgotten = true, peer_account_id = null where space_id = $1",
+			"delete from external_members where space_id = $1",
+			"update message_copies set message_id = null where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",
@@ -588,6 +596,29 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		"moving a member over": func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, "update memberships set space_id = $1 where space_id = $2 and id = $3", w.globex, w.acme, w.bobInAcme)
 			return err
+		},
+		"link of a shared conversation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.StartSharedConversation(ctx, dbgen.StartSharedConversationParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, PeerSpaceID: w.acme, PeerConversationID: w.acmeGeneral, PeerSpaceName: "Planted",
+			})
+			return err
+		},
+		"channel invitation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateChannelInvitation(ctx, dbgen.CreateChannelInvitationParams{
+				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, TokenHash: []byte("planted-channel-invitation"),
+				CreatedBy: w.eveInGlobex, ExpiresAt: time.Now().Add(time.Hour),
+			})
+			return err
+		},
+		"stand-in": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateExternalMember(ctx, dbgen.CreateExternalMemberParams{
+				SpaceID: w.globex, MemberID: w.eveInGlobex, PeerSpaceID: w.acme, PeerMemberID: w.adaInAcme,
+			})
+		},
+		"tombstone of a copy": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateMessageTombstone(ctx, dbgen.CreateMessageTombstoneParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, OriginalID: id(t), PeerSpaceID: w.acme,
+			})
 		},
 	} {
 		err := w.tenants.InSpaceAsSystem(ctx, w.acme, attempt)

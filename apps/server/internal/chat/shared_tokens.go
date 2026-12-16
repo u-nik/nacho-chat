@@ -16,7 +16,7 @@ import (
 // (docs/specification.md 3.27): a member who has a stand-in there is mentioned as the stand-in, an external member
 // who stands for somebody of the other space is mentioned as that person, and the shared conversation as its copy.
 // Everybody and everything else becomes the name it had, as plain text: a group or another channel of this space
-// means nothing there. <@channel> and <@here> stay; they address everybody in the copy as well.
+// means nothing there, nor does a member who does not belong to the conversation. <@channel> and <@here> stay; they address everybody in the copy as well.
 
 // memberText is what the source space knows of a member a text mentions.
 type memberText struct {
@@ -25,6 +25,8 @@ type memberText struct {
 	peer *uuid.UUID
 	// foreign: an external member of some third space, who is nobody in the other space.
 	foreign bool
+	// outside: the member does not belong to the conversation, and is mentioned by name only.
+	outside bool
 }
 
 // channelText is what the source space knows of a channel a text names.
@@ -51,8 +53,12 @@ func readTokenTexts(ctx context.Context, scope *tenant.Scope, link dbgen.SharedC
 		if err != nil {
 			return texts, fmt.Errorf("load mentioned members: %w", err)
 		}
+		inside, err := scope.Queries.ListMembersAmong(ctx, dbgen.ListMembersAmongParams{SpaceID: spaceID, ConversationID: message.ConversationID, Ids: named.members})
+		if err != nil {
+			return texts, fmt.Errorf("load which mentioned members belong to the conversation: %w", err)
+		}
 		for _, ref := range refs {
-			texts.members[ref.ID] = memberText{name: ref.Name, foreign: ref.Kind == memberKindExternal}
+			texts.members[ref.ID] = memberText{name: ref.Name, foreign: ref.Kind == memberKindExternal, outside: !slices.Contains(inside, ref.ID)}
 		}
 		externals, err := scope.Queries.ListExternalMembersOf(ctx, dbgen.ListExternalMembersOfParams{SpaceID: spaceID, MemberIds: named.members})
 		if err != nil {
@@ -101,7 +107,7 @@ func readTokenTexts(ctx context.Context, scope *tenant.Scope, link dbgen.SharedC
 func resolveStandIns(ctx context.Context, scope *tenant.Scope, sourceSpaceID uuid.UUID, texts tokenTexts) (map[uuid.UUID]uuid.UUID, error) {
 	found := map[uuid.UUID]uuid.UUID{}
 	for id, text := range texts.members {
-		if text.peer != nil || text.foreign {
+		if text.peer != nil || text.foreign || text.outside {
 			continue
 		}
 		standIn, err := findShadow(ctx, scope.Queries, scope.Space.ID, sourceSpaceID, id)
@@ -157,6 +163,8 @@ func translateText(body string, texts tokenTexts, standIns map[uuid.UUID]uuid.UU
 			text, ok := texts.members[id]
 			standIn, hasStandIn := standIns[id]
 			switch {
+			case ok && text.outside:
+				plain("@" + text.name)
 			case ok && text.peer != nil:
 				out.WriteString("<@" + text.peer.String() + ">")
 			case ok && hasStandIn:

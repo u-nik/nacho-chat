@@ -320,10 +320,10 @@ type Message struct {
 
 type MessageCopy struct {
 	SpaceID        uuid.UUID
-	MessageID      uuid.UUID
 	ConversationID uuid.UUID
-	PeerSpaceID    uuid.UUID
 	OriginalID     uuid.UUID
+	MessageID      *uuid.UUID
+	PeerSpaceID    uuid.UUID
 }
 
 type MessageSearch struct {

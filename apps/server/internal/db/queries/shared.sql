@@ -155,8 +155,8 @@ insert into memberships (space_id, id, account_id, role, status, kind, display_n
 values (@space_id, @id, null, 'member', @status, 'external', @display_name, @external_space);
 
 -- name: CreateExternalMember :exec
-insert into external_members (space_id, member_id, peer_space_id, peer_member_id, peer_account_id)
-values (@space_id, @member_id, @peer_space_id, @peer_member_id, @peer_account_id);
+insert into external_members (space_id, member_id, peer_space_id, peer_member_id, peer_account_id, forgotten)
+values (@space_id, @member_id, @peer_space_id, @peer_member_id, @peer_account_id, @forgotten);
 
 -- name: UpdateExternalMembership :execrows
 -- A new name of the member or of the other Space, or the member back after the connection was shared anew. Without
@@ -211,7 +211,7 @@ where m.space_id = @space_id
                   where cm.space_id = m.space_id and cm.member_id = m.id and l.ended_at is null);
 
 -- name: GetMessageAnywhere :one
--- A message by its ID, in whichever conversation of the Space it stands: a copy keeps the ID of the message it copies.
+-- A message by its ID, in whichever conversation of the Space it stands: the original of a copy, or the root of a reply.
 select *
 from messages
 where space_id = @space_id
@@ -302,6 +302,15 @@ where space_id = @space_id
   and message_id is null
   and deleted_at is null;
 
+-- name: ListRemovedAttachments :many
+-- The files a message has lost: deleted, from the message or with it. A file never comes back, so a copy that lacks
+-- one of them may lose it whatever else the job that reads this missed.
+select id
+from files
+where space_id = @space_id
+  and message_id = @message_id::uuid
+  and deleted_at is not null;
+
 -- name: ListFileCopiesOfMessage :many
 -- Every file a copied message has carried here, also one removed since, with the file of the other Space it copies.
 select id, original_id, deleted_at, object_key, thumbnail_key
@@ -313,6 +322,14 @@ where space_id = @space_id
 insert into channel_invitations (space_id, id, conversation_id, token_hash, created_by, expires_at)
 values (@space_id, @id, @conversation_id, @token_hash, @created_by, @expires_at)
 returning *;
+
+-- name: RevokeOpenChannelInvitationsOfSpace :execrows
+-- Takes back every open invitation of a Space that is being deleted: restoring it does not make them valid again.
+update channel_invitations
+set revoked_at = now()
+where space_id = @space_id
+  and revoked_at is null
+  and accepted_at is null;
 
 -- name: RevokeOpenChannelInvitations :execrows
 -- Takes back what is still open for a channel: before a new invitation, and when the channel is shared or gone.
@@ -383,16 +400,25 @@ select exists (
       and theirs.member_id = @external_id
 )::boolean;
 
--- name: GetStandInOfAccount :one
--- The external member that stands for this account here, through a membership it has in another Space: the oldest,
--- if more than one.
+-- name: ListAccountStandIns :many
+-- The external members that stand for this account here, through memberships it has in other Spaces, the oldest
+-- first: an account that joins the Space becomes the oldest, and the others make way for it.
 select e.member_id, e.peer_space_id, e.peer_member_id
 from external_members e
 join memberships m on m.space_id = e.space_id and m.id = e.member_id and m.kind = 'external'
 where e.space_id = @space_id
   and e.peer_account_id = @account_id
-order by e.member_id
-limit 1;
+order by e.member_id;
+
+-- name: ListMembershipsOfAccounts :many
+-- Which of these accounts are members of this Space themselves, not removed: in a channel this Space shared they take
+-- part as such, not as stand-ins of the other Space (specification 3.27).
+select account_id::uuid, id, status
+from memberships
+where space_id = @space_id
+  and kind = 'person'
+  and account_id = any (@account_ids::uuid[])
+  and status in ('active', 'deactivated');
 
 -- name: ConvertStandIn :exec
 -- The account joins the Space itself: its stand-in becomes its membership, under the same member ID, so that what it
@@ -416,13 +442,25 @@ delete from external_members
 where space_id = @space_id
   and member_id = @member_id;
 
--- name: ListPeerSpaces :many
--- Every Space this one has shared a conversation with, also one whose link has ended: where stand-ins of its members
--- may be.
-select distinct peer_space_id
-from shared_conversations
+-- name: SpacesWithStandInsOf :many
+-- Across all Spaces: where stand-ins of this account are, whose deletion each of them forgets (specification 3.1).
+select space_id::uuid as space_id
+from nacho_spaces_with_stand_ins_of(@account_id::uuid);
+
+-- name: ListStandInsOfAccount :many
+-- The stand-ins of an account here that are not forgotten yet, in the order of their IDs.
+select member_id
+from external_members
 where space_id = @space_id
-order by peer_space_id;
+  and peer_account_id = @account_id
+  and not forgotten
+order by member_id;
+
+-- name: ListGoneAccounts :many
+-- Which of these accounts are deleted or being deleted: no copy names them any more (specification 3.1).
+select candidate::uuid as account_id
+from unnest(@account_ids::uuid[]) as candidate
+where not exists (select 1 from accounts a where a.id = candidate and a.deleted_at is null);
 
 -- name: ForgetExternalMember :exec
 -- The person a stand-in stands for has deleted their account: the stand-in keeps only what makes it the author of what
@@ -445,17 +483,33 @@ where space_id = @space_id
 
 -- name: CreateMessageCopy :exec
 insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id)
-values (@space_id, @message_id, @conversation_id, @peer_space_id, @original_id);
+values (@space_id, @message_id::uuid, @conversation_id, @peer_space_id, @original_id);
+
+-- name: CreateMessageTombstone :exec
+-- The original was deleted before it was copied: a copy that a job read before the deletion is not made after it. The
+-- caller holds the lock of the conversation.
+insert into message_copies (space_id, conversation_id, original_id, message_id, peer_space_id)
+values (@space_id, @conversation_id, @original_id, null, @peer_space_id)
+on conflict do nothing;
+
+-- name: FillMessageTombstone :execrows
+-- The placeholder of a deleted root that a reply needs takes the place of its tombstone.
+update message_copies
+set message_id = @message_id::uuid
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and original_id = @original_id
+  and message_id is null;
 
 -- name: GetMessageCopy :one
 -- Whether a message here is the copy of a message of another Space, and of which.
 select peer_space_id, original_id
 from message_copies
 where space_id = @space_id
-  and message_id = @message_id;
+  and message_id = @message_id::uuid;
 
 -- name: GetCopyOfOriginal :one
--- The copy of a message of the other Space in a conversation here.
+-- The copy of a message of the other Space in a conversation here; without message_id its tombstone.
 select message_id
 from message_copies
 where space_id = @space_id

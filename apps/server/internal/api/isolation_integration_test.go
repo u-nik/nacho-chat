@@ -270,6 +270,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'shared conversation ' || t::text from shared_conversations t
 			union all select 'external member ' || t::text from external_members t
 			union all select 'channel invitation ' || t::text from channel_invitations t
+			union all select 'message copy ' || t::text from message_copies t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
 	if err != nil {

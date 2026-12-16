@@ -220,7 +220,11 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 		}
 	}
 	var deleted bool
-	err = w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err = w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		// Every space that holds a stand-in of the account forgets it, with the account (docs/specification.md 3.27).
+		if err := w.spaces.channels.ForgetAccount(ctx, tx, queries, accountID); err != nil {
+			return err
+		}
 		var err error
 		deleted, err = queries.DeleteAccount(ctx, accountID)
 		return err
@@ -260,10 +264,6 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	// The guests who share a channel with the member are read before the member leaves it.
 	noted, err := noteGuests(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
 	if err != nil {
-		return err
-	}
-	// The spaces this one shares conversations with forget the member's stand-in, before the member leaves them.
-	if err := s.channels.AccountForgotten(ctx, change, memberID); err != nil {
 		return err
 	}
 	leaving := target.Status != statusRemoved

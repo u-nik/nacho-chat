@@ -8,10 +8,10 @@ import (
 
 // A copied text means in the other space what it meant here: members with a stand-in there are mentioned as the
 // stand-in, the stand-ins of the other space's people as those people, the shared channel as its copy; everything
-// else becomes plain text.
+// else becomes plain text, also a member or stand-in who does not belong to the conversation.
 func TestTheCopyOfATextKeepsWhatItsTokensMean(t *testing.T) {
-	ada, ben, carla, dora := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	adaThere, benHere := uuid.New(), uuid.New()
+	ada, ben, carla, dora, emil, finn := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	adaThere, benHere, emilThere, finnHere := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	group, shared, sharedThere, other, gone := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	texts := tokenTexts{
 		members: map[uuid.UUID]memberText{
@@ -19,6 +19,8 @@ func TestTheCopyOfATextKeepsWhatItsTokensMean(t *testing.T) {
 			ben:   {name: "Ben (Globex)", peer: &benHere},
 			carla: {name: "Carla"},
 			dora:  {name: "Dora", foreign: true},
+			emil:  {name: "Emil", outside: true},
+			finn:  {name: "Finn (Globex)", peer: &finnHere, outside: true},
 		},
 		groups: map[uuid.UUID]string{group: "design"},
 		channels: map[uuid.UUID]channelText{
@@ -26,12 +28,14 @@ func TestTheCopyOfATextKeepsWhatItsTokensMean(t *testing.T) {
 			other:  {name: "internal"},
 		},
 	}
-	standIns := map[uuid.UUID]uuid.UUID{ada: adaThere}
+	standIns := map[uuid.UUID]uuid.UUID{ada: adaThere, emil: emilThere}
 	cases := []struct{ name, body, want string }{
 		{"a member with a stand-in", "hi <@" + ada.String() + ">", "hi <@" + adaThere.String() + ">"},
 		{"the stand-in of the other space's person", "<@" + ben.String() + "> ok", "<@" + benHere.String() + "> ok"},
 		{"a member without a stand-in", "ask <@" + carla.String() + ">", "ask @Carla"},
 		{"an external member of a third space", "ask <@" + dora.String() + ">", "ask @Dora"},
+		{"a member outside the conversation, even with a stand-in", "ask <@" + emil.String() + ">", "ask @Emil"},
+		{"a stand-in outside the conversation", "ask <@" + finn.String() + ">", "ask @Finn (Globex)"},
 		{"everybody", "<@channel> and <@here>", "<@channel> and <@here>"},
 		{"a group", "<@&" + group.String() + "> please", "@design please"},
 		{"the shared channel", "see <#" + shared.String() + ">", "see <#" + sharedThere.String() + ">"},

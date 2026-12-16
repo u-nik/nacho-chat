@@ -811,8 +811,15 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if viewer.Role == authz.RoleGuest {
 		guestUntil = invitation.GuestUntil
 	}
+	// Somebody who took part in a shared channel from another space as a stand-in here takes part as a member of this
+	// space from now on (docs/specification.md 3.27).
+	standIns, err := chat.StandInsOf(ctx, queries, spaceID, account.ID)
+	if err != nil {
+		return none, false, err
+	}
 	if known {
-		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again.
+		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again. Their
+		// stand-ins make way for that membership.
 		previous, err := queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: membership.ID})
 		if err != nil {
 			return none, false, fmt.Errorf("lock former membership: %w", err)
@@ -824,23 +831,28 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
 		}
-	} else {
-		// Somebody who took part in a shared channel from another space as a stand-in here becomes that member: what
-		// they wrote here keeps its author (docs/specification.md 3.27).
-		standIn, err := chat.StandInOf(ctx, queries, spaceID, account.ID)
-		if err != nil {
-			return none, false, err
+		for _, standIn := range standIns {
+			if err := s.channels.StandInReturned(ctx, change, standIn, membership.ID); err != nil {
+				return none, false, err
+			}
 		}
-		if standIn != nil {
-			viewer.ID = standIn.MemberID
+	} else {
+		if len(standIns) > 0 {
+			// The oldest stand-in becomes the membership: what they wrote here keeps its author. Any other makes way for it.
+			viewer.ID = standIns[0].MemberID
 			err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{
 				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
 			})
 			if err != nil {
 				return none, false, fmt.Errorf("turn stand-in into membership: %w", err)
 			}
-			if err := s.channels.StandInJoined(ctx, change, *standIn); err != nil {
+			if err := s.channels.StandInJoined(ctx, change, standIns[0]); err != nil {
 				return none, false, err
+			}
+			for _, standIn := range standIns[1:] {
+				if err := s.channels.StandInReturned(ctx, change, standIn, viewer.ID); err != nil {
+					return none, false, err
+				}
 			}
 		} else {
 			if viewer.ID, err = uuid.NewV7(); err != nil {

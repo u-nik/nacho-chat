@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -77,6 +79,31 @@ type memberSource struct {
 	accountID *uuid.UUID
 	name      string
 	avatarID  *uuid.UUID
+	// gone: the member's account is deleted or being deleted (markGone). Its stand-in is forgotten, whatever an earlier
+	// read of the member said (docs/specification.md 3.1).
+	gone bool
+}
+
+// markGone marks the sources whose account is deleted or being deleted. It asks in the space that writes the stand-ins,
+// at the moment it writes them: a job that read the member before the deletion began does not name them after it.
+func markGone(ctx context.Context, queries *dbgen.Queries, sources []memberSource) error {
+	accounts := make([]uuid.UUID, 0, len(sources))
+	for _, source := range sources {
+		if source.accountID != nil {
+			accounts = append(accounts, *source.accountID)
+		}
+	}
+	if len(accounts) == 0 {
+		return nil
+	}
+	gone, err := queries.ListGoneAccounts(ctx, accounts)
+	if err != nil {
+		return fmt.Errorf("look for deleted accounts: %w", err)
+	}
+	for i := range sources {
+		sources[i].gone = sources[i].accountID != nil && slices.Contains(gone, *sources[i].accountID)
+	}
+	return nil
 }
 
 func sourceOf(row dbgen.GetSharedMemberSourceRow) memberSource {
@@ -87,10 +114,25 @@ func sourceOf(row dbgen.GetSharedMemberSourceRow) memberSource {
 type shadow struct {
 	id       uuid.UUID
 	avatarID *uuid.UUID
+	name     string
+	space    string
+	status   string
 	// forgotten: the person deleted their account (SharedForgetWorker); no copy gives the stand-in a name again.
 	forgotten bool
-	// changed: the job created the member or gave it another name.
+	// changed: the job created the member, gave it another name, or forgot it.
 	changed bool
+}
+
+// stale reports whether the stand-in would change to show source as a member of peerSpaceName, so that writing it takes
+// the lock of the space first.
+func (found *shadow) stale(source memberSource, peerSpaceName string, join bool) bool {
+	if found == nil {
+		return true
+	}
+	if found.forgotten {
+		return false
+	}
+	return source.gone || found.name != source.name || found.space != peerSpaceName || (join && found.status != statusActive)
 }
 
 // findShadow returns the external member that stands for a member of the other space, nil if there is none yet.
@@ -102,13 +144,24 @@ func findShadow(ctx context.Context, queries *dbgen.Queries, spaceID, peerSpaceI
 	if err != nil {
 		return nil, fmt.Errorf("look up external member: %w", err)
 	}
-	return &shadow{id: row.MemberID, avatarID: row.AvatarID, forgotten: row.Forgotten}, nil
+	return &shadow{
+		id: row.MemberID, avatarID: row.AvatarID, name: row.DisplayName, space: derefString(row.ExternalSpace), status: row.Status,
+		forgotten: row.Forgotten,
+	}, nil
+}
+
+func derefString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // ensureShadow returns the external member that stands for a member of the other space, created or renamed after
 // it. Only who joins a conversation (join) is an active member; the copy of a message only needs its author, who
 // counts as a former member until they join one, like everybody who belongs to no conversation shared with that space
-// (RemoveUnsharedExternalMembers). Whoever creates one holds the lock of the space.
+// (RemoveUnsharedExternalMembers). The stand-in of a member whose account is gone (markGone) is forgotten: created
+// without a name, or forgotten now. Whoever creates, renames or forgets one holds the lock of the space.
 func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUID, peerSpaceName string, source memberSource, join bool) (shadow, error) {
 	found, err := findShadow(ctx, scope.Queries, scope.Space.ID, peerSpaceID, source.id)
 	if err != nil {
@@ -119,25 +172,36 @@ func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUI
 		if err != nil {
 			return shadow{}, err
 		}
-		status := statusRemoved
-		if join {
+		status, name, account := statusRemoved, source.name, source.accountID
+		if join && !source.gone {
 			status = statusActive
 		}
+		if source.gone {
+			name, account = "", nil
+		}
 		err = scope.Queries.CreateExternalMembership(ctx, dbgen.CreateExternalMembershipParams{
-			SpaceID: scope.Space.ID, ID: id, Status: status, DisplayName: source.name, ExternalSpace: &peerSpaceName,
+			SpaceID: scope.Space.ID, ID: id, Status: status, DisplayName: name, ExternalSpace: &peerSpaceName,
 		})
 		if err != nil {
 			return shadow{}, fmt.Errorf("create external member: %w", err)
 		}
 		err = scope.Queries.CreateExternalMember(ctx, dbgen.CreateExternalMemberParams{
-			SpaceID: scope.Space.ID, MemberID: id, PeerSpaceID: peerSpaceID, PeerMemberID: source.id, PeerAccountID: source.accountID,
+			SpaceID: scope.Space.ID, MemberID: id, PeerSpaceID: peerSpaceID, PeerMemberID: source.id, PeerAccountID: account,
+			Forgotten: source.gone,
 		})
 		if err != nil {
 			return shadow{}, fmt.Errorf("note whom the external member stands for: %w", err)
 		}
-		return shadow{id: id, changed: true}, nil
+		return shadow{id: id, name: name, space: peerSpaceName, status: status, forgotten: source.gone, changed: true}, nil
 	}
 	if found.forgotten {
+		return *found, nil
+	}
+	if source.gone {
+		if err := forgetStandIn(ctx, scope, found.id); err != nil {
+			return shadow{}, err
+		}
+		found.forgotten, found.changed, found.avatarID = true, true, nil
 		return *found, nil
 	}
 	var status *string
@@ -155,19 +219,35 @@ func ensureShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UUI
 	return *found, nil
 }
 
-// shadowsMissing reports whether any of the sources has no external member here yet: then the job takes the lock of
-// the space before anything else.
-func shadowsMissing(ctx context.Context, queries *dbgen.Queries, spaceID, peerSpaceID uuid.UUID, sources []memberSource) (bool, error) {
+// shadowsStale reports whether any of the sources has no external member here yet, or one that would change: then the
+// job takes the lock of the space before anything else, so that it never changes more than one member without it
+// (AGENTS.md).
+func shadowsStale(ctx context.Context, queries *dbgen.Queries, spaceID, peerSpaceID uuid.UUID, peerSpaceName string, sources []memberSource, join bool) (bool, error) {
 	for _, source := range sources {
 		found, err := findShadow(ctx, queries, spaceID, peerSpaceID, source.id)
 		if err != nil {
 			return false, err
 		}
-		if found == nil {
+		if found.stale(source, peerSpaceName, join) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// forgetStandIn makes a stand-in forget the person it stood for, whose account is gone: no name, no picture, no account
+// ID, as a removed member (docs/specification.md 3.1). The caller holds the lock of the space.
+func forgetStandIn(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) error {
+	if err := scope.Queries.ForgetExternalMember(ctx, dbgen.ForgetExternalMemberParams{SpaceID: scope.Space.ID, ID: memberID}); err != nil {
+		return fmt.Errorf("forget stand-in: %w", err)
+	}
+	if err := scope.Queries.ForgetExternalAccount(ctx, dbgen.ForgetExternalAccountParams{SpaceID: scope.Space.ID, MemberID: memberID}); err != nil {
+		return fmt.Errorf("forget the account of the stand-in: %w", err)
+	}
+	if err := scope.Queries.DeleteMemberAvatar(ctx, dbgen.DeleteMemberAvatarParams{SpaceID: scope.Space.ID, MemberID: memberID}); err != nil {
+		return fmt.Errorf("remove the picture of the stand-in: %w", err)
+	}
+	return nil
 }
 
 // memberShown tells the space that one of its members goes by another name or picture: as a person's new name does.
@@ -192,12 +272,21 @@ func peerLink(ctx context.Context, scope *tenant.Scope, link dbgen.SharedConvers
 	return &other, nil
 }
 
+// linksBack reports whether link, the active link of a conversation here, links to the conversation of peer, the link
+// of the other side: false for none.
+func linksBack(link *dbgen.SharedConversation, peer dbgen.SharedConversation) bool {
+	return link != nil && link.PeerSpaceID == peer.SpaceID && link.PeerConversationID == peer.ConversationID
+}
+
 // waitForPeer turns the other side not being linked yet into a pause, for as long as it is worth waiting.
-func waitForPeer(err error, link dbgen.SharedConversation, now time.Time) error {
+func waitForPeer(ctx context.Context, err error, link dbgen.SharedConversation, now time.Time) error {
 	if !errors.Is(err, errNotLinked) {
 		return err
 	}
 	if now.Sub(link.CreatedAt) > sharedPatience {
+		// Its end reaches this side as a job of its own; that it never linked is worth a look all the same.
+		slog.WarnContext(ctx, "shared conversation: the other side did not link in time, the copy is given up",
+			"spaceId", link.SpaceID, "conversationId", link.ConversationID, "peerSpaceId", link.PeerSpaceID)
 		return nil
 	}
 	return river.JobSnooze(sharedSnooze)
@@ -456,19 +545,53 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 			// A copy of a later change has been here already, or the link has ended meanwhile.
 			return nil
 		}
+		if err := markGone(ctx, scope.Queries, sources); err != nil {
+			return err
+		}
+		// Somebody who is a member of the space that shared the channel takes part there as that member, not as a
+		// stand-in of the other space, and the other space's copy lets go of them (3.27): one who joined this space
+		// while the copy took them in.
+		var own map[uuid.UUID]dbgen.ListMembershipsOfAccountsRow
+		if other.Origin {
+			if own, err = membershipsOf(ctx, scope.Queries, scope.Space.ID, sources); err != nil {
+				return err
+			}
+		}
 		wanted := make([]uuid.UUID, 0, len(sources))
+		moved := false
 		for _, source := range sources {
+			if member, ok := own[accountOf(source)]; ok {
+				if member.Status == statusActive {
+					added, err := addMember(ctx, scope.Queries, &conversation, member.ID)
+					if err != nil {
+						return err
+					}
+					if added {
+						moved = true
+						conversationsChanged(scope.Outbox, scope.Space.ID, member.ID)
+					}
+				}
+				leave := SharedLeaveArgs{SpaceID: args.SpaceID, ConversationID: args.ConversationID, MemberID: source.id}
+				if _, err := s.jobs.InsertTx(ctx, scope.Tx, leave, nil); err != nil {
+					return fmt.Errorf("queue leaving the other side: %w", err)
+				}
+				continue
+			}
 			found, err := ensureShadow(ctx, scope, args.SpaceID, spaceName, source, true)
 			if err != nil {
 				return err
 			}
-			wanted = append(wanted, found.id)
 			if found.changed {
 				if err := memberShown(ctx, scope, found.id); err != nil {
 					return err
 				}
 			}
-			if !found.forgotten && !sameID(found.avatarID, source.avatarID) {
+			if found.forgotten {
+				// Gone with their account: the author of what they wrote, in no conversation.
+				continue
+			}
+			wanted = append(wanted, found.id)
+			if !sameID(found.avatarID, source.avatarID) {
 				pictures = append(pictures, pictureCopy{source: source.id, shadow: found.id, avatarID: source.avatarID})
 			}
 		}
@@ -478,7 +601,6 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 		if err != nil {
 			return fmt.Errorf("list external members of conversation: %w", err)
 		}
-		moved := false
 		for _, memberID := range wanted {
 			added, err := addMember(ctx, scope.Queries, &conversation, memberID)
 			if err != nil {
@@ -514,10 +636,40 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}
-	if err := waitForPeer(err, *link, s.now()); err != nil {
+	if err := waitForPeer(ctx, err, *link, s.now()); err != nil {
 		return err
 	}
 	return s.copyPictures(ctx, args.SpaceID, link.PeerSpaceID, pictures)
+}
+
+// membershipsOf returns which of the sources' accounts are members of this space themselves, by account.
+func membershipsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, sources []memberSource) (map[uuid.UUID]dbgen.ListMembershipsOfAccountsRow, error) {
+	accounts := make([]uuid.UUID, 0, len(sources))
+	for _, source := range sources {
+		if source.accountID != nil {
+			accounts = append(accounts, *source.accountID)
+		}
+	}
+	if len(accounts) == 0 {
+		return nil, nil
+	}
+	rows, err := queries.ListMembershipsOfAccounts(ctx, dbgen.ListMembershipsOfAccountsParams{SpaceID: spaceID, AccountIds: accounts})
+	if err != nil {
+		return nil, fmt.Errorf("look for members among the other space's people: %w", err)
+	}
+	own := make(map[uuid.UUID]dbgen.ListMembershipsOfAccountsRow, len(rows))
+	for _, row := range rows {
+		own[row.AccountID] = row
+	}
+	return own, nil
+}
+
+// accountOf is the account of a member, uuid.Nil for one without (a bot).
+func accountOf(source memberSource) uuid.UUID {
+	if source.accountID == nil {
+		return uuid.Nil
+	}
+	return *source.accountID
 }
 
 func sameID(a, b *uuid.UUID) bool {
@@ -650,9 +802,11 @@ type sourceMessage struct {
 	// spaceName is the name of the space the message is copied from.
 	spaceName string
 	texts     tokenTexts
-	files     []dbgen.File
-	reactions []dbgen.ListOwnReactionsRow
-	reactors  map[uuid.UUID]memberSource
+	// files are the released files of the message, removedFiles those it has lost.
+	files        []dbgen.File
+	removedFiles []uuid.UUID
+	reactions    []dbgen.ListOwnReactionsRow
+	reactors     map[uuid.UUID]memberSource
 	// root is where the other space finds the root of a reply, nil for a message that is none.
 	root *rootRef
 }
@@ -663,6 +817,15 @@ type rootRef struct {
 	id uuid.UUID
 	// original is set for a root that is a copy here: the other space has it under this ID.
 	original *uuid.UUID
+	// message and author are the root as it is here, for a root written here: deleted, it is copied as the placeholder
+	// that holds its thread, as it is here (storeDeletedRoot).
+	message dbgen.Message
+	author  memberSource
+}
+
+// deleted reports whether the root was written here and is deleted: the other space gets its placeholder.
+func (r *rootRef) deleted() bool {
+	return r != nil && r.original == nil && r.message.DeletedAt != nil
 }
 
 func (w *SharedMessageWorker) Work(ctx context.Context, job *river.Job[SharedMessageArgs]) error {
@@ -683,14 +846,16 @@ func (w *SharedMessageWorker) Work(ctx context.Context, job *river.Job[SharedMes
 		return nil
 	}
 	if errors.Is(err, errRootMissing) {
-		// The root comes first. One that is never copied, because it was deleted before the job for it ran, leaves
-		// the reply nowhere to go: after a while the reply gives up.
+		// The root comes first: one job copies it while the reply waits, and every run of the reply finds that job
+		// instead of queueing another. A deleted root comes as its placeholder with the reply itself (storeDeletedRoot).
 		if s.now().Sub(source.message.CreatedAt) > sharedPatience {
+			slog.WarnContext(ctx, "shared conversation: the root of a reply was not copied in time, the reply is given up",
+				"spaceId", args.SpaceID, "messageId", args.MessageID, "rootId", source.root.id)
 			return nil
 		}
 		root := SharedMessageArgs{SpaceID: args.SpaceID, MessageID: source.root.id, Root: true}
 		err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-			_, err := s.jobs.InsertTx(ctx, scope.Tx, root, nil)
+			_, err := s.jobs.InsertTx(ctx, scope.Tx, root, &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: rootCopyStates}})
 			return err
 		})
 		if err != nil {
@@ -698,10 +863,17 @@ func (w *SharedMessageWorker) Work(ctx context.Context, job *river.Job[SharedMes
 		}
 		return river.JobSnooze(sharedSnooze)
 	}
-	if err := waitForPeer(err, source.link, s.now()); err != nil || !source.origin {
+	if err := waitForPeer(ctx, err, source.link, s.now()); err != nil || !source.origin {
 		return err
 	}
 	return s.copyFiles(ctx, source)
+}
+
+// rootCopyStates are the states in which a job that copies the root of a reply counts as there: a running one does
+// as well, as it copies the root it reads. A finished one does not; a reply that still waits asks again.
+var rootCopyStates = []rivertype.JobState{ //nolint:gochecknoglobals
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning,
+	rivertype.JobStateScheduled,
 }
 
 // Timeout bounds a run: its files are copied in the object store one after another.
@@ -760,6 +932,9 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 					source.files = append(source.files, file)
 				}
 			}
+			if source.removedFiles, err = scope.Queries.ListRemovedAttachments(ctx, dbgen.ListRemovedAttachmentsParams{SpaceID: spaceID, MessageID: message.ID}); err != nil {
+				return fmt.Errorf("load removed files of message: %w", err)
+			}
 			if message.ThreadRootID != nil {
 				source.root = &rootRef{id: *message.ThreadRootID}
 				root, err := scope.Queries.GetMessageCopy(ctx, dbgen.GetMessageCopyParams{SpaceID: spaceID, MessageID: *message.ThreadRootID})
@@ -772,6 +947,15 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 					source.root.original = &root.OriginalID
 				case !isNoRows(err):
 					return fmt.Errorf("look up copy record of root: %w", err)
+				default:
+					if source.root.message, err = scope.Queries.GetMessageAnywhere(ctx, dbgen.GetMessageAnywhereParams{SpaceID: spaceID, ID: *message.ThreadRootID}); err != nil {
+						return fmt.Errorf("load root: %w", err)
+					}
+					author, err := scope.Queries.GetSharedMemberSource(ctx, dbgen.GetSharedMemberSourceParams{SpaceID: spaceID, ID: source.root.message.AuthorID})
+					if err != nil {
+						return fmt.Errorf("load author of root: %w", err)
+					}
+					source.root.author = sourceOf(author)
 				}
 			}
 		}
@@ -796,18 +980,14 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 }
 
 // counterpart returns the message of this space that stands for the source's message: the copy of a message written
-// there, or the original of one that is a copy there. ok is false while there is none.
+// there, or the original of one that is a copy there. ok is false while there is none, also where a tombstone says
+// that the original was deleted before it was copied (copyState).
 func counterpart(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, source sourceMessage, lock bool) (dbgen.Message, bool, error) {
 	id := source.original
 	if source.origin {
-		copied, err := scope.Queries.GetCopyOfOriginal(ctx, dbgen.GetCopyOfOriginalParams{
-			SpaceID: scope.Space.ID, ConversationID: conversationID, OriginalID: source.message.ID,
-		})
-		if isNoRows(err) {
-			return dbgen.Message{}, false, nil
-		}
-		if err != nil {
-			return dbgen.Message{}, false, fmt.Errorf("look up copy of message: %w", err)
+		copied, tombstone, err := copyState(ctx, scope, conversationID, source.message.ID)
+		if err != nil || tombstone || copied == uuid.Nil {
+			return dbgen.Message{}, false, err
 		}
 		id = copied
 	}
@@ -827,6 +1007,24 @@ func counterpart(ctx context.Context, scope *tenant.Scope, conversationID uuid.U
 	return message, true, nil
 }
 
+// copyState returns the copy of a message of the other space in a conversation here, uuid.Nil while there is none, and
+// whether there is a tombstone instead: the original was deleted before it was copied (CreateMessageTombstone).
+func copyState(ctx context.Context, scope *tenant.Scope, conversationID, originalID uuid.UUID) (uuid.UUID, bool, error) {
+	copied, err := scope.Queries.GetCopyOfOriginal(ctx, dbgen.GetCopyOfOriginalParams{
+		SpaceID: scope.Space.ID, ConversationID: conversationID, OriginalID: originalID,
+	})
+	if isNoRows(err) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("look up copy of message: %w", err)
+	}
+	if copied == nil {
+		return uuid.Nil, true, nil
+	}
+	return *copied, false, nil
+}
+
 // applyMessage makes the other space's side of a message match the source: the copy of a message written in the
 // source space, or the reactions of the source space's people on a message the other space wrote.
 func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source sourceMessage, asRoot bool) error {
@@ -840,19 +1038,30 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if err != nil || other == nil {
 		return err
 	}
-	needed := make([]memberSource, 0, len(source.reactors)+1)
+	needed := make([]memberSource, 0, len(source.reactors)+2)
 	if source.origin {
 		needed = append(needed, source.author)
+		if source.root.deleted() {
+			// A deleted root the other space may lack comes as its placeholder, by its author (storeDeletedRoot).
+			needed = append(needed, source.root.author)
+		}
 	}
 	for _, reactor := range source.reactors {
 		needed = append(needed, reactor)
 	}
-	missing, err := shadowsMissing(ctx, scope.Queries, spaceID, source.link.SpaceID, needed)
+	// In the order of their IDs, whatever order the reactions came in.
+	slices.SortFunc(needed, func(a, b memberSource) int { return slices.Compare(a.id[:], b.id[:]) })
+	needed = slices.CompactFunc(needed, func(a, b memberSource) bool { return a.id == b.id })
+	if err := markGone(ctx, scope.Queries, needed); err != nil {
+		return err
+	}
+	stale, err := shadowsStale(ctx, scope.Queries, spaceID, source.link.SpaceID, source.spaceName, needed, false)
 	if err != nil {
 		return err
 	}
-	if missing {
-		// A new member of the space comes before the conversation in the order of locks.
+	if stale {
+		// A member who is new or changes comes before the conversation in the order of locks, and so does changing more
+		// than one member.
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -863,6 +1072,11 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	}
 	if err != nil {
 		return fmt.Errorf("lock copy of shared conversation: %w", err)
+	}
+	// Ending a link holds the lock of its conversation (endLink): one that ended after the job read the source gets no
+	// more copies.
+	if current, err := activeLink(ctx, scope.Queries, spaceID, conversation.ID); err != nil || !linksBack(current, source.link) {
+		return err
 	}
 	// The name of the other space as it is now (3.27), on this conversation's link, under its lock.
 	if err := scope.Queries.RenamePeerSpace(ctx, dbgen.RenamePeerSpaceParams{SpaceID: spaceID, ConversationID: conversation.ID, Name: source.spaceName}); err != nil {
@@ -904,13 +1118,35 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if source.origin {
 		switch {
 		case !exists:
-			before := source.message.CreatedAt.Before(source.link.CreatedAt)
-			if source.message.DeletedAt != nil || (before && !asRoot) {
-				// Nothing to copy: gone, or said before the connection began and needed by no reply.
+			_, tombstone, err := copyState(ctx, scope, conversation.ID, source.message.ID)
+			if err != nil {
+				return err
+			}
+			if source.message.DeletedAt != nil {
+				// Deleted before it was copied: a job that read it earlier does not copy it after this one.
+				if tombstone {
+					return nil
+				}
+				err := scope.Queries.CreateMessageTombstone(ctx, dbgen.CreateMessageTombstoneParams{
+					SpaceID: spaceID, ConversationID: conversation.ID, OriginalID: source.message.ID, PeerSpaceID: source.link.SpaceID,
+				})
+				if err != nil {
+					return fmt.Errorf("note deletion of message not copied: %w", err)
+				}
 				return nil
 			}
+			before := source.message.CreatedAt.Before(source.link.CreatedAt)
+			if tombstone || (before && !asRoot) {
+				// Nothing to copy: deleted since this job read it, or said before the connection began and needed by no
+				// reply.
+				return nil
+			}
+			var rootAuthor uuid.UUID
+			if source.root.deleted() {
+				rootAuthor = shadows[source.root.author.id]
+			}
 			stored := false
-			if message, stored, err = s.storeCopy(ctx, scope, conversation, source, shadows[source.author.id], standIns); err != nil || !stored {
+			if message, stored, err = s.storeCopy(ctx, scope, conversation, source, shadows[source.author.id], rootAuthor, standIns); err != nil || !stored {
 				return err
 			}
 			emitted = true
@@ -988,12 +1224,12 @@ func copiedRoot(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 		}
 		return found.ID, true, nil
 	}
-	copied, err := scope.Queries.GetCopyOfOriginal(ctx, dbgen.GetCopyOfOriginalParams{SpaceID: scope.Space.ID, ConversationID: conversationID, OriginalID: root.id})
-	if isNoRows(err) {
-		return uuid.Nil, false, errRootMissing
-	}
+	copied, _, err := copyState(ctx, scope, conversationID, root.id)
 	if err != nil {
-		return uuid.Nil, false, fmt.Errorf("look up copy of root: %w", err)
+		return uuid.Nil, false, err
+	}
+	if copied == uuid.Nil {
+		return uuid.Nil, false, errRootMissing
 	}
 	return copied, true, nil
 }
@@ -1002,7 +1238,7 @@ func copiedRoot(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 // own, the client ID, time and label of the original, and the next sequence number of this conversation or of its
 // thread. It reports whether there was a place for it: a reply whose root is deleted here without answers has none.
 // The caller holds the lock of the conversation.
-func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, source sourceMessage, author uuid.UUID, standIns map[uuid.UUID]uuid.UUID) (dbgen.Message, bool, error) {
+func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, source sourceMessage, author, rootAuthor uuid.UUID, standIns map[uuid.UUID]uuid.UUID) (dbgen.Message, bool, error) {
 	spaceID := scope.Space.ID
 	original := source.message
 	text := translateText(original.Body, source.texts, standIns)
@@ -1012,10 +1248,25 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	var seq int64
 	if source.root != nil {
 		id, ok, err := copiedRoot(ctx, scope, conversation.ID, *source.root)
+		placeholder := false
+		if errors.Is(err, errRootMissing) && source.root.deleted() {
+			// The root was deleted there before it was copied, and holds a thread: its placeholder comes first.
+			if id, err = s.storeDeletedRoot(ctx, scope, conversation, source, rootAuthor); err != nil {
+				return dbgen.Message{}, false, err
+			}
+			ok, placeholder = true, true
+		}
 		if err != nil || !ok {
 			return dbgen.Message{}, false, err
 		}
-		if root, err = s.noteReply(ctx, scope, conversation.ID, id, author); err != nil {
+		if placeholder {
+			// A deleted message takes no first answer here (noteReply); its placeholder takes the one it has there.
+			counted, err := scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: spaceID, ID: id, AuthorID: author})
+			if err != nil {
+				return dbgen.Message{}, false, fmt.Errorf("count answer: %w", err)
+			}
+			root = &counted
+		} else if root, err = s.noteReply(ctx, scope, conversation.ID, id, author); err != nil {
 			if isNotFound(err) {
 				// The root is deleted here and has no answers: the reply has nowhere to go.
 				return dbgen.Message{}, false, nil
@@ -1087,6 +1338,56 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	return message, true, nil
 }
 
+// storeDeletedRoot stores the placeholder of a root that was deleted before it was copied, for a reply that needs it:
+// deleted, as it is there, with its time and author, at the end of the conversation like every root a reply brings
+// along. It takes the place of the root's tombstone. The caller holds the lock of the conversation.
+func (s *Service) storeDeletedRoot(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, source sourceMessage, author uuid.UUID) (uuid.UUID, error) {
+	spaceID := scope.Space.ID
+	original := source.root.message
+	seq, err := scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversation.ID})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("assign sequence number: %w", err)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	_, err = scope.Queries.CreateCopiedMessage(ctx, dbgen.CreateCopiedMessageParams{
+		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: author, ClientID: original.ClientID,
+		Body: "", Kind: original.Kind, LabelName: original.LabelName, LabelEmoji: original.LabelEmoji, CreatedAt: original.CreatedAt,
+		PeerRevision: original.Revision, PeerMessageID: original.ID,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store placeholder of root: %w", err)
+	}
+	deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: id})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("delete placeholder of root: %w", err)
+	}
+	filled, err := scope.Queries.FillMessageTombstone(ctx, dbgen.FillMessageTombstoneParams{
+		SpaceID: spaceID, ConversationID: conversation.ID, OriginalID: original.ID, MessageID: id,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("record placeholder of root: %w", err)
+	}
+	if filled == 0 {
+		err = scope.Queries.CreateMessageCopy(ctx, dbgen.CreateMessageCopyParams{
+			SpaceID: spaceID, MessageID: id, ConversationID: conversation.ID, PeerSpaceID: source.link.SpaceID, OriginalID: original.ID,
+		})
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("record placeholder of root: %w", err)
+		}
+	}
+	shown, err := s.show(ctx, scope, deleted)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, shown, messageChange{}); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
 // isNotFound reports whether err is the answer for something that does not exist.
 func isNotFound(err error) bool {
 	var refused *apierror.Error
@@ -1151,8 +1452,8 @@ type fileCopy struct {
 
 // copyFiles gives the copy of a message the released files of the original that it does not have yet, as files and
 // objects of this space, in three steps: the file is recorded, not attached and not released; its objects are copied
-// within the object store, outside any transaction; then it joins the message. A file the original lost goes from
-// the copy. A file that never gets past the first step is withdrawn after a day like every upload that was not sent
+// within the object store, outside any transaction; then it joins the message. A file the original lost (deleted) goes
+// from the copy. A file that never gets past the first step is withdrawn after a day like every upload that was not sent
 // (file_cleanup), with its objects; a run that is repeated finds the record and does not copy an object that is there.
 func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 	peerSpaceID := source.link.PeerSpaceID
@@ -1167,8 +1468,11 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 			}
 			return fmt.Errorf("lock copy of shared conversation: %w", err)
 		}
+		if current, err := activeLink(ctx, scope.Queries, peerSpaceID, source.link.PeerConversationID); err != nil || !linksBack(current, source.link) {
+			return err
+		}
 		message, exists, err := counterpart(ctx, scope, source.link.PeerConversationID, source, false)
-		if err != nil || !exists || message.DeletedAt != nil {
+		if err != nil || !exists || message.DeletedAt != nil || copiedLater(message, source) {
 			return err
 		}
 		present = true
@@ -1220,8 +1524,9 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 			}
 			copies = append(copies, planned)
 		}
+		// Only a file the original has lost goes: one this job merely did not see released is not lost.
 		for _, row := range attached {
-			if row.DeletedAt == nil && !slices.ContainsFunc(source.files, func(file dbgen.File) bool { return sameID(row.OriginalID, &file.ID) }) {
+			if row.DeletedAt == nil && row.OriginalID != nil && slices.Contains(source.removedFiles, *row.OriginalID) {
 				removed = append(removed, row.ID)
 			}
 		}
@@ -1255,6 +1560,13 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 		return nil
 	}
 	return err
+}
+
+// copiedLater reports whether a later revision of the source's message has reached its copy already: what this job read
+// of its files is older than what the copy shows, and the job that copied that revision copies them. Every change to a
+// message's files counts as a revision of the message (TouchMessage): its release, its thumbnail, its removal.
+func copiedLater(message dbgen.Message, source sourceMessage) bool {
+	return message.PeerRevision != nil && sameID(message.PeerMessageID, &source.message.ID) && *message.PeerRevision > source.message.Revision
 }
 
 // thumbnailOf is where the thumbnail of a copied file lies: next to its object, in the format of the original's.
@@ -1291,8 +1603,11 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 		}
 		return fmt.Errorf("lock copy of shared conversation: %w", err)
 	}
+	if current, err := activeLink(ctx, scope.Queries, spaceID, conversationID); err != nil || !linksBack(current, source.link) {
+		return err
+	}
 	message, exists, err := counterpart(ctx, scope, conversationID, source, true)
-	if err != nil || !exists || message.DeletedAt != nil {
+	if err != nil || !exists || message.DeletedAt != nil || copiedLater(message, source) {
 		return err
 	}
 	changed := false
@@ -1399,7 +1714,11 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		standIn, err := ensureShadow(ctx, scope, args.PeerSpaceID, args.PeerSpaceName, opener, true)
+		openers := []memberSource{opener}
+		if err := markGone(ctx, scope.Queries, openers); err != nil {
+			return err
+		}
+		standIn, err := ensureShadow(ctx, scope, args.PeerSpaceID, args.PeerSpaceName, openers[0], true)
 		if err != nil {
 			return err
 		}
@@ -1604,11 +1923,10 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 	return err
 }
 
-// SharedForgetArgs has a space forget the stand-in of a member of another space whose account is deleted.
+// SharedForgetArgs has a space forget the stand-ins of an account that is being deleted (ForgetAccount).
 type SharedForgetArgs struct {
-	SpaceID      uuid.UUID `json:"spaceId"`
-	PeerSpaceID  uuid.UUID `json:"peerSpaceId"`
-	PeerMemberID uuid.UUID `json:"peerMemberId"`
+	SpaceID   uuid.UUID `json:"spaceId"`
+	AccountID uuid.UUID `json:"accountId"`
 }
 
 func (SharedForgetArgs) Kind() string { return "shared_forget" }
@@ -1625,23 +1943,23 @@ func NewSharedForgetWorker(service *Service) *SharedForgetWorker {
 func (w *SharedForgetWorker) Work(ctx context.Context, job *river.Job[SharedForgetArgs]) error {
 	args := job.Args
 	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		// Several members change: under the lock of the space (AGENTS.md).
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		standIn, err := findShadow(ctx, scope.Queries, args.SpaceID, args.PeerSpaceID, args.PeerMemberID)
-		if err != nil || standIn == nil {
-			return err
+		standIns, err := scope.Queries.ListStandInsOfAccount(ctx, dbgen.ListStandInsOfAccountParams{SpaceID: args.SpaceID, AccountID: &args.AccountID})
+		if err != nil {
+			return fmt.Errorf("list stand-ins of account: %w", err)
 		}
-		if err := scope.Queries.ForgetExternalMember(ctx, dbgen.ForgetExternalMemberParams{SpaceID: args.SpaceID, ID: standIn.id}); err != nil {
-			return fmt.Errorf("forget stand-in: %w", err)
+		for _, memberID := range standIns {
+			if err := forgetStandIn(ctx, scope, memberID); err != nil {
+				return err
+			}
+			if err := memberShown(ctx, scope, memberID); err != nil {
+				return err
+			}
 		}
-		if err := scope.Queries.ForgetExternalAccount(ctx, dbgen.ForgetExternalAccountParams{SpaceID: args.SpaceID, MemberID: standIn.id}); err != nil {
-			return fmt.Errorf("forget the account of the stand-in: %w", err)
-		}
-		if err := scope.Queries.DeleteMemberAvatar(ctx, dbgen.DeleteMemberAvatarParams{SpaceID: args.SpaceID, MemberID: standIn.id}); err != nil {
-			return fmt.Errorf("remove the stand-in's picture: %w", err)
-		}
-		return memberShown(ctx, scope, standIn.id)
+		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil

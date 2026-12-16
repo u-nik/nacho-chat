@@ -381,8 +381,8 @@ func isBot(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (bool, 
 
 // mayJoinShared checks who may come into a shared channel (docs/specification.md 3.27). Nobody puts an external member
 // anywhere: they come and go with the other space's copy. Into the copy a space created by accepting an invitation,
-// only its owners and admins put people, and nobody who is an active member of the other space as well: they take
-// part there.
+// only its owners and admins put people, as when they accept it: no guest, and nobody who is an active member of the
+// other space as well: they take part there.
 func mayJoinShared(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, target dbgen.GetMemberRefRow) error {
 	if target.Kind == memberKindExternal {
 		return apierror.Forbidden()
@@ -391,7 +391,7 @@ func mayJoinShared(ctx context.Context, scope *tenant.Scope, conversationID uuid
 	if err != nil || link == nil || link.Origin {
 		return err
 	}
-	if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+	if !scope.Member.Can(authz.ShareChannels, scope.Settings()) || target.Role == string(authz.RoleGuest) {
 		return apierror.Forbidden()
 	}
 	member, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: target.ID})
