@@ -2054,6 +2054,8 @@ test("a shortcut of two keys one after the other fires outside text fields, not 
   const problem = row.getByTestId("shortcut-problem");
   const input = page.getByTestId("composer-input");
 
+  // Opened from the composer, the dialog gives focus back to it when it closes.
+  await input.focus();
   await page.keyboard.press("ControlOrMeta+/");
   await expect(dialog).toBeVisible();
   await row.getByTestId("shortcut-change").click();
@@ -2083,7 +2085,7 @@ test("a shortcut of two keys one after the other fires outside text fields, not 
   await expect(dialog).toBeHidden();
 
   // In the composer the keys write.
-  await input.focus();
+  await expect(input).toBeFocused();
   await page.keyboard.press("g");
   await page.keyboard.press("t");
   await expect(input).toHaveValue("gt");
@@ -2161,6 +2163,9 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await expectShell(elsewhere, person);
   await railItem(elsewhere, space.slug).click();
   await expectInSpace(elsewhere, space);
+  await openConversation(elsewhere, main.name);
+  const composer = elsewhere.getByTestId("composer-input");
+  await composer.focus();
   await elsewhere.keyboard.press("ControlOrMeta+/");
   const there = shortcut(elsewhere, "threads.open");
   await expect(there).toHaveAttribute("data-custom", "false");
@@ -2178,7 +2183,9 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await expect(own).toHaveAttribute("data-custom", "false");
   await elsewhere.keyboard.press("Escape");
   await expect(elsewhere.getByTestId("shortcuts-dialog")).toBeHidden();
-  await elsewhere.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // Focus goes back to the composer; outside a text field the sequence fires.
+  await expect(composer).toBeFocused();
+  await composer.blur();
   await elsewhere.keyboard.press("g");
   await elsewhere.keyboard.press("t");
   await expect(elsewhere.getByTestId("threads")).toBeVisible();
