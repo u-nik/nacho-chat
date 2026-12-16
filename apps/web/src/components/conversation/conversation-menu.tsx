@@ -1,4 +1,16 @@
-import { DoorOpen, Ellipsis, FolderInput, Info, Plus, Settings, Trash2, Users, Webhook, X } from "lucide-react";
+import {
+  DoorOpen,
+  Ellipsis,
+  FolderInput,
+  Info,
+  Plus,
+  Settings,
+  Trash2,
+  Users,
+  Webhook,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { ChannelMembersDialog } from "@/components/channel/channel-members-dialog";
 import { ChannelSettingsDialog } from "@/components/channel/channel-settings-dialog";
@@ -21,10 +33,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChannelWebhooksDialog } from "@/components/webhooks/channel-webhooks-dialog";
+import { ChannelWorkflowsDialog } from "@/components/workflows/channel-workflows-dialog";
 import { LIMITS } from "@/constants/limits";
 import { groupOf } from "@/lib/channel-groups";
 import type { ChannelMenu } from "@/lib/channels";
 import { webhookRights } from "@/lib/webhooks";
+import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 
@@ -40,7 +54,7 @@ interface ConversationMenuProps {
 export function ConversationMenu({ space, conversation, menu, actions }: ConversationMenuProps) {
   const messages = useMessages();
   const texts = messages.channel.menu;
-  const [dialog, setDialog] = useState<"settings" | "members" | "webhooks" | "group" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "members" | "webhooks" | "workflows" | "group" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   // "Move to group" is the way that always works, also without dragging (3.24): for a channel the person is in, once
   // their groups are there.
@@ -51,6 +65,8 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
   const ending = menu.leave !== "absent" || menu.remove !== "absent";
   // Webhooks post as bots: whoever may manage bots sees them (3.23).
   const webhooks = webhookRights(space.membership.role, space.settings, conversation).manage;
+  // What is switched on in the channel: everybody in it sees it (3.25).
+  const workflows = channelWorkflowRights(space.membership.role, space.settings, conversation).see;
   const close = (open: boolean) => {
     if (!open) {
       setDialog(null);
@@ -85,6 +101,12 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
             <DropdownMenuItem onSelect={() => setDialog("webhooks")} data-testid="conversation-menu-webhooks">
               <Webhook aria-hidden="true" />
               {texts.webhooks}
+            </DropdownMenuItem>
+          )}
+          {workflows && (
+            <DropdownMenuItem onSelect={() => setDialog("workflows")} data-testid="conversation-menu-workflows">
+              <Workflow aria-hidden="true" />
+              {texts.workflows}
             </DropdownMenuItem>
           )}
           {grouping !== null && (
@@ -200,6 +222,14 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
             testId="channel-group-dialog-form"
           />
         </FormDialog>
+      )}
+      {workflows && (
+        <ChannelWorkflowsDialog
+          space={space}
+          conversation={conversation}
+          open={dialog === "workflows"}
+          onOpenChange={close}
+        />
       )}
       {webhooks && (
         <ChannelWebhooksDialog
