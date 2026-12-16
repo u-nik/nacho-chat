@@ -201,9 +201,11 @@ func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
 	}
 }
 
-func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
+// docs/specification.md 3.3: every person in the space sees the addresses of the others, a guest only their
+// own; a bot none at all (3.22).
+func TestEveryPersonInTheSpaceSeesTheAddressesOfTheOthers(t *testing.T) {
 	other := uuid.New()
-	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: true, authz.RoleGuest: false} {
 		actor := member(role)
 		if got := actor.SeesEmail(other); got != want {
 			t.Errorf("%s sees the address of somebody else: %t, want %t", role, got, want)
@@ -211,6 +213,27 @@ func TestMembersSeeOnlyTheirOwnAddress(t *testing.T) {
 		if !actor.SeesEmail(actor.ID) {
 			t.Errorf("%s does not see their own address", role)
 		}
+	}
+	bot := authz.Member{ID: uuid.New(), Role: authz.RoleMember, Bot: true}
+	if bot.SeesEmail(other) || bot.SeesEmail(bot.ID) {
+		t.Error("a bot sees an address")
+	}
+}
+
+// docs/specification.md 3.3: when a guest's membership ends is for whoever manages the space and the guest.
+func TestTheEndOfAGuestIsForManagersAndTheGuest(t *testing.T) {
+	guest := uuid.New()
+	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
+		if got := member(role).SeesGuestUntil(guest); got != want {
+			t.Errorf("%s sees the end of a guest: %t, want %t", role, got, want)
+		}
+	}
+	self := member(authz.RoleGuest)
+	if !self.SeesGuestUntil(self.ID) {
+		t.Error("a guest does not see their own end")
+	}
+	if bot := (authz.Member{ID: uuid.New(), Role: authz.RoleMember, Bot: true}); bot.SeesGuestUntil(guest) {
+		t.Error("a bot sees the end of a guest")
 	}
 }
 

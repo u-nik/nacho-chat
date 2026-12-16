@@ -202,8 +202,25 @@ func (m Member) CanRename(target uuid.UUID) bool {
 	return m.ID == target
 }
 
-// SeesEmail answers whether m may see the e-mail address of the member target.
+// SeesEmail answers whether m may see the e-mail address of the member target. Every person in the space
+// sees those of the others, as in a company's directory; a guest sees only their own. A bot sees none: its
+// token sits in a script outside the application, and members:read was granted for names and roles
+// (docs/specification.md 3.3, 3.22). Whether target has an address to show is the caller's question: a
+// removed member, a bot and a deleted account have none.
 func (m Member) SeesEmail(target uuid.UUID) bool {
+	switch {
+	case m.Bot:
+		return false
+	case m.Role == RoleGuest:
+		return m.ID == target
+	default:
+		return true
+	}
+}
+
+// SeesGuestUntil answers whether m may see when the membership of the guest target ends: whoever manages the
+// space and the guest themselves (docs/specification.md 3.3).
+func (m Member) SeesGuestUntil(target uuid.UUID) bool {
 	return m.manages() || m.ID == target
 }
 

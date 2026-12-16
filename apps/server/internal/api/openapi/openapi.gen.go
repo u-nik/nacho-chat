@@ -3270,7 +3270,8 @@ type Member struct {
 	// DisplayName The display name chosen for this Space; empty if the name of the account applies.
 	DisplayName string `json:"displayName"`
 
-	// Email Only set for owners and admins and in the member's own entry.
+	// Email The address of the member's account. Every member of the Space sees it, a guest only in their own
+	// entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
 	Email *string `json:"email"`
 
 	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
