@@ -1,5 +1,5 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import { AtSign, Bot, ChevronDown, Mail, Palette, SlidersHorizontal, Users } from "lucide-react";
+import { AtSign, Bot, ChevronDown, Mail, Palette, SlidersHorizontal, Users, Workflow } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { canEditSpaceSettings, canInvite, canManageBots, seesWholeSpace } from "@/lib/permissions";
+import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -62,6 +63,14 @@ export function SpaceMenu({ space }: { space: Space }) {
             <Link to="/s/$slug/integrations" params={params} data-testid="nav-integrations">
               <Bot aria-hidden="true" />
               {texts.integrations}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        {canManageWorkflows(role, space.settings) && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/workflows" params={params} data-testid="nav-workflows">
+              <Workflow aria-hidden="true" />
+              {texts.workflows}
             </Link>
           </DropdownMenuItem>
         )}

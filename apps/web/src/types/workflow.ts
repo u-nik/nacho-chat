@@ -1,0 +1,10 @@
+import type { Schema } from "./schema";
+
+export type Workflow = Schema<"Workflow">;
+export type WorkflowStep = Schema<"WorkflowStep">;
+export type WorkflowTrigger = Schema<"WorkflowTrigger">;
+export type WorkflowDestination = Schema<"WorkflowDestination">;
+export type WorkflowChannel = Schema<"WorkflowChannel">;
+export type WorkflowRun = Schema<"WorkflowRun">;
+export type WorkflowRunDetail = Schema<"WorkflowRunDetail">;
+export type ChannelWorkflow = Schema<"ChannelWorkflow">;

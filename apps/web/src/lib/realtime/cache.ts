@@ -30,9 +30,11 @@ import {
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
+import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import { mayHoldNotice } from "@/lib/read-state";
 import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
+import { workflowsChanged } from "./workflows";
 
 // What the browser computes itself or loads from the build does not change with an interruption.
 const LOCAL: readonly unknown[] = [highlightKeys.all()[0], emojiKeys.all()[0]];
@@ -77,6 +79,9 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // A message's reference to it shows its name, or that the person cannot see it.
   void queryClient.invalidateQueries(referencesTo(spaceId, conversationId));
+  // Whether a workflow switched on there can start depends on the channel (archived) and who belongs to it (its bot):
+  // `workflows.changed` does not say that (specification 5.8).
+  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, spread);
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
@@ -154,8 +159,11 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
 // The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
-  // A bot is a member: whoever has the bots of the Space open sees one come, go or change.
+  // A bot is a member: whoever has the bots of the Space open sees one come, go or change. A workflow whose bot was
+  // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(spaceId), refetchType: "none" });
+  spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
@@ -389,6 +397,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       if (isMemberOf(queryClient, event.spaceId)) {
         void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(event.spaceId), exact: true });
       }
+      return;
+    case "workflows.changed":
+      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, spread);
       return;
   }
 }

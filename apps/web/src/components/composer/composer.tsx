@@ -7,8 +7,12 @@ import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
+import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
+import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
+import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { AttachButton } from "./attach-button";
@@ -39,7 +43,7 @@ function carriesFiles(event: DragEvent): boolean {
 // The composer below the history or below a thread: a text field with Markdown. `@`, `#`, `:` and a `/` at the start
 // open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
 // usable without a connection; whatever is sent then appears in the history as pending or failed. Next to the send
-// button, "Send later" schedules the message instead.
+// button, "Send later" schedules the message instead; next to the paper clip, the lightning starts a workflow.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -54,6 +58,17 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         ? texts.channelLabel(name)
         : texts.label(name);
   const composer = useComposer(space, conversation, threadRootId);
+  const workflow = useStartWorkflow(space, conversation.id);
+  // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
+  const offersWorkflows =
+    threadRootId === null && channelWorkflowRights(space.membership.role, space.settings, conversation).see;
+  const startable = useStartableWorkflows(space, conversation.id, offersWorkflows);
+  // Whoever goes on writing has seen what the last start failed on.
+  const dismissStart = () => {
+    if (workflow.error != null) {
+      workflow.dismiss();
+    }
+  };
   const { remaining, suggestions, command, attachments, schedule, locked } = composer;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
@@ -69,13 +84,20 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   // column; next to it, it is a popover at the caret's line.
   const sheet = !useWideLayout();
   // There the placeholder is short, so that it fits on one line; the label keeps the name.
-  const placeholder = sheet && threadRootId === null ? texts.placeholderNarrow : label;
+  const placeholder =
+    sheet && threadRootId === null
+      ? // Next to the lightning the field is narrower still.
+        startable.workflows.length > 0 || startable.error !== null
+        ? texts.placeholderShort
+        : texts.placeholderNarrow
+      : label;
   return (
     <>
       <form
         className="relative flex shrink-0 flex-col gap-1 px-4 pt-1 pb-4 data-[dragging=true]:bg-surface-raised md:px-6 md:pb-6"
         onSubmit={(event) => {
           event.preventDefault();
+          dismissStart();
           composer.submit();
         }}
         onDragOver={(event) => {
@@ -104,6 +126,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         data-thread={threadRootId !== null}
         data-broadcast={composer.broadcast}
         data-dragging={dragging}
+        data-workflows={offersWorkflows ? (startable.settled ? "settled" : "pending") : undefined}
       >
         {!inThread && <ScheduledNotice space={space} conversationId={conversation.id} />}
         <TypingNotice
@@ -120,6 +143,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             testId="composer-command-error"
           />
         )}
+        {workflow.error != null && <ErrorNote error={workflow.error} testId="composer-workflow-error" />}
         {schedule.error != null && !picking && (
           <ErrorNote error={schedule.error} overrides={scheduleErrorTexts} testId="composer-schedule-error" />
         )}
@@ -148,6 +172,16 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             data-testid="composer-box"
           >
             <AttachButton disabled={locked} onFiles={attachments.add} />
+            {offersWorkflows && (
+              <StartWorkflowMenu
+                workflows={startable.workflows}
+                error={startable.error}
+                onRetry={startable.retry}
+                disabled={workflow.running}
+                onStart={workflow.start}
+                onPicked={focusInput}
+              />
+            )}
             <label htmlFor={id} className="sr-only">
               {label}
             </label>
@@ -165,10 +199,19 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 aria-invalid={tooLong ? true : undefined}
                 {...composer.fieldProps}
                 className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
-                onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
+                onChange={(event) => {
+                  dismissStart();
+                  composer.change(event.target.value, event.target.selectionStart);
+                }}
                 onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
                 onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-                onKeyDown={composer.onKeyDown}
+                onKeyDown={(event) => {
+                  // Enter sends without changing the text first.
+                  if (event.key === "Enter") {
+                    dismissStart();
+                  }
+                  composer.onKeyDown(event);
+                }}
                 onPaste={(event) => {
                   const clipboard = event.clipboardData;
                   const files = [...clipboard.files];
@@ -192,7 +235,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               size="iconLg"
               // What is on its way no longer changes: the field is then disabled, and so is the picker.
               disabled={locked}
-              onPick={composer.insertEmoji}
+              onPick={(emoji) => {
+                dismissStart();
+                composer.insertEmoji(emoji);
+              }}
               // The emoji is in the field: work continues there, not at the button.
               onClosed={(event) => {
                 event.preventDefault();
@@ -217,7 +263,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               </Button>
               <SendLaterMenu
                 disabled={!schedule.available}
-                onPick={(at) => schedule.run(at)}
+                onPick={(at) => {
+                  dismissStart();
+                  schedule.run(at);
+                }}
                 onCustom={() => {
                   schedule.dismiss();
                   setPicking(true);
