@@ -231,6 +231,9 @@ func TestTwoChooseAtOnceAndOneDecides(t *testing.T) {
 		t.Errorf("the run went on %d times", n)
 	}
 
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and max_attempts = 5"); n != 1 {
+		t.Error("the job that tells of the choice does not try five times")
+	}
 	// The job that tells of the choice, run once more, finds the run past the step.
 	a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), finalized_at = null, attempt = 0
 		where kind = 'message_actions_settled'`)
@@ -460,8 +463,8 @@ func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
 	if left := time.Until(asked.Actions.ExpiresAt); left < 59*time.Minute || left > 61*time.Minute {
 		t.Errorf("the buttons expire in %v, want an hour", left)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_expire' and scheduled_at > now() + interval '59 minutes'"); n != 1 {
-		t.Error("no job expires the buttons at their time")
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_expire' and scheduled_at > now() + interval '59 minutes' and max_attempts = 5"); n != 1 {
+		t.Error("no job expires the buttons at their time, with five attempts")
 	}
 
 	// Past their time, before the job: refused.
@@ -789,7 +792,7 @@ func TestARunThatCannotGoOnFailsInsteadOfWaiting(t *testing.T) {
 	if got := a.choose(t, mia, acme, asked, "Yes"); got.status != http.StatusCreated {
 		t.Fatalf("choice: status %d, body %q", got.status, got.body)
 	}
-	eventually(t, "the first attempt failing", func() bool {
+	eventually(t, "an attempt failing", func() bool {
 		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and state = 'retryable'") == 1
 	})
 	// The next attempt is the last.

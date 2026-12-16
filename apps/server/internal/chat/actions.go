@@ -151,7 +151,7 @@ func (s *Service) attachActions(ctx context.Context, scope *tenant.Scope, messag
 	// PostgreSQL keeps microseconds, and so does the answer.
 	expiresAt := s.now().Add(time.Duration(actions.Hours) * time.Hour).UTC().Truncate(time.Microsecond)
 	queued, err := s.jobs.InsertTx(ctx, scope.Tx, ActionsExpireArgs{SpaceID: scope.Space.ID, MessageID: message.ID},
-		&river.InsertOpts{ScheduledAt: expiresAt})
+		&river.InsertOpts{ScheduledAt: expiresAt, MaxAttempts: actionsAttempts})
 	if err != nil {
 		return fmt.Errorf("queue expiry of buttons: %w", err)
 	}
@@ -270,6 +270,14 @@ type ActionsSettledArgs struct {
 }
 
 func (ActionsSettledArgs) Kind() string { return "message_actions_settled" }
+
+// actionsAttempts is how often a job of buttons tries when the database fails it: with the backoff of the queue that
+// is a few minutes, as for a run of a workflow; what a last attempt does then, each job says.
+const actionsAttempts = 5
+
+func (ActionsSettledArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: actionsAttempts}
+}
 
 // settled queues the job that tells whatever waited for the buttons of a message what became of them.
 func (s *Service) settled(ctx context.Context, scope *tenant.Scope, args ActionsSettledArgs) error {
@@ -436,6 +444,10 @@ func (s *Service) endActions(ctx context.Context, scope *tenant.Scope, messageID
 	if row.State != actionsOpen || (jobID != nil && (row.JobID == nil || *row.JobID != *jobID)) {
 		return false, nil
 	}
+	// Buttons past their time show as expired (ShownState): closing them then stores that, not a state nobody saw.
+	if state == actionsClosed && !s.now().Before(row.ExpiresAt) {
+		state = actionsExpired
+	}
 	if state == actionsExpired && s.now().Before(row.ExpiresAt) {
 		return false, errTooEarly{until: row.ExpiresAt}
 	}
@@ -493,6 +505,10 @@ type ActionsExpireArgs struct {
 
 func (ActionsExpireArgs) Kind() string { return "message_actions_expire" }
 
+func (ActionsExpireArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: actionsAttempts}
+}
+
 // ActionsExpireWorker expires buttons and tells whatever waited for them.
 type ActionsExpireWorker struct {
 	river.WorkerDefaults[ActionsExpireArgs]
@@ -531,8 +547,11 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	// The last attempt: the buttons could not be marked. Past their time they show as expired and take no choice
 	// anyway (ShownState); whatever waits for them still hears that they expired, instead of waiting for good.
 	slog.ErrorContext(ctx, "buttons could not expire", "spaceId", args.SpaceID, "messageId", args.MessageID, "error", err)
-	told := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		return s.settled(ctx, scope, ActionsSettledArgs{SpaceID: args.SpaceID, MessageID: args.MessageID, Outcome: OutcomeExpired})
+	// The time of the attempt may be up; telling the run gets its own.
+	tellCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionsTellTimeout)
+	defer cancel()
+	told := s.tenants.InSpaceAsSystem(tellCtx, args.SpaceID, func(scope *tenant.Scope) error {
+		return s.settled(tellCtx, scope, ActionsSettledArgs{SpaceID: args.SpaceID, MessageID: args.MessageID, Outcome: OutcomeExpired})
 	})
 	if told != nil && !errors.Is(told, tenant.ErrSpaceGone) {
 		// A snooze counts no attempt: the job comes back until the database answers.
@@ -541,8 +560,12 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	return nil
 }
 
-// actionsRetry is when the job that expires buttons comes back if even its last word could not be written.
-const actionsRetry = time.Minute
+// actionsRetry is when the job that expires buttons comes back if even its last word could not be written, and
+// actionsTellTimeout how long writing it may take.
+const (
+	actionsRetry       = time.Minute
+	actionsTellTimeout = 30 * time.Second
+)
 
 // ActionsCloseArgs closes the buttons of a message that nothing waits for any more: a run of a workflow that waited
 // for them was cancelled (docs/specification.md 3.25). internal/workflows queues it with the cancellation.
@@ -552,6 +575,10 @@ type ActionsCloseArgs struct {
 }
 
 func (ActionsCloseArgs) Kind() string { return "message_actions_close" }
+
+func (ActionsCloseArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: actionsAttempts}
+}
 
 // ActionsCloseWorker closes buttons.
 type ActionsCloseWorker struct {
