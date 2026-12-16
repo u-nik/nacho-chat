@@ -94,6 +94,9 @@ type Dependencies struct {
 	Push *push.Sender
 	// Scanner checks uploaded files for malware; nil where the environment has no scanner.
 	Scanner chat.Scanner
+	// Sandbox makes the previews of the images whose header does not bound what decoding takes, in a
+	// process of its own; nil, and such an image stays without a preview.
+	Sandbox chat.Sandbox
 	// Installation says who may register, which the e-mail of an invitation tells.
 	Installation installation.Settings
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
@@ -110,7 +113,8 @@ type Dependencies struct {
 const (
 	// defaultWorkers is how many jobs of the queue for everything else a pod works at once.
 	defaultWorkers = 10
-	// imageWorkers is how many images a pod decodes at once (chat.QueueImages).
+	// imageWorkers is how many images a pod decodes at once (chat.QueueImages); of those whose header does
+	// not bound the decoding, one at a time, in a process of its own (sandbox.Sandbox).
 	imageWorkers = 2
 	// scanWorkers is how many files a pod hands to clamd at once (chat.QueueScans): each holds a connection
 	// and one of the threads of clamd for as long as the file takes.
@@ -230,7 +234,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService)); err != nil {
+	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService, deps.Sandbox)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewFileCleanupWorker(chatService)); err != nil {

@@ -403,11 +403,12 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 
 ## Sizing
 
-The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:
+The defaults of the chart request about 2.6 CPU and 9.6 GiB of memory, without autoscaling:
 
 | Component | Pods | Requested per pod | Memory limit per pod |
 |---|---|---|---|
-| `api`, `realtime`, `worker` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `api`, `realtime` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `worker` | 2 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
 | Keycloak | 2 | 250m, 768 MiB | 1.5 GiB |
 | PostgreSQL | 2 | 250m, 512 MiB | 2 GiB |
 | NATS | 3 | 110m, 400 MiB | 832 MiB |
@@ -533,6 +534,17 @@ edit, a reaction, a reply), such a pod shows the people of the other Space as pe
 `worker` of the release before it takes jobs of the new kinds as well, fails them as unknown and logs that; the queue
 tries them again later, until a new `worker` takes them. A new name or picture of an account queues such a job for every
 Space of the account, so these failures show up during the rollout even where nobody shares a channel.
+
+From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
+its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
+(specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
+that `worker` keeps what it had. An installation that sets `worker.resources` itself adds 256 MiB to both; otherwise
+`worker` and the decoder share the old limit. Below 512 MiB, `worker` keeps nine tenths of half the limit for its
+runtime and warns at its start: "the memory limit leaves worker little beside the decoder of images". Images released
+before that release keep their state: nothing makes thumbnails for them afterwards. The same holds for an image whose
+job an old `worker` pod takes while the rollout runs, and for a job that waits during a rollback: such a pod finishes
+it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
+on thumbnails of such images.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is

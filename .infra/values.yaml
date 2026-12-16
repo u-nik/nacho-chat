@@ -101,9 +101,13 @@ realtime:
   maxConnections: 5000
 worker:
   replicas: 2
+  # Besides worker, the container holds the process that decodes an image whose header does not bound what
+  # decoding takes, one at a time and with 256 MiB of its own (docs/specification.md 3.11): both the request and
+  # the limit count it, and worker keeps its runtime below nine tenths of the limit without it. Below 512 MiB,
+  # worker keeps nine tenths of half the limit and warns at its start.
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 768Mi }
 
 # Autoscaling of the three roles (docs/specification.md 7.1). When enabled, the HorizontalPodAutoscaler
 # determines the number of pods, and the role's `replicas` no longer applies. The cluster needs
