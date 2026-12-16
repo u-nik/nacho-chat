@@ -61,8 +61,9 @@ type eventReceiver struct {
 	calls  []eventReceived
 	status int
 	body   []byte
-	// challenge is what it answers a challenge with; the value, unless a test changes it.
-	challenge func(value string) string
+	// challenge is what it answers a challenge with; the value, unless a test changes it. ctx is the challenge's request,
+	// which ends with it: what a test does meanwhile goes no further.
+	challenge func(ctx context.Context, value string) string
 	// heard, if set, gets every call other than a challenge, after the answer.
 	heard chan openapi.EventCall
 	// arrived and hold, if set, hold every call other than a challenge before it is answered: arrived says that one
@@ -75,7 +76,7 @@ type eventReceiver struct {
 
 func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 	t.Helper()
-	r := &eventReceiver{status: http.StatusOK, challenge: func(value string) string { return value }, released: make(chan struct{})}
+	r := &eventReceiver{status: http.StatusOK, challenge: func(_ context.Context, value string) string { return value }, released: make(chan struct{})}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -90,7 +91,7 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 		r.mu.Unlock()
 		if call.Type == openapi.CallChallenge && call.Challenge != nil {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(object{"challenge": challenge(*call.Challenge)})
+			_ = json.NewEncoder(w).Encode(object{"challenge": challenge(req.Context(), *call.Challenge)})
 			return
 		}
 		if hold != nil {
@@ -186,7 +187,7 @@ type requested struct {
 func (a *app) requestAsync(client *http.Client, method, path string, header map[string]string, body string) <-chan requested {
 	done := make(chan requested, 1)
 	go func() {
-		got, err := a.tryRequest(client, method, path, header, body)
+		got, err := a.tryRequest(context.Background(), client, method, path, header, body)
 		done <- requested{answer: got, err: err}
 	}()
 	return done
@@ -203,13 +204,14 @@ func answered(t *testing.T, what string, from <-chan requested) answer {
 }
 
 // tryRequest sends a request like a.request, for a goroutine other than the test's: it returns what went wrong. It
-// gives up after receiveWait, so that a request whose answer nobody waits for any more does not outlive the wait.
-func (a *app) tryRequest(client *http.Client, method, path string, header map[string]string, body string) (answer, error) {
+// gives up when parent ends or after receiveWait, so that a request whose answer nobody waits for any more does not
+// outlive the wait.
+func (a *app) tryRequest(parent context.Context, client *http.Client, method, path string, header map[string]string, body string) (answer, error) {
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
+	ctx, cancel := context.WithTimeout(parent, receiveWait)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, method, a.origin+path, reader)
 	if err != nil {
@@ -791,7 +793,7 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 
 	// Enabling asks the address again; one that does not answer the challenge stays disabled.
 	receiver.mu.Lock()
-	receiver.challenge = func(string) string { return "wrong" }
+	receiver.challenge = func(context.Context, string) string { return "wrong" }
 	receiver.mu.Unlock()
 	if got := a.call(t, mia, http.MethodPut, subscriptionPath(acme, bot.Id, subscription.Id, "/activation"), nil); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
 		t.Fatalf("enable with a wrong answer: status %d, body %q", got.status, got.body)
@@ -799,14 +801,14 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	// The secret is replaced while the address is asked: the answer to the old one does not count, and the address is
 	// asked again with the new one.
 	var rotated openapi.CreatedEventSubscription
-	rotate := func(value string) string {
-		got, err := a.tryRequest(ada.client, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Id, "/secrets"), a.writing(), "")
+	rotate := func(ctx context.Context, value string) string {
+		got, err := a.tryRequest(ctx, ada.client, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Id, "/secrets"), a.writing(), "")
 		receiver.mu.Lock()
 		defer receiver.mu.Unlock()
 		if err == nil && got.status == http.StatusOK {
 			_ = json.Unmarshal(got.body, &rotated)
 		}
-		receiver.challenge = func(value string) string { return value }
+		receiver.challenge = func(_ context.Context, value string) string { return value }
 		return value
 	}
 	receiver.mu.Lock()
@@ -1266,7 +1268,7 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 	receiver := a.eventReceiver(t)
 
 	receiver.mu.Lock()
-	receiver.challenge = func(string) string { return "something else" }
+	receiver.challenge = func(context.Context, string) string { return "something else" }
 	receiver.mu.Unlock()
 	if got := a.call(t, ada, http.MethodPost, path, object{"url": receiver.url, "eventTypes": []string{"bot.mentioned"}}); !got.failed(t, http.StatusBadGateway, "challenge_failed") ||
 		strings.Contains(string(got.body), "localhost") {
@@ -1274,7 +1276,7 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 	}
 	silent := a.eventReceiver(t)
 	silent.mu.Lock()
-	silent.challenge = func(string) string { return "" }
+	silent.challenge = func(context.Context, string) string { return "" }
 	silent.mu.Unlock()
 	if got := a.call(t, ada, http.MethodPost, path, object{"url": silent.url, "eventTypes": []string{"bot.mentioned"}}); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
 		t.Errorf("no value: status %d, body %q", got.status, got.body)
@@ -1301,12 +1303,12 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 
 	// A new address answers the challenge first, signed with the secret the subscription has.
 	receiver.mu.Lock()
-	receiver.challenge = func(value string) string { return value }
+	receiver.challenge = func(_ context.Context, value string) string { return value }
 	receiver.mu.Unlock()
 	subscribed := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"bot.mentioned"}})
 	moved := a.eventReceiver(t)
 	moved.mu.Lock()
-	moved.challenge = func(string) string { return "nope" }
+	moved.challenge = func(context.Context, string) string { return "nope" }
 	moved.mu.Unlock()
 	target := subscriptionPath(acme, bot.Id, subscribed.Subscription.Id)
 	if got := a.call(t, ada, http.MethodPatch, target, object{"url": moved.url}, ifMatch(subscribed.Subscription.Etag)); !got.failed(t, http.StatusBadGateway, "challenge_failed") {
@@ -1316,7 +1318,7 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 		t.Errorf("the address changed without the answer: %s", got.Url)
 	}
 	moved.mu.Lock()
-	moved.challenge = func(value string) string { return value }
+	moved.challenge = func(_ context.Context, value string) string { return value }
 	moved.mu.Unlock()
 	changed := a.call(t, ada, http.MethodPatch, target, object{"url": moved.url, "eventTypes": []string{"bot.mentioned", "message.created"}}, ifMatch(subscribed.Subscription.Etag))
 	updated := into[openapi.EventSubscription](t, changed, http.StatusOK)
@@ -1335,8 +1337,8 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 	}
 	// A new secret while a new address is asked: the answer to the old secret does not count.
 	third := a.eventReceiver(t)
-	third.challenge = func(value string) string {
-		_, _ = a.tryRequest(ada.client, http.MethodPost, target+"/secrets", a.writing(), "")
+	third.challenge = func(ctx context.Context, value string) string {
+		_, _ = a.tryRequest(ctx, ada.client, http.MethodPost, target+"/secrets", a.writing(), "")
 		return value
 	}
 	if got := a.call(t, ada, http.MethodPatch, target, object{"url": third.url}, ifMatch(updated.Etag)); !got.failed(t, http.StatusPreconditionFailed, "precondition_failed") {
