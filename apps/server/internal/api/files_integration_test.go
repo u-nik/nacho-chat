@@ -302,6 +302,9 @@ func TestALosslessWebPGetsAPreviewFromAProcessOfItsOwn(t *testing.T) {
 	if got := response.Header.Get("Content-Type"); got != "image/jpeg" {
 		t.Errorf("Content-Type of the preview = %q", got)
 	}
+	if got := a.thumbnails.images.Load(); got != 1 {
+		t.Errorf("the process of its own got %d images, want 1", got)
+	}
 }
 
 // A crafted WebP that claims a small image and decodes large costs the process that decodes it, not
@@ -326,6 +329,9 @@ func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64_000_000 {
 		t.Errorf("worker allocated %d MB while it processed the image", allocated/1_000_000)
+	}
+	if got := a.thumbnails.images.Load(); got != 1 {
+		t.Errorf("the process of its own got %d images, want 1", got)
 	}
 	shown := a.file(t, ada, acme, file.Id)
 	if shown.Status != openapi.Released || shown.Thumbnail != nil || shown.Image != nil {

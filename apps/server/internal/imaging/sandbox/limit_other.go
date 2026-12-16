@@ -7,3 +7,8 @@ package sandbox
 func limitAddressSpace(int64) error {
 	return nil
 }
+
+// yieldToOOMKiller does nothing outside Linux, which has no OOM killer to rank the process for.
+func yieldToOOMKiller() error {
+	return nil
+}

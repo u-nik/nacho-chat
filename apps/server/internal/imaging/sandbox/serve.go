@@ -9,11 +9,11 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 )
 
-// Serve is the child, `nacho thumbnail -width <pixels> -height <pixels> -memory <bytes>`: it limits its
-// address space to what it holds now and memory bytes more, reads a WebP from stdin and writes its preview
-// to stdout, a JPEG or a PNG that fits into width by height pixels. It returns the exit code: 0 with a
-// preview, exitNotAnImage for an image it cannot read, exitUnusable if it cannot limit itself or its
-// arguments are wrong. Memory it cannot get ends it through the runtime.
+// Serve is the child, `nacho thumbnail -width <pixels> -height <pixels> -memory <bytes>`: it confines
+// itself (see confine), reads a WebP from stdin and writes its preview to stdout, a JPEG or a PNG that fits
+// into width by height pixels. It returns the exit code: 0 with a preview, exitNotAnImage for an image it
+// cannot read, exitUnusable if it cannot confine itself or its arguments are wrong. Memory it cannot get
+// ends it through the runtime.
 func Serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("thumbnail", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -24,8 +24,8 @@ func Serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		say(stderr, "usage: nacho thumbnail -width <pixels> -height <pixels> -memory <bytes>")
 		return exitUnusable
 	}
-	if err := limitAddressSpace(*memory); err != nil {
-		say(stderr, "limit the memory: "+err.Error())
+	if err := confine(*memory); err != nil {
+		say(stderr, "confine the child: "+err.Error())
 		return exitUnusable
 	}
 	data, err := io.ReadAll(stdin)
@@ -46,6 +46,18 @@ func Serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// confine ranks the child first for the kernel's OOM killer, so that memory running short in the pod ends
+// it rather than worker, and limits its address space to what it holds now and memory bytes more.
+func confine(memory int64) error {
+	if err := yieldToOOMKiller(); err != nil {
+		return err
+	}
+	if err := limitAddressSpace(memory); err != nil {
+		return fmt.Errorf("limit the memory: %w", err)
+	}
+	return nil
 }
 
 // say writes a line for worker, which reads it only to tell why the child ended. If even that fails,

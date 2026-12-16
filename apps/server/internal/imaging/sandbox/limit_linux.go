@@ -27,3 +27,13 @@ func limitAddressSpace(budget int64) error {
 	limit := uint64(pages)*uint64(os.Getpagesize()) + uint64(budget)
 	return syscall.Setrlimit(syscall.RLIMIT_AS, &syscall.Rlimit{Cur: limit, Max: limit})
 }
+
+// yieldToOOMKiller makes the process the first one the kernel ends when memory runs short. The kernel
+// otherwise ends the process that holds the most, which may be worker rather than the child. A process
+// may always raise its own score, without privileges.
+func yieldToOOMKiller() error {
+	if err := os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0); err != nil {
+		return fmt.Errorf("rank the process first for the OOM killer: %w", err)
+	}
+	return nil
+}

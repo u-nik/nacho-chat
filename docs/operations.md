@@ -403,11 +403,12 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 
 ## Sizing
 
-The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:
+The defaults of the chart request about 2.6 CPU and 9.6 GiB of memory, without autoscaling:
 
 | Component | Pods | Requested per pod | Memory limit per pod |
 |---|---|---|---|
-| `api`, `realtime`, `worker` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `api`, `realtime` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `worker` | 2 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
 | Keycloak | 2 | 250m, 768 MiB | 1.5 GiB |
 | PostgreSQL | 2 | 250m, 512 MiB | 2 GiB |
 | NATS | 3 | 110m, 400 MiB | 832 MiB |
@@ -524,6 +525,13 @@ does. Let the rollout of that release finish for `api`, `realtime` and `worker` 
 deployment/<name>`) before anybody is invited as a guest or turned into one. The web client takes back an invitation as
 a guest that an old pod stored as a member's and says so; it cannot help with the rest. From the release after it on,
 there is nothing to observe (specification, section 9).
+
+From the release with thumbnails for lossless and animated WebP on (specification v0.47), each `worker` pod sets 256 MiB of
+its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
+(specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
+that `worker` keeps what it had. An installation that sets `worker.resources` itself adds 256 MiB to both; otherwise
+`worker` and the decoder share the old limit, and with a limit of 256 MiB or less the runtime of `worker` gets no limit
+at all. Images released before that release keep their state: nothing makes thumbnails for them afterwards.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is

@@ -41,12 +41,40 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		case "crash":
 			panic("the decoder broke")
+		case "confined":
+			if err := confine(Memory); err != nil {
+				fmt.Fprint(os.Stderr, err)
+				os.Exit(exitUnusable)
+			}
+			adjustment, err := os.ReadFile("/proc/self/oom_score_adj")
+			if err != nil {
+				fmt.Fprint(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Print(strings.TrimSpace(string(adjustment)))
+			os.Exit(0)
 		}
 	}
 	os.Exit(m.Run())
 }
 
 var production = Limits{Memory: Memory, Time: TimeLimit}
+
+// raceDetector says whether the test binary, and so the child it starts, is built with the race detector.
+var raceDetector bool
+
+// limitsMemory skips a test of where the child's memory ends where the child does not show it: outside
+// Linux, which alone limits its address space, and with the race detector, whose shadow memory takes from
+// the same limit. The server's binary is built without it.
+func limitsMemory(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the address space of the child is limited on Linux only")
+	}
+	if raceDetector {
+		t.Skip("the race detector's shadow memory takes from the address space of the child")
+	}
+}
 
 func child(limits Limits, mode string) *Sandbox {
 	return New(limits, os.Args[0], mode)
@@ -107,11 +135,9 @@ func TestEveryUnboundedWebPGetsItsPreviewFromTheChild(t *testing.T) {
 
 // A WebP that claims a small image and decodes large costs the child and nothing else: past its memory
 // limit the child ends, and the image gets no preview. With room enough, the same image has one, so it is
-// the limit that ends it. The address space is limited on Linux only, where the server runs.
+// the limit that ends it.
 func TestACraftedImageEndsTheChildAtItsMemoryLimit(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the address space of the child is limited on Linux only")
-	}
+	limitsMemory(t)
 	crafted := imagingtest.ManyTables(true)
 	runtime.GC()
 	var before, after runtime.MemStats
@@ -140,9 +166,7 @@ func TestACraftedImageEndsTheChildAtItsMemoryLimit(t *testing.T) {
 // megapixels (100 MB), and ends one whose pixels alone take a gigabyte. Both are a few bytes: the colour of
 // a lossless WebP may be the same everywhere.
 func TestTheMemoryLimitOfWorkerFitsAnImageAsLargeAsWorkerDecodesItself(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the address space of the child is limited on Linux only")
-	}
+	limitsMemory(t)
 	red := color.NRGBA{R: 200, A: 255}
 	preview, err := child(production, "thumbnail").MakePreview(t.Context(), imagingtest.Solid(5000, 5000, red), 720, 540)
 	if err != nil || preview.Width != 5000 || preview.PreviewWidth != 540 {
@@ -224,6 +248,20 @@ func TestTheChildGetsNothingOfTheEnvironment(t *testing.T) {
 	}
 	if want := "GOMEMLIMIT=" + strconv.Itoa(Memory/4*3); string(out) != want {
 		t.Errorf("the environment of the child is %q, want %q", out, want)
+	}
+}
+
+// When memory runs short in the pod, the kernel ends the child before worker: the child ranks itself first.
+func TestTheChildIsTheFirstTheKernelEndsWhenMemoryRunsShort(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the OOM killer is Linux's")
+	}
+	out, err := child(production, "confined").run(t.Context(), nil, 720, 540)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "1000" {
+		t.Errorf("the child's oom_score_adj is %q, want 1000", out)
 	}
 }
 
