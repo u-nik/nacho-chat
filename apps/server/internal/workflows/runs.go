@@ -23,18 +23,23 @@ import (
 // the engine executes it (engine.go). Whoever may manage bots reads the history of a workflow and cancels a run
 // that has not ended. The history holds no content: a run keeps its variables only until it ends.
 
-// The states a run ends in, as the database stores them. It starts as queued and is running from its first step
-// on; later parts add states, and nothing here lists them all.
+// The states of a run, as the database stores them. It starts as queued, is running from its first step on and
+// waiting while a step waits for a choice; it ends in one of the others. Later parts add states, and nothing here
+// lists them all.
 const (
+	runWaiting   = "waiting"
 	runSucceeded = "succeeded"
 	runFailed    = "failed"
 	runCancelled = "cancelled"
+	// runExpired is a run whose buttons expired before anybody chose: no failure, and it counts for nothing.
+	runExpired = "expired"
 )
 
 // Outcomes of an executed step.
 const (
 	stepSucceeded = "succeeded"
 	stepFailed    = "failed"
+	stepExpired   = "expired"
 )
 
 // capRetry is after how long a start beyond a cap is worth another try: when a run ends is not known.
@@ -64,11 +69,20 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 	if err != nil {
 		return nil, err
 	}
+	waiting, err := waitingFor(ctx, scope, rows)
+	if err != nil {
+		return nil, err
+	}
 	for _, one := range rows {
 		row := one.row
 		view := openapi.WorkflowRun{
 			Id: row.ID, WorkflowId: row.WorkflowID, State: row.State, FailedStepId: row.FailedStep,
 			StartedAt: row.StartedAt, EndedAt: row.EndedAt,
+		}
+		if row.WaitingMessageID != nil {
+			if conversationID, ok := waiting[*row.WaitingMessageID]; ok {
+				view.WaitingFor = &openapi.WorkflowRunWaiting{ConversationId: conversationID, MessageId: *row.WaitingMessageID}
+			}
 		}
 		if row.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*row.Failure)
@@ -85,6 +99,29 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 		shown = append(shown, view)
 	}
 	return shown, nil
+}
+
+// waitingFor returns, for the messages runs wait for, the conversation of each the reader sees: a public channel, or
+// one they belong to. A message elsewhere, such as a direct message of the bot, the history does not lead to.
+func waitingFor(ctx context.Context, scope *tenant.Scope, rows []storedRun) (map[uuid.UUID]uuid.UUID, error) {
+	found := map[uuid.UUID]uuid.UUID{}
+	var ids []uuid.UUID
+	for _, one := range rows {
+		if one.row.WaitingMessageID != nil {
+			ids = append(ids, *one.row.WaitingMessageID)
+		}
+	}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	messages, err := scope.Queries.ListWaitingMessages(ctx, dbgen.ListWaitingMessagesParams{SpaceID: scope.Space.ID, MessageIds: ids, MemberID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list messages runs wait for: %w", err)
+	}
+	for _, message := range messages {
+		found[message.ID] = message.ConversationID
+	}
+	return found, nil
 }
 
 // showRun returns one run as the API hands it out.
@@ -320,7 +357,7 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 	detail = openapi.WorkflowRunDetail{
 		Id: view.Id, WorkflowId: view.WorkflowId, ConversationId: view.ConversationId, StartedBy: view.StartedBy,
 		State: view.State, Failure: view.Failure, FailedStepId: view.FailedStepId, StartedAt: view.StartedAt,
-		EndedAt: view.EndedAt, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
+		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
 	}
 	for _, one := range steps {
 		executed := openapi.WorkflowRunStep{StepId: one.StepID, Type: one.Type, Outcome: one.Outcome, At: one.At}
@@ -374,6 +411,9 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 				return fmt.Errorf("cancel run: %w", err)
 			}
 			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
+				return err
+			}
+			if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
 				return err
 			}
 			if trigger, err = triggerOf(run.Trigger); err != nil {

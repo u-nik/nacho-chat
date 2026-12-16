@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,12 +19,13 @@ import (
 )
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
-// API carries them, checked and without anything the description does not name. This issue builds the trigger
-// manual and the step send_message; every later part adds a kind here.
+// API carries them, checked and without anything the description does not name. There are the trigger manual and the
+// steps send_message and send_buttons; every later part adds a kind here.
 
 const (
 	triggerManual   = string(openapi.Manual)
 	stepSendMessage = string(openapi.SendMessage)
+	stepSendButtons = string(openapi.SendButtons)
 
 	// variableWorkflowName is the one variable every trigger provides.
 	variableWorkflowName = "workflow.name"
@@ -33,7 +35,17 @@ const (
 
 	// maxVariableNameLength bounds the name of a variable a destination names.
 	maxVariableNameLength = 80
+	// maxStepKeyLength bounds the key of a step that provides variables.
+	maxStepKeyLength = 32
+
+	// The variables a step of the type send_buttons provides, behind steps.<key>.: the label of the chosen button and
+	// who chose it.
+	variableButton  = "button"
+	variableChooser = "member"
 )
+
+// stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>.
+var stepKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // variableName is how the name of a variable is spelled: parts of lower case letters, digits and underscores, each
 // starting with a letter, joined by dots (trigger.member, steps.<key>.<name>).
@@ -44,7 +56,7 @@ var variableName = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 var errUnknownDefinition = errors.New("workflows: the workflow holds a trigger or a step this version does not know")
 
 // triggerVariables are the variables each kind of trigger provides, with their types. A step that provides
-// variables adds its own for the steps that certainly run after it; no step does yet.
+// variables adds its own for the steps that certainly run after it (step.provides).
 var triggerVariables = map[string]map[string]varType{
 	triggerManual: {
 		variableMember:       typeMember,
@@ -60,9 +72,41 @@ type step struct {
 	kind string
 	// send is what a step of the type send_message sends.
 	send openapi.WorkflowStepSendMessage
+	// ask is what a step of the type send_buttons sends and waits for.
+	ask openapi.WorkflowStepSendButtons
 	// branches are the lists of steps a step holds itself. No type has any yet; whatever looks for a step or for
 	// the one that is due next follows them all the same, so that the stored format is a tree from the start.
 	branches [][]step
+}
+
+// destination is where a step sends, whichever its type; nil where it does not say yet.
+func (s step) destination() *openapi.WorkflowDestination {
+	if s.kind == stepSendButtons {
+		return s.ask.To
+	}
+	return s.send.To
+}
+
+// text is the text a step sends, with its placeholders; nil where it does not say yet.
+func (s step) text() *string {
+	if s.kind == stepSendButtons {
+		return s.ask.Text
+	}
+	return s.send.Text
+}
+
+// provides returns the variables a step provides to the steps that certainly run after it, with their types.
+func (s step) provides() map[string]varType {
+	if s.kind != stepSendButtons || s.ask.Key == nil || !stepKey.MatchString(*s.ask.Key) {
+		return nil
+	}
+	prefix := "steps." + *s.ask.Key + "."
+	return map[string]varType{prefix + variableButton: typeText, prefix + variableChooser: typeMember}
+}
+
+// direct reports whether a destination is a direct message to one member.
+func direct(to *openapi.WorkflowDestination) bool {
+	return to != nil && (to.Kind == openapi.WorkflowDestinationKindMember || to.Kind == openapi.WorkflowDestinationKindVariable)
 }
 
 // definition is the trigger and the steps of a workflow, read from a request or from the database.
@@ -79,7 +123,13 @@ func (d definition) stored() (trigger, steps []byte, err error) {
 	}
 	list := make([]openapi.WorkflowStep, len(d.steps))
 	for i, one := range d.steps {
-		if err := list[i].FromWorkflowStepSendMessage(one.send); err != nil {
+		var err error
+		if one.kind == stepSendButtons {
+			err = list[i].FromWorkflowStepSendButtons(one.ask)
+		} else {
+			err = list[i].FromWorkflowStepSendMessage(one.send)
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 	}
@@ -125,8 +175,8 @@ func triggerOf(trigger []byte) (string, error) {
 // readDefinition checks the trigger and the steps of a request as far as that goes without the database and
 // collects what is wrong in fields, each step by its path (steps[2].text). A draft may be incomplete: it needs no
 // step, and a step neither a destination nor a text. With complete, everything a published workflow needs is
-// checked: at least one step, every step with its destination and its text, and every placeholder the name of a
-// variable that is available at its step.
+// checked: at least one step, every step with its destination and its text (and a step with buttons with its key and
+// its buttons), and every placeholder and every variable a step names available at its step.
 func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool) definition {
 	found := definition{}
 	kind, err := trigger.Discriminator()
@@ -145,8 +195,13 @@ func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, st
 	case len(steps) == 0 && complete:
 		fields.Add("steps", apierror.FieldRequired)
 	}
-	available := triggerVariables[found.trigger]
+	// What a step names must be available at it: the trigger's variables and those of the steps before it.
+	available := maps.Clone(triggerVariables[found.trigger])
+	if available == nil {
+		available = map[string]varType{}
+	}
 	seen := map[uuid.UUID]bool{}
+	keys := map[string]bool{}
 	for i, raw := range steps {
 		path := "steps[" + strconv.Itoa(i) + "]"
 		kind, err := raw.Discriminator()
@@ -154,25 +209,176 @@ func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, st
 		case err != nil || kind == "":
 			fields.Add(path+".type", apierror.FieldRequired)
 			continue
-		case kind != stepSendMessage:
+		case kind != stepSendMessage && kind != stepSendButtons:
 			fields.Add(path+".type", apierror.FieldInvalid)
 			continue
 		}
-		send, err := raw.AsWorkflowStepSendMessage()
-		if err != nil {
-			fields.Add(path, apierror.FieldInvalid)
-			continue
+		made := step{kind: kind}
+		if kind == stepSendButtons {
+			ask, err := raw.AsWorkflowStepSendButtons()
+			if err != nil {
+				fields.Add(path, apierror.FieldInvalid)
+				continue
+			}
+			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, complete)
+		} else {
+			send, err := raw.AsWorkflowStepSendMessage()
+			if err != nil {
+				fields.Add(path, apierror.FieldInvalid)
+				continue
+			}
+			made.id, made.send = send.Id, readSendMessage(fields, path, send, available, complete)
 		}
 		switch {
-		case send.Id == uuid.Nil:
+		case made.id == uuid.Nil:
 			fields.Add(path+".id", apierror.FieldRequired)
-		case seen[send.Id]:
+		case seen[made.id]:
 			fields.Add(path+".id", apierror.FieldInvalid)
 		}
-		seen[send.Id] = true
-		found.steps = append(found.steps, step{id: send.Id, kind: kind, send: readSendMessage(fields, path, send, available, complete)})
+		seen[made.id] = true
+		found.steps = append(found.steps, made)
+		maps.Copy(available, made.provides())
 	}
 	return found
+}
+
+// readSendButtons checks a step that sends a message with buttons and returns it the way it is stored, with what it
+// leaves out filled in: everybody chooses, the buttons look plain and stay open ButtonsDefaultHours. keys are the
+// keys of the steps before it.
+func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowStepSendButtons, available map[string]varType, keys map[string]bool, complete bool) openapi.WorkflowStepSendButtons {
+	// What it sends, it checks as a step that sends a message does.
+	sent := readSendMessage(fields, path, openapi.WorkflowStepSendMessage{Id: ask.Id, Type: openapi.SendMessage, To: ask.To, Text: ask.Text}, available, complete)
+	checked := openapi.WorkflowStepSendButtons{Id: ask.Id, Type: openapi.SendButtons, To: sent.To, Text: sent.Text}
+	minLength := 0
+	if complete {
+		minLength = 1
+	}
+	if ask.Key != nil && *ask.Key != "" {
+		key := *ask.Key
+		switch {
+		case utf8.RuneCountInString(key) > maxStepKeyLength:
+			fields.Add(path+".key", apierror.FieldTooLong)
+		case !stepKey.MatchString(key) || keys[key]:
+			fields.Add(path+".key", apierror.FieldInvalid)
+		}
+		keys[key] = true
+		checked.Key = &key
+	} else if complete {
+		fields.Add(path+".key", apierror.FieldRequired)
+	}
+	buttons := []openapi.WorkflowButton{}
+	if ask.Buttons != nil {
+		buttons = *ask.Buttons
+	}
+	switch {
+	case len(buttons) > chat.MaxButtonsPerMessage:
+		fields.Add(path+".buttons", apierror.FieldTooLong)
+		buttons = buttons[:chat.MaxButtonsPerMessage]
+	case len(buttons) == 0 && complete:
+		fields.Add(path+".buttons", apierror.FieldRequired)
+	}
+	stored := make([]openapi.WorkflowButton, 0, len(buttons))
+	for j, button := range buttons {
+		at := path + ".buttons[" + strconv.Itoa(j) + "]"
+		label := fields.Line(at+".label", button.Label, minLength, chat.MaxButtonLabelLength)
+		// The label of the chosen button is what the run goes on with: each says something else.
+		if label != "" && slices.ContainsFunc(stored, func(other openapi.WorkflowButton) bool { return other.Label == label }) {
+			fields.Add(at+".label", apierror.FieldInvalid)
+		}
+		style := openapi.ButtonPlain
+		if button.Style != nil {
+			style = *button.Style
+		}
+		if !style.Valid() {
+			fields.Add(at+".style", apierror.FieldInvalid)
+		}
+		stored = append(stored, openapi.WorkflowButton{Label: label, Style: &style})
+	}
+	checked.Buttons = &stored
+	checked.Choosers = readChoosers(fields, path+".choosers", ask.Choosers, sent.To, available, complete)
+	hours := chat.ButtonsDefaultHours
+	if ask.ExpiresInHours != nil {
+		hours = *ask.ExpiresInHours
+		if hours < chat.ButtonsMinHours || hours > chat.ButtonsMaxHours {
+			fields.Add(path+".expiresInHours", apierror.FieldInvalid)
+		}
+	}
+	checked.ExpiresInHours = &hours
+	return checked
+}
+
+// readChoosers checks who may choose a button of a step. A direct message goes to one person, who chooses: there
+// it is everybody.
+func readChoosers(fields *validate.Fields, path string, given *openapi.WorkflowChoosers, to *openapi.WorkflowDestination, available map[string]varType, complete bool) *openapi.WorkflowChoosers {
+	checked := &openapi.WorkflowChoosers{Kind: openapi.ChoosersEveryone}
+	if given == nil {
+		return checked
+	}
+	checked.Kind = given.Kind
+	if !given.Kind.Valid() {
+		fields.Add(path+".kind", apierror.FieldInvalid)
+		return checked
+	}
+	if direct(to) && given.Kind != openapi.ChoosersEveryone {
+		fields.Add(path+".kind", apierror.FieldNotAllowed)
+	}
+	members := given.Kind == openapi.ChoosersMembers
+	var ids []uuid.UUID
+	if given.MemberIds != nil {
+		ids = *given.MemberIds
+	}
+	var names []string
+	if given.Variables != nil {
+		names = *given.Variables
+	}
+	if !members {
+		if len(ids) > 0 {
+			fields.Add(path+".memberIds", apierror.FieldNotAllowed)
+		}
+		if len(names) > 0 {
+			fields.Add(path+".variables", apierror.FieldNotAllowed)
+		}
+	}
+	switch given.Kind {
+	case openapi.ChoosersStarter:
+		// Whoever started the run is the member of its trigger.
+		if complete && available[variableMember] != typeMember {
+			fields.Add(path+".kind", apierror.FieldInvalid)
+		}
+	case openapi.ChoosersMembers:
+		keptIDs := []uuid.UUID{}
+		for k, id := range ids {
+			if id == uuid.Nil {
+				fields.Add(path+".memberIds["+strconv.Itoa(k)+"]", apierror.FieldInvalid)
+			} else if !slices.Contains(keptIDs, id) {
+				keptIDs = append(keptIDs, id)
+			}
+		}
+		keptNames := []string{}
+		for k, name := range names {
+			at := path + ".variables[" + strconv.Itoa(k) + "]"
+			switch {
+			case utf8.RuneCountInString(name) > maxVariableNameLength:
+				fields.Add(at, apierror.FieldTooLong)
+			case !variableName.MatchString(name):
+				fields.Add(at, apierror.FieldInvalid)
+			case complete && available[name] != typeMember:
+				// Only a variable that holds a member names somebody who may choose.
+				fields.Add(at, apierror.FieldInvalid)
+			}
+			if !slices.Contains(keptNames, name) {
+				keptNames = append(keptNames, name)
+			}
+		}
+		switch total := len(keptIDs) + len(keptNames); {
+		case total > chat.MaxChoosersPerMessage:
+			fields.Add(path+".memberIds", apierror.FieldTooLong)
+		case total == 0 && complete:
+			fields.Add(path+".memberIds", apierror.FieldRequired)
+		}
+		checked.MemberIds, checked.Variables = &keptIDs, &keptNames
+	}
+	return checked
 }
 
 // readSendMessage checks a step that sends a message and returns it the way it is stored.
@@ -304,7 +510,7 @@ func all(steps []step) []step {
 func channelsNamed(steps []step) []uuid.UUID {
 	var ids []uuid.UUID
 	for _, one := range all(steps) {
-		if to := one.send.To; to != nil && to.Kind == openapi.WorkflowDestinationKindChannel && to.ConversationId != nil {
+		if to := one.destination(); to != nil && to.Kind == openapi.WorkflowDestinationKindChannel && to.ConversationId != nil {
 			ids = append(ids, *to.ConversationId)
 		}
 	}
@@ -312,14 +518,28 @@ func channelsNamed(steps []step) []uuid.UUID {
 	return slices.Compact(ids)
 }
 
-// membersNamed returns the members the steps name as the recipient of a direct message, each once.
+// membersNamed returns the members the steps name, each once: as the recipient of a direct message, and as
+// somebody who may choose a button.
 func membersNamed(steps []step) []uuid.UUID {
 	var ids []uuid.UUID
 	for _, one := range all(steps) {
-		to := one.send.To
+		to := one.destination()
 		if to != nil && to.Kind == openapi.WorkflowDestinationKindMember && to.MemberId != nil && !slices.Contains(ids, *to.MemberId) {
 			ids = append(ids, *to.MemberId)
 		}
+		for _, id := range choosersNamed(one) {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
 	}
 	return ids
+}
+
+// choosersNamed returns the members a step names as those who may choose a button.
+func choosersNamed(one step) []uuid.UUID {
+	if one.kind != stepSendButtons || one.ask.Choosers == nil || one.ask.Choosers.Kind != openapi.ChoosersMembers || one.ask.Choosers.MemberIds == nil {
+		return nil
+	}
+	return *one.ask.Choosers.MemberIds
 }

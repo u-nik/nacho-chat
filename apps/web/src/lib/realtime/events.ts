@@ -188,6 +188,50 @@ function parseLabel(value: unknown): Schemas["MessageLabel"] | null {
   return label.name === undefined && label.emoji === undefined ? null : label;
 }
 
+const ACTION_STATES: readonly Schemas["MessageActionsState"][] = ["open", "decided", "expired", "closed"];
+
+const BUTTON_STYLES: readonly Schemas["ButtonStyle"][] = ["plain", "primary", "danger"];
+
+// The buttons of a message (3.7). Missing in events from an older server, and a state or a button this client cannot
+// read leaves the message without them: it then shows the text, as a client of the previous release does.
+function parseActions(value: unknown): Schemas["MessageActions"] | null {
+  if (!isRecord(value) || !Array.isArray(value.buttons) || typeof value.expiresAt !== "string") {
+    return null;
+  }
+  const state = ACTION_STATES.find((candidate) => candidate === value.state);
+  const choosers = isRecord(value.choosers) ? value.choosers : null;
+  if (state === undefined || choosers === null || typeof choosers.everyone !== "boolean") {
+    return null;
+  }
+  const buttons: Schemas["MessageButton"][] = [];
+  for (const entry of value.buttons) {
+    if (!isRecord(entry) || !isId(entry.id) || typeof entry.label !== "string") {
+      return null;
+    }
+    const style = BUTTON_STYLES.find((candidate) => candidate === entry.style) ?? "plain";
+    buttons.push({ id: entry.id, label: entry.label, style });
+  }
+  if (buttons.length === 0) {
+    return null;
+  }
+  let choice: Schemas["MessageChoice"] | null = null;
+  if (isRecord(value.choice) && isId(value.choice.buttonId) && typeof value.choice.at === "string") {
+    const member = parseMember(value.choice.member);
+    choice = member === null ? null : { buttonId: value.choice.buttonId, member, at: value.choice.at };
+  }
+  // A decision is shown by its choice; without one that can be read, there is nothing to show.
+  if (state === "decided" && choice === null) {
+    return null;
+  }
+  return {
+    state,
+    buttons,
+    choosers: { everyone: choosers.everyone, members: parseMembers(choosers.members) },
+    choice,
+    expiresAt: value.expiresAt,
+  };
+}
+
 function parsePinChange(value: unknown): Schemas["PinChange"] | undefined {
   if (!isRecord(value) || !isId(value.memberId) || typeof value.added !== "boolean" || !isSeq(value.pinCount, 0)) {
     return undefined;
@@ -237,8 +281,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
 }
 
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
-// groups (groupMentions) and with webhooks (label) is missing in events from an older server and then gets the value of
-// a message without any of it.
+// groups (groupMentions), with webhooks (label) and with buttons (actions) is missing in events from an older server and
+// then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -281,6 +325,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     permalink: value.permalink,
     label: parseLabel(value.label),
     pinned: parsePin(value.pinned),
+    actions: parseActions(value.actions),
   };
 }
 

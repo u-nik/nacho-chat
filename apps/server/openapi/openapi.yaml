@@ -197,6 +197,14 @@ x-limits:
   unfinishedRunsPerWorkflow: 1000
   unfinishedRunsPerSpace: 5000
   workflowRunBurst: 5
+  # Buttons on a message (Message.actions): how many, how long a label, how many members a message names as those
+  # who may choose, and how long the buttons stay open, unless set and at the least and the most.
+  buttonsPerMessage: 5
+  buttonLabelLength: 40
+  choosersPerMessage: 20
+  buttonsDefaultHours: 168
+  buttonsMinHours: 1
+  buttonsMaxHours: 720
   eventSubscriptionsPerBot: 5
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
@@ -4047,6 +4055,56 @@ paths:
           description: The member does not react with this emoji.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    post:
+      operationId: createMessageChoice
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Choose a button of a message
+      description: |
+        Chooses one of the buttons a message carries (`Message.actions`). It needs what reacting needs: to be an
+        active member of the conversation (`forbidden` otherwise) and the channel not archived
+        (`conversation_archived`); and the member must be one of those who may choose (`forbidden`). The first
+        choice decides: buttons that are decided, expired or closed take none (`action_closed`), and a choice
+        cannot be taken back. A message without buttons, or a deleted one, is `not_found`, as is a button the
+        message does not carry (`invalid_request` with the field `buttonId`). The conversation hears
+        `message.updated` with the outcome; a workflow waiting for the choice goes on with it. Closed to tokens.
+        `Location` names the message.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - action_closed
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageChoiceCreate"
+      responses:
+        "201":
+          description: The message with the choice
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -6145,6 +6203,32 @@ components:
             Missing in a file of a server that did not know workflows yet.
           items:
             $ref: "#/components/schemas/ExportedWorkflowRun"
+        choices:
+          type: array
+          description: |
+            The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+            file of a server that did not know buttons yet.
+          items:
+            $ref: "#/components/schemas/ExportedOwnChoice"
+    ExportedOwnChoice:
+      type: object
+      required: [messageId, conversationId, buttonId, label, chosenAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        buttonId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          description: The label of the chosen button.
+        chosenAt:
+          type: string
+          format: date-time
     ExportedOwnPin:
       type: object
       required: [messageId, conversationId, pinnedAt]
@@ -6311,6 +6395,54 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedFile"
+        actions:
+          allOf:
+            - $ref: "#/components/schemas/ExportedActions"
+          nullable: true
+          description: |
+            The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
+            file of a server that did not know buttons yet.
+    ExportedActions:
+      type: object
+      required: [state, buttons, everyone, memberIds, choice, expiresAt]
+      properties:
+        state:
+          $ref: "#/components/schemas/MessageActionsState"
+        buttons:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageButton"
+        everyone:
+          type: boolean
+          description: Whether everybody in the conversation may choose.
+        memberIds:
+          type: array
+          description: The members who may choose, when not everybody may.
+          items:
+            type: string
+            format: uuid
+        choice:
+          allOf:
+            - $ref: "#/components/schemas/ExportedChoice"
+          nullable: true
+          description: Set once the buttons are `decided`.
+        expiresAt:
+          type: string
+          format: date-time
+    ExportedChoice:
+      type: object
+      description: Which button was chosen, by whom and when.
+      required: [buttonId, memberId, at]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
     ExportedReaction:
       type: object
       description: An emoji on a message and who reacted with it, in the order of the reactions.
@@ -7229,10 +7361,12 @@ components:
         own, and a field error names a step by its path, such as `steps[2].text`.
       oneOf:
         - $ref: "#/components/schemas/WorkflowStepSendMessage"
+        - $ref: "#/components/schemas/WorkflowStepSendButtons"
       discriminator:
         propertyName: type
         mapping:
           send_message: "#/components/schemas/WorkflowStepSendMessage"
+          send_buttons: "#/components/schemas/WorkflowStepSendButtons"
     WorkflowStepSendMessage:
       type: object
       description: |
@@ -7280,6 +7414,88 @@ components:
         variable:
           type: string
           maxLength: 80
+    WorkflowStepSendButtons:
+      type: object
+      description: |
+        Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
+        chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
+        `steps.<key>.button` (the label of the chosen button, a text) and `steps.<key>.member` (who chose, a
+        member). If the buttons expire first, the run ends as `expired`; if the message is deleted first, it is
+        cancelled. A draft may leave out everything but `id` and `type`; publishing wants `key`, `to`, `text` and
+        at least one button with its label.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [send_buttons]
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            Names the variables of the step, `steps.<key>.<name>`: lower case letters, digits and underscores,
+            starting with a letter, unique within the workflow.
+        to:
+          $ref: "#/components/schemas/WorkflowDestination"
+        text:
+          type: string
+          maxLength: 10000
+          description: As `WorkflowStepSendMessage.text`.
+        buttons:
+          type: array
+          maxItems: 5
+          description: 1 to `buttonsPerMessage` buttons, in the order the message shows them, each label once.
+          items:
+            $ref: "#/components/schemas/WorkflowButton"
+        choosers:
+          $ref: "#/components/schemas/WorkflowChoosers"
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          description: |
+            How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
+            `buttonsDefaultHours` unless set.
+    WorkflowButton:
+      type: object
+      description: A button of a step; its label is text as it stands, without placeholders.
+      required: [label]
+      properties:
+        label:
+          type: string
+          maxLength: 40
+          description: 1 to `buttonLabelLength` characters on one line; a draft may leave it empty.
+        style:
+          $ref: "#/components/schemas/ButtonStyle"
+    WorkflowChoosers:
+      type: object
+      description: |
+        Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+        started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+        (`memberIds`) and those variables of the type member name (`variables`), together at most
+        `choosersPerMessage`. A direct message goes to one person, who chooses: there it is `everyone`. A field
+        that does not belong to the kind is `not_allowed`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [everyone, starter, members]
+          x-enum-varnames: [ChoosersEveryone, ChoosersStarter, ChoosersMembers]
+        memberIds:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
+        variables:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 80
     Workflow:
       type: object
       description: |
@@ -7535,8 +7751,9 @@ components:
           type: string
           description: |
             `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-            something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-            enumeration, because later versions add states: a client shows one it does not know by its code.
+            somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
+            `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
+            later versions add states: a client shows one it does not know by its code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
@@ -7547,6 +7764,14 @@ components:
           format: uuid
           nullable: true
           description: The step that failed the run.
+        waitingFor:
+          allOf:
+            - $ref: "#/components/schemas/WorkflowRunWaiting"
+          nullable: true
+          description: |
+            While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+            (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+            earlier release.
         startedAt:
           type: string
           format: date-time
@@ -7554,6 +7779,17 @@ components:
           type: string
           format: date-time
           nullable: true
+    WorkflowRunWaiting:
+      type: object
+      description: The message a waiting run waits for.
+      required: [conversationId, messageId]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
     WorkflowRunList:
       type: object
       required: [items, nextCursor]
@@ -7580,8 +7816,9 @@ components:
         outcome:
           type: string
           description: |
-            `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
-            shows one it does not know by its code.
+            `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
+            and no enumeration, because later versions add outcomes: a client shows one it does not know by its
+            code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
@@ -8712,7 +8949,8 @@ components:
         revision:
           type: integer
           description: |
-            Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
+            Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
+            state of its buttons.
             Of two versions of the same message, the one with the higher value applies.
         editedAt:
           type: string
@@ -8743,6 +8981,102 @@ components:
           description: |
             Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
             pod of an earlier release; a client then takes the message as not pinned as well.
+        actions:
+          allOf:
+            - $ref: "#/components/schemas/MessageActions"
+          nullable: true
+          description: |
+            The buttons the message carries, with who may choose and the outcome; `null` for a message without
+            buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
+            answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+    MessageActions:
+      type: object
+      description: |
+        Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
+        (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+        Choosing, expiring and closing count as a change of the message (`revision`).
+      required: [state, buttons, choosers, choice, expiresAt]
+      properties:
+        state:
+          $ref: "#/components/schemas/MessageActionsState"
+        buttons:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/MessageButton"
+        choosers:
+          $ref: "#/components/schemas/MessageChoosers"
+        choice:
+          allOf:
+            - $ref: "#/components/schemas/MessageChoice"
+          nullable: true
+          description: Set once the buttons are `decided`.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the buttons stop taking a choice, if nobody chose before.
+    MessageActionsState:
+      type: string
+      enum: [open, decided, expired, closed]
+      x-enum-varnames: [ActionsOpen, ActionsDecided, ActionsExpired, ActionsClosed]
+      description: |
+        `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+        `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+    MessageButton:
+      type: object
+      required: [id, label, style]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Names the button for `createMessageChoice`.
+        label:
+          type: string
+          description: 1 to `buttonLabelLength` characters on one line, as text.
+        style:
+          $ref: "#/components/schemas/ButtonStyle"
+    ButtonStyle:
+      type: string
+      enum: [plain, primary, danger]
+      x-enum-varnames: [ButtonPlain, ButtonPrimary, ButtonDanger]
+      description: How a button looks; `plain` unless set.
+    MessageChoosers:
+      type: object
+      description: |
+        Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+        `choosersPerMessage`), as far as they are active members of the conversation when they choose.
+      required: [everyone, members]
+      properties:
+        everyone:
+          type: boolean
+        members:
+          type: array
+          maxItems: 20
+          description: Empty when `everyone` is true.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    MessageChoice:
+      type: object
+      description: Which button was chosen, by whom and when.
+      required: [buttonId, member, at]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        at:
+          type: string
+          format: date-time
+    MessageChoiceCreate:
+      type: object
+      required: [buttonId]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+          description: One of the buttons of the message.
     MessagePin:
       type: object
       description: Who pinned a message and when.
@@ -9900,8 +10234,9 @@ components:
       type: object
       description: |
         A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-        carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
-        the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+        carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+        its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
+        thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
         not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
         The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
         `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and

@@ -18,6 +18,7 @@ import (
 type Code string
 
 const (
+	CodeActionClosed         Code = "action_closed"
 	CodeChannelHasGuests     Code = "channel_has_guests"
 	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChallengeFailed      Code = "challenge_failed"
@@ -61,7 +62,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeActionClosed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
@@ -184,6 +185,11 @@ func ChannelShared() *Error {
 // Space as well: they take part there (docs/specification.md 3.27).
 func MemberOfOtherSpace() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeMemberOfOtherSpace, Message: "the person takes part through the other space"}
+}
+
+// ActionClosed answers a choice of buttons that take none any more: decided, expired or closed.
+func ActionClosed() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeActionClosed, Message: "the buttons take no choice any more"}
 }
 
 // ConversationArchived answers a change to an archived channel or to what is said in it.

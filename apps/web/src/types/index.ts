@@ -45,6 +45,8 @@ export type {
   LinkPreview,
   MemberReaction,
   Message,
+  MessageActions,
+  MessageButton,
   MessageLabel,
   MessageList,
   MessagePin,
@@ -77,7 +79,9 @@ export type {
 export type {
   ChannelWorkflow,
   Workflow,
+  WorkflowButton,
   WorkflowChannel,
+  WorkflowChoosers,
   WorkflowDestination,
   WorkflowRun,
   WorkflowRunDetail,

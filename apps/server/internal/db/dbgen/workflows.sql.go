@@ -71,7 +71,7 @@ func (q *Queries) AdvanceWorkflowRun(ctx context.Context, arg AdvanceWorkflowRun
 
 const cancelWorkflowRuns = `-- name: CancelWorkflowRuns :many
 with unfinished as (
-    select r.space_id, r.id, r.job_id
+    select r.space_id, r.id, r.job_id, r.waiting_message_id
     from workflow_runs r
     where r.space_id = $1
       and r.workflow_id = $2
@@ -80,17 +80,18 @@ with unfinished as (
     for update),
 cancelled as (
     update workflow_runs r
-    set state     = 'cancelled',
-        position  = null,
-        variables = null,
-        steps     = '[]',
-        job_id    = null,
-        ended_at  = now()
+    set state              = 'cancelled',
+        position           = null,
+        variables          = null,
+        steps              = '[]',
+        job_id             = null,
+        waiting_message_id = null,
+        ended_at           = now()
     from unfinished
     where r.space_id = unfinished.space_id
       and r.id = unfinished.id
     returning r.id)
-select unfinished.job_id
+select unfinished.job_id, unfinished.waiting_message_id
 from unfinished
 join cancelled on cancelled.id = unfinished.id
 `
@@ -100,21 +101,26 @@ type CancelWorkflowRunsParams struct {
 	WorkflowID uuid.UUID
 }
 
-// Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it. The caller
-// holds the lock of the workflow.
-func (q *Queries) CancelWorkflowRuns(ctx context.Context, arg CancelWorkflowRunsParams) ([]*int64, error) {
+type CancelWorkflowRunsRow struct {
+	JobID            *int64
+	WaitingMessageID *uuid.UUID
+}
+
+// Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it and the
+// message whose buttons it waited for. The caller holds the lock of the workflow.
+func (q *Queries) CancelWorkflowRuns(ctx context.Context, arg CancelWorkflowRunsParams) ([]CancelWorkflowRunsRow, error) {
 	rows, err := q.db.Query(ctx, cancelWorkflowRuns, arg.SpaceID, arg.WorkflowID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []*int64
+	var items []CancelWorkflowRunsRow
 	for rows.Next() {
-		var job_id *int64
-		if err := rows.Scan(&job_id); err != nil {
+		var i CancelWorkflowRunsRow
+		if err := rows.Scan(&i.JobID, &i.WaitingMessageID); err != nil {
 			return nil, err
 		}
-		items = append(items, job_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -250,7 +256,7 @@ insert into workflow_runs (space_id, id, workflow_id, workflow_version, conversa
                            client_id, position, variables, job_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8,
         $9, $10, $11, $12)
-returning space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at
+returning space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at, waiting_message_id
 `
 
 type CreateWorkflowRunParams struct {
@@ -302,6 +308,7 @@ func (q *Queries) CreateWorkflowRun(ctx context.Context, arg CreateWorkflowRunPa
 		&i.JobID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.WaitingMessageID,
 	)
 	return i, err
 }
@@ -346,14 +353,15 @@ func (q *Queries) DeleteWorkflowChannels(ctx context.Context, arg DeleteWorkflow
 
 const endWorkflowRun = `-- name: EndWorkflowRun :exec
 update workflow_runs
-set state       = $1,
-    failure     = $2,
-    failed_step = $3,
-    position    = null,
-    variables   = null,
-    steps       = '[]',
-    job_id      = null,
-    ended_at    = now()
+set state              = $1,
+    failure            = $2,
+    failed_step        = $3,
+    position           = null,
+    variables          = null,
+    steps              = '[]',
+    job_id             = null,
+    waiting_message_id = null,
+    ended_at           = now()
 where space_id = $4
   and id = $5
   and ended_at is null
@@ -367,8 +375,8 @@ type EndWorkflowRunParams struct {
 	ID         uuid.UUID
 }
 
-// The run has ended: succeeded, failed with its reason and step, or cancelled. Its variables and its copy of the
-// steps go with it: the history holds no content.
+// The run has ended: succeeded, failed with its reason and step, cancelled or expired. Its variables and its copy of
+// the steps go with it: the history holds no content.
 func (q *Queries) EndWorkflowRun(ctx context.Context, arg EndWorkflowRunParams) error {
 	_, err := q.db.Exec(ctx, endWorkflowRun,
 		arg.State,
@@ -380,8 +388,47 @@ func (q *Queries) EndWorkflowRun(ctx context.Context, arg EndWorkflowRunParams) 
 	return err
 }
 
+const findRunWaitingFor = `-- name: FindRunWaitingFor :many
+select id, workflow_id
+from workflow_runs
+where space_id = $1
+  and waiting_message_id = $2
+order by id
+`
+
+type FindRunWaitingForParams struct {
+	SpaceID   uuid.UUID
+	MessageID *uuid.UUID
+}
+
+type FindRunWaitingForRow struct {
+	ID         uuid.UUID
+	WorkflowID uuid.UUID
+}
+
+// The run that waits for the buttons of a message, without a lock.
+func (q *Queries) FindRunWaitingFor(ctx context.Context, arg FindRunWaitingForParams) ([]FindRunWaitingForRow, error) {
+	rows, err := q.db.Query(ctx, findRunWaitingFor, arg.SpaceID, arg.MessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindRunWaitingForRow
+	for rows.Next() {
+		var i FindRunWaitingForRow
+		if err := rows.Scan(&i.ID, &i.WorkflowID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRunOfWorkflow = `-- name: GetRunOfWorkflow :one
-select r.space_id, r.id, r.workflow_id, r.workflow_version, r.conversation_id, r.trigger, r.steps, r.started_by, r.client_id, r.state, r.position, r.variables, r.failure, r.failed_step, r.job_id, r.started_at, r.ended_at,
+select r.space_id, r.id, r.workflow_id, r.workflow_version, r.conversation_id, r.trigger, r.steps, r.started_by, r.client_id, r.state, r.position, r.variables, r.failure, r.failed_step, r.job_id, r.started_at, r.ended_at, r.waiting_message_id,
        (c.deleted_at is null and (c.kind = 'public' or exists (
            select 1
            from conversation_members own
@@ -434,6 +481,7 @@ func (q *Queries) GetRunOfWorkflow(ctx context.Context, arg GetRunOfWorkflowPara
 		&i.WorkflowRun.JobID,
 		&i.WorkflowRun.StartedAt,
 		&i.WorkflowRun.EndedAt,
+		&i.WorkflowRun.WaitingMessageID,
 		&i.Visible,
 	)
 	return i, err
@@ -545,7 +593,7 @@ func (q *Queries) GetWorkflowChannel(ctx context.Context, arg GetWorkflowChannel
 }
 
 const getWorkflowRunByClientID = `-- name: GetWorkflowRunByClientID :one
-select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at
+select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at, waiting_message_id
 from workflow_runs
 where space_id = $1
   and workflow_id = $2
@@ -589,6 +637,7 @@ func (q *Queries) GetWorkflowRunByClientID(ctx context.Context, arg GetWorkflowR
 		&i.JobID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.WaitingMessageID,
 	)
 	return i, err
 }
@@ -796,7 +845,7 @@ func (q *Queries) ListOwnWorkflowRunsForExport(ctx context.Context, arg ListOwnW
 }
 
 const listRunsOfWorkflow = `-- name: ListRunsOfWorkflow :many
-select r.space_id, r.id, r.workflow_id, r.workflow_version, r.conversation_id, r.trigger, r.steps, r.started_by, r.client_id, r.state, r.position, r.variables, r.failure, r.failed_step, r.job_id, r.started_at, r.ended_at,
+select r.space_id, r.id, r.workflow_id, r.workflow_version, r.conversation_id, r.trigger, r.steps, r.started_by, r.client_id, r.state, r.position, r.variables, r.failure, r.failed_step, r.job_id, r.started_at, r.ended_at, r.waiting_message_id,
        (c.deleted_at is null and (c.kind = 'public' or exists (
            select 1
            from conversation_members own
@@ -866,8 +915,57 @@ func (q *Queries) ListRunsOfWorkflow(ctx context.Context, arg ListRunsOfWorkflow
 			&i.WorkflowRun.JobID,
 			&i.WorkflowRun.StartedAt,
 			&i.WorkflowRun.EndedAt,
+			&i.WorkflowRun.WaitingMessageID,
 			&i.Visible,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingMessages = `-- name: ListWaitingMessages :many
+select m.id, m.conversation_id
+from messages m
+join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
+  and c.deleted_at is null
+  and (c.kind = 'public' or exists (
+      select 1
+      from conversation_members own
+      where own.space_id = m.space_id
+        and own.conversation_id = m.conversation_id
+        and own.member_id = $3))
+`
+
+type ListWaitingMessagesParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+	MemberID   uuid.UUID
+}
+
+type ListWaitingMessagesRow struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+}
+
+// Of the messages @message_ids that runs wait for, those in a conversation @member_id sees: a public channel, or one
+// they belong to; with the conversation, for the history.
+func (q *Queries) ListWaitingMessages(ctx context.Context, arg ListWaitingMessagesParams) ([]ListWaitingMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingMessages, arg.SpaceID, arg.MessageIds, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingMessagesRow
+	for rows.Next() {
+		var i ListWaitingMessagesRow
+		if err := rows.Scan(&i.ID, &i.ConversationID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1270,7 +1368,7 @@ func (q *Queries) LockWorkflowOfRun(ctx context.Context, arg LockWorkflowOfRunPa
 }
 
 const lockWorkflowRun = `-- name: LockWorkflowRun :one
-select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at
+select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at, waiting_message_id
 from workflow_runs
 where space_id = $1
   and id = $2
@@ -1304,6 +1402,7 @@ func (q *Queries) LockWorkflowRun(ctx context.Context, arg LockWorkflowRunParams
 		&i.JobID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.WaitingMessageID,
 	)
 	return i, err
 }
@@ -1381,7 +1480,7 @@ func (q *Queries) ReadWorkflow(ctx context.Context, arg ReadWorkflowParams) (Wor
 }
 
 const readWorkflowRun = `-- name: ReadWorkflowRun :one
-select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at
+select space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, started_by, client_id, state, position, variables, failure, failed_step, job_id, started_at, ended_at, waiting_message_id
 from workflow_runs
 where space_id = $1
   and id = $2
@@ -1414,6 +1513,7 @@ func (q *Queries) ReadWorkflowRun(ctx context.Context, arg ReadWorkflowRunParams
 		&i.JobID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.WaitingMessageID,
 	)
 	return i, err
 }
@@ -1468,6 +1568,37 @@ type RemoveWorkflowParams struct {
 
 func (q *Queries) RemoveWorkflow(ctx context.Context, arg RemoveWorkflowParams) error {
 	_, err := q.db.Exec(ctx, removeWorkflow, arg.SpaceID, arg.ID)
+	return err
+}
+
+const resumeWorkflowRun = `-- name: ResumeWorkflowRun :exec
+update workflow_runs
+set state              = 'running',
+    position           = $1,
+    variables          = $2,
+    job_id             = $3,
+    waiting_message_id = null
+where space_id = $4
+  and id = $5
+`
+
+type ResumeWorkflowRunParams struct {
+	Position  *uuid.UUID
+	Variables []byte
+	JobID     *int64
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// Somebody chose: the run goes on with the step that is due next, by the job that is due for it now.
+func (q *Queries) ResumeWorkflowRun(ctx context.Context, arg ResumeWorkflowRunParams) error {
+	_, err := q.db.Exec(ctx, resumeWorkflowRun,
+		arg.Position,
+		arg.Variables,
+		arg.JobID,
+		arg.SpaceID,
+		arg.ID,
+	)
 	return err
 }
 
@@ -1583,5 +1714,26 @@ func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) 
 		arg.SpaceID,
 		arg.ID,
 	)
+	return err
+}
+
+const waitWorkflowRun = `-- name: WaitWorkflowRun :exec
+update workflow_runs
+set state              = 'waiting',
+    waiting_message_id = $1,
+    job_id             = null
+where space_id = $2
+  and id = $3
+`
+
+type WaitWorkflowRunParams struct {
+	MessageID *uuid.UUID
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// The step that is due sent its buttons: the run waits for them, and no job is due for it meanwhile.
+func (q *Queries) WaitWorkflowRun(ctx context.Context, arg WaitWorkflowRunParams) error {
+	_, err := q.db.Exec(ctx, waitWorkflowRun, arg.MessageID, arg.SpaceID, arg.ID)
 	return err
 }

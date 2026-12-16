@@ -269,6 +269,13 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewReactionKeysWorker(chatService)); err != nil {
 		return nil, err
 	}
+	// Buttons on messages (docs/specification.md 3.7): they expire at their time, and close when nothing waits.
+	if err := river.AddWorkerSafely(workers, chat.NewActionsExpireWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewActionsCloseWorker(chatService)); err != nil {
+		return nil, err
+	}
 	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())
 	if err := river.AddWorkerSafely(workers, notify); err != nil {
 		return nil, err
@@ -295,6 +302,10 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	// What became of buttons a run waits for; internal/chat queues it and knows nothing of runs.
+	if err := river.AddWorkerSafely(workers, workflows.NewActionsSettledWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{

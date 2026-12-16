@@ -2301,6 +2301,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose a button of a message
+         * @description Chooses one of the buttons a message carries (`Message.actions`). It needs what reacting needs: to be an
+         *     active member of the conversation (`forbidden` otherwise) and the channel not archived
+         *     (`conversation_archived`); and the member must be one of those who may choose (`forbidden`). The first
+         *     choice decides: buttons that are decided, expired or closed take none (`action_closed`), and a choice
+         *     cannot be taken back. A message without buttons, or a deleted one, is `not_found`, as is a button the
+         *     message does not carry (`invalid_request` with the field `buttonId`). The conversation hears
+         *     `message.updated` with the outcome; a workflow waiting for the choice goes on with it. Closed to tokens.
+         *     `Location` names the message.
+         */
+        post: operations["createMessageChoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins": {
         parameters: {
             query?: never;
@@ -3453,6 +3484,23 @@ export interface components {
              *     Missing in a file of a server that did not know workflows yet.
              */
             workflowRuns?: components["schemas"]["ExportedWorkflowRun"][];
+            /**
+             * @description The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+             *     file of a server that did not know buttons yet.
+             */
+            choices?: components["schemas"]["ExportedOwnChoice"][];
+        };
+        ExportedOwnChoice: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            buttonId: string;
+            /** @description The label of the chosen button. */
+            label: string;
+            /** Format: date-time */
+            chosenAt: string;
         };
         ExportedOwnPin: {
             /** Format: uuid */
@@ -3552,6 +3600,32 @@ export interface components {
             editedAt: string | null;
             reactions: components["schemas"]["ExportedReaction"][];
             files: components["schemas"]["ExportedFile"][];
+            /**
+             * @description The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
+             *     file of a server that did not know buttons yet.
+             */
+            actions?: components["schemas"]["ExportedActions"] | null;
+        };
+        ExportedActions: {
+            state: components["schemas"]["MessageActionsState"];
+            buttons: components["schemas"]["MessageButton"][];
+            /** @description Whether everybody in the conversation may choose. */
+            everyone: boolean;
+            /** @description The members who may choose, when not everybody may. */
+            memberIds: string[];
+            /** @description Set once the buttons are `decided`. */
+            choice: components["schemas"]["ExportedChoice"] | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Which button was chosen, by whom and when. */
+        ExportedChoice: {
+            /** Format: uuid */
+            buttonId: string;
+            /** Format: uuid */
+            memberId: string;
+            /** Format: date-time */
+            at: string;
         };
         /** @description An emoji on a message and who reacted with it, in the order of the reactions. */
         ExportedReaction: {
@@ -4112,7 +4186,7 @@ export interface components {
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
          *     own, and a field error names a step by its path, such as `steps[2].text`.
          */
-        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"];
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"];
         /**
          * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
          *     may leave `to` and `text` out; publishing wants both.
@@ -4153,6 +4227,61 @@ export interface components {
             /** Format: uuid */
             memberId?: string;
             variable?: string;
+        };
+        /**
+         * @description Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
+         *     chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
+         *     `steps.<key>.button` (the label of the chosen button, a text) and `steps.<key>.member` (who chose, a
+         *     member). If the buttons expire first, the run ends as `expired`; if the message is deleted first, it is
+         *     cancelled. A draft may leave out everything but `id` and `type`; publishing wants `key`, `to`, `text` and
+         *     at least one button with its label.
+         */
+        WorkflowStepSendButtons: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "send_buttons";
+            /**
+             * @description Names the variables of the step, `steps.<key>.<name>`: lower case letters, digits and underscores,
+             *     starting with a letter, unique within the workflow.
+             */
+            key?: string;
+            to?: components["schemas"]["WorkflowDestination"];
+            /** @description As `WorkflowStepSendMessage.text`. */
+            text?: string;
+            /** @description 1 to `buttonsPerMessage` buttons, in the order the message shows them, each label once. */
+            buttons?: components["schemas"]["WorkflowButton"][];
+            choosers?: components["schemas"]["WorkflowChoosers"];
+            /**
+             * @description How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
+             *     `buttonsDefaultHours` unless set.
+             */
+            expiresInHours?: number;
+        };
+        /** @description A button of a step; its label is text as it stands, without placeholders. */
+        WorkflowButton: {
+            /** @description 1 to `buttonLabelLength` characters on one line; a draft may leave it empty. */
+            label: string;
+            style?: components["schemas"]["ButtonStyle"];
+        };
+        /**
+         * @description Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+         *     started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+         *     (`memberIds`) and those variables of the type member name (`variables`), together at most
+         *     `choosersPerMessage`. A direct message goes to one person, who chooses: there it is `everyone`. A field
+         *     that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowChoosers: {
+            /** @enum {string} */
+            kind: "everyone" | "starter" | "members";
+            memberIds?: string[];
+            variables?: string[];
         };
         /**
          * @description A trigger and steps that a Space sets up without code and switches on in the channels where they should
@@ -4292,8 +4421,9 @@ export interface components {
             startedBy: components["schemas"]["MemberRef"] | null;
             /**
              * @description `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-             *     something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-             *     enumeration, because later versions add states: a client shows one it does not know by its code.
+             *     somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
+             *     `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
+             *     later versions add states: a client shows one it does not know by its code.
              */
             state: string;
             /** @description Set while `state` is `failed`. */
@@ -4303,10 +4433,23 @@ export interface components {
              * @description The step that failed the run.
              */
             failedStepId: string | null;
+            /**
+             * @description While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+             *     (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+             *     earlier release.
+             */
+            waitingFor?: components["schemas"]["WorkflowRunWaiting"] | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
             endedAt: string | null;
+        };
+        /** @description The message a waiting run waits for. */
+        WorkflowRunWaiting: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
         };
         WorkflowRunList: {
             items: components["schemas"]["WorkflowRun"][];
@@ -4322,8 +4465,9 @@ export interface components {
             /** @description The `type` of the step, such as `send_message`. */
             type: string;
             /**
-             * @description `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
-             *     shows one it does not know by its code.
+             * @description `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
+             *     and no enumeration, because later versions add outcomes: a client shows one it does not know by its
+             *     code.
              */
             outcome: string;
             failure: components["schemas"]["WorkflowRunFailure"] | null;
@@ -5006,7 +5150,8 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
+             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
+             *     state of its buttons.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -5029,6 +5174,74 @@ export interface components {
              *     pod of an earlier release; a client then takes the message as not pinned as well.
              */
             pinned?: components["schemas"]["MessagePin"] | null;
+            /**
+             * @description The buttons the message carries, with who may choose and the outcome; `null` for a message without
+             *     buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
+             *     answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+             */
+            actions?: components["schemas"]["MessageActions"] | null;
+        };
+        /**
+         * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
+         *     (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+         *     Choosing, expiring and closing count as a change of the message (`revision`).
+         */
+        MessageActions: {
+            state: components["schemas"]["MessageActionsState"];
+            buttons: components["schemas"]["MessageButton"][];
+            choosers: components["schemas"]["MessageChoosers"];
+            /** @description Set once the buttons are `decided`. */
+            choice: components["schemas"]["MessageChoice"] | null;
+            /**
+             * Format: date-time
+             * @description When the buttons stop taking a choice, if nobody chose before.
+             */
+            expiresAt: string;
+        };
+        /**
+         * @description `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+         *     `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+         * @enum {string}
+         */
+        MessageActionsState: "open" | "decided" | "expired" | "closed";
+        MessageButton: {
+            /**
+             * Format: uuid
+             * @description Names the button for `createMessageChoice`.
+             */
+            id: string;
+            /** @description 1 to `buttonLabelLength` characters on one line, as text. */
+            label: string;
+            style: components["schemas"]["ButtonStyle"];
+        };
+        /**
+         * @description How a button looks; `plain` unless set.
+         * @enum {string}
+         */
+        ButtonStyle: "plain" | "primary" | "danger";
+        /**
+         * @description Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+         *     `choosersPerMessage`), as far as they are active members of the conversation when they choose.
+         */
+        MessageChoosers: {
+            everyone: boolean;
+            /** @description Empty when `everyone` is true. */
+            members: components["schemas"]["MemberRef"][];
+        };
+        /** @description Which button was chosen, by whom and when. */
+        MessageChoice: {
+            /** Format: uuid */
+            buttonId: string;
+            member: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            at: string;
+        };
+        MessageChoiceCreate: {
+            /**
+             * Format: uuid
+             * @description One of the buttons of the message.
+             */
+            buttonId: string;
         };
         /** @description Who pinned a message and when. */
         MessagePin: {
@@ -5761,8 +5974,9 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
-         *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+         *     its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
+         *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
          *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
          *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
          *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
@@ -9649,6 +9863,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createMessageChoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageChoiceCreate"];
+            };
+        };
+        responses: {
+            /** @description The message with the choice */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
             };
             default: components["responses"]["Error"];
         };

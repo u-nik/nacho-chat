@@ -125,8 +125,9 @@ findings:
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
   member, invitation, group, or message. Sending, editing, and deleting a message lock only the conversation, so that a
   busy channel does not hold up the Space. A reaction locks only its message and reads membership and archive state
-  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Pinning and unpinning lock the
-  conversation, under which the limit of pins is counted, and then the message. Reactions are compared by their key
+  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Choosing a button of a message
+  does the same, and so do the jobs that expire and close buttons. Pinning and unpinning lock the conversation, under
+  which the limit of pins is counted, and then the message. Reactions are compared by their key
   (`validate.EmojiKey`, the emoji without variation selectors), never by the stored emoji, in every query that shows,
   counts or exports them, and a new one takes the spelling its message already carries for the key (specification 3.9,
   5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
@@ -168,9 +169,11 @@ findings:
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it. `internal/accounts` calls
-  `internal/chat` for one thing only: it queues the job that shows a new name or picture of an account in the copies of
-  shared channels (`chat.SharedMemberShownArgs`, specification 5.14).
+  into channels, and `internal/spaces` for the bots themselves; neither calls it. What becomes of the buttons of a message
+  reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
+  (`chat.ActionsSettledArgs`, specification 3.25). `internal/accounts` calls `internal/chat` for one thing only: it
+  queues the job that shows a new name or picture of an account in the copies of shared channels
+  (`chat.SharedMemberShownArgs`, specification 5.14).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a

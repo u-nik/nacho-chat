@@ -124,6 +124,23 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
   `surface-raised`) and carries a check mark: the border alone would not say so.
+- Buttons in a message (specification 3.7) stand below its text, in the order of the message, as the `Button`
+  primitive in `sm` with 8 px between them; nothing new is drawn for them. Their three looks are variants that exist
+  (`BUTTON_VARIANTS` in `src/lib/message-buttons.ts`):
+
+  | Look      | Variant     | Colors                              |
+  | --------- | ----------- | ----------------------------------- |
+  | `plain`   | `secondary` | `foreground` on `surface`, `border` |
+  | `primary` | `primary`   | `accent-foreground` on `accent`     |
+  | `danger`  | `danger`    | `danger-foreground` on `danger`     |
+
+  A long label wraps instead of leaving the row; on a touch screen each button is at least 44 px. Whoever may not
+  choose sees them disabled, with a line in `caption` and `muted` that names who may. The button being chosen shows a
+  spinning `LoaderCircle` and the others are disabled until the server answers: nothing shows a choice before it is
+  true. Once decided, a line in `caption` stands in their place with `CircleCheck` ("Anna chose Approve"); expired
+  buttons with `Clock`, closed ones with `Ban`, both in `muted`. The icon only repeats what the text says, and screen
+  readers hear the line when it changes while the message is shown. `contrast.test.mjs` checks the three looks and the
+  line in light and dark.
 - Code blocks sit on `surface-raised`. Their syntax colors are tokens of their own (`--code-token-keyword`, `-string`,
   `-string-expression`, `-constant`, `-function`; for diffs `-inserted`, `-deleted`, `-changed`; a link in the color of
   `focus`; comments and punctuation in `muted`, everything else in `foreground`) and, like all colors, live only in
