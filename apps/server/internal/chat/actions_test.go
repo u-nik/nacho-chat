@@ -61,7 +61,7 @@ func TestTheButtonsShowWhoChoseWhat(t *testing.T) {
 	at := time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
 	members := map[uuid.UUID]openapi.MemberRef{ann: {Id: ann, Name: "Ann"}, ben: {Id: ben, Name: "Ben"}}
 	row := dbgen.MessageAction{Buttons: buttons, Choosers: []uuid.UUID{ann, ben}, State: actionsDecided, ButtonID: &no, ChosenBy: &ben, ChosenAt: &at, ExpiresAt: at}
-	view, err := actionsView(row, members)
+	view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ann, ben}}, members)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,15 @@ func TestTheButtonsShowWhoChoseWhat(t *testing.T) {
 		view.Choice.ButtonId != no || view.Choice.Member.Name != "Ben" || len(view.Buttons) != 2 {
 		t.Errorf("view = %+v", view)
 	}
-	if got := membersOfActions(row); !slices.Equal(got, []uuid.UUID{ann, ben, ben}) {
+	if got := membersOfActions(shownActions{row: row, choosers: []uuid.UUID{ann, ben}}); !slices.Equal(got, []uuid.UUID{ann, ben, ben}) {
 		t.Errorf("members of the buttons = %v", got)
 	}
+	// Of those named, the message shows only who belongs to the conversation.
+	if view, err := actionsView(shownActions{row: row, choosers: []uuid.UUID{ben}}, members); err != nil || len(view.Choosers.Members) != 1 || view.Choosers.Everyone {
+		t.Errorf("view with one named outside = %+v, %v", view, err)
+	}
 	open := dbgen.MessageAction{Buttons: buttons, State: actionsOpen, ExpiresAt: at}
-	if view, err = actionsView(open, members); err != nil || !view.Choosers.Everyone || len(view.Choosers.Members) != 0 || view.Choice != nil {
+	if view, err = actionsView(shownActions{row: open}, members); err != nil || !view.Choosers.Everyone || len(view.Choosers.Members) != 0 || view.Choice != nil {
 		t.Errorf("open view = %+v, %v", view, err)
 	}
 }

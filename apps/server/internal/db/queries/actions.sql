@@ -73,3 +73,12 @@ where a.space_id = @space_id
   and (a.chosen_at, a.message_id) > (@after_at::timestamptz, @after_message::uuid)
 order by a.chosen_at, a.message_id
 limit @max_rows;
+
+-- name: HoldMessageByID :exec
+-- Holds a message whose buttons a run is about to wait for, before the run is locked: a choice, the expiry or the
+-- deletion, which lock it for update, wait until the run waits, and then find it waiting.
+select id
+from messages
+where space_id = @space_id
+  and id = @id
+for key share;

@@ -79,7 +79,8 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 			Id: row.ID, WorkflowId: row.WorkflowID, State: row.State, FailedStepId: row.FailedStep,
 			StartedAt: row.StartedAt, EndedAt: row.EndedAt,
 		}
-		if row.WaitingMessageID != nil {
+		// Only while it waits: a pod of the previous release ends a run without clearing the message.
+		if row.WaitingMessageID != nil && row.State == runWaiting && row.EndedAt == nil {
 			if conversationID, ok := waiting[*row.WaitingMessageID]; ok {
 				view.WaitingFor = &openapi.WorkflowRunWaiting{ConversationId: conversationID, MessageId: *row.WaitingMessageID}
 			}
@@ -399,6 +400,19 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 		if _, err := load(ctx, scope, workflowID); err != nil {
 			return err
 		}
+		// The buttons a waiting run waits for close with it, in this transaction: their message is locked before the
+		// run (AGENTS.md), so it is read here without a lock first.
+		var closed *uuid.UUID
+		unlocked, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: spaceID, ID: runID})
+		if err != nil && !isNoRows(err) {
+			return fmt.Errorf("read run: %w", err)
+		}
+		if err == nil && unlocked.WorkflowID == workflowID && unlocked.EndedAt == nil && unlocked.WaitingMessageID != nil {
+			if err := s.channels.CloseActions(ctx, scope, *unlocked.WaitingMessageID); err != nil {
+				return err
+			}
+			closed = unlocked.WaitingMessageID
+		}
 		run, err := scope.Queries.LockWorkflowRun(ctx, dbgen.LockWorkflowRunParams{SpaceID: spaceID, ID: runID})
 		if isNoRows(err) || (err == nil && run.WorkflowID != workflowID) {
 			return apierror.NotFound()
@@ -413,8 +427,11 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
 				return err
 			}
-			if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
-				return err
+			// It began to wait after the question above: those buttons close by a job.
+			if run.WaitingMessageID != nil && (closed == nil || *closed != *run.WaitingMessageID) {
+				if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
+					return err
+				}
 			}
 			if trigger, err = triggerOf(run.Trigger); err != nil {
 				return err

@@ -152,6 +152,26 @@ func (q *Queries) GetMessageActions(ctx context.Context, arg GetMessageActionsPa
 	return i, err
 }
 
+const holdMessageByID = `-- name: HoldMessageByID :exec
+select id
+from messages
+where space_id = $1
+  and id = $2
+for key share
+`
+
+type HoldMessageByIDParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Holds a message whose buttons a run is about to wait for, before the run is locked: a choice, the expiry or the
+// deletion, which lock it for update, wait until the run waits, and then find it waiting.
+func (q *Queries) HoldMessageByID(ctx context.Context, arg HoldMessageByIDParams) error {
+	_, err := q.db.Exec(ctx, holdMessageByID, arg.SpaceID, arg.ID)
+	return err
+}
+
 const listActionsForExport = `-- name: ListActionsForExport :many
 select message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at
 from message_actions

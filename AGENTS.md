@@ -154,8 +154,11 @@ findings:
   the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
   or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
-  the step, which is the bot's own. An event subscription (specification 3.26) comes after its bot: managing it locks
-  the Space, the bot, then the subscription with `for no key update`. The job of a call locks only the subscription
+  the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
+  a choice waits until the run waits. Cancelling a waiting run locks the message of its buttons before the run.
+  Removing a workflow closes the buttons of its runs by a job (`chat.ActionsCloseArgs`). An event subscription
+  (specification 3.26) comes after its bot: managing it locks the Space, the bot, then the subscription with `for no
+  key update`. The job of a call locks only the subscription
   that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
   of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
   `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
@@ -169,9 +172,10 @@ findings:
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it. What becomes of the buttons of a message
-  reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
-  (`chat.ActionsSettledArgs`, specification 3.25). `internal/accounts` calls `internal/chat` for one thing only: it
+  into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
+  (specification 3.25) it also asks `internal/chat` what became of them and closes them when their run is cancelled;
+  what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
   queues the job that shows a new name or picture of an account in the copies of shared channels
   (`chat.SharedMemberShownArgs`, specification 5.14).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry

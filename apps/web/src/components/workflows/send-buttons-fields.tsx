@@ -2,6 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Ellipsis, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { FormField } from "@/components/form/form-field";
+import { ErrorNote } from "@/components/layout/error-note";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { MemberPicker } from "@/components/members/member-picker";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import {
   moveItem,
   placeholderFor,
   problemAt,
+  problemUnder,
   sendsDirect,
   variableLabel,
   variablesAt,
@@ -44,14 +46,6 @@ interface SendButtonsFieldsProps {
 }
 
 // The first problem of the fields under a path, such as `steps[2].choosers.variables[1]` under its list.
-function problemUnder(problems: readonly FieldProblem[], path: string): FieldErrorCode | null {
-  return (
-    problems.find(
-      (problem) =>
-        problem.field === path || problem.field.startsWith(`${path}.`) || problem.field.startsWith(`${path}[`),
-    )?.code ?? null
-  );
-}
 
 // "Send a message with buttons": the key that names its variables, the fields of "Send a message", the buttons, who may
 // choose and how long the buttons stay open (specification 3.25).
@@ -442,6 +436,11 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
             none={messages.workflows.editor.sendMessage.noMembers}
             noneTestId="step-choosers-none"
           />
+          {results.map((result, index) =>
+            result.isError ? (
+              <ErrorNote key={memberIds[index]} error={result.error} testId="step-chooser-load-error" />
+            ) : null,
+          )}
           <div className="flex flex-col gap-2">
             <p className="text-label">{texts.chooserVariables}</p>
             {offeredVariables.length === 0 ? (

@@ -164,21 +164,59 @@ func (s *Service) attachActions(ctx context.Context, scope *tenant.Scope, messag
 	return nil
 }
 
+// shownActions are the buttons of a message as they are shown: with those named to choose who belong to its
+// conversation now. Only they can choose, and the message names nobody else: a guest in the conversation would read
+// the name of somebody they do not see otherwise (3.3).
+type shownActions struct {
+	row      dbgen.MessageAction
+	choosers []uuid.UUID
+}
+
 // actionsOf loads the buttons of messages for showing them, by message.
-func actionsOf(ctx context.Context, scope *tenant.Scope, messageIDs []uuid.UUID) (map[uuid.UUID]dbgen.MessageAction, error) {
-	rows, err := scope.Queries.ListMessageActions(ctx, dbgen.ListMessageActionsParams{SpaceID: scope.Space.ID, MessageIds: messageIDs})
+func actionsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) (map[uuid.UUID]shownActions, error) {
+	ids := make([]uuid.UUID, 0, len(messages))
+	conversationOf := make(map[uuid.UUID]uuid.UUID, len(messages))
+	for _, message := range messages {
+		ids = append(ids, message.ID)
+		conversationOf[message.ID] = message.ConversationID
+	}
+	rows, err := scope.Queries.ListMessageActions(ctx, dbgen.ListMessageActionsParams{SpaceID: scope.Space.ID, MessageIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("load buttons of messages: %w", err)
 	}
-	found := make(map[uuid.UUID]dbgen.MessageAction, len(rows))
+	// Who of those named belongs to the conversation, asked once per conversation.
+	named := map[uuid.UUID][]uuid.UUID{}
 	for _, row := range rows {
-		found[row.MessageID] = row
+		conversationID := conversationOf[row.MessageID]
+		for _, id := range row.Choosers {
+			if !slices.Contains(named[conversationID], id) {
+				named[conversationID] = append(named[conversationID], id)
+			}
+		}
 	}
-	return found, nil
+	inside := map[uuid.UUID][]uuid.UUID{}
+	for conversationID, members := range named {
+		found, err := scope.Queries.ListMembersAmong(ctx, dbgen.ListMembersAmongParams{SpaceID: scope.Space.ID, ConversationID: conversationID, Ids: members})
+		if err != nil {
+			return nil, fmt.Errorf("check who may choose: %w", err)
+		}
+		inside[conversationID] = found
+	}
+	shown := make(map[uuid.UUID]shownActions, len(rows))
+	for _, row := range rows {
+		one := shownActions{row: row}
+		if row.Choosers != nil {
+			members := inside[conversationOf[row.MessageID]]
+			one.choosers = slices.DeleteFunc(slices.Clone(row.Choosers), func(id uuid.UUID) bool { return !slices.Contains(members, id) })
+		}
+		shown[row.MessageID] = one
+	}
+	return shown, nil
 }
 
 // actionsView shows the buttons of a message, the same for every reader, with the members it names.
-func actionsView(row dbgen.MessageAction, members map[uuid.UUID]openapi.MemberRef) (*openapi.MessageActions, error) {
+func actionsView(shown shownActions, members map[uuid.UUID]openapi.MemberRef) (*openapi.MessageActions, error) {
+	row := shown.row
 	buttons, err := storedButtons(row)
 	if err != nil {
 		return nil, err
@@ -187,7 +225,7 @@ func actionsView(row dbgen.MessageAction, members map[uuid.UUID]openapi.MemberRe
 		State: openapi.MessageActionsState(row.State), Buttons: buttons, ExpiresAt: row.ExpiresAt,
 		Choosers: openapi.MessageChoosers{Everyone: row.Choosers == nil, Members: []openapi.MemberRef{}},
 	}
-	for _, id := range row.Choosers {
+	for _, id := range shown.choosers {
 		if member, ok := members[id]; ok {
 			view.Choosers.Members = append(view.Choosers.Members, member)
 		}
@@ -198,11 +236,11 @@ func actionsView(row dbgen.MessageAction, members map[uuid.UUID]openapi.MemberRe
 	return view, nil
 }
 
-// membersOfActions returns the members the buttons of a message name: who may choose and who chose.
-func membersOfActions(row dbgen.MessageAction) []uuid.UUID {
-	ids := slices.Clone(row.Choosers)
-	if row.ChosenBy != nil {
-		ids = append(ids, *row.ChosenBy)
+// membersOfActions returns the members the buttons of a message show: who may choose and who chose.
+func membersOfActions(shown shownActions) []uuid.UUID {
+	ids := slices.Clone(shown.choosers)
+	if shown.row.ChosenBy != nil {
+		ids = append(ids, *shown.row.ChosenBy)
 	}
 	return ids
 }
@@ -408,6 +446,17 @@ func (s *Service) endActions(ctx context.Context, scope *tenant.Scope, messageID
 	return true, s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{})
 }
 
+// CloseActions closes the buttons of a message that nothing waits for any more, if they are still open, and tells the
+// conversation: a run of a workflow that waited for them is being cancelled (docs/specification.md 3.25). It locks
+// the message alone; the caller locks the run only after it.
+func (s *Service) CloseActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) error {
+	_, err := s.endActions(ctx, scope, messageID, actionsClosed, nil)
+	if isNoRows(err) {
+		return nil
+	}
+	return err
+}
+
 // errTooEarly is a job that came before the time of the buttons; it waits until then.
 type errTooEarly struct{ until time.Time }
 
@@ -448,7 +497,8 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	})
 	var early errTooEarly
 	if errors.As(err, &early) {
-		return river.JobSnooze(time.Until(early.until))
+		// Never negative: the time may have come while the transaction ended.
+		return river.JobSnooze(max(time.Until(early.until), 0) + time.Second)
 	}
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil

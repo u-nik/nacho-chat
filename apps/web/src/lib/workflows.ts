@@ -465,10 +465,18 @@ export function problemAt(problems: readonly FieldProblem[], field: string): Fie
 }
 
 // Whether something within this part of the record has a problem: the step `steps[2]` for `steps[2].to.memberId`.
-export function hasProblemUnder(problems: readonly FieldProblem[], path: string): boolean {
-  return problems.some(
-    (problem) => problem.field === path || problem.field.startsWith(`${path}.`) || problem.field.startsWith(`${path}[`),
+// The code of the first problem at a field or inside it (`path.x`, `path[0]`), null if there is none.
+export function problemUnder(problems: readonly FieldProblem[], path: string): FieldErrorCode | null {
+  return (
+    problems.find(
+      (problem) =>
+        problem.field === path || problem.field.startsWith(`${path}.`) || problem.field.startsWith(`${path}[`),
+    )?.code ?? null
   );
+}
+
+export function hasProblemUnder(problems: readonly FieldProblem[], path: string): boolean {
+  return problemUnder(problems, path) !== null;
 }
 
 // The problems of the person's input first, then those the server named for fields the input does not name itself.

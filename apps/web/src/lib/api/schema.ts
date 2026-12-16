@@ -2320,8 +2320,8 @@ export interface paths {
          *     active member of the conversation (`forbidden` otherwise) and the channel not archived
          *     (`conversation_archived`); and the member must be one of those who may choose (`forbidden`). The first
          *     choice decides: buttons that are decided, expired or closed take none (`action_closed`), and a choice
-         *     cannot be taken back. A message without buttons, or a deleted one, is `not_found`, as is a button the
-         *     message does not carry (`invalid_request` with the field `buttonId`). The conversation hears
+         *     cannot be taken back. A message without buttons, or a deleted one, is `not_found`; a button the message
+         *     does not carry is `invalid_request` with the field `buttonId`. The conversation hears
          *     `message.updated` with the outcome; a workflow waiting for the choice goes on with it. Closed to tokens.
          *     `Location` names the message.
          */

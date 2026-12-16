@@ -68,12 +68,12 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		pins[row.MessageID] = row
 		need(row.PinnedBy)
 	}
-	actions, err := actionsOf(ctx, scope, messageIDs)
+	actions, err := actionsOf(ctx, scope, messages)
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range actions {
-		for _, id := range membersOfActions(row) {
+	for _, shown := range actions {
+		for _, id := range membersOfActions(shown) {
 			need(id)
 		}
 	}
@@ -176,8 +176,8 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			view.Pinned = &openapi.MessagePin{By: members[pin.PinnedBy], At: pin.PinnedAt}
 		}
 		// Nor buttons: a pod of the previous release deletes the message and leaves them.
-		if row, ok := actions[message.ID]; ok && message.DeletedAt == nil {
-			if view.Actions, err = actionsView(row, members); err != nil {
+		if shown, ok := actions[message.ID]; ok && message.DeletedAt == nil {
+			if view.Actions, err = actionsView(shown, members); err != nil {
 				return nil, err
 			}
 		}

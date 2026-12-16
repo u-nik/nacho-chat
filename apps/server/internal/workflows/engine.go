@@ -410,6 +410,14 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 	failure := result.failure
 	ended, outcome, trigger := true, "", ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		if result.waitFor != uuid.Nil {
+			// The message comes before the run: held until the run waits, a choice, the expiry or the deletion of the
+			// message waits for this, and its job then finds the run waiting. Without the hold, its job could look
+			// for the run in the moment between the question below and the commit, and find nothing.
+			if err := scope.Queries.HoldMessageByID(ctx, dbgen.HoldMessageByIDParams{SpaceID: args.SpaceID, ID: result.waitFor}); err != nil {
+				return fmt.Errorf("hold message of buttons: %w", err)
+			}
+		}
 		// Unlocked first, for the workflow that is locked before the run.
 		unlocked, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {

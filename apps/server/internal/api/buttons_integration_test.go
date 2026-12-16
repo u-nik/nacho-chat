@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -244,9 +243,73 @@ func TestTwoChooseAtOnceAndOneDecides(t *testing.T) {
 	}
 }
 
-// A choice that comes before the run has noted that it waits is not lost: the engine finds it when it notes the
-// step, and the job that told of it found nothing to do.
+// holdWorkflow holds a workflow for key share in a transaction of its own until release is called: the engine, which
+// locks it for update to note a step, waits; a start, which holds it for share, does not. blocked reports whether the
+// engine waits for it now, having held the message of its buttons already.
+func (a *app) holdWorkflow(t *testing.T, workflow uuid.UUID) (release func(), blocked func() bool) {
+	t.Helper()
+	ctx := context.Background()
+	holder := a.database.Owner(t)
+	hold, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, "select 1 from workflows where id = $1 for key share", workflow); err != nil {
+		t.Fatal(err)
+	}
+	released := false
+	release = func() {
+		if !released {
+			released = true
+			if err := hold.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(release)
+	blocked = func() bool {
+		// A wait for a row shows as a wait for the transaction that holds it.
+		return a.count(t, "select count(*) from pg_locks where not granted and locktype in ('transactionid', 'tuple')") > 0
+	}
+	return release, blocked
+}
+
+// A choice recorded before the engine has noted that the run waits is found when it notes the step, and the run goes
+// on at once.
 func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	quick := a.running(t, ada, acme, general.Id, "Quick", object{"steps": []object{
+		askStep("answer", "Quick?", nil, []string{"Yes", "No"}, nil),
+		sendStep("{{steps.answer.member}} said {{steps.answer.button}}", nil),
+	}})
+	release, blocked := a.holdWorkflow(t, quick.Id)
+	run := a.start(t, ada, acme, general.Id, quick.Id)
+	asked := a.asked(t, mia, acme, general.Id)
+	eventually(t, "the engine waiting to note the step", blocked)
+	// What a choice that committed before the engine held the message leaves behind, and its job found no run waiting.
+	a.sql(t, `update message_actions set state = 'decided', button_id = $2, chosen_by = $3, chosen_at = now(), job_id = null
+		where message_id = $1`, asked.Id, buttonOf(t, asked, "No"), member.Id)
+	if n := a.count(t, "select count(*) from workflow_runs where id = $1 and ended_at is null and state <> 'waiting' and job_id is not null", run.Id); n != 1 {
+		t.Fatal("the run waits, has ended or lost its job while the engine waits for the workflow")
+	}
+	release()
+	detail := a.ended(t, ada, acme, run)
+	if detail.State != "succeeded" || len(detail.Steps) != 2 {
+		t.Fatalf("ended run = %+v", detail)
+	}
+	if last := a.last(t, ada, acme, general.Id); last.Body != "<@"+member.Id.String()+"> said No" {
+		t.Errorf("body = %q, want the choice", last.Body)
+	}
+}
+
+// A choice in the moment the engine notes that the run waits waits for it, and its job then finds the run waiting:
+// the message is held before the run.
+func TestAChoiceWhileTheRunBeginsToWaitIsNotLost(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -255,39 +318,58 @@ func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
 	general := a.mainChannel(t, ada, acme)
 	quick := a.running(t, ada, acme, general.Id, "Quick", object{"steps": []object{
 		askStep("answer", "Quick?", nil, []string{"Yes", "No"}, nil),
-		sendStep("{{steps.answer.member}} said {{steps.answer.button}}", nil),
+		sendStep("Went on with {{steps.answer.button}}", nil),
 	}})
-	// The engine locks the workflow for update before it notes a step: a key share lock lets the start through, which
-	// holds the workflow for share, and the message go out, and keeps the run from waiting.
-	holder := a.database.Owner(t)
-	ctx := context.Background()
-	hold, err := holder.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := hold.Exec(ctx, "select 1 from workflows where id = $1 for key share", quick.Id); err != nil {
-		t.Fatal(err)
-	}
+	release, blocked := a.holdWorkflow(t, quick.Id)
 	run := a.start(t, ada, acme, general.Id, quick.Id)
 	asked := a.asked(t, mia, acme, general.Id)
-	if got := a.choose(t, mia, acme, asked, "No"); got.status != http.StatusCreated {
+	eventually(t, "the engine waiting to note the step", blocked)
+	chosen := make(chan answer, 1)
+	go func() { chosen <- a.choose(t, mia, acme, asked, "Yes") }()
+	select {
+	case got := <-chosen:
+		t.Fatalf("the choice went through while the engine held the message: status %d, body %q", got.status, got.body)
+	case <-time.After(time.Second):
+	}
+	release()
+	if got := <-chosen; got.status != http.StatusCreated {
 		t.Fatalf("choice: status %d, body %q", got.status, got.body)
-	}
-	eventually(t, "the job of the choice", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and state = 'completed'") == 1
-	})
-	if n := a.count(t, "select count(*) from workflow_runs where id = $1 and ended_at is null and state <> 'waiting' and job_id is not null", run.Id); n != 1 {
-		t.Fatal("the run waits, has ended or lost its job while the engine waits for the workflow")
-	}
-	if err := hold.Rollback(ctx); err != nil {
-		t.Fatal(err)
 	}
 	detail := a.ended(t, ada, acme, run)
 	if detail.State != "succeeded" || len(detail.Steps) != 2 {
 		t.Fatalf("ended run = %+v", detail)
 	}
-	if last := a.last(t, ada, acme, general.Id); !strings.HasSuffix(last.Body, " said No") {
-		t.Errorf("body = %q, want the choice", last.Body)
+	if n := a.count(t, "select count(*) from messages where conversation_id = $1 and body = 'Went on with Yes'", general.Id); n != 1 {
+		t.Errorf("the run went on %d times", n)
+	}
+}
+
+// Of the members a step names to choose, the message shows only those in its conversation: nobody else can choose,
+// and a guest there would read the name of somebody they do not see otherwise.
+func TestTheMessageNamesOnlyChoosersInTheConversation(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
+	acme := a.space(t, ada, "acme")
+	inside := a.join(t, ada, acme, mia, "member")
+	outside := a.join(t, ada, acme, ben, "member")
+	ops := a.channel(t, ada, acme, "ops", nil)
+	a.addTo(t, ada, acme, ops.Id, inside.Id)
+	ask := a.running(t, ada, acme, ops.Id, "Ask", object{"steps": []object{askStep("answer", "Well?", nil, []string{"Yes"}, object{
+		"choosers": object{"kind": "members", "memberIds": []uuid.UUID{outside.Id, inside.Id}},
+	})}})
+	a.waiting(t, ada, acme, a.start(t, ada, acme, ops.Id, ask.Id))
+	asked := a.asked(t, mia, acme, ops.Id)
+	if got := asked.Actions.Choosers; got.Everyone || len(got.Members) != 1 || got.Members[0].Id != inside.Id {
+		t.Errorf("choosers = %+v, want only the one in the channel", got)
+	}
+	a.addTo(t, ada, acme, ops.Id, outside.Id)
+	joined := a.message(t, mia, acme, ops.Id, asked.Id)
+	if got := joined.Actions.Choosers.Members; len(got) != 2 {
+		t.Errorf("choosers after joining = %+v, want both", got)
+	}
+	if got := a.choose(t, ben, acme, joined, "Yes"); got.status != http.StatusCreated {
+		t.Errorf("choice of the named member who joined: status %d, body %q", got.status, got.body)
 	}
 }
 
@@ -382,11 +464,14 @@ func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
 		t.Errorf("choice past the time: status %d, body %q", got.status, got.body)
 	}
 	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'message_actions_expire'")
-	expired := a.actionsIn(t, mia, acme, asked, openapi.ActionsExpired)
-	if expired.Actions.Choice != nil || expired.Revision <= asked.Revision {
-		t.Errorf("expired message = %+v", expired)
-	}
+	a.actionsIn(t, mia, acme, asked, openapi.ActionsExpired)
 	detail := a.ended(t, ada, acme, run)
+	// Read again once everything is done: a read loads the message and its buttons one after the other, and may see
+	// the buttons of the moment after.
+	expired := a.message(t, mia, acme, general.Id, asked.Id)
+	if expired.Actions.State != openapi.ActionsExpired || expired.Actions.Choice != nil || expired.Revision <= asked.Revision {
+		t.Errorf("expired message: %+v, revision %d after %d", expired.Actions, expired.Revision, asked.Revision)
+	}
 	if detail.State != "expired" || detail.Failure != nil || len(detail.Steps) != 1 || detail.Steps[0].Outcome != "expired" {
 		t.Fatalf("ended run = %+v", detail)
 	}
@@ -438,9 +523,10 @@ func TestDeletingTheMessageCancelsTheRunAndCancellingClosesTheButtons(t *testing
 	if detail.State != "cancelled" {
 		t.Errorf("cancelled run = %+v", detail)
 	}
-	closed := a.actionsIn(t, ada, acme, open, openapi.ActionsClosed)
-	if closed.Actions.Choice != nil {
-		t.Errorf("closed buttons = %+v", closed.Actions)
+	// Closed with the cancel, in its transaction: no choice comes in between.
+	closed := a.message(t, ada, acme, open.ConversationId, open.Id)
+	if closed.Actions == nil || closed.Actions.State != openapi.ActionsClosed || closed.Actions.Choice != nil || closed.Revision <= open.Revision {
+		t.Errorf("buttons right after the cancel = %+v", closed.Actions)
 	}
 	if got := a.choose(t, ada, acme, open, "Yes"); !got.failed(t, http.StatusConflict, "action_closed") {
 		t.Errorf("choice of closed buttons: status %d, body %q", got.status, got.body)
