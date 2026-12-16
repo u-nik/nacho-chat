@@ -40,14 +40,23 @@ export function useAccountHotkeys(): AccountHotkeys {
   const key = hotkeysSettingKey(detectPlatform());
   const query = clientSettingQueries.one(key);
   const [on, setOn] = useState(() => readHotkeySync(account.id));
+  // The device's bindings, kept equal to its copy: what this tab or another one stores there, or the account's.
   const [local, setLocal] = useState(() => readCustomHotkeys(account.id));
+  // The same for what is awaited: turning on decides with what the device keeps by then.
+  const latestLocal = useRef(local);
   const [starting, setStarting] = useState(false);
   const setting = useQuery({ ...query, enabled: on });
+  // Signing out, here or in another tab, empties the cache: what was started for the account no longer applies then.
+  const signedIn = () => queryClient.getQueryData(accountQueries.current().queryKey)?.id === account.id;
   // What the cache held when the change went out: the response does not replace what arrived after it unseen.
   const stampBefore = useRef("");
   const save = $api.useMutation("put", SETTING_PATH, {
     meta: { errorToast: texts.sync.failed },
-    onSuccess: (saved) => adoptResponse(queryClient, query.queryKey, saved, stampBefore.current),
+    onSuccess: (saved) => {
+      if (signedIn()) {
+        adoptResponse(queryClient, query.queryKey, saved, stampBefore.current);
+      }
+    },
     // The change may have been saved although its response got lost, or another device saved others in the meantime:
     // what the account keeps now applies.
     onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
@@ -61,28 +70,40 @@ export function useAccountHotkeys(): AccountHotkeys {
   );
 
   useEffect(() => {
+    latestLocal.current = local;
+  }, [local]);
+
+  useEffect(() => {
     if (remote !== null) {
       writeCustomHotkeys(account.id, remote);
+      setLocal((current) => (sameHotkeys(current, remote) ? current : remote));
     }
   }, [account.id, remote]);
 
-  // The switch applies to the device: another tab of the browser that turns it on or off, or changes the device's
-  // bindings, is followed here, so that a tab no longer writes to the account once syncing is off.
+  // The switch belongs to the device, as does the copy: a tab follows another tab of the browser that turns it on or off
+  // or changes the bindings. Once it is off, the tab no longer writes to the account. While it is on, the tab loads what
+  // the account keeps anew, since the other tab may have changed it; turned on, it forgets what it loaded before.
   useEffect(() => {
     const syncKey = accountStorageKey(account.id, "hotkeys-sync");
     const hotkeysKey = accountStorageKey(account.id, "hotkeys");
+    const { queryKey } = clientSettingQueries.one(key);
     const follow = (event: StorageEvent) => {
-      if (event.key === syncKey || event.key === null) {
-        setOn(readHotkeySync(account.id));
+      if (event.key !== null && event.key !== syncKey && event.key !== hotkeysKey) {
+        return;
       }
-      if (event.key === hotkeysKey || event.key === null) {
-        const stored = readCustomHotkeys(account.id);
-        setLocal((current) => (sameHotkeys(current, stored) ? current : stored));
+      const stored = readCustomHotkeys(account.id);
+      setLocal((current) => (sameHotkeys(current, stored) ? current : stored));
+      const syncing = readHotkeySync(account.id);
+      if (syncing && !on) {
+        void queryClient.resetQueries({ queryKey, exact: true });
+      } else if (syncing) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
       }
+      setOn(syncing);
     };
     window.addEventListener("storage", follow);
     return () => window.removeEventListener("storage", follow);
-  }, [account.id]);
+  }, [account.id, key, on, queryClient]);
 
   const change = (next: CustomHotkeys) => {
     if (!on) {
@@ -102,12 +123,8 @@ export function useAccountHotkeys(): AccountHotkeys {
     });
   };
 
-  // Signing out, here or in another tab, empties the cache: what was started for the account no longer applies then.
-  const signedIn = () => queryClient.getQueryData(accountQueries.current().queryKey)?.id === account.id;
-
   // The account's bindings win; if the device has bindings of its own, they go only once the person has confirmed it.
-  // If the account keeps none yet, it gets the device's. What the device keeps is read now: another tab may have
-  // changed it since this one started.
+  // If the account keeps none yet, it gets the device's, as they are once the account has answered.
   const turnOn = async () => {
     setStarting(true);
     try {
@@ -115,7 +132,7 @@ export function useAccountHotkeys(): AccountHotkeys {
       if (!signedIn()) {
         return;
       }
-      const device = readCustomHotkeys(account.id);
+      const device = latestLocal.current;
       const start = syncStart(device, accountHotkeys(current));
       if (start.kind === "confirm") {
         const confirmed = await alert({
