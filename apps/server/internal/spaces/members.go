@@ -59,9 +59,9 @@ func memberName(displayName, accountName string) string {
 	return accountName
 }
 
-// memberView shows a member to viewer. The address and the end date of a guest are for those who manage
-// the space and for the member itself, and the address no longer for anybody once the member has been
-// removed.
+// memberView shows a member to viewer. The address is a person's, for whom authz lets see it, and no longer
+// for anybody once the member has been removed; the end date of a guest is for those who manage the space and
+// for the guest themselves.
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
@@ -73,11 +73,11 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		SpaceAvatar: row.SpaceAvatar,
 		JoinedAt:    row.CreatedAt,
 	}
-	if row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
+	if row.Kind == kindPerson && row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
 		email := row.AccountEmail
 		view.Email = &email
 	}
-	if row.GuestUntil != nil && row.Role == string(authz.RoleGuest) && viewer.SeesEmail(row.ID) {
+	if row.GuestUntil != nil && row.Role == string(authz.RoleGuest) && viewer.SeesGuestUntil(row.ID) {
 		until := *row.GuestUntil
 		view.GuestUntil = &until
 	}
