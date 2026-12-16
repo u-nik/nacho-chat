@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
@@ -27,6 +28,10 @@ func setupLogging(level slog.Level, role string) {
 }
 
 func main() {
+	// Not a role: worker starts the binary this way to decode an image in a process of its own.
+	if len(os.Args) > 1 && os.Args[1] == "thumbnail" {
+		os.Exit(sandbox.Serve(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
