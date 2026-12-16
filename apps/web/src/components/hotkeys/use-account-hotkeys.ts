@@ -82,7 +82,8 @@ export function useAccountHotkeys(): AccountHotkeys {
 
   // The switch belongs to the device, as does the copy: a tab follows another tab of the browser that turns it on or off
   // or changes the bindings. Once it is off, the tab no longer writes to the account. While it is on, the tab loads what
-  // the account keeps anew, since the other tab may have changed it; turned on, it forgets what it loaded before.
+  // the account keeps anew, since the other tab may have changed it; turned on, it forgets what it loaded before. A tab
+  // that is turning on itself leaves the switch to that (turnOn).
   useEffect(() => {
     const syncKey = accountStorageKey(account.id, "hotkeys-sync");
     const hotkeysKey = accountStorageKey(account.id, "hotkeys");
@@ -93,17 +94,20 @@ export function useAccountHotkeys(): AccountHotkeys {
       }
       const stored = readCustomHotkeys(account.id);
       setLocal((current) => (sameHotkeys(current, stored) ? current : stored));
+      if (starting) {
+        return;
+      }
       const syncing = readHotkeySync(account.id);
-      if (syncing && !on) {
-        void queryClient.resetQueries({ queryKey, exact: true });
-      } else if (syncing) {
+      if (syncing && on) {
         void queryClient.invalidateQueries({ queryKey, exact: true });
+      } else if (syncing) {
+        void queryClient.resetQueries({ queryKey, exact: true });
       }
       setOn(syncing);
     };
     window.addEventListener("storage", follow);
     return () => window.removeEventListener("storage", follow);
-  }, [account.id, key, on, queryClient]);
+  }, [account.id, key, on, starting, queryClient]);
 
   const change = (next: CustomHotkeys) => {
     if (!on) {
@@ -124,12 +128,13 @@ export function useAccountHotkeys(): AccountHotkeys {
   };
 
   // The account's bindings win; if the device has bindings of its own, they go only once the person has confirmed it.
-  // If the account keeps none yet, it gets the device's, as they are once the account has answered.
+  // If the account keeps none yet, it gets the device's, as they are once the account has answered. If another tab has
+  // turned it on meanwhile, that applies.
   const turnOn = async () => {
     setStarting(true);
     try {
       const current = await queryClient.fetchQuery({ ...query, staleTime: 0 });
-      if (!signedIn()) {
+      if (!signedIn() || readHotkeySync(account.id)) {
         return;
       }
       const device = latestLocal.current;
@@ -140,7 +145,7 @@ export function useAccountHotkeys(): AccountHotkeys {
           description: texts.sync.confirmText,
           confirm: texts.sync.confirm,
         });
-        if (!confirmed || !signedIn()) {
+        if (!confirmed || !signedIn() || readHotkeySync(account.id)) {
           return;
         }
       }
@@ -156,6 +161,9 @@ export function useAccountHotkeys(): AccountHotkeys {
       setOn(true);
     } finally {
       setStarting(false);
+      if (readHotkeySync(account.id)) {
+        setOn(true);
+      }
     }
   };
 

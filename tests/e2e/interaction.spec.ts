@@ -2161,27 +2161,27 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   expect((await saved).ok()).toBe(true);
   await expect(row).toHaveAttribute("data-custom", "true");
 
-  // The switch belongs to the device: another tab of the browser has it on as well, and a change there reaches this one.
+  // The switch belongs to the device: another tab of the browser has it on as well and follows a change made here.
   const tab = await page.context().newPage();
   await tab.goto(page.url());
   await expectInSpace(tab, space);
   await tab.keyboard.press("ControlOrMeta+/");
   const tabSync = tab.getByTestId("shortcuts-sync");
   await expect(tabSync).toHaveAttribute("aria-checked", "true");
+  const pinsHere = shortcut(page, "pins.toggle");
   const pinsThere = shortcut(tab, "pins.toggle");
-  await pinsThere.getByTestId("shortcut-change").click();
-  await expect(pinsThere.getByTestId("shortcut-recording")).toBeVisible();
-  await tab.keyboard.press("g");
-  await tab.keyboard.press("p");
+  await pinsHere.getByTestId("shortcut-change").click();
+  await expect(pinsHere.getByTestId("shortcut-recording")).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("p");
+  await expect(pinsHere.getByTestId("shortcut-keys")).toHaveText("G dann P");
   await expect(pinsThere.getByTestId("shortcut-keys")).toHaveText("G dann P");
-  await expect(shortcut(page, "pins.toggle").getByTestId("shortcut-keys")).toHaveText("G dann P");
-  // Turned off there, it is off here too, and both tabs keep the bindings as they were.
+  // Turned off there, it is off here too, and this tab keeps the bindings it took from the account.
   await tabSync.click();
   await expect(tabSync).toHaveAttribute("aria-checked", "false");
   await expect(sync).toHaveAttribute("aria-checked", "false");
   await expect(row.getByTestId("shortcut-keys")).toHaveText("G dann T");
-  await expect(shortcut(page, "pins.toggle").getByTestId("shortcut-keys")).toHaveText("G dann P");
-  await tab.close();
+  await expect(pinsHere.getByTestId("shortcut-keys")).toHaveText("G dann P");
 
   // A second computer: without the switch it keeps its own bindings.
   guard.allowSignedOut();
@@ -2210,6 +2210,27 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await expect(elsewhere.getByTestId("shortcuts-sync")).toHaveAttribute("aria-checked", "true");
   await expect(there.getByTestId("shortcut-keys")).toHaveText("G dann T");
   await expect(own).toHaveAttribute("data-custom", "false");
+
+  // A change there reaches the first computer once a tab turns the switch on again, after confirming it, since its own
+  // bindings differ now. The other tab follows with what the account keeps now.
+  const pinsElsewhere = shortcut(elsewhere, "pins.toggle");
+  const savedElsewhere = elsewhere.waitForResponse(
+    (response) => response.request().method() === "PUT" && SHORTCUTS_SETTING_PATH.test(new URL(response.url()).pathname),
+  );
+  await pinsElsewhere.getByTestId("shortcut-change").click();
+  await expect(pinsElsewhere.getByTestId("shortcut-recording")).toBeVisible();
+  await elsewhere.keyboard.press("g");
+  await elsewhere.keyboard.press("o");
+  expect((await savedElsewhere).ok()).toBe(true);
+  await expect(pinsElsewhere.getByTestId("shortcut-keys")).toHaveText("G dann O");
+  await tabSync.click();
+  await confirmAlert(tab);
+  await expect(tabSync).toHaveAttribute("aria-checked", "true");
+  await expect(pinsThere.getByTestId("shortcut-keys")).toHaveText("G dann O");
+  await expect(sync).toHaveAttribute("aria-checked", "true");
+  await expect(pinsHere.getByTestId("shortcut-keys")).toHaveText("G dann O");
+  await tab.close();
+
   await elsewhere.keyboard.press("Escape");
   await expect(elsewhere.getByTestId("shortcuts-dialog")).toBeHidden();
   // Focus goes back to the composer; outside a text field the sequence fires.
