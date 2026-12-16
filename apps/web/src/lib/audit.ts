@@ -96,8 +96,9 @@ export function actionsOfChoice(choice: string, current: readonly string[] | und
 
 // What a sentence of the log is built from, each part as the reader names it.
 export interface AuditParts {
-  // Whoever acted; "the system" where nobody did.
+  // Whoever acted; "the system" where nobody did (`system`).
   actor: string;
+  system: boolean;
   // What the action was aimed at: a name, a channel with "#", an address. What is gone or not to be seen appears by its
   // ID (docs/specification.md 3.15).
   target: string;
@@ -128,6 +129,10 @@ export interface AuditParts {
   command: string;
   // The workflow that was switched on or off in a channel.
   workflow: string;
+  // The other Space a channel is shared with (3.27), by its name; empty if the entry names none.
+  space: string;
+  // Which side ended the sharing of a channel: `here` or `there`.
+  by: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -205,6 +210,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   const count = data.count;
   return {
     actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
+    system: event.actor === null,
     target: target === null ? "" : objectName(target, words),
     member: member.id === "" ? "" : memberName(member.object, member.id, words),
     author: author.id === "" ? "" : memberName(author.object, author.id, words),
@@ -223,6 +229,8 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
     command: event.action.startsWith("command.") ? text(data, "name") : "",
     workflow: workflow.object === undefined ? workflow.id : objectName(workflow.object, words),
+    space: text(data, "space"),
+    by: text(data, "by"),
   };
 }
 

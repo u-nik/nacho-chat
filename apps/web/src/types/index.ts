@@ -62,6 +62,7 @@ export type {
 } from "./message";
 export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
 export type { Schema } from "./schema";
+export type { ChannelInvitation, ChannelInvitationPreview, ConversationShare, SharedChannel } from "./shared-channel";
 export type {
   InvitedSpace,
   Role,

@@ -241,6 +241,31 @@ func newWorld(t *testing.T) *world {
 	}
 	w.workflowInAcme = workflow(w.acme, w.botInAcme, w.adaInAcme, w.acmeGeneral)
 	workflow(w.globex, botInGlobex, w.eveInGlobex, w.globexGeneral)
+	// The general channels share each other (3.27): a link per side, an open invitation per space, and in globex the
+	// stand-in of bob of acme.
+	exec(`insert into shared_conversations (space_id, conversation_id, peer_space_id, peer_conversation_id, peer_space_name, origin)
+	      values ($1, $2, $3, $4, 'Globex', true)`, w.acme, w.acmeGeneral, w.globex, w.globexGeneral)
+	exec(`insert into shared_conversations (space_id, conversation_id, peer_space_id, peer_conversation_id, peer_space_name, origin)
+	      values ($1, $2, $3, $4, 'Acme', false)`, w.globex, w.globexGeneral, w.acme, w.acmeGeneral)
+	exec(`insert into channel_invitations (space_id, id, conversation_id, token_hash, created_by, expires_at, accepted_at)
+	      values ($1, $2, $3, $4, $5, now() + interval '1 day', now())`, w.acme, id(t), w.acmeGeneral, []byte("acme-channel-invitation"), w.adaInAcme)
+	exec(`insert into channel_invitations (space_id, id, conversation_id, token_hash, created_by, expires_at, revoked_at)
+	      values ($1, $2, $3, $4, $5, now() + interval '1 day', now())`, w.globex, id(t), w.globexGeneral, []byte("globex-channel-invitation"), w.eveInGlobex)
+	bobStandIn := id(t)
+	exec(`insert into memberships (space_id, id, role, status, display_name, kind, external_space)
+	      values ($1, $2, 'member', 'active', 'Bob', 'external', 'Acme')`, w.globex, bobStandIn)
+	exec("insert into external_members (space_id, member_id, peer_space_id, peer_member_id, peer_account_id) values ($1, $2, $3, $4, $5)",
+		w.globex, bobStandIn, w.acme, w.bobInAcme, w.bob)
+	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", w.globex, w.globexGeneral, bobStandIn)
+	// A message of bob in acme's general, copied into globex's.
+	copied := id(t)
+	exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, 1000, $4, $5, 'copied')",
+		w.globex, copied, w.globexGeneral, bobStandIn, id(t))
+	exec("insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id) values ($1, $2, $3, $4, $5)",
+		w.globex, copied, w.globexGeneral, w.acme, id(t))
+	// And the tombstone of a message of acme that was deleted before it was copied.
+	exec("insert into message_copies (space_id, message_id, conversation_id, peer_space_id, original_id) values ($1, null, $2, $3, $4)",
+		w.globex, w.globexGeneral, w.acme, id(t))
 	// An event subscription of the bot and one of its calls (3.26).
 	subscription := id(t)
 	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
@@ -398,6 +423,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
+			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -440,6 +466,11 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
+			"update shared_conversations set ended_at = now() where space_id = $1",
+			"update channel_invitations set revoked_at = null, accepted_at = null where space_id = $1",
+			"update external_members set forgotten = true, peer_account_id = null where space_id = $1",
+			"delete from external_members where space_id = $1",
+			"update message_copies set message_id = null where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",
@@ -571,14 +602,37 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			_, err := scope.Tx.Exec(ctx, "update memberships set space_id = $1 where space_id = $2 and id = $3", w.globex, w.acme, w.bobInAcme)
 			return err
 		},
+		"link of a shared conversation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.StartSharedConversation(ctx, dbgen.StartSharedConversationParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, PeerSpaceID: w.acme, PeerConversationID: w.acmeGeneral, PeerSpaceName: "Planted",
+			})
+			return err
+		},
+		"channel invitation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateChannelInvitation(ctx, dbgen.CreateChannelInvitationParams{
+				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, TokenHash: []byte("planted-channel-invitation"),
+				CreatedBy: w.eveInGlobex, ExpiresAt: time.Now().Add(time.Hour),
+			})
+			return err
+		},
+		"stand-in": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateExternalMember(ctx, dbgen.CreateExternalMemberParams{
+				SpaceID: w.globex, MemberID: w.eveInGlobex, PeerSpaceID: w.acme, PeerMemberID: w.adaInAcme,
+			})
+		},
+		"tombstone of a copy": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateMessageTombstone(ctx, dbgen.CreateMessageTombstoneParams{
+				SpaceID: w.globex, ConversationID: w.globexGeneral, OriginalID: id(t), PeerSpaceID: w.acme,
+			})
+		},
 	} {
 		err := w.tenants.InSpaceAsSystem(ctx, w.acme, attempt)
 		if !rejectedByPolicy(err) {
 			t.Errorf("bound to acme, writing a %s into another space: error = %v, want the refusal of the schema", name, err)
 		}
 	}
-	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 3 {
-		t.Errorf("globex has %d memberships after the attempts, want the 3 it had: two people and its bot", got)
+	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 4 {
+		t.Errorf("globex has %d memberships after the attempts, want the 4 it had: two people, its bot and bob's stand-in", got)
 	}
 	if got := count(t, w.owner, "select count(*) from workflows where space_id = $1 and name = 'Standup' and removed_at is null", w.globex); got != 1 {
 		t.Errorf("globex has %d untouched workflows after the attempts, want the 1 it had", got)
@@ -1157,6 +1211,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
 		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps",
+		"shared_conversations", "channel_invitations", "external_members", "message_copies",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", got, table)

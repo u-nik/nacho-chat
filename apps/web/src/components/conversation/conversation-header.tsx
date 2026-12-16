@@ -3,17 +3,20 @@ import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
 import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot } from "@/lib/conversations";
+import { externalSpaceOf } from "@/lib/members";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationIcon } from "./conversation-icon";
 import { ConversationMenu } from "./conversation-menu";
 import { PinsButton, type PinsControl } from "./pins-button";
+import { SharedMark } from "./shared-mark";
 import { useConversationName } from "./use-conversation-name";
 
 interface ConversationHeaderProps {
@@ -37,6 +40,8 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
   const counted = conversation.kind !== "dm";
   const topic = conversation.topic !== "";
   const guests = conversation.guestCount ?? 0;
+  const counterpart =
+    conversation.kind === "dm" ? otherParticipants(conversation, space.membership.memberId)[0] : undefined;
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
@@ -54,9 +59,13 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
           </span>
           {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
-          {conversation.kind === "dm" && (
-            <GuestMark guest={otherParticipants(conversation, space.membership.memberId)[0]?.guest} />
+          {counterpart !== undefined && <GuestMark guest={counterpart.guest} />}
+          {/* A direct message with somebody of another Space names their Space; while it is shared, the mark of the
+              connection names it already (3.27). */}
+          {counterpart !== undefined && conversation.shared == null && (
+            <ExternalMark space={externalSpaceOf(counterpart)} />
           )}
+          <SharedMark conversation={conversation} />
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">
               <Archive aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { Archive, Ban, BellOff, Bot } from "lucide-react";
+import { Archive, Ban, BellOff, Bot, Link2 } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   const archived = conversation.archivedAt !== null;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
+  const shared = conversation.shared ?? null;
   // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
   // message, until the read state comes back.
   const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
@@ -51,6 +52,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
       data-archived={archived}
       data-inactive={inactive.length > 0}
       data-muted={muted}
+      data-shared={shared !== null}
     >
       {/* A direct message shows whom it is with; a channel its kind. */}
       {conversation.kind === "dm" || conversation.kind === "group_dm" ? (
@@ -70,6 +72,13 @@ export function ConversationLink({ space, conversation, name, draggable = false 
         <>
           <Bot aria-hidden="true" data-testid="conversation-link-bot" />
           <span className="sr-only">{messages.members.bot}</span>
+        </>
+      )}
+      {/* Shared with another Space (3.27): what is said here is copied there. */}
+      {shared !== null && (
+        <>
+          <Link2 aria-hidden="true" data-testid="conversation-link-shared" data-space={shared.spaceName} />
+          <span className="sr-only">{messages.conversation.sharedWith(shared.spaceName)}</span>
         </>
       )}
       {muted && (

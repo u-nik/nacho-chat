@@ -3,11 +3,12 @@ import { Avatar } from "@/components/account/avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/format";
 import { guestLastDay } from "@/lib/invitations";
-import { memberLabel } from "@/lib/members";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { BotBadge } from "./bot-badge";
+import { ExternalMark } from "./external-mark";
 import { MemberMenu } from "./member-menu";
 import { MemberPresence } from "./member-presence";
 import { RoleBadge } from "./role-badge";
@@ -44,7 +45,11 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           </span>
           {self && <Badge variant="accent">{texts.you}</Badge>}
           <BotBadge kind={member.kind} />
-          {member.status === "active" && <MemberPresence spaceId={space.id} memberId={member.id} />}
+          <ExternalMark space={externalSpaceOf(member)} />
+          {/* Somebody of another Space has no status here (3.27). */}
+          {member.status === "active" && member.kind !== "external" && (
+            <MemberPresence spaceId={space.id} memberId={member.id} />
+          )}
         </p>
         {/* Bots, removed members and deleted accounts have no address, and a guest sees only their own: then
             nothing appears here, not even "unknown". */}
@@ -70,7 +75,8 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           {texts.status[member.status]}
         </Badge>
       )}
-      <RoleBadge role={member.role} />
+      {/* Somebody of another Space holds no role here: their Space's name says who they are. */}
+      {member.kind !== "external" && <RoleBadge role={member.role} />}
       <div className="flex size-8 shrink-0 items-center justify-center">
         {hasMemberActions(allowed) && (
           <MemberMenu

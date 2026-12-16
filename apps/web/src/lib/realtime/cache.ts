@@ -14,6 +14,7 @@ import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
+import { sharedChannelKeys } from "@/lib/queries/shared-channels";
 import { spaceQueries } from "@/lib/queries/spaces";
 import {
   applyMessage,
@@ -79,6 +80,10 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // A message's reference to it shows its name, or that the person cannot see it.
   void queryClient.invalidateQueries(referencesTo(spaceId, conversationId));
+  // Sharing it with another Space begins or ends with this event (3.27): what the administration shows of it reloads.
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.invitationsOf(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
   // Whether a workflow switched on there can start depends on the channel (archived) and who belongs to it (its bot):
   // `workflows.changed` does not say that (specification 5.8).
   workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, spread);

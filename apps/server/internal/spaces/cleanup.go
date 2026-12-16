@@ -69,6 +69,25 @@ func (w *InvitationCleanupWorker) Work(ctx context.Context, _ *river.Job[Invitat
 			break
 		}
 	}
+	// The invitations of other spaces into channels go the same way (docs/specification.md 3.27).
+	for range maxInvitationCleanupBatches {
+		var removed int32
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			removed, err = queries.RemoveClosedChannelInvitations(ctx, dbgen.RemoveClosedChannelInvitationsParams{
+				ClosedBefore: closedBefore,
+				MaxRows:      invitationCleanupBatch,
+			})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("remove closed channel invitations: %w", err)
+		}
+		total += int(removed)
+		if removed < invitationCleanupBatch {
+			break
+		}
+	}
 	if total > 0 {
 		slog.InfoContext(ctx, "closed invitations removed", "count", total)
 	}

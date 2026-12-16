@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
 import { isMuted, reportedCount, withBot } from "./conversations.ts";
+import { externalSpaceOf } from "./members.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
@@ -20,8 +21,9 @@ export type SwitcherItem =
     }
   // A public channel the person does not belong to.
   | { kind: "channel"; id: string; name: string }
-  // A member: the direct message with them opens or is created. `bot`: the member is a bot (3.22).
-  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean }
+  // A member: the direct message with them opens or is created. `bot`: the member is a bot (3.22); `externalSpace`:
+  // the Space of somebody of another Space (3.27), null for everybody of this one.
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean; externalSpace: string | null }
   | { kind: "space"; id: string; slug: string; name: string; icon: string; iconUrl: string | null };
 
 export function switcherKey(item: SwitcherItem): string {
@@ -35,7 +37,7 @@ export interface SwitcherSources {
   // What the server found for what was typed: public channels and members of the Space.
   channels: readonly Pick<Conversation, "id" | "name" | "kind" | "archivedAt">[];
   members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl"> &
-    Partial<Pick<Schemas["Member"], "kind">>)[];
+    Partial<Pick<Schemas["Member"], "kind" | "externalSpace">>)[];
   spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion">[];
   // The shown Space and the person's own member in it; null outside a Space.
   activeSpaceId: string | null;
@@ -122,6 +124,7 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
         name: member.name,
         avatarUrl: member.avatarUrl,
         bot: member.kind === "bot",
+        externalSpace: externalSpaceOf(member),
       })),
     channels: ranked(channels, wanted, locale)
       .slice(0, limit)

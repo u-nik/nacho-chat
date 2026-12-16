@@ -15,6 +15,7 @@ import { Route as LoginFailedRouteImport } from './routes/login-failed'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppChannelInvitationsTokenRouteImport } from './routes/_app/channel-invitations.$token'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
@@ -27,6 +28,7 @@ import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/membe
 import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
+import { Route as AppSSlugSharedChannelsRouteImport } from './routes/_app/s/$slug/shared-channels'
 import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
 import { Route as AppSSlugWorkflowsRouteImport } from './routes/_app/s/$slug/workflows'
 import { Route as AppSSlugCConversationIdRouteRouteImport } from './routes/_app/s/$slug/c/$conversationId/route'
@@ -63,6 +65,12 @@ const AppAccountRoute = AppAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
+const AppChannelInvitationsTokenRoute =
+  AppChannelInvitationsTokenRouteImport.update({
+    id: '/channel-invitations/$token',
+    path: '/channel-invitations/$token',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppInvitationsTokenRoute = AppInvitationsTokenRouteImport.update({
   id: '/invitations/$token',
   path: '/invitations/$token',
@@ -123,6 +131,11 @@ const AppSSlugSettingsRoute = AppSSlugSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugSharedChannelsRoute = AppSSlugSharedChannelsRouteImport.update({
+  id: '/shared-channels',
+  path: '/shared-channels',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugThreadsRoute = AppSSlugThreadsRouteImport.update({
   id: '/threads',
   path: '/threads',
@@ -165,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -175,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
   '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug/': typeof AppSSlugIndexRoute
@@ -189,6 +204,7 @@ export interface FileRoutesByTo {
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
+  '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -199,6 +215,7 @@ export interface FileRoutesByTo {
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
   '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug': typeof AppSSlugIndexRoute
@@ -215,6 +232,7 @@ export interface FileRoutesById {
   '/_app/account': typeof AppAccountRoute
   '/_app/': typeof AppIndexRoute
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
+  '/_app/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -225,6 +243,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
+  '/_app/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/_app/s/$slug/threads': typeof AppSSlugThreadsRoute
   '/_app/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/_app/s/$slug/': typeof AppSSlugIndexRoute
@@ -242,6 +261,7 @@ export interface FileRouteTypes {
     | '/signed-out'
     | '/account'
     | '/s/$slug'
+    | '/channel-invitations/$token'
     | '/invitations/$token'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
@@ -252,6 +272,7 @@ export interface FileRouteTypes {
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
+    | '/s/$slug/shared-channels'
     | '/s/$slug/threads'
     | '/s/$slug/workflows'
     | '/s/$slug/'
@@ -266,6 +287,7 @@ export interface FileRouteTypes {
     | '/signed-out'
     | '/account'
     | '/'
+    | '/channel-invitations/$token'
     | '/invitations/$token'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
@@ -276,6 +298,7 @@ export interface FileRouteTypes {
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
+    | '/s/$slug/shared-channels'
     | '/s/$slug/threads'
     | '/s/$slug/workflows'
     | '/s/$slug'
@@ -291,6 +314,7 @@ export interface FileRouteTypes {
     | '/_app/account'
     | '/_app/'
     | '/_app/s/$slug'
+    | '/_app/channel-invitations/$token'
     | '/_app/invitations/$token'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
@@ -301,6 +325,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
     | '/_app/s/$slug/settings'
+    | '/_app/s/$slug/shared-channels'
     | '/_app/s/$slug/threads'
     | '/_app/s/$slug/workflows'
     | '/_app/s/$slug/'
@@ -359,6 +384,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AppAccountRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/channel-invitations/$token': {
+      id: '/_app/channel-invitations/$token'
+      path: '/channel-invitations/$token'
+      fullPath: '/channel-invitations/$token'
+      preLoaderRoute: typeof AppChannelInvitationsTokenRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/invitations/$token': {
@@ -445,6 +477,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugSettingsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/shared-channels': {
+      id: '/_app/s/$slug/shared-channels'
+      path: '/shared-channels'
+      fullPath: '/s/$slug/shared-channels'
+      preLoaderRoute: typeof AppSSlugSharedChannelsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/threads': {
       id: '/_app/s/$slug/threads'
       path: '/threads'
@@ -517,6 +556,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
+  AppSSlugSharedChannelsRoute: typeof AppSSlugSharedChannelsRoute
   AppSSlugThreadsRoute: typeof AppSSlugThreadsRoute
   AppSSlugWorkflowsRoute: typeof AppSSlugWorkflowsRoute
   AppSSlugIndexRoute: typeof AppSSlugIndexRoute
@@ -534,6 +574,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,
+  AppSSlugSharedChannelsRoute: AppSSlugSharedChannelsRoute,
   AppSSlugThreadsRoute: AppSSlugThreadsRoute,
   AppSSlugWorkflowsRoute: AppSSlugWorkflowsRoute,
   AppSSlugIndexRoute: AppSSlugIndexRoute,
@@ -550,6 +591,7 @@ interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
   AppSSlugRouteRoute: typeof AppSSlugRouteRouteWithChildren
+  AppChannelInvitationsTokenRoute: typeof AppChannelInvitationsTokenRoute
   AppInvitationsTokenRoute: typeof AppInvitationsTokenRoute
 }
 
@@ -557,6 +599,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
   AppSSlugRouteRoute: AppSSlugRouteRouteWithChildren,
+  AppChannelInvitationsTokenRoute: AppChannelInvitationsTokenRoute,
   AppInvitationsTokenRoute: AppInvitationsTokenRoute,
 }
 

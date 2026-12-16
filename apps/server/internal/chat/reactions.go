@@ -207,7 +207,7 @@ func (s *Service) ListReactions(ctx context.Context, who tenant.Principal, space
 				avatar = nil
 			}
 			list.Items = append(list.Items, openapi.MemberReaction{
-				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar), CreatedAt: row.CreatedAt,
+				Emoji: row.Emoji, Member: memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace), CreatedAt: row.CreatedAt,
 			})
 		}
 		if more {

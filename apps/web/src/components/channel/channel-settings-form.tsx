@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
@@ -10,23 +11,31 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import type { ChannelField } from "@/lib/channels";
+import { sharingOffer } from "@/lib/shared-channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { ChannelSharing } from "./channel-sharing";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
+import { useChannelSharing } from "./use-channel-sharing";
 
 interface ChannelSettingsFormProps {
   space: Space;
   conversation: Conversation;
 }
 
-// The content of a channel's dialog: its details and properties. Whoever may not change anything only sees them.
+// The content of a channel's dialog: its details and properties, and for owners and admins sharing it with another
+// Space (3.27). Whoever may not change anything only sees them. Sharing stays outside the form: its buttons and the
+// link's field neither submit nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
+  const offer = sharingOffer(space.membership.role, conversation);
+  const sharing = useChannelSharing(space, conversation, offer);
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(space, conversation);
+    useChannelSettingsForm(space, conversation, { dirty: sharing.unconfirmed, busy: sharing.busy });
+  const formId = useId();
   const { draft } = form;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
   // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
@@ -38,149 +47,153 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   // The main channel is a default channel by itself.
   const standard = draft.default || draft.main;
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="flex flex-col gap-6"
-      data-testid="channel-settings-form"
-      data-unsaved={form.dirty ? "" : undefined}
-      data-etag={form.etag}
-      data-editable={!readOnly}
-    >
-      {readOnly && (
-        <Notice testId="channel-settings-readonly">
-          {draft.archived ? settings.readOnlyArchived : settings.readOnly}
-        </Notice>
-      )}
-      <fieldset disabled={busy} className="flex flex-col gap-4">
-        <FormField
-          label={texts.name}
-          hint={hintOf("name", texts.nameHint)}
-          error={nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[nameError]}
-          errorCode={nameError}
-          testId="channel-settings-name"
-        >
-          {(control) => (
-            <Input
-              {...control}
-              value={draft.name}
-              onChange={onNameChange}
-              readOnly={locks.name !== null}
-              maxLength={CHANNEL_NAME_INPUT_MAX_LENGTH}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              data-testid="channel-settings-name"
-            />
-          )}
-        </FormField>
-        <FormField
-          label={texts.topic}
-          note={locks.topic === null ? messages.common.optional : undefined}
-          hint={hintOf("topic", texts.topicHint)}
-          error={
-            topicError === null
-              ? null
-              : topicError === "too_long"
-                ? texts.tooLong(LIMITS.channelTopicLength)
-                : messages.fieldErrors[topicError]
-          }
-          errorCode={topicError}
-          testId="channel-settings-topic"
-        >
-          {(control) => (
-            <Input
-              {...control}
-              value={draft.topic}
-              onChange={(event) => setField("topic", event.target.value)}
-              readOnly={locks.topic !== null}
-              maxLength={CHANNEL_TOPIC_INPUT_MAX_LENGTH}
-              autoComplete="off"
-              data-testid="channel-settings-topic"
-            />
-          )}
-        </FormField>
-        <FormField
-          label={texts.description}
-          note={locks.description === null ? messages.common.optional : undefined}
-          hint={hintOf("description", texts.descriptionHint)}
-          error={
-            descriptionError === null
-              ? null
-              : descriptionError === "too_long"
-                ? texts.tooLong(LIMITS.channelDescriptionLength)
-                : messages.fieldErrors[descriptionError]
-          }
-          errorCode={descriptionError}
-          testId="channel-settings-description"
-        >
-          {(control) => (
-            // No length limit on the field: the server counts the text without the whitespace it removes.
-            <Textarea
-              {...control}
-              value={draft.description}
-              onChange={(event) => setField("description", event.target.value)}
-              readOnly={locks.description !== null}
-              rows={3}
-              data-testid="channel-settings-description"
-            />
-          )}
-        </FormField>
-      </fieldset>
-      <fieldset disabled={busy} className="flex flex-col gap-2">
-        <legend className="pb-2 text-label">{settings.properties}</legend>
-        <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-          <SettingSwitch
-            label={texts.private}
-            hint={settings.privateHint}
-            lock={lockOf("private")}
-            lockCode={locks.private}
-            checked={draft.private}
-            onCheckedChange={(next) => setField("private", next)}
-            testId="channel-setting-private"
-          />
-          <SettingSwitch
-            label={settings.default}
-            hint={settings.defaultHint}
-            lock={lockOf("default")}
-            lockCode={locks.default}
-            checked={standard}
-            onCheckedChange={(next) => setField("default", next)}
-            testId="channel-setting-default"
-          />
-          {/* When the channel is being made a default channel, and as long as that choice stands, even if the channel
-              has meanwhile become one without the person's doing. */}
-          {draft.default && !draft.main && (form.changes.default === true || draft.addExistingMembers) && (
+    <div className="flex flex-col gap-6">
+      <form
+        id={formId}
+        onSubmit={submit}
+        noValidate
+        className="flex flex-col gap-6"
+        data-testid="channel-settings-form"
+        data-unsaved={form.dirty ? "" : undefined}
+        data-etag={form.etag}
+        data-editable={!readOnly}
+      >
+        {readOnly && (
+          <Notice testId="channel-settings-readonly">
+            {draft.archived ? settings.readOnlyArchived : settings.readOnly}
+          </Notice>
+        )}
+        <fieldset disabled={busy} className="flex flex-col gap-4">
+          <FormField
+            label={texts.name}
+            hint={hintOf("name", texts.nameHint)}
+            error={nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[nameError]}
+            errorCode={nameError}
+            testId="channel-settings-name"
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={draft.name}
+                onChange={onNameChange}
+                readOnly={locks.name !== null}
+                maxLength={CHANNEL_NAME_INPUT_MAX_LENGTH}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-testid="channel-settings-name"
+              />
+            )}
+          </FormField>
+          <FormField
+            label={texts.topic}
+            note={locks.topic === null ? messages.common.optional : undefined}
+            hint={hintOf("topic", texts.topicHint)}
+            error={
+              topicError === null
+                ? null
+                : topicError === "too_long"
+                  ? texts.tooLong(LIMITS.channelTopicLength)
+                  : messages.fieldErrors[topicError]
+            }
+            errorCode={topicError}
+            testId="channel-settings-topic"
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={draft.topic}
+                onChange={(event) => setField("topic", event.target.value)}
+                readOnly={locks.topic !== null}
+                maxLength={CHANNEL_TOPIC_INPUT_MAX_LENGTH}
+                autoComplete="off"
+                data-testid="channel-settings-topic"
+              />
+            )}
+          </FormField>
+          <FormField
+            label={texts.description}
+            note={locks.description === null ? messages.common.optional : undefined}
+            hint={hintOf("description", texts.descriptionHint)}
+            error={
+              descriptionError === null
+                ? null
+                : descriptionError === "too_long"
+                  ? texts.tooLong(LIMITS.channelDescriptionLength)
+                  : messages.fieldErrors[descriptionError]
+            }
+            errorCode={descriptionError}
+            testId="channel-settings-description"
+          >
+            {(control) => (
+              // No length limit on the field: the server counts the text without the whitespace it removes.
+              <Textarea
+                {...control}
+                value={draft.description}
+                onChange={(event) => setField("description", event.target.value)}
+                readOnly={locks.description !== null}
+                rows={3}
+                data-testid="channel-settings-description"
+              />
+            )}
+          </FormField>
+        </fieldset>
+        <fieldset disabled={busy} className="flex flex-col gap-2">
+          <legend className="pb-2 text-label">{settings.properties}</legend>
+          <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
             <SettingSwitch
-              label={settings.addExistingMembers}
-              hint={settings.addExistingMembersHint}
-              lock={null}
-              lockCode={null}
-              checked={draft.addExistingMembers}
-              onCheckedChange={(next) => setField("addExistingMembers", next)}
-              testId="channel-setting-addExistingMembers"
+              label={texts.private}
+              hint={settings.privateHint}
+              lock={lockOf("private")}
+              lockCode={locks.private}
+              checked={draft.private}
+              onCheckedChange={(next) => setField("private", next)}
+              testId="channel-setting-private"
             />
-          )}
-          <SettingSwitch
-            label={settings.main}
-            hint={settings.mainHint}
-            lock={lockOf("main")}
-            lockCode={locks.main}
-            checked={draft.main}
-            onCheckedChange={(next) => setField("main", next)}
-            testId="channel-setting-main"
-          />
-          <SettingSwitch
-            label={settings.archived}
-            hint={settings.archivedHint}
-            lock={lockOf("archived")}
-            lockCode={locks.archived}
-            checked={draft.archived}
-            onCheckedChange={(next) => setField("archived", next)}
-            testId="channel-setting-archived"
-          />
-        </ul>
-      </fieldset>
+            <SettingSwitch
+              label={settings.default}
+              hint={settings.defaultHint}
+              lock={lockOf("default")}
+              lockCode={locks.default}
+              checked={standard}
+              onCheckedChange={(next) => setField("default", next)}
+              testId="channel-setting-default"
+            />
+            {/* When the channel is being made a default channel, and as long as that choice stands, even if the channel
+              has meanwhile become one without the person's doing. */}
+            {draft.default && !draft.main && (form.changes.default === true || draft.addExistingMembers) && (
+              <SettingSwitch
+                label={settings.addExistingMembers}
+                hint={settings.addExistingMembersHint}
+                lock={null}
+                lockCode={null}
+                checked={draft.addExistingMembers}
+                onCheckedChange={(next) => setField("addExistingMembers", next)}
+                testId="channel-setting-addExistingMembers"
+              />
+            )}
+            <SettingSwitch
+              label={settings.main}
+              hint={settings.mainHint}
+              lock={lockOf("main")}
+              lockCode={locks.main}
+              checked={draft.main}
+              onCheckedChange={(next) => setField("main", next)}
+              testId="channel-setting-main"
+            />
+            <SettingSwitch
+              label={settings.archived}
+              hint={settings.archivedHint}
+              lock={lockOf("archived")}
+              lockCode={locks.archived}
+              checked={draft.archived}
+              onCheckedChange={(next) => setField("archived", next)}
+              testId="channel-setting-archived"
+            />
+          </ul>
+        </fieldset>
+      </form>
+      {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
       <div className="flex flex-col gap-4">
         {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
             therefore sits there. */}
@@ -194,6 +207,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           </DialogClose>
           {!readOnly && (
             <SubmitButton
+              form={formId}
               busy={busy}
               disabled={!form.dirty || form.outdated}
               label={messages.common.save}
@@ -203,6 +217,6 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           )}
         </DialogFooter>
       </div>
-    </form>
+    </div>
   );
 }

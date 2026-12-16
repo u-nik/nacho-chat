@@ -6,16 +6,17 @@ import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
-import { channelRights } from "@/lib/channels";
-import { memberLabel } from "@/lib/members";
+import { canRemoveFromChannel, channelAdding, channelRights } from "@/lib/channels";
+import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useMessages } from "@/messages";
-import type { Conversation, Member, MemberRef, Space } from "@/types";
+import type { Conversation, Member, Space } from "@/types";
 import { AddChannelMembers } from "./add-channel-members";
 import { useChannelMemberActions } from "./use-channel-member-actions";
 
@@ -44,9 +45,9 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const rights = channelRights(space.membership, conversation);
   const ownId = space.membership.memberId;
   // Every person belongs to the main channel: none of them is added there or removed. A bot is only where somebody
-  // added it (3.22), so the selection of the main channel offers only bots.
-  const mayAdd = rights.add && conversation.archivedAt === null;
-  const mayRemove = (member: MemberRef) => rights.manage && (!conversation.isMain || member.kind === "bot");
+  // added it (3.22), so the selection of the main channel offers only bots. In the copy of a shared channel only owners
+  // and admins add, and only people (3.27).
+  const adding = channelAdding(rights, conversation);
 
   if (selected !== null) {
     return (
@@ -55,6 +56,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         conversation={conversation}
         selected={selected}
         onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
+        groups={adding.groups}
         selectedGroups={selectedGroups}
         onToggleGroup={(group) =>
           setSelectedGroups((current) =>
@@ -122,6 +124,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 <span className="truncate">{name}</span>
                 {self && <Badge variant="accent">{messages.members.you}</Badge>}
                 <BotBadge kind={member.kind} />
+                <ExternalMark space={externalSpaceOf(member)} />
               </p>
               {member.status !== "active" && (
                 <Badge variant="warning" data-testid="channel-member-status">
@@ -129,8 +132,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                   {messages.members.status[member.status]}
                 </Badge>
               )}
-              <RoleBadge role={role} />
-              {mayRemove(member) && !self && (
+              {member.kind !== "external" && <RoleBadge role={role} />}
+              {canRemoveFromChannel(rights, conversation, member) && !self && (
                 <Button
                   variant="dangerGhost"
                   size="icon"
@@ -166,7 +169,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
             {messages.common.close}
           </Button>
         </DialogClose>
-        {mayAdd && (
+        {adding.people && (
           <Button disabled={actions.busy} onClick={() => setSelected([])} data-testid="channel-members-add">
             {texts.add}
           </Button>

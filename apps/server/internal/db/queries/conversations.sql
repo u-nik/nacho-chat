@@ -200,7 +200,7 @@ returning id, kind, member_count, deleted_at;
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space.
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -214,7 +214,7 @@ limit @max_rows;
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
@@ -224,7 +224,7 @@ order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -389,11 +389,17 @@ where c.space_id = @space_id
 for update of c;
 
 -- name: CountPrivateChannelsLeftBehind :one
--- Of the private channels the member belongs to: in how many nobody else is, which their removal deletes,
+-- Of the private channels the member belongs to: in how many nobody else of the Space is, which their removal deletes
+-- (the people of another Space it is shared with do not count, 3.27),
 -- and in how many no other person is active in the Space, which their deactivation leaves without an
 -- active member (3.5; a bot does not count, 3.22). Numbers only, for whoever is about to remove or deactivate them, and for the member before
 -- leaving.
-select (count(*) filter (where c.member_count = 1))::integer as only_member,
+select (count(*) filter (where (select count(*)
+                                  from conversation_members own
+                                  join memberships m on m.space_id = own.space_id and m.id = own.member_id
+                                  where own.space_id = c.space_id
+                                    and own.conversation_id = c.id
+                                    and m.kind <> 'external') = 1))::integer as only_member,
        (count(*) filter (where not exists (
            select 1
            from conversation_members other

@@ -70,6 +70,8 @@ type Store interface {
 	Head(ctx context.Context, key string, n int) ([]byte, error)
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Put(ctx context.Context, key, contentType string, data []byte) error
+	// Copy is for the files of a shared channel, which each Space keeps under its own prefix (5.14).
+	Copy(ctx context.Context, from, to string) error
 	Delete(ctx context.Context, key string) error
 	List(ctx context.Context, prefix string) (keys []string, more bool, err error)
 }

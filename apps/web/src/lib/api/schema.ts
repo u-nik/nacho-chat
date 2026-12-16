@@ -1513,6 +1513,169 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/channel-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Open invitations of other Spaces into channels of this one
+         * @description Only for owners and admins (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
+         *     do those of a private channel the reader does not belong to. A channel has at most one, so the list has
+         *     no pages.
+         */
+        get: operations["listChannelInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The open invitation of another Space into a channel
+         * @description Only for owners and admins (`forbidden` otherwise), of a channel they see (`not_found` otherwise). At
+         *     most one.
+         */
+        get: operations["listChannelInvitationsOfConversation"];
+        put?: never;
+        /**
+         * Invite another Space into a channel
+         * @description Creates a link for one use, valid for `channelInvitationDays` days, with which an owner or admin of another
+         *     Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
+         *     this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
+         *     channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
+         *     that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+         */
+        post: operations["createChannelInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/channel-invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        /** An open invitation into a channel */
+        get: operations["getChannelInvitation"];
+        put?: never;
+        post?: never;
+        /** Revoke an invitation into a channel */
+        delete: operations["deleteChannelInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The channel behind an invitation link
+         * @description Shows every signed-in account the Space and the channel an invitation link leads to, before an owner or
+         *     admin of another Space accepts it with `createSharedChannel`. `invitation_gone`: expired, revoked, used,
+         *     or the channel archived, deleted or shared meanwhile; an unknown token answers the same.
+         */
+        get: operations["getChannelInvitationPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Channels this Space shares with other Spaces
+         * @description Only for owners and admins (`forbidden` otherwise), and of the private channels only those they belong
+         *     to, as everywhere. By name; a Space shares few channels, and the list has no pages.
+         */
+        get: operations["listSharedChannels"];
+        put?: never;
+        /**
+         * Accept an invitation into a channel of another Space
+         * @description Creates a private channel of this Space, under `name`, that shares what is said with the channel the
+         *     invitation names: from now on every message, reply, reaction and file of either is copied into the other.
+         *     The people of `memberIds` join it, and so does whoever accepts. Whoever is an active member of the
+         *     inviting Space as well takes part there instead and is left out (`skippedMemberIds`); if that leaves
+         *     nobody of this Space, nothing is created and the invitation stays open (`member_of_other_space`). Only
+         *     owners and admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more,
+         *     or if it is one of this Space's own).
+         */
+        post: operations["createSharedChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-channels/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /** The connection of a shared channel */
+        get: operations["getSharedChannel"];
+        put?: never;
+        post?: never;
+        /**
+         * End the connection of a shared channel
+         * @description Either Space ends it, through its owners and admins who see the channel (`forbidden` otherwise). Nothing is
+         *     copied any more;
+         *     each Space keeps its channel with everything said so far, and the people of the other Space stay the
+         *     authors of what they wrote but belong to it no more. Direct messages between the two Spaces end with the
+         *     last channel they share.
+         */
+        delete: operations["deleteSharedChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/direct-conversations": {
         parameters: {
             query?: never;
@@ -1582,6 +1745,9 @@ export interface paths {
          *     and never to the main channel, so a channel with guests becomes the main channel only once they have
          *     left it (`channel_has_guests`). An archived channel accepts no change except restoring
          *     (`conversation_archived`). Direct messages cannot be changed (`forbidden`). Guests change no channel.
+         *     A channel shared with another Space is neither archived nor made a default or the main channel while the
+         *     connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
+         *     (`channel_shared`).
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -1639,6 +1805,11 @@ export interface paths {
          *     nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`). Whoever comes
          *     back to a channel follows no thread there
          *     until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
+         *
+         *     Nobody adds an external member (`forbidden`): the people of another Space come and go with its own copy of
+         *     a shared channel (specification 3.27). In the copy a Space created by accepting an invitation
+         *     (`shared.origin: false`), only owners and admins add anybody (`forbidden`), and nobody who is an active
+         *     member of the other Space as well: they take part there (`member_of_other_space`).
          */
         put: operations["putConversationMember"];
         post?: never;
@@ -3524,7 +3695,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -3673,10 +3844,12 @@ export interface components {
         MemberStatus: "active" | "deactivated" | "removed";
         /**
          * @description `person` is somebody with an account, `bot` a member without one that a script or a service acts as
-         *     through a token (`createBot`). Clients mark a bot as such wherever it appears.
+         *     through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
+         *     person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
+         *     author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
          * @enum {string}
          */
-        MemberKind: "person" | "bot";
+        MemberKind: "person" | "bot" | "external";
         Member: {
             /** Format: uuid */
             id: string;
@@ -3713,6 +3886,8 @@ export interface components {
              *     and admins and in the guest's own entry.
              */
             guestUntil?: string | null;
+            /** @description With `kind: external`, the name of the Space the member belongs to; empty otherwise. */
+            externalSpace?: string | null;
             /** Format: date-time */
             joinedAt: string;
             /**
@@ -4364,6 +4539,8 @@ export interface components {
             status: components["schemas"]["MemberStatus"];
             /** @description The member is a guest; everybody sees it next to their name. */
             guest: boolean;
+            /** @description As on `Member`. */
+            externalSpace?: string | null;
         };
         /**
          * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
@@ -4496,8 +4673,97 @@ export interface components {
             lastSeq: number;
             /** @description `null` if the requesting member does not belong to the public channel. */
             membership: components["schemas"]["ConversationMembership"] | null;
+            /**
+             * @description The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
+             *     the answers of a pod of an earlier release.
+             */
+            shared?: components["schemas"]["ConversationShare"] | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
+         *     is copied into the other.
+         */
+        ConversationShare: {
+            /** @description The name of the other Space, as of the last copy. */
+            spaceName: string;
+            /**
+             * @description How many members of the conversation are of this Space, the people of the other Space not counted: a
+             *     private channel goes when none is left. Missing in the answers of a pod of an earlier release.
+             */
+            ownMembers?: number;
+            /**
+             * @description The conversation began in this Space: the channel that was shared, or the direct message opened here.
+             *     `false` for the copy created by accepting an invitation.
+             */
+            origin: boolean;
+            /** Format: date-time */
+            since: string;
+        };
+        ChannelInvitation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            channelName: string;
+            /**
+             * Format: uuid
+             * @description Member ID of who created it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description The invitation link; only set in the response to creating it. */
+            url?: string | null;
+        };
+        ChannelInvitationList: {
+            items: components["schemas"]["ChannelInvitation"][];
+        };
+        ChannelInvitationPreview: {
+            spaceName: string;
+            /** @description The emoji of the inviting Space, empty without one; its picture is not shown here. */
+            spaceIcon: string;
+            channelName: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        SharedChannel: {
+            /** Format: uuid */
+            conversationId: string;
+            /** @description The name of the channel in this Space. */
+            name: string;
+            kind: components["schemas"]["ConversationKind"];
+            /** @description The name of the other Space. */
+            spaceName: string;
+            /** @description As on `ConversationShare`. */
+            origin: boolean;
+            /** Format: date-time */
+            since: string;
+            /** @description Members of the channel in this Space, the people of the other Space included. */
+            memberCount: number;
+        };
+        SharedChannelList: {
+            items: components["schemas"]["SharedChannel"][];
+        };
+        SharedChannelCreate: {
+            /** @description The token of the invitation link. */
+            token: string;
+            /** @description The name of the channel in this Space, with the rules of every channel name. */
+            name: string;
+            /**
+             * @description Members of this Space who join the channel besides whoever accepts: active people, no guests and no
+             *     bots, at most `sharedChannelPeoplePerRequest`.
+             */
+            memberIds: string[];
+        };
+        SharedChannelCreated: {
+            sharedChannel: components["schemas"]["SharedChannel"];
+            conversation: components["schemas"]["Conversation"];
+            /** @description Who was left out because they are an active member of the other Space and take part there. */
+            skippedMemberIds: string[];
         };
         /**
          * @description A private channel as an owner who does not belong to it sees it: no topic, no description, no member
@@ -8257,6 +8523,245 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The channel is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannelInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open invitations, the newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChannelInvitationsOfConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open invitation of the channel, if there is one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createChannelInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation, with its address */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getChannelInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation, without its address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteChannelInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation is no longer valid. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getChannelInvitationPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invitation link. */
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the invitation leads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvitationPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSharedChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shared channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedChannelList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSharedChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedChannelCreate"];
+            };
+        };
+        responses: {
+            /** @description The new channel and its connection */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedChannelCreated"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSharedChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSharedChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection has ended. */
             204: {
                 headers: {
                     [name: string]: unknown;

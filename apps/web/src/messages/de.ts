@@ -12,6 +12,7 @@ import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
+import type { DirectChoiceLock } from "@/lib/participants";
 import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
@@ -61,6 +62,9 @@ const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
+// Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
+const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
+const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -96,6 +100,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
         : "Der Haupt-Channel bleibt öffentlich.";
     case "guests":
       return "Ein Channel mit Gästen wird erst Haupt-Channel, wenn sie ihn verlassen haben.";
+    case "shared":
+      if (field === "archived") {
+        return "Ein geteilter Channel lässt sich nicht archivieren. Beende zuerst das Teilen.";
+      }
+      if (field === "main") {
+        return "Ein geteilter Channel wird nicht Haupt-Channel. Beende zuerst das Teilen.";
+      }
+      return field === "default"
+        ? "Ein geteilter Channel wird kein Standard-Channel. Beende zuerst das Teilen."
+        : "Das geht nicht, solange der Channel geteilt ist.";
   }
 }
 
@@ -152,6 +166,8 @@ export const de = {
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
+    channel_shared:
+      "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
@@ -171,6 +187,8 @@ export const de = {
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    member_of_other_space:
+      "Die Person ist auch Mitglied des anderen Space und nimmt dort am geteilten Channel teil, nicht hier.",
     message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
@@ -217,6 +235,7 @@ export const de = {
     integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
     workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
+    sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -334,6 +353,7 @@ export const de = {
       invitations: "Einladungen",
       integrations: "Integrationen",
       workflows: "Workflows",
+      sharedChannels: "Geteilte Channels",
       settings: "Einstellungen",
     },
   },
@@ -401,6 +421,7 @@ export const de = {
       failed: "Der Beitritt hat nicht geklappt",
     },
     gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+    sharedWith: (space: string) => `Geteilt mit ${space}`,
   },
   channel: {
     name: "Name",
@@ -549,6 +570,40 @@ export const de = {
       done: (name: string) => `#${name} ist gelöscht`,
       failed: "Der Channel wurde nicht gelöscht",
     },
+    sharing: {
+      title: "Mit einem anderen Space teilen",
+      text: (count: number) =>
+        `Owner oder Admins eines anderen Space verbinden über einen Link einen ihrer Channels mit diesem. Der Link gilt einmal und ${days(count)} lang. Danach wird, was in einem der beiden Channels gesagt wird, in den anderen kopiert.`,
+      create: "Einladungslink erstellen",
+      renew: "Neuen Link erstellen",
+      renewHint: "Ein neuer Link zieht den offenen zurück.",
+      openInvitations: "Offene Einladung",
+      openInvitation: "Offener Einladungslink",
+      validUntil: (date: string) => `Gültig bis ${date}.`,
+      revoke: "Zurückziehen",
+      revoked: "Die Einladung ist zurückgezogen",
+      revokeFailed: "Die Einladung wurde nicht zurückgezogen",
+      confirmRevoke: {
+        title: "Einladung zurückziehen?",
+        text: "Der Link funktioniert dann nicht mehr. Niemand kann damit noch einen Channel seines Space verbinden.",
+        confirm: "Zurückziehen",
+      },
+      titleShared: "Mit einem anderen Space geteilt",
+      sharedWith: (space: string) => `Geteilt mit ${space}`,
+      sharedSince: (date: string) => `Dieser Space hat den Channel am ${date} geteilt.`,
+      acceptedSince: (date: string) =>
+        `Dieser Space hat die Einladung am ${date} angenommen: Der Channel ist seine Kopie.`,
+      end: "Teilen beenden",
+      endHint:
+        "Owner und Admins beider Spaces können es beenden. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde.",
+      ended: (name: string) => `#${name} ist nicht mehr geteilt`,
+      endFailed: "Das Teilen wurde nicht beendet",
+      confirmEnd: {
+        title: (name: string, space: string) => `Teilen von #${name} mit ${space} beenden?`,
+        text: "Danach wird nichts mehr kopiert. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; die Personen des anderen Space verlassen ihn, bleiben aber Autoren dessen, was sie geschrieben haben.",
+        confirm: "Teilen beenden",
+      },
+    },
   },
   memberPicker: {
     search: "Personen suchen",
@@ -556,6 +611,7 @@ export const de = {
     options: "Personen",
     searching: "Mitglieder werden gesucht …",
     noMatch: "Niemand passt zur Suche.",
+    external: "Gehört zu einem anderen Space und kommt mit dessen geteilten Channels.",
   },
   direct: {
     title: "Neue Direktnachricht",
@@ -564,6 +620,10 @@ export const de = {
     selected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
     full: (max: number) => `Mehr als ${max} Personen passen nicht in eine Direktnachricht.`,
     unavailable: "Mindestens eine der gewählten Personen ist in diesem Space nicht mehr aktiv. Bitte wähle neu.",
+    externalLocks: {
+      external: "Mit einer Person eines anderen Space schreibst du nur zu zweit.",
+      withExternal: "Du hast eine Person eines anderen Space gewählt: Mit ihr schreibst du nur zu zweit.",
+    } satisfies Record<DirectChoiceLock, string>,
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
@@ -1064,6 +1124,11 @@ export const de = {
     guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
     bot: "Bot",
+    // Jemand eines anderen Space (3.27), mit dem Namen seines Space neben dem eigenen.
+    external: {
+      of: (space: string) => `Mitglied des Space ${space}`,
+      unnamed: "Anderer Space",
+    },
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -1500,6 +1565,10 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "channel.share_invited": "Space in einen Channel eingeladen",
+        "channel.share_revoked": "Einladung in einen Channel zurückgezogen",
+        "channel.shared": "Channel mit einem Space geteilt",
+        "channel.unshared": "Teilen eines Channels beendet",
         "group.created": "Gruppe angelegt",
         "group.updated": "Gruppe geändert",
         "group.deleted": "Gruppe gelöscht",
@@ -1648,6 +1717,18 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "channel.share_invited": ({ actor, target }) => `${actor} hat einen anderen Space in ${target} eingeladen`,
+      "channel.share_revoked": ({ actor, target }) =>
+        `${actor} hat die Einladung eines anderen Space in ${target} zurückgezogen`,
+      // Im Space, der den Channel geteilt hat, verbindet ihn das System, sobald der andere Space angenommen hat.
+      "channel.shared": ({ actor, system, target, space }) =>
+        system
+          ? `${target} ist jetzt mit ${toSpace(space)} geteilt`
+          : `${actor} hat ${target} mit ${toSpace(space)} geteilt`,
+      "channel.unshared": ({ actor, target, space, by }) =>
+        by === "there"
+          ? `${theSpace(space)} hat das Teilen von ${target} beendet`
+          : `${actor} hat das Teilen von ${target} mit ${toSpace(space)} beendet`,
       "group.created": ({ actor, target }) => `${actor} hat die Gruppe ${target} angelegt`,
       "group.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2371,6 +2452,73 @@ export const de = {
       label: "Workflow starten",
       menu: "Workflows dieses Channels",
       started: (name: string) => `${name} gestartet`,
+    },
+  },
+  sharedChannels: {
+    title: "Geteilte Channels",
+    description:
+      "Die Channels, die dieser Space mit anderen Spaces teilt, und die offenen Einladungen anderer Spaces in seine Channels.",
+    channels: {
+      title: "Geteilte Channels",
+      text: "Private Channels, denen du nicht angehörst, stehen nicht darin.",
+      empty: "Dieser Space teilt keinen Channel.",
+      with: (space: string) => `Geteilt mit ${space}`,
+      since: (date: string) => `seit ${date}`,
+      origin: "Von diesem Space geteilt",
+      copy: "Einladung angenommen",
+      members,
+      end: "Teilen beenden",
+    },
+    invitations: {
+      title: "Offene Einladungen",
+      text: (count: number) =>
+        `Links für eine Verwendung, ${days(count)} gültig. Einen neuen erstellst du in den Einstellungen eines Channels.`,
+      empty: "Keine Einladung ist offen.",
+      validUntil: (date: string) => `Gültig bis ${date}`,
+      revoke: "Zurückziehen",
+    },
+  },
+  channelInvitation: {
+    title: (space: string) => `${space} teilt einen Channel`,
+    text: (channel: string) =>
+      `Der Space lädt einen deiner Spaces in #${channel} ein. Nimmst du an, bekommt dein Space einen eigenen privaten Channel, und was in einem der beiden gesagt wird, wird in den anderen kopiert.`,
+    expires: (date: string) => `Die Einladung gilt bis ${date}.`,
+    form: "Einladung annehmen",
+    space: "Dein Space",
+    spaceChoose: "Space wählen",
+    spaceHint: "Annehmen können nur Spaces, deren Owner oder Admin du bist.",
+    noSpace:
+      "Du bist in keinem Space Owner oder Admin. Schick den Link an Owner oder Admins deines Space: Sie nehmen die Einladung an.",
+    name: "Name in deinem Space",
+    people: "Wer außer dir beitritt",
+    peopleHint: (max: number) =>
+      `Aktive Personen des Space, höchstens ${max}. Wer auch Mitglied des einladenden Space ist, nimmt dort teil.`,
+    peopleNone: "Außer dir ist niemand in diesem Space aktiv.",
+    locks: {
+      guest: "Gäste treten keinem geteilten Channel bei.",
+      bot: "Bots treten keinem geteilten Channel bei.",
+    },
+    selected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
+    full: (max: number) => `Höchstens ${max} Personen treten auf einmal bei. Weitere fügst du danach hinzu.`,
+    submit: "Annehmen",
+    submitting: "Wird angenommen …",
+    accepted: (name: string) => `#${name} ist jetzt geteilt`,
+    skipped: (names: readonly string[]) =>
+      names.length === 1
+        ? `${list.format(names)} nimmt über den anderen Space teil und wurde nicht hinzugefügt.`
+        : `${list.format(names)} nehmen über den anderen Space teil und wurden nicht hinzugefügt.`,
+    skippedSelf: "Du nimmst selbst über den anderen Space teil und gehörst dem neuen Channel deshalb nicht an.",
+    nobodyJoins:
+      "Alle Ausgewählten, du eingeschlossen, nehmen schon über den anderen Space teil. Wähle jemanden aus diesem Space, der dem Channel beitritt.",
+    problems: {
+      gone: {
+        title: "Diese Einladung gilt nicht mehr",
+        text: "Sie ist abgelaufen, wurde zurückgezogen oder schon verwendet, oder den Channel gibt es so nicht mehr. Bitte den anderen Space um einen neuen Link.",
+      },
+      notFound: {
+        title: "Einladung nicht gefunden",
+        text: "Der Link ist unvollständig oder falsch. Kopiere ihn noch einmal aus der Nachricht, mit der er kam.",
+      },
     },
   },
   invitation: {

@@ -19,7 +19,7 @@ export function LinkInvitationForm({ space }: { space: Space }) {
   // A link just created stays, even if someone turns invitation links off in the meantime.
   const createdLink = form.created !== null && (
     <CreatedLink
-      invitation={form.created}
+      url={form.created.url ?? null}
       unconfirmed={form.unconfirmed}
       onCopied={form.confirmCopied}
       onDone={form.dismiss}

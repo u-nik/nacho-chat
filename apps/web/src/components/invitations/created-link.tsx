@@ -1,27 +1,30 @@
 import { Copy } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { toast } from "sonner";
 import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useMessages } from "@/messages";
-import type { Invitation } from "@/types";
 
 interface CreatedLinkProps {
-  invitation: Invitation;
+  // The link from the response to the creation; null if the server left it out.
+  url: string | null;
+  // A line below the warning, such as until when the link is valid.
+  note?: string;
   // As long as the link is neither copied nor confirmed, the page does not reload by itself (`data-unsaved`).
   unconfirmed: boolean;
   onCopied: () => void;
   onDone: () => void;
 }
 
-// The invitation link just created. It is only in the response to the creation and cannot be fetched afterwards.
-export function CreatedLink({ invitation, unconfirmed, onCopied, onDone }: CreatedLinkProps) {
+// An invitation link just created: into the Space, or of another Space into a channel (3.27). It is only in the
+// response to the creation and cannot be fetched afterwards.
+export function CreatedLink({ url, note, unconfirmed, onCopied, onDone }: CreatedLinkProps) {
   const messages = useMessages();
   const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
   const texts = messages.invitations.link.created;
-  const url = invitation.url ?? null;
 
   const copy = async () => {
     if (url === null) {
@@ -59,14 +62,15 @@ export function CreatedLink({ invitation, unconfirmed, onCopied, onDone }: Creat
     >
       <div className="flex flex-col gap-3" data-unsaved={unconfirmed ? "" : undefined} data-testid="created-link-body">
         <p>{texts.warning}</p>
+        {note !== undefined && <p data-testid="created-link-note">{note}</p>}
         <div className="flex flex-col gap-2">
-          <Label htmlFor="created-link-url" className="sr-only">
+          <Label htmlFor={inputId} className="sr-only">
             {texts.label}
           </Label>
           <div className="flex flex-wrap gap-2">
             <Input
               ref={input}
-              id="created-link-url"
+              id={inputId}
               readOnly
               value={url}
               onFocus={(event) => event.target.select()}

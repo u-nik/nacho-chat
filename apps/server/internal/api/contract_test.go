@@ -168,6 +168,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"invitationsPerSpaceAndDay":      spaces.MaxInvitationsPerSpaceAndDay,
 		"emailInvitationDays":            spaces.EmailInvitationDays,
 		"guestChannelsPerInvitation":     spaces.MaxGuestChannels,
+		"channelInvitationDays":          chat.ChannelInvitationDays,
+		"sharedChannelPeoplePerRequest":  chat.MaxSharedChannelPeople,
 		"pageSizeDefault":                page.DefaultLimit,
 		"pageSizeMax":                    page.MaxLimit,
 		"channelNameLength":              chat.MaxChannelNameLength,

@@ -60,7 +60,10 @@ const (
 	kindGroupDM = "group_dm"
 )
 
-const statusActive = "active"
+const (
+	statusActive  = "active"
+	statusRemoved = "removed"
+)
 
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
@@ -105,16 +108,24 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
-// memberKindBot is how the database marks a bot among the members of a space (docs/specification.md 3.22).
-const memberKindBot = "bot"
+// How the database marks the kinds of members of a space: a person with an account, a bot (docs/specification.md
+// 3.22), and the stand-in of somebody of another space in what the two share (3.27).
+const (
+	memberKindPerson   = "person"
+	memberKindBot      = "bot"
+	memberKindExternal = "external"
+)
 
 // memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot, role
 // what they are in the space: everybody sees who is a guest. avatar is the picture they show in the space,
 // their own there or that of their account, nil without one.
-func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID) openapi.MemberRef {
+func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, externalSpace *string) openapi.MemberRef {
 	ref := openapi.MemberRef{
 		Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status),
 		Guest: role == string(authz.RoleGuest),
+	}
+	if kind == memberKindExternal {
+		ref.ExternalSpace = externalSpace
 	}
 	if avatar != nil {
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
@@ -278,7 +289,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID))
+		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace))
 	}
 	return found, nil
 }
@@ -303,7 +314,11 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	return conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID]), nil
+	views := []openapi.Conversation{conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
+	if err := annotateShared(ctx, scope.Queries, scope.Space.ID, views); err != nil {
+		return openapi.Conversation{}, err
+	}
+	return views[0], nil
 }
 
 // maxNotifiedGuests bounds how many guests one change tells on their own subject. Nobody comes close; whoever
@@ -311,11 +326,24 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 const maxNotifiedGuests = 1000
 
 // SeesMember reports whether the acting member sees the member other: everybody does, except a guest, who
-// sees themselves and whoever shares a conversation with them (docs/specification.md 3.3). It is the one
-// rule for lists, searches, suggestions, profiles, pictures, mentions and presence.
+// sees themselves and whoever shares a conversation with them (docs/specification.md 3.3), and except an external
+// member, whom only who sees a conversation they belong to sees (3.27). It is the one rule for lists, searches,
+// suggestions, profiles, pictures, mentions and presence.
 func SeesMember(ctx context.Context, scope *tenant.Scope, other uuid.UUID) (bool, error) {
-	if scope.Member.SeesWholeSpace() || other == scope.Member.ID {
+	if other == scope.Member.ID {
 		return true, nil
+	}
+	if scope.Member.SeesWholeSpace() {
+		// Except an external member, whom only who sees a conversation they belong to sees (docs/specification.md
+		// 3.27). Somebody who does not exist is left to the caller.
+		visible, err := scope.Queries.ExternalMemberVisible(ctx, dbgen.ExternalMemberVisibleParams{SpaceID: scope.Space.ID, MemberID: other, ViewerID: scope.Member.ID})
+		if isNoRows(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("check external member: %w", err)
+		}
+		return visible, nil
 	}
 	shares, err := scope.Queries.SharesConversation(ctx, dbgen.SharesConversationParams{
 		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, OtherID: other,

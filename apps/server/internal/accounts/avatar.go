@@ -34,7 +34,7 @@ func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.U
 		if err := change(work.Queries); err != nil {
 			return err
 		}
-		return announce(ctx, work)
+		return s.announce(ctx, work)
 	})
 	if err != nil {
 		return openapi.Account{}, err

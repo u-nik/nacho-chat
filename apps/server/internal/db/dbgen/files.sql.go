@@ -40,7 +40,7 @@ where space_id = $3
   and scheduled_message_id is not distinct from $6::uuid
   and status in ('scanning', 'released')
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type AttachFilesParams struct {
@@ -93,6 +93,7 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) ([]Fil
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
+			&i.OriginalID,
 		); err != nil {
 			return nil, err
 		}
@@ -111,7 +112,7 @@ where space_id = $1
   and id = $2
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type BlockFileParams struct {
@@ -145,6 +146,7 @@ func (q *Queries) BlockFile(ctx context.Context, arg BlockFileParams) (File, err
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }
@@ -172,7 +174,7 @@ func (q *Queries) CountAttachments(ctx context.Context, arg CountAttachmentsPara
 const createFile = `-- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
 values ($1, $2, $3, $4, $5, $6, $7)
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type CreateFileParams struct {
@@ -217,6 +219,7 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }
@@ -265,7 +268,7 @@ func (q *Queries) FilesWaitingForScan(ctx context.Context, arg FilesWaitingForSc
 }
 
 const getFile = `-- name: GetFile :one
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 from files
 where space_id = $1
   and id = $2
@@ -301,12 +304,13 @@ func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (File, error) 
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }
 
 const listAttachments = `-- name: ListAttachments :many
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 from files
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -349,6 +353,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
+			&i.OriginalID,
 		); err != nil {
 			return nil, err
 		}
@@ -478,7 +483,7 @@ where space_id = $2
   and status = 'uploading'
   and created_at > $4
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type MarkFileUploadedParams struct {
@@ -519,6 +524,7 @@ func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedPara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }
@@ -603,7 +609,7 @@ where space_id = $2
   and id = $3
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type ReleaseFileParams struct {
@@ -636,6 +642,7 @@ func (q *Queries) ReleaseFile(ctx context.Context, arg ReleaseFileParams) (File,
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }
@@ -670,7 +677,7 @@ set width            = $1,
 where space_id = $6
   and id = $7
   and thumbnail_key is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
 `
 
 type SetFileImageParams struct {
@@ -718,6 +725,7 @@ func (q *Queries) SetFileImage(ctx context.Context, arg SetFileImageParams) (Fil
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
+		&i.OriginalID,
 	)
 	return i, err
 }

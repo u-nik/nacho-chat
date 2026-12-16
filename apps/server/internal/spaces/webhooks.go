@@ -214,7 +214,7 @@ func (s *Service) CreateWebhook(ctx context.Context, actor Actor, spaceID, conve
 		if err != nil {
 			return err
 		}
-		if err := chat.LetBotIn(ctx, scope, channel, botID); err != nil {
+		if err := s.channels.LetBotIn(ctx, scope, channel, botID); err != nil {
 			return err
 		}
 		err = scope.Queries.CreateIncomingWebhook(ctx, dbgen.CreateIncomingWebhookParams{

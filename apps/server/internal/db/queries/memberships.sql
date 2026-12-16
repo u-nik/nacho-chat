@@ -32,7 +32,8 @@ values (@space_id, @id, @account_id, @role, 'active', sqlc.narg('guest_until'));
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
-       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
+       m.external_space
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -56,16 +57,29 @@ for no key update;
 -- status, if not empty, only lets through members with this status, role only those with this role;
 -- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
 -- they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
--- in GetMember.
+-- in GetMember. An external member stands for somebody of another space in what the two share (specification
+-- 3.27): whoever reads (viewer) sees them only where they see a conversation the external member belongs to, a public
+-- channel or one of their own. An external member has no account and so no address.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
+       m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
+  and (m.kind <> 'external'
+       or exists (select 1
+                  from conversation_members theirs
+                  join conversations c on c.space_id = theirs.space_id and c.id = theirs.conversation_id and c.deleted_at is null
+                  where theirs.space_id = m.space_id
+                    and theirs.member_id = m.id
+                    and ((c.kind = 'public' and sqlc.narg(guest)::uuid is null)
+                         or exists (select 1 from conversation_members mine
+                                    where mine.space_id = theirs.space_id and mine.conversation_id = theirs.conversation_id
+                                      and mine.member_id = @viewer_id))))
   and (@status::text = '' or m.status = @status::text)
   and (@role::text = '' or m.role = @role::text)
   and (sqlc.narg(guest)::uuid is null

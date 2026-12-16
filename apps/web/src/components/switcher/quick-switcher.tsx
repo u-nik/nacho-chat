@@ -5,6 +5,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { BotBadge } from "@/components/members/bot-badge";
+import { ExternalMark } from "@/components/members/external-mark";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -53,6 +54,7 @@ function SwitcherEntry({ item }: { item: SwitcherItem }) {
           <Avatar id={item.id} name={item.name} src={item.avatarUrl} size="sm" />
           <span className="truncate">{item.name}</span>
           <BotBadge kind={item.bot ? "bot" : "person"} />
+          <ExternalMark space={item.externalSpace} />
         </>
       );
     case "space":
