@@ -114,13 +114,14 @@ test("a message with a keyword gets its answer in the thread", async ({ page, ne
 
   // Ben writes the keyword in another case, inside a sentence; the answer arrives in the thread of his message.
   const said = await sendMessage(bensPage, "Wir haben eine STÖRUNG im Netz");
+  const saidId = await said.getAttribute("data-message-id");
   await expect(said.getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
   await openThread(bensPage, said);
   const answer = replyAt(bensPage, 1);
   await expect(answer.getByTestId("message-author")).toHaveText("Störungsdienst");
   await expect(answer).toContainText("Hier steht, was zu tun ist:");
-  await expect(answer).toContainText(`/m/${await said.getAttribute("data-message-id")}`);
-  await bensPage.keyboard.press("Escape");
+  await expect(answer).toContainText(`/m/${saidId}`);
+  await thread(bensPage).getByTestId("thread-close").click();
   await expect(thread(bensPage)).toHaveCount(0);
 
   // Everybody in the channel sees what starts it and that it reads the channel's messages.

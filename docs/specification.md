@@ -1363,7 +1363,7 @@ The values are confirmed and determine what load tests and operations are design
 **Load tests** (proposed, M5). `task test:load` measures against the local cluster, with a program of its own (`apps/server/cmd/nacho-load`, `apps/server/internal/loadtest`):
 
 - A new Space whose members are all in the default channel, each with an open connection through the Ingress as a browser holds it: cookie and Origin, then `activity` and `focus` on the channel (5.8). The members are signed in without Keycloak: the program writes accounts and sessions into the database, with the queries `api` uses after a sign-in. The accounts stay for the next run; the sessions end, the Space is deleted.
-- Some members write in the channel, others read: the history, the list of conversations, a page of members, a search. On request, the owner writes to `@channel` in between (`-mention-every`).
+- Some members write in the channel, others read: the history, the list of conversations, a page of members, a search. On request, the owner writes to `@channel` in between (`-mention-every`), or a published workflow that starts on a keyword is switched on in the channel (`-workflow`, since v0.50): `quiet` with a keyword no message contains, `answer` with one every message contains, so that each starts a run that replies in its thread.
 - Measured are: the time from sending until the message is on every connection, the duration of every read call and, for `@channel`, the time from sending until every other member hears of the notification. Passed means: every connection open and none lost, everything delivered, no error; with `-strict`, also the targets of the table.
 - The program runs in a container in kind's Docker network and addresses the node directly: Docker Desktop forwards only about 1000 connections to the laptop (`VpnKitMaxConnections`). It reaches the database through a port forward.
 
@@ -1377,6 +1377,16 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 | 10,000 | 5 | 5 messages, 20 read calls | 124 ms | at most 101 ms | passed |
 | 10,000 | 5 | plus `@channel` every ten seconds | 170 ms | at most 143 ms | passed; each of the six messages notified 9999 members, p50 0.9 s, p95 2.0 s until the last one |
 
+- **The cost of workflow triggers on sending** (v0.50, 3.25), measured on December 16, 2026 in the same setup: 2000 connections, 1 `realtime` pod, 10 messages and 40 read calls per second, one minute each, the build of `main` before and of the change after.
+
+  | Run | Send p50 / p95 | Delivery p50 / p95 / p99 | Read p95 |
+  |---|---|---|---|
+  | Before, without the hook's second listener | 5 / 7 ms | 20 / 32 / 38 ms | at most 9 ms |
+  | After, no workflow in the channel | 4 / 6 ms | 20 / 31 / 35 ms | at most 16 ms |
+  | After, a workflow whose keyword no message contains | 5 / 7 ms | 20 / 32 / 38 ms | at most 13 ms |
+  | After, a workflow that answers every message in its thread | 5 / 10 ms | 21 / 42 / 58 ms | at most 27 ms |
+
+  Sending in a channel without workflows costs what it cost before: the hook asks one read by an index and finds nothing. A workflow whose keyword does not match queues no job. Where every message starts a run, each also starts a job and the bot's reply doubles the messages of the channel; all 600 runs succeeded, and every target still held.
 - A connection costs `realtime` around 120 KB of memory (485 MB in use at 4000 connections, a good 8000 goroutines). Of this, only about 30 KB and two stacks are live, as a heap profile in the test shows; the largest item is the buffer for 256 pending events. The garbage collector keeps the rest as headroom as long as no limit pushes it. Hence the limit of 5000 per pod, with room for bursts, and the autoscaling target of 2000 in the production example (5.8, 7.1).
 - `message_notify` takes 32 ms on average for an ordinary message; for `@channel` to 10,000 members, 1.2 to 2.2 s, in 20 transactions of 500 (5.9). The presence store never failed at 10,000 connections, and no browser was disconnected as too slow.
 - Not measured: large data volumes (the search ran over a few hundred messages), threads with many followers, joins and leaves under load, files, multiple nodes and real networks. The targets of the table count as proven only once a production environment shows them (9).
