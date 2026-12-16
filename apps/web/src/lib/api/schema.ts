@@ -1182,7 +1182,8 @@ export interface paths {
          * @description Address and event types, with the rules of creating. A new address must answer the challenge first
          *     (`challenge_failed`, `integrations_off`); until it has, nothing changes, and a change of the subscription
          *     meanwhile, such as a new secret, is `precondition_failed`. Calls that wait go to the address the subscription
-         *     has when they are made. A new address starts without the failures of the old one (`failingSince`).
+         *     has when they are made. A new address starts without the failures of the old one (`failingSince`), and
+         *     gets a `resync` at once if calls may have been left out that the subscription was not told of yet.
          */
         patch: operations["updateEventSubscription"];
         trace?: never;
@@ -1232,8 +1233,9 @@ export interface paths {
         /**
          * Give an event subscription a new secret
          * @description Every call from now on is signed with the new secret, also those that already wait. The response is
-         *     the only time it is shown. The subscription gets a new `etag`. A call already under way goes out with the
-         *     old signature; if the address rejects it, that counts against nothing, and its retry is signed anew.
+         *     the only time it is shown. The subscription gets a new `etag` and, like with a new address, starts without
+         *     the failures of before. A call already under way goes out with the old signature; if the address rejects it,
+         *     that counts against nothing, and its retry is signed anew.
          */
         post: operations["createEventSubscriptionSecret"];
         delete?: never;

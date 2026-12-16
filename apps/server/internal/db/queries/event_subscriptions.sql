@@ -37,9 +37,9 @@ where space_id = @space_id
   and id = @id
 for no key update;
 
--- name: UpdateEventSubscription :exec
+-- name: UpdateEventSubscription :one
 -- A new address starts without the failures of the old one: their results say nothing about it. What the old address
--- may have missed since they began stays in gap_since.
+-- may have missed since they began stays in gap_since, which it returns with what a resync to the new address needs.
 update event_subscriptions
 set failing_since = case when url = @url then failing_since end,
     gap_since     = case when url = @url then gap_since else least(gap_since, failing_since) end,
@@ -47,14 +47,19 @@ set failing_since = case when url = @url then failing_since end,
     event_types   = @event_types,
     version       = version + 1
 where space_id = @space_id
-  and id = @id;
+  and id = @id
+returning gap_since, generation, disabled_at;
 
 -- name: ReplaceEventSubscriptionSecret :exec
 -- A new secret is a new version: a challenge asked with the old one no longer counts (UpdateEventSubscription,
--- EnableEventSubscription in internal/spaces).
+-- EnableEventSubscription in internal/spaces). Like a new address, it starts without the failures of before: an
+-- address that knows the new secret may have rejected only the old one. What the address may have missed since they
+-- began stays in gap_since.
 update event_subscriptions
-set secret  = @secret,
-    version = version + 1
+set secret        = @secret,
+    failing_since = null,
+    gap_since     = least(gap_since, failing_since),
+    version       = version + 1
 where space_id = @space_id
   and id = @id;
 
@@ -121,9 +126,10 @@ from (select 1
       limit sqlc.arg(max_rows)::integer) pending;
 
 -- name: PauseEventSubscription :one
--- Pauses a subscription from gap_start until the given time, unless it is paused already, and returns since when its
--- address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync after
--- the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap). It runs in the
+-- Pauses a subscription from gap_start until the given time, unless it is paused or disabled already, and returns since
+-- when its address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync
+-- after the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap), and carries the
+-- generation the subscription has now: it may have been disabled and enabled since the caller read it. It runs in the
 -- transaction of a change, which holds the subscription for key share: one that is locked for a change at the moment
 -- (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction in turn.
 -- No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
@@ -134,11 +140,12 @@ from (select f.id as free_id
       from event_subscriptions f
       where f.space_id = sqlc.arg(space_id)
         and f.id = sqlc.arg(id)
+        and f.disabled_at is null
         and (f.paused_until is null or f.paused_until <= now())
       for no key update skip locked) free
 where s.space_id = sqlc.arg(space_id)
   and s.id = free.free_id
-returning s.gap_since::timestamptz as gap_since;
+returning s.gap_since::timestamptz as gap_since, s.generation;
 
 -- name: InsertEventDeliveries :exec
 insert into event_deliveries (space_id, id, subscription_id, event_type)
@@ -204,6 +211,17 @@ set state       = case when attempts > 0 then 'failed' else 'dropped' end,
 where space_id = @space_id
   and id = @id
   and state = 'pending';
+
+-- name: FinishAbandonedDeliveries :exec
+-- A call still waiting long after its day lost its job: River gave it up after its last attempt without the job
+-- finishing the call, as when the pod died then. It ends as a call that is not made, and counts against nothing.
+update event_deliveries
+set state       = case when attempts > 0 then 'failed' else 'dropped' end,
+    finished_at = now()
+where space_id = @space_id
+  and subscription_id = @subscription_id
+  and state = 'pending'
+  and created_at < @abandoned_before;
 
 -- name: TrimEventDeliveries :exec
 -- Of the finished calls of a subscription only the last max_rows stay, and none older than kept_after.

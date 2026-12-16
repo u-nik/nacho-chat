@@ -255,6 +255,29 @@ func (q *Queries) EnableEventSubscription(ctx context.Context, arg EnableEventSu
 	return err
 }
 
+const finishAbandonedDeliveries = `-- name: FinishAbandonedDeliveries :exec
+update event_deliveries
+set state       = case when attempts > 0 then 'failed' else 'dropped' end,
+    finished_at = now()
+where space_id = $1
+  and subscription_id = $2
+  and state = 'pending'
+  and created_at < $3
+`
+
+type FinishAbandonedDeliveriesParams struct {
+	SpaceID         uuid.UUID
+	SubscriptionID  uuid.UUID
+	AbandonedBefore time.Time
+}
+
+// A call still waiting long after its day lost its job: River gave it up after its last attempt without the job
+// finishing the call, as when the pod died then. It ends as a call that is not made, and counts against nothing.
+func (q *Queries) FinishAbandonedDeliveries(ctx context.Context, arg FinishAbandonedDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, finishAbandonedDeliveries, arg.SpaceID, arg.SubscriptionID, arg.AbandonedBefore)
+	return err
+}
+
 const finishPendingDeliveries = `-- name: FinishPendingDeliveries :exec
 update event_deliveries
 set state       = case when attempts > 0 then 'failed' else 'dropped' end,
@@ -842,11 +865,12 @@ from (select f.id as free_id
       from event_subscriptions f
       where f.space_id = $3
         and f.id = $4
+        and f.disabled_at is null
         and (f.paused_until is null or f.paused_until <= now())
       for no key update skip locked) free
 where s.space_id = $3
   and s.id = free.free_id
-returning s.gap_since::timestamptz as gap_since
+returning s.gap_since::timestamptz as gap_since, s.generation
 `
 
 type PauseEventSubscriptionParams struct {
@@ -856,22 +880,28 @@ type PauseEventSubscriptionParams struct {
 	ID          uuid.UUID
 }
 
-// Pauses a subscription from gap_start until the given time, unless it is paused already, and returns since when its
-// address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync after
-// the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap). It runs in the
+type PauseEventSubscriptionRow struct {
+	GapSince   time.Time
+	Generation int32
+}
+
+// Pauses a subscription from gap_start until the given time, unless it is paused or disabled already, and returns since
+// when its address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync
+// after the pause names all of it, so that it clears the gap when it arrives (AcknowledgeEventGap), and carries the
+// generation the subscription has now: it may have been disabled and enabled since the caller read it. It runs in the
 // transaction of a change, which holds the subscription for key share: one that is locked for a change at the moment
 // (LockEventSubscription) is passed over instead of waited for, as a removal would wait for this transaction in turn.
 // No row then, nor for one another change paused meanwhile: the caller queues the calls after all.
-func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (time.Time, error) {
+func (q *Queries) PauseEventSubscription(ctx context.Context, arg PauseEventSubscriptionParams) (PauseEventSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, pauseEventSubscription,
 		arg.PausedUntil,
 		arg.GapStart,
 		arg.SpaceID,
 		arg.ID,
 	)
-	var gap_since time.Time
-	err := row.Scan(&gap_since)
-	return gap_since, err
+	var i PauseEventSubscriptionRow
+	err := row.Scan(&i.GapSince, &i.Generation)
+	return i, err
 }
 
 const recordDeliveryAttempt = `-- name: RecordDeliveryAttempt :execrows
@@ -916,8 +946,10 @@ func (q *Queries) RecordDeliveryAttempt(ctx context.Context, arg RecordDeliveryA
 
 const replaceEventSubscriptionSecret = `-- name: ReplaceEventSubscriptionSecret :exec
 update event_subscriptions
-set secret  = $1,
-    version = version + 1
+set secret        = $1,
+    failing_since = null,
+    gap_since     = least(gap_since, failing_since),
+    version       = version + 1
 where space_id = $2
   and id = $3
 `
@@ -929,7 +961,9 @@ type ReplaceEventSubscriptionSecretParams struct {
 }
 
 // A new secret is a new version: a challenge asked with the old one no longer counts (UpdateEventSubscription,
-// EnableEventSubscription in internal/spaces).
+// EnableEventSubscription in internal/spaces). Like a new address, it starts without the failures of before: an
+// address that knows the new secret may have rejected only the old one. What the address may have missed since they
+// began stays in gap_since.
 func (q *Queries) ReplaceEventSubscriptionSecret(ctx context.Context, arg ReplaceEventSubscriptionSecretParams) error {
 	_, err := q.db.Exec(ctx, replaceEventSubscriptionSecret, arg.Secret, arg.SpaceID, arg.ID)
 	return err
@@ -968,7 +1002,7 @@ func (q *Queries) TrimEventDeliveries(ctx context.Context, arg TrimEventDeliveri
 	return err
 }
 
-const updateEventSubscription = `-- name: UpdateEventSubscription :exec
+const updateEventSubscription = `-- name: UpdateEventSubscription :one
 update event_subscriptions
 set failing_since = case when url = $1 then failing_since end,
     gap_since     = case when url = $1 then gap_since else least(gap_since, failing_since) end,
@@ -977,6 +1011,7 @@ set failing_since = case when url = $1 then failing_since end,
     version       = version + 1
 where space_id = $3
   and id = $4
+returning gap_since, generation, disabled_at
 `
 
 type UpdateEventSubscriptionParams struct {
@@ -986,14 +1021,22 @@ type UpdateEventSubscriptionParams struct {
 	ID         uuid.UUID
 }
 
+type UpdateEventSubscriptionRow struct {
+	GapSince   *time.Time
+	Generation int32
+	DisabledAt *time.Time
+}
+
 // A new address starts without the failures of the old one: their results say nothing about it. What the old address
-// may have missed since they began stays in gap_since.
-func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) error {
-	_, err := q.db.Exec(ctx, updateEventSubscription,
+// may have missed since they began stays in gap_since, which it returns with what a resync to the new address needs.
+func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) (UpdateEventSubscriptionRow, error) {
+	row := q.db.QueryRow(ctx, updateEventSubscription,
 		arg.Url,
 		arg.EventTypes,
 		arg.SpaceID,
 		arg.ID,
 	)
-	return err
+	var i UpdateEventSubscriptionRow
+	err := row.Scan(&i.GapSince, &i.Generation, &i.DisabledAt)
+	return i, err
 }

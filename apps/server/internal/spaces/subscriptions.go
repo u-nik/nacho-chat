@@ -411,8 +411,16 @@ func (s *Service) UpdateEventSubscription(ctx context.Context, actor Actor, spac
 			changed = append(changed, "eventTypes")
 		}
 		if len(changed) > 0 {
-			if err := scope.Queries.UpdateEventSubscription(ctx, next); err != nil {
+			updated, err := scope.Queries.UpdateEventSubscription(ctx, next)
+			if err != nil {
 				return fmt.Errorf("update subscription: %w", err)
+			}
+			// A new address learns of a gap the subscription was not told of yet: one the old address failed at, or
+			// whose resync was under way to it and arrived there. A disabled one learns it once it is enabled.
+			if next.Url != row.Url && updated.GapSince != nil && updated.DisabledAt == nil {
+				if err := s.queueResync(ctx, scope.Tx, spaceID, subscriptionID, updated.Generation, s.now(), *updated.GapSince); err != nil {
+					return err
+				}
 			}
 			if err := recordSubscription(ctx, scope, audit.SubscriptionUpdated, subscriptionID, botID, map[string]any{"changed": changed}); err != nil {
 				return err
@@ -716,9 +724,17 @@ func (s *Service) SendTestEvent(ctx context.Context, actor Actor, spaceID, botID
 	return view, err
 }
 
-// trimDeliveries keeps the list of the last calls of a subscription short.
+// trimDeliveries keeps the list of the last calls of a subscription short. First it finishes the calls whose job was
+// lost, as when River gave one up after its last attempt and the pod died before the job could finish the call: they
+// would otherwise wait for good, counting toward the pause.
 func trimDeliveries(ctx context.Context, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, now time.Time) error {
-	err := queries.TrimEventDeliveries(ctx, dbgen.TrimEventDeliveriesParams{
+	err := queries.FinishAbandonedDeliveries(ctx, dbgen.FinishAbandonedDeliveriesParams{
+		SpaceID: spaceID, SubscriptionID: subscriptionID, AbandonedBefore: now.Add(-eventDeliveryAbandoned),
+	})
+	if err != nil {
+		return fmt.Errorf("finish abandoned calls of subscription: %w", err)
+	}
+	err = queries.TrimEventDeliveries(ctx, dbgen.TrimEventDeliveriesParams{
 		SpaceID: spaceID, SubscriptionID: subscriptionID, KeptAfter: now.Add(-EventDeliveriesKept), MaxRows: MaxEventDeliveriesListed,
 	})
 	if err != nil {

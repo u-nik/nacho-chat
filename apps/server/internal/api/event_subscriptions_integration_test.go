@@ -159,13 +159,16 @@ func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) event
 	return r.of(kind)[0]
 }
 
-// receive waits for what a channel brings, as long as eventually waits at most.
+// receiveWait is how long receive waits, as long as eventually waits at most; a request of tryRequest gives up then too.
+const receiveWait = 20 * time.Second
+
+// receive waits for what a channel brings, up to receiveWait.
 func receive[T any](t *testing.T, what string, from <-chan T) T {
 	t.Helper()
 	select {
 	case got := <-from:
 		return got
-	case <-time.After(20 * time.Second):
+	case <-time.After(receiveWait):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 	var none T
@@ -199,13 +202,16 @@ func answered(t *testing.T, what string, from <-chan requested) answer {
 	return got.answer
 }
 
-// tryRequest sends a request like a.request, for a goroutine other than the test's: it returns what went wrong.
+// tryRequest sends a request like a.request, for a goroutine other than the test's: it returns what went wrong. It
+// gives up after receiveWait, so that a request whose answer nobody waits for any more does not outlive the wait.
 func (a *app) tryRequest(client *http.Client, method, path string, header map[string]string, body string) (answer, error) {
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	request, err := http.NewRequestWithContext(context.Background(), method, a.origin+path, reader)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, method, a.origin+path, reader)
 	if err != nil {
 		return answer{}, err
 	}
@@ -1031,10 +1037,14 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 	if moved.FailingSince != nil {
 		t.Errorf("the new address keeps the failures of the old one: %v", moved.FailingSince)
 	}
-	// What the old address may have missed since they began stays a gap.
-	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since = $2", subscribed.Subscription.Id, *current.FailingSince); n != 1 {
-		t.Error("the failures of the old address left no gap")
+	// What the old address may have missed since they began is a gap, which the new address is told of at once: a
+	// resync under way to the old one, or one it failed, would not reach the new one.
+	if resync := healthy.awaitOne(t, openapi.CallResync).call; resync.GapStart == nil || !resync.GapStart.Equal(*current.FailingSince) {
+		t.Errorf("resync at the new address = %+v, want the gap from %v", resync, *current.FailingSince)
 	}
+	eventually(t, "the gap told", func() bool {
+		return a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since is null", subscribed.Subscription.Id) == 1
+	})
 	retryNow("first")
 	if got := healthy.awaitOne(t, openapi.CallMessageCreated).call; got.Message == nil || got.Message.Body != "first" {
 		t.Errorf("the retry at the new address = %+v", got)
@@ -1138,6 +1148,109 @@ func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 		if n := notices(who); n != 0 {
 			t.Errorf("%s, who may no longer manage bots, got %d notices", who.name, n)
 		}
+	}
+}
+
+// A new secret, like a new address, starts without the failures of before: an address that knows it may have rejected
+// only the old one. A retry signed with the old secret that comes after its day is then given up without disabling the
+// subscription, and what the address may have missed since the failures began stays a gap.
+func TestANewSecretStartsWithoutTheFailuresOfBefore(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	target := subscriptionPath(acme, bot.Id, subscription.Id)
+	receiver.answer(http.StatusUnauthorized)
+	a.startWorker(t)
+
+	// Its calls have failed for over a day, the last attempt a moment ago, signed with the secret that goes now.
+	a.sql(t, "update event_subscriptions set failing_since = now() - interval '25 hours' where id = $1", subscription.Id)
+	a.say(t, ada, acme, general.Id, "signed with the old secret")
+	retrying := `from river.river_job where kind = 'event_delivery' and state = 'retryable' and args->>'subscriptionId' = $1`
+	eventually(t, "the retry of the call", func() bool { return a.count(t, "select count(*) "+retrying, subscription.Id.String()) == 1 })
+	before := a.subscription(t, ada, acme, bot.Id, subscription.Id)
+	if before.FailingSince == nil {
+		t.Fatal("the failures were not noted")
+	}
+	reissued := into[openapi.CreatedEventSubscription](t, a.call(t, ada, http.MethodPost, target+"/secrets", nil), http.StatusOK)
+	if reissued.Subscription.FailingSince != nil {
+		t.Errorf("the new secret keeps the failures of the old one: %v", reissued.Subscription.FailingSince)
+	}
+	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and gap_since = $2", subscription.Id, *before.FailingSince); n != 1 {
+		t.Error("the failures before the new secret left no gap")
+	}
+
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now(), created_at = now() - interval '25 hours' where id in (select id "+retrying+")", subscription.Id.String())
+	eventually(t, "the call given up", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed'", subscription.Id) == 1
+	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscription.Id); got.State != openapi.EventSubscriptionStateActive {
+		t.Errorf("a retry signed with the old secret disabled the subscription: %+v", got)
+	}
+}
+
+// A change that pauses a subscription which was disabled and enabled again since the change read it queues the resync of
+// the pause with the generation the subscription has now, so that the resync is made and not dropped as a call from
+// before the disabling.
+func TestThePauseOfASubscriptionEnabledAgainMeanwhileIsTold(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	a.sql(t, `insert into event_deliveries (space_id, id, subscription_id, event_type)
+		select $1, gen_random_uuid(), $2, 'message.created' from generate_series(1, 1000)`, acme.Id, subscription.Id)
+	// As if it had been disabled and enabled again between the change reading it and pausing it: the pause finds a later
+	// generation than the change read.
+	a.sql(t, `create function pretend_enabled_again() returns trigger language plpgsql as $$
+		begin new.generation := old.generation + 1; return new; end $$`)
+	a.sql(t, `create trigger pretend_enabled_again before update of paused_until on event_subscriptions
+		for each row execute function pretend_enabled_again()`)
+
+	a.say(t, ada, acme, general.Id, "one too many")
+	if n := a.count(t, `select count(*) from river.river_job j join event_subscriptions s on s.id = (j.args->>'subscriptionId')::uuid
+		where j.kind = 'event_delivery' and j.args->>'type' = 'resync' and s.paused_until is not null
+		and coalesce((j.args->>'generation')::integer, 0) = s.generation`); n != 1 {
+		t.Errorf("%d resyncs of the pause carry the generation the subscription has now, want 1", n)
+	}
+}
+
+// A call still waiting long after its day lost its job, as when River gave it up after its last attempt and the pod died
+// before the job finished the call. The next call of its subscription that finishes ends it as not made, so that it
+// neither waits for good nor counts toward the pause.
+func TestACallWhoseJobWasLostIsFinishedLater(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	a.sql(t, `insert into event_deliveries (space_id, id, subscription_id, event_type, attempts, created_at)
+		values ($1, gen_random_uuid(), $2, 'message.created', 0, now() - interval '49 hours'),
+		       ($1, gen_random_uuid(), $2, 'message.created', 3, now() - interval '49 hours'),
+		       ($1, gen_random_uuid(), $2, 'message.created', 1, now() - interval '47 hours')`, acme.Id, subscription.Id)
+	a.startWorker(t)
+	a.say(t, ada, acme, general.Id, "a call that finishes")
+	receiver.awaitOne(t, openapi.CallMessageCreated)
+	eventually(t, "the lost calls finished", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and finished_at is not null and created_at < now() - interval '48 hours'", subscription.Id) == 2
+	})
+	if n := a.count(t, `select count(*) from event_deliveries where subscription_id = $1 and created_at < now() - interval '48 hours'
+		and ((attempts = 0 and state = 'dropped') or (attempts = 3 and state = 'failed'))`, subscription.Id); n != 2 {
+		t.Error("a lost call that was attempted did not end as failed, or one that was not as dropped")
+	}
+	// One whose day may still be running in a worker that stood still waits on.
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending' and attempts = 1", subscription.Id); n != 1 {
+		t.Error("a call that may still have its job was finished")
 	}
 }
 

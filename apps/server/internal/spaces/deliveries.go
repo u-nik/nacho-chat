@@ -46,6 +46,9 @@ const (
 	// expiredFailureRecent is how long ago the last attempt of a call whose retry comes too late may have failed for
 	// that failure to count toward disabling: the longest pause between attempts, and as long again for the queue.
 	expiredFailureRecent = 2 * eventRetryLongest
+	// eventDeliveryAbandoned is how long after it was queued a call that still waits has lost its job: twice its day,
+	// as a worker that stood still gives up what waits on its first run (FinishAbandonedDeliveries).
+	eventDeliveryAbandoned = 2 * EventDeliveryRetry
 )
 
 // Results of a call as the metric counts them: delivered, failed and retried, given up after EventDeliveryRetry, and
@@ -183,7 +186,7 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		}
 		if int(waiting)+len(calls) > MaxEventDeliveriesWaiting {
 			// The gap begins with these calls, which are left out: they happened at now.
-			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.ID, subscription.Generation, now, now.Add(EventPause))
+			paused, err := s.pause(ctx, tx, queries, spaceID, subscription.ID, now, now.Add(EventPause))
 			if err != nil {
 				return err
 			}
@@ -219,9 +222,11 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 // pause stops queueing calls of a subscription from start until the given time and queues the resync it gets then,
 // naming the gap: from start, or from an earlier gap its address was not told of yet. It reports whether this
 // transaction paused it: not where it is locked for a change or paused by another change meanwhile
-// (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing goes unannounced.
-func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, generation int32, start, until time.Time) (bool, error) {
-	gapStart, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{
+// (PauseEventSubscription). Calls queued then count toward no gap the resync names, so nothing goes unannounced. The
+// resync carries the generation the pause found, not the one read before: a subscription disabled and enabled in
+// between is paused as it is now.
+func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, subscriptionID uuid.UUID, start, until time.Time) (bool, error) {
+	paused, err := queries.PauseEventSubscription(ctx, dbgen.PauseEventSubscriptionParams{
 		SpaceID: spaceID, ID: subscriptionID, PausedUntil: &until, GapStart: start,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -231,7 +236,7 @@ func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, 
 		return false, fmt.Errorf("pause event subscription: %w", err)
 	}
 	slog.InfoContext(ctx, "event subscription paused", "space", spaceID, "subscription", subscriptionID)
-	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, generation, until, gapStart)
+	return true, s.queueResync(ctx, tx, spaceID, subscriptionID, paused.Generation, until, paused.GapSince)
 }
 
 // queueResync queues a call that tells the address that calls were left out since gapStart, to be made at the given

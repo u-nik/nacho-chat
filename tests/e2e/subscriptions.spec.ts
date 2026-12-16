@@ -121,3 +121,58 @@ test("a bot hears of a mention through its subscription and answers in the chann
   await expect(page.getByTestId("toast-subscription-removed")).toBeVisible();
   await expect(card.getByTestId("subscriptions-empty")).toBeVisible();
 });
+
+test("reloading the last calls reloads the subscription's state, and a removal under way holds back Edit", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  const bot = await call<{ id: string }>(page, "POST", `/api/v1/spaces/${main.spaceId}/bots`, { name: "Helfer" });
+  const subscriptions = `/api/v1/spaces/${main.spaceId}/bots/${bot.id}/event-subscriptions`;
+  await call(page, "POST", subscriptions, { url: EVENTS, eventTypes: ["message.created"] });
+  await openView(page, "integrations");
+  const row = botCard(page, "Helfer").getByTestId("subscription-row");
+  await expect(row).toHaveAttribute("data-state", "active");
+  await row.getByTestId("subscription-calls").click();
+  await expect(row.getByTestId("deliveries")).toBeVisible();
+
+  // worker disables a subscription without an event announcing it: here the list answers as it would then. "Reload"
+  // brings the state along with the calls, and with it "Switch on again".
+  await page.route(`**${subscriptions}`, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const list = (await response.json()) as { items: { state: string; disabledAt: string | null }[] };
+    for (const item of list.items) {
+      item.state = "disabled";
+      item.disabledAt = new Date().toISOString();
+    }
+    await route.fulfill({ response, json: list });
+  });
+  await row.getByTestId("deliveries-refresh").click();
+  await expect(row).toHaveAttribute("data-state", "disabled");
+  await expect(row.getByTestId("subscription-enable")).toBeVisible();
+  await page.unroute(`**${subscriptions}`);
+
+  // While the removal is under way, Edit waits: a removal that succeeds would take the form with what was typed.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**${subscriptions}/*`, async (route) => {
+    if (route.request().method() !== "DELETE") {
+      await route.fallback();
+      return;
+    }
+    await released;
+    await route.continue();
+  });
+  await row.getByTestId("subscription-remove").click();
+  await confirmAlert(page);
+  await expect(row.getByTestId("subscription-edit")).toBeDisabled();
+  release();
+  await expect(page.getByTestId("toast-subscription-removed")).toBeVisible();
+  await expect(botCard(page, "Helfer").getByTestId("subscriptions-empty")).toBeVisible();
+});

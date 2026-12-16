@@ -386,7 +386,9 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 `outboundIntegrations.enabled` as well, and gets the `outbound` values even where link previews are off.
 
 - `outboundIntegrations.enabled: false` switches subscriptions off with the commands: no subscription is created, no
-  call is queued, and calls that wait are dropped. The subscriptions stay and go on once the switch is on again.
+  call is queued, and calls that wait are dropped. The subscriptions stay and go on once the switch is on again, without
+  a `resync` for what happened meanwhile: tell the Spaces that use subscriptions when the switch was off, so that their
+  receivers reload what they need over the API.
 - A call takes at most 5 seconds and is retried for 24 hours; a subscription whose calls all fail for 24 hours is
   disabled when such a call gives up, and its bot tells the Space's owners and whoever created it in a direct message. Nothing of that concerns
   the operators: an address that fails is the Space's matter.

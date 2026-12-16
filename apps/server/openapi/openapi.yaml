@@ -63,14 +63,15 @@ info:
     `X-Nacho-Timestamp`); `X-Nacho-Delivery-Id` repeats `deliveryId`, and `X-Nacho-Event` names the type. A call
     counts as delivered when the address answers within `eventDeliveryTimeoutSeconds` with a status from 200 to 299;
     the server follows no redirect and reads no more than 64 KiB of the answer. Any other answer is retried with
-    growing pauses for `eventDeliveryRetryHours`; a retry that would come later is not made. Calls come at least once
-    and in no guaranteed order: a receiver drops a `deliveryId` it has seen and a message whose `revision` is lower
-    than the one it holds. Before a subscription
+    growing pauses for `eventDeliveryRetryHours`; a retry that would come later is not made, and a call given up so is
+    not reported while the subscription stays enabled. A call may arrive more than once, and calls come in no
+    guaranteed order: a receiver drops a `deliveryId` it has seen and a message whose `revision` is lower than the one
+    it holds. Before a subscription
     is created, enabled again or given a new address, the address gets a call of the type `challenge` and must
     answer it with `EventChallengeAnswer`; on creation the receiver does not know the secret yet, so it answers the
     challenge without checking the signature. A call of the type `resync` says that calls were left out (the
-    subscription was paused or disabled), from `gapStart` to `gapEnd`: the receiver reloads over the API what it
-    needs. Like every call, it may come after calls of what happened later.
+    subscription was paused or disabled, or got a new address while the old one missed calls), from `gapStart` to
+    `gapEnd`: the receiver reloads over the API what it needs. Like every call, it may come after calls of what happened later.
 
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
@@ -2292,7 +2293,8 @@ paths:
         Address and event types, with the rules of creating. A new address must answer the challenge first
         (`challenge_failed`, `integrations_off`); until it has, nothing changes, and a change of the subscription
         meanwhile, such as a new secret, is `precondition_failed`. Calls that wait go to the address the subscription
-        has when they are made. A new address starts without the failures of the old one (`failingSince`).
+        has when they are made. A new address starts without the failures of the old one (`failingSince`), and
+        gets a `resync` at once if calls may have been left out that the subscription was not told of yet.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2383,8 +2385,9 @@ paths:
       summary: Give an event subscription a new secret
       description: |
         Every call from now on is signed with the new secret, also those that already wait. The response is
-        the only time it is shown. The subscription gets a new `etag`. A call already under way goes out with the
-        old signature; if the address rejects it, that counts against nothing, and its retry is signed anew.
+        the only time it is shown. The subscription gets a new `etag` and, like with a new address, starts without
+        the failures of before. A call already under way goes out with the old signature; if the address rejects it,
+        that counts against nothing, and its retry is signed anew.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:
