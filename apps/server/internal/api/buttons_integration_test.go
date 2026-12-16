@@ -834,3 +834,44 @@ func TestARunThatCannotGoOnFailsInsteadOfWaiting(t *testing.T) {
 		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and state = 'completed'") == 1
 	})
 }
+
+// The history leads to the message a run waits for only while it waits and the message is there: not to one deleted in
+// the moment before the job that cancels the run has come, nor from a run a pod of the previous release ended without
+// clearing the message.
+func TestTheHistoryLeadsOnlyToAMessageARunWaitsFor(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	ask := a.running(t, ada, acme, general.Id, "Ask", object{"steps": []object{askStep("answer", "Well?", nil, []string{"Yes"}, nil)}})
+	read := func(run openapi.WorkflowRun) openapi.WorkflowRunDetail {
+		t.Helper()
+		return into[openapi.WorkflowRunDetail](t, a.call(t, ada, http.MethodGet, workflowPath(acme, ask.Id, "/runs/", run.Id.String()), nil), http.StatusOK)
+	}
+
+	deleted := a.start(t, ada, acme, general.Id, ask.Id)
+	if waiting := a.waiting(t, ada, acme, deleted); waiting.WaitingFor == nil {
+		t.Fatalf("waiting run = %+v, want it to name its message", waiting)
+	}
+	asked := a.asked(t, ada, acme, general.Id)
+	// The message is deleted, and the job that cancels the run has not come yet.
+	a.sql(t, "update messages set body = '', deleted_at = now() where id = $1", asked.Id)
+	if detail := read(deleted); detail.State != "waiting" || detail.WaitingFor != nil {
+		t.Errorf("run whose message is deleted = %+v, want it waiting without a link", detail)
+	}
+	listed := into[openapi.WorkflowRunList](t, a.call(t, ada, http.MethodGet, workflowPath(acme, ask.Id, "/runs"), nil), http.StatusOK)
+	for _, run := range listed.Items {
+		if run.Id == deleted.Id && run.WaitingFor != nil {
+			t.Errorf("the history leads to a deleted message: %+v", run.WaitingFor)
+		}
+	}
+
+	ended := a.start(t, ada, acme, general.Id, ask.Id)
+	a.waiting(t, ada, acme, ended)
+	// As a pod of the previous release cancels it: the message it waited for stays named.
+	a.sql(t, "update workflow_runs set state = 'cancelled', position = null, job_id = null, ended_at = now() where id = $1", ended.Id)
+	if detail := read(ended); detail.State != "cancelled" || detail.WaitingFor != nil {
+		t.Errorf("run ended by a pod of the previous release = %+v, want no link", detail)
+	}
+}
