@@ -446,6 +446,16 @@ func (s *Service) endActions(ctx context.Context, scope *tenant.Scope, messageID
 	return true, s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{})
 }
 
+// HoldActions holds the message of buttons a run of a workflow is about to wait for, before the run is locked
+// (docs/specification.md 5.5): a choice, the expiry or the deletion, which lock the message for update, wait until the
+// run waits, and their job then finds it waiting. A message gone for good holds nothing, which is no error.
+func HoldActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) error {
+	if err := scope.Queries.HoldMessageByID(ctx, dbgen.HoldMessageByIDParams{SpaceID: scope.Space.ID, ID: messageID}); err != nil {
+		return fmt.Errorf("hold message of buttons: %w", err)
+	}
+	return nil
+}
+
 // CloseActions closes the buttons of a message that nothing waits for any more, if they are still open, and tells the
 // conversation: a run of a workflow that waited for them is being cancelled (docs/specification.md 3.25). It locks
 // the message alone; the caller locks the run only after it.

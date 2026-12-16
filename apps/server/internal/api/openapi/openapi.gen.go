@@ -3703,7 +3703,9 @@ type MessageActions struct {
 	Choice *MessageChoice `json:"choice"`
 
 	// Choosers Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
-	// `choosersPerMessage`), as far as they are active members of the conversation when they choose.
+	// `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+	// lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+	// it may be empty until one of them joins.
 	Choosers MessageChoosers `json:"choosers"`
 
 	// ExpiresAt When the buttons stop taking a choice, if nobody chose before.
@@ -3746,7 +3748,9 @@ type MessageChoiceCreate struct {
 }
 
 // MessageChoosers Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
-// `choosersPerMessage`), as far as they are active members of the conversation when they choose.
+// `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+// lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+// it may be empty until one of them joins.
 type MessageChoosers struct {
 	Everyone bool `json:"everyone"`
 

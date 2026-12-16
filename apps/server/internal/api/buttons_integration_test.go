@@ -250,6 +250,10 @@ func (a *app) holdWorkflow(t *testing.T, workflow uuid.UUID) (release func(), bl
 	t.Helper()
 	ctx := context.Background()
 	holder := a.database.Owner(t)
+	var pid int32
+	if err := holder.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
 	hold, err := holder.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -268,8 +272,8 @@ func (a *app) holdWorkflow(t *testing.T, workflow uuid.UUID) (release func(), bl
 	}
 	t.Cleanup(release)
 	blocked = func() bool {
-		// A wait for a row shows as a wait for the transaction that holds it.
-		return a.count(t, "select count(*) from pg_locks where not granted and locktype in ('transactionid', 'tuple')") > 0
+		// Only a wait for this hold: other tests share the server.
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
 	}
 	return release, blocked
 }
@@ -523,7 +527,10 @@ func TestDeletingTheMessageCancelsTheRunAndCancellingClosesTheButtons(t *testing
 	if detail.State != "cancelled" {
 		t.Errorf("cancelled run = %+v", detail)
 	}
-	// Closed with the cancel, in its transaction: no choice comes in between.
+	// Closed with the cancel, in its transaction: no choice comes in between, and no job was needed for it.
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_close'"); n != 0 {
+		t.Errorf("the cancel queued %d jobs to close the buttons", n)
+	}
 	closed := a.message(t, ada, acme, open.ConversationId, open.Id)
 	if closed.Actions == nil || closed.Actions.State != openapi.ActionsClosed || closed.Actions.Choice != nil || closed.Revision <= open.Revision {
 		t.Errorf("buttons right after the cancel = %+v", closed.Actions)

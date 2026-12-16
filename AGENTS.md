@@ -173,7 +173,8 @@ findings:
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
   into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
-  (specification 3.25) it also asks `internal/chat` what became of them and closes them when their run is cancelled;
+  (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
+  wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
   (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
   queues the job that shows a new name or picture of an account in the copies of shared channels
