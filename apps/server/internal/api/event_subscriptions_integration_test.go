@@ -907,6 +907,35 @@ func TestACallFromBeforeDisablingIsNotMadeAfterEnablingAgain(t *testing.T) {
 	}
 }
 
+// A call whose job River would discard after its last attempt is given up first, so that its row does not wait for
+// good, and without counting against the address. A failing address gives up by the time long before its last
+// attempt; the test lets it get there in one, as the database or a run cut short would after many.
+func TestACallIsGivenUpAtItsLastAttempt(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+
+	receiver.answer(http.StatusInternalServerError)
+	a.say(t, ada, acme, general.Id, "the last attempt")
+	a.sql(t, "update river.river_job set max_attempts = 1 where kind = 'event_delivery' and args->>'subscriptionId' = $1", subscription.Id.String())
+	a.startWorker(t)
+	receiver.awaitOne(t, openapi.CallMessageCreated)
+	eventually(t, "the job discarded", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'event_delivery' and state = 'discarded' and args->>'subscriptionId' = $1", subscription.Id.String()) == 1
+	})
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'failed' and finished_at is not null and attempts = 1", subscription.Id); n != 1 {
+		t.Error("the call of a discarded job is not given up")
+	}
+	if n := a.count(t, "select count(*) from event_subscriptions where id = $1 and disabled_at is null", subscription.Id); n != 1 {
+		t.Error("giving up after the last attempt disabled the subscription")
+	}
+}
+
 // The resync after enabling a disabled subscription reaches back to the oldest call that was not made, queued before
 // the first failure. A retry that comes after its day, after worker stood still, is given up without disabling the
 // subscription: nobody knows whether its address still fails.
@@ -1034,6 +1063,75 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 		t.Errorf("%d calls at the address now, want the first attempt of the first and the retry of the second", len(got))
 	}
 
+	// An attempt under way while the secret is replaced: an address that knows the new one rejects the old signature,
+	// which says nothing about it either.
+	failing.mu.Lock()
+	failing.arrived, failing.hold = make(chan openapi.EventCall, 1), make(chan struct{})
+	failing.mu.Unlock()
+	failing.answer(http.StatusUnauthorized)
+	a.say(t, ada, acme, general.Id, "third")
+	signedBefore := receive(t, "the call signed with the old secret", failing.arrived)
+	if got := a.call(t, ada, http.MethodPost, target+"/secrets", nil); got.status != http.StatusOK {
+		t.Fatalf("new secret: status %d, body %q", got.status, got.body)
+	}
+	close(failing.hold)
+	eventually(t, "the attempt with the old secret noted", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where id = $1 and state = 'pending' and attempts = 1 and status = 401", signedBefore.DeliveryId) == 1
+	})
+	if got := a.subscription(t, ada, acme, bot.Id, subscribed.Subscription.Id); got.FailingSince != nil {
+		t.Errorf("a failure signed with the secret before counts toward the one now: %+v", got)
+	}
+}
+
+// Whoever created a subscription hears that it was disabled only while they may still manage bots: not once they have
+// become a guest, nor once the Space has taken the right from members. The owners hear it all the same
+// (docs/specification.md 3.26).
+func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
+	a := newApp(t)
+	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	a.join(t, ada, acme, sam, "member")
+	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": true})
+	bot := a.bot(t, ada, acme, "Watcher")
+	receiver := a.eventReceiver(t)
+	byMia := a.subscribe(t, mia, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	bySam := a.subscribe(t, sam, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "guest"}); got.status != http.StatusOK {
+		t.Fatalf("make mia a guest: status %d, body %q", got.status, got.body)
+	}
+	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": false})
+
+	// Both are disabled as worker disables a subscription, with the job of the notice.
+	for _, subscription := range []uuid.UUID{byMia.Id, bySam.Id} {
+		a.sql(t, `with disabled as (
+				update event_subscriptions set disabled_at = now(), generation = generation + 1, version = version + 1
+				where id = $1 returning space_id, id, disabled_at)
+			insert into river.river_job (kind, args, max_attempts)
+			select 'event_subscription_notice', jsonb_build_object('spaceId', space_id, 'subscriptionId', id, 'disabledAt', disabled_at), 25
+			from disabled`, subscription)
+	}
+	a.startWorker(t)
+	eventually(t, "both notices sent", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'event_subscription_notice' and state = 'completed'") == 2
+	})
+	notices := func(who *person) int {
+		n := 0
+		for _, conversation := range a.conversations(t, who, acme) {
+			if conversation.Kind == openapi.Dm && slices.ContainsFunc(conversation.Participants, func(m openapi.MemberRef) bool { return m.Id == bot.Id }) {
+				n += len(a.history(t, who, acme, conversation.Id, ""))
+			}
+		}
+		return n
+	}
+	if n := notices(ada); n != 2 {
+		t.Errorf("the owner got %d notices, want 2", n)
+	}
+	for _, who := range []*person{mia, sam} {
+		if n := notices(who); n != 0 {
+			t.Errorf("%s, who may no longer manage bots, got %d notices", who.name, n)
+		}
+	}
 }
 
 // Before a subscription is created or gets a new address, the address must answer the challenge with its value;

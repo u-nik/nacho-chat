@@ -1,6 +1,7 @@
 package spaces
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -350,6 +352,20 @@ func (w *EventDeliveryWorker) count(result string) {
 
 func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeliveryArgs]) error {
 	result, err := w.service.deliver(ctx, job.Args, job.CreatedAt)
+	var cancelled *river.JobCancelError
+	if err != nil && job.Attempt >= job.MaxAttempts && !errors.As(err, &cancelled) {
+		// River discards the job after this attempt. A failing address gives up by the time long before (deliver);
+		// what gets here failed otherwise, by the database or a run cut short, and never reached that give-up. The row
+		// would wait for good, counting toward the pause, so it is given up here, without counting against the address.
+		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventDeliveryJobTimeout)
+		expired, finishErr := w.service.expireCall(finish, job.Args, false)
+		cancel()
+		if finishErr != nil {
+			err = errors.Join(err, fmt.Errorf("give up call after its last attempt: %w", finishErr))
+		} else if expired {
+			result = callGivenUp
+		}
+	}
 	if result != "" {
 		w.count(result)
 	}
@@ -361,7 +377,9 @@ func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeli
 type preparedCall struct {
 	address string
 	secret  []byte
-	call    openapi.EventCall
+	// sealed is the secret as the subscription keeps it, to tell whether it is still the one when the attempt is noted.
+	sealed []byte
+	call   openapi.EventCall
 	// retry says that the call was attempted before, last at attempted.
 	retry     bool
 	attempted *time.Time
@@ -399,7 +417,7 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 		outcome = s.callAddress(ctx, prepared.address, prepared.secret, prepared.call)
 	}
 	givingUp := outcome.failure != nil && s.now().Sub(queued) >= EventDeliveryRetry
-	noted, err := s.noteCall(ctx, args, prepared.address, outcome, givingUp)
+	noted, err := s.noteCall(ctx, args, prepared, outcome, givingUp)
 	if err != nil {
 		return "", err
 	}
@@ -481,7 +499,9 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 		slog.WarnContext(ctx, "secret of event subscription cannot be opened", "space", args.SpaceID, "subscription", args.SubscriptionID, "error", err)
 		signingSecret = nil
 	}
-	return &preparedCall{address: row.Url, secret: signingSecret, call: call, retry: row.Attempts > 0, attempted: row.AttemptedAt}, false, nil
+	return &preparedCall{
+		address: row.Url, secret: signingSecret, sealed: row.Secret, call: call, retry: row.Attempts > 0, attempted: row.AttemptedAt,
+	}, false, nil
 }
 
 // dropCall notes that a call is not made; it is one of the finished calls from then on. The subscription comes before
@@ -571,14 +591,15 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 	return true, nil
 }
 
-// noteCall notes how an attempt at address went and reports whether the call was still pending to be noted: one that
-// disabling the subscription finished while it was under way stays finished, and its subscription learns nothing of
-// it. Nor does it learn of an attempt at an address it no longer has, which says nothing about the one it has now. A
-// call that was delivered ends the run of failures of its subscription, and a resync that was delivered tells the gap
-// it names; one that failed starts the run, and a call given up after EventDeliveryRetry while all calls failed
-// disables the subscription, and whoever it concerns is told. The subscription is locked before its calls, as for
-// every change of it.
-func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, address string, outcome callOutcome, givingUp bool) (bool, error) {
+// noteCall notes how an attempt of the prepared call went and reports whether the call was still pending to be noted:
+// one that disabling the subscription finished while it was under way stays finished, and its subscription learns
+// nothing of it. Nor does it learn of an attempt at an address it no longer has, which says nothing about the one it
+// has now, or of the failure of one signed with a secret it no longer has, which an address that knows the new one
+// rejects. A call that was delivered ends the run of failures of its subscription, and a resync that was delivered
+// tells the gap it names; one that failed starts the run, and a call given up after EventDeliveryRetry while all calls
+// failed disables the subscription, and whoever it concerns is told. The subscription is locked before its calls, as
+// for every change of it.
+func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared *preparedCall, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		current, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
@@ -607,12 +628,14 @@ func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, address 
 		}
 		noted = true
 		switch {
-		case current != address:
+		case current.Url != prepared.address:
 			// The address changed while the call was under way: its next attempt goes to the new one.
 		case outcome.failure == nil:
 			if err := s.noteDelivered(ctx, scope, args); err != nil {
 				return err
 			}
+		case !bytes.Equal(current.Secret, prepared.sealed):
+			// The secret was replaced while the call was under way: its next attempt is signed with the new one.
 		default:
 			if err := s.noteFailure(ctx, scope, args.SubscriptionID, givingUp); err != nil {
 				return err
@@ -746,6 +769,11 @@ func (w *EventSubscriptionNoticeWorker) Work(ctx context.Context, job *river.Job
 			SpaceID: args.SpaceID, CreatedBy: row.CreatedBy,
 		})
 		for _, recipient := range found {
+			// Whoever created it hears of it only while they may still manage bots: not as a guest, nor once the
+			// Space took the right from members (docs/specification.md 3.26).
+			if !(authz.Member{Role: authz.Role(recipient.Role)}).Can(authz.ManageBots, scope.Settings()) {
+				continue
+			}
 			recipients = append(recipients, noticeRecipient{member: recipient.ID, language: locale.Resolve(recipient.Locale, "")})
 		}
 		return err

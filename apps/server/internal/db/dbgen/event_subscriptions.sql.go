@@ -565,7 +565,7 @@ func (q *Queries) ListEventDeliveries(ctx context.Context, arg ListEventDeliveri
 }
 
 const listEventSubscriptionNoticeRecipients = `-- name: ListEventSubscriptionNoticeRecipients :many
-select m.id, a.locale
+select m.id, m.role, a.locale
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -582,11 +582,13 @@ type ListEventSubscriptionNoticeRecipientsParams struct {
 
 type ListEventSubscriptionNoticeRecipientsRow struct {
 	ID     uuid.UUID
+	Role   string
 	Locale string
 }
 
-// Who learns that a subscription was disabled: the active owners of the Space and whoever created it, if they are
-// still an active person in it, each with the language of their account.
+// Who may learn that a subscription was disabled: the active owners of the Space and whoever created it, if they are
+// still an active person in it, each with their role and the language of their account. The caller leaves out a
+// creator who may no longer manage bots.
 func (q *Queries) ListEventSubscriptionNoticeRecipients(ctx context.Context, arg ListEventSubscriptionNoticeRecipientsParams) ([]ListEventSubscriptionNoticeRecipientsRow, error) {
 	rows, err := q.db.Query(ctx, listEventSubscriptionNoticeRecipients, arg.SpaceID, arg.CreatedBy)
 	if err != nil {
@@ -596,7 +598,7 @@ func (q *Queries) ListEventSubscriptionNoticeRecipients(ctx context.Context, arg
 	var items []ListEventSubscriptionNoticeRecipientsRow
 	for rows.Next() {
 		var i ListEventSubscriptionNoticeRecipientsRow
-		if err := rows.Scan(&i.ID, &i.Locale); err != nil {
+		if err := rows.Scan(&i.ID, &i.Role, &i.Locale); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -712,7 +714,7 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 }
 
 const lockEventSubscriptionOfCall = `-- name: LockEventSubscriptionOfCall :one
-select url
+select url, secret
 from event_subscriptions
 where space_id = $1
   and id = $2
@@ -724,14 +726,19 @@ type LockEventSubscriptionOfCallParams struct {
 	ID      uuid.UUID
 }
 
+type LockEventSubscriptionOfCallRow struct {
+	Url    string
+	Secret []byte
+}
+
 // The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
 // the job of a call, a change and a removal take turns, and each takes the subscription before its calls. Returns the
-// address it has now.
-func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (string, error) {
+// address and the sealed secret it has now.
+func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (LockEventSubscriptionOfCallRow, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscriptionOfCall, arg.SpaceID, arg.ID)
-	var url string
-	err := row.Scan(&url)
-	return url, err
+	var i LockEventSubscriptionOfCallRow
+	err := row.Scan(&i.Url, &i.Secret)
+	return i, err
 }
 
 const matchEventSubscriptions = `-- name: MatchEventSubscriptions :many

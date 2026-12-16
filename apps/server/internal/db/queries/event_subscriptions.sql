@@ -164,8 +164,8 @@ where s.space_id = @space_id
 -- name: LockEventSubscriptionOfCall :one
 -- The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
 -- the job of a call, a change and a removal take turns, and each takes the subscription before its calls. Returns the
--- address it has now.
-select url
+-- address and the sealed secret it has now.
+select url, secret
 from event_subscriptions
 where space_id = @space_id
   and id = @id
@@ -297,9 +297,10 @@ where s.space_id = @space_id
   and s.disabled_at = @disabled_at;
 
 -- name: ListEventSubscriptionNoticeRecipients :many
--- Who learns that a subscription was disabled: the active owners of the Space and whoever created it, if they are
--- still an active person in it, each with the language of their account.
-select m.id, a.locale
+-- Who may learn that a subscription was disabled: the active owners of the Space and whoever created it, if they are
+-- still an active person in it, each with their role and the language of their account. The caller leaves out a
+-- creator who may no longer manage bots.
+select m.id, m.role, a.locale
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = @space_id

@@ -1232,7 +1232,8 @@ export interface paths {
         /**
          * Give an event subscription a new secret
          * @description Every call from now on is signed with the new secret, also those that already wait. The response is
-         *     the only time it is shown. The subscription gets a new `etag`.
+         *     the only time it is shown. The subscription gets a new `etag`. A call already under way goes out with the
+         *     old signature; if the address rejects it, that counts against nothing, and its retry is signed anew.
          */
         post: operations["createEventSubscriptionSecret"];
         delete?: never;
