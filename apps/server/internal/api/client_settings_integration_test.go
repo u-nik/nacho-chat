@@ -101,8 +101,13 @@ func TestClientSettingsHaveTheirLimits(t *testing.T) {
 	if got := a.putSetting(t, ada, "over", sized(accounts.MaxClientSettingBytes+1)); !got.failed(t, http.StatusBadRequest, "invalid_request") || !strings.Contains(string(got.body), `"too_long"`) || !strings.Contains(string(got.body), `"value"`) {
 		t.Errorf("a value one byte over the limit: status %d, body %q", got.status, got.body)
 	}
-	// Spaces do not count: they are not stored.
-	spaced := `{"value": [` + strings.Repeat(" 1 ,", 4000) + ` 1 ]}`
+	// Spaces do not count: they are not stored. With them the value is over
+	// the limit, without them well under it.
+	value := `[` + strings.Repeat(" 1 ,", 5000) + ` 1 ]`
+	if len(value) <= accounts.MaxClientSettingBytes {
+		t.Fatalf("the spaced value has %d bytes, it has to be over the limit", len(value))
+	}
+	spaced := `{"value": ` + value + `}`
 	if got := a.putSetting(t, ada, "spaced", spaced); got.status != http.StatusOK {
 		t.Errorf("a value under the limit without its spaces: status %d, body %q", got.status, got.body)
 	}

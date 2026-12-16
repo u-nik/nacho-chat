@@ -123,6 +123,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   before it, from a listener on the window that stops it there (Enter and Space on "Cancel").
 - Custom bindings go through `useAccountHotkeys`: on the device, or with "Use my shortcuts on all my devices" as the
   client setting of the account (`hotkeys-mac`, `hotkeys-other`; `clientSettingQueries`), with a copy on the device.
+  The switch belongs to the device: every tab follows a change of it or of the copy from another tab (`storage` event),
+  and what is awaited for the account checks afterwards that its session still holds.
   A client setting is for what follows the person to every device without meaning anything to the server; a setting
   the server or other people read belongs on the account or the membership. A key is never deleted and counts against
   the account's 20 for good: a changed format keeps its key and reads what is stored there leniently, as

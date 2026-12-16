@@ -75,3 +75,13 @@ test("the width is remembered per account in pixels and replaces the share", () 
   assert.equal(window.localStorage.getItem(SHARE_KEY), null);
   assert.equal(readSidebarWidth("a2"), SIDEBAR_WIDTH.initial);
 });
+
+test("a full storage keeps the share until the width in pixels is kept", () => {
+  window.localStorage.setItem(SHARE_KEY, JSON.stringify({ "sidebar-column": 20, "content-column": 80 }));
+  window.localStorage.setItem = () => {
+    throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  };
+  writeSidebarWidth("a1", 333.6);
+  assert.equal(readSidebarWidth("a1"), "20%");
+  assert.equal(sidebarWidthAsShare("a1"), true);
+});

@@ -2127,7 +2127,6 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await expect(sync).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await page.unroute(settingUrl, unknown);
   await page.keyboard.press("ControlOrMeta+/");
   await expect(dialog).toBeVisible();
   await expect(syncError).toHaveCount(0);
@@ -2141,9 +2140,17 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await expect(row).toHaveAttribute("data-recording", "false");
   await expect(sync).toBeEnabled();
 
-  // Turned on while the account keeps nothing yet: it takes the device's bindings. A change goes to the account.
+  // Once the route answers, "Try again" turns it on. The button disappears, and focus goes to the switch.
   await sync.click();
+  await expect(syncError).toHaveAttribute("data-code", "not_found");
+  await page.unroute(settingUrl, unknown);
+  await page.getByTestId("shortcuts-sync-retry").focus();
+  await page.keyboard.press("Enter");
+
+  // Turned on while the account keeps nothing yet: it takes the device's bindings. A change goes to the account.
   await expect(sync).toHaveAttribute("aria-checked", "true");
+  await expect(syncError).toHaveCount(0);
+  await expect(sync).toBeFocused();
   await expect(row.getByTestId("shortcut-change")).toBeEnabled();
   const saved = page.waitForResponse(
     (response) => response.request().method() === "PUT" && SHORTCUTS_SETTING_PATH.test(new URL(response.url()).pathname),
@@ -2153,6 +2160,20 @@ test("keyboard shortcuts set once apply on every device of the account that uses
   await page.keyboard.press("t");
   expect((await saved).ok()).toBe(true);
   await expect(row).toHaveAttribute("data-custom", "true");
+
+  // The switch belongs to the device: turned off in one tab, it is off in the browser's other tabs as well, which keep
+  // the bindings as they were.
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await expectInSpace(tab, space);
+  await tab.keyboard.press("ControlOrMeta+/");
+  const tabSync = tab.getByTestId("shortcuts-sync");
+  await expect(tabSync).toHaveAttribute("aria-checked", "true");
+  await sync.click();
+  await expect(sync).toHaveAttribute("aria-checked", "false");
+  await expect(tabSync).toHaveAttribute("aria-checked", "false");
+  await expect(shortcut(tab, "threads.open").getByTestId("shortcut-keys")).toHaveText("G dann T");
+  await tab.close();
 
   // A second computer: without the switch it keeps its own bindings.
   guard.allowSignedOut();

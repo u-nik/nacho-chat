@@ -36,7 +36,11 @@ export function sidebarWidthAsShare(accountId: string): boolean {
   return readAccountValue(accountId, SHARE_KEY) !== null;
 }
 
+// The share goes only once the width in pixels is kept: a full storage would otherwise lose both.
 export function writeSidebarWidth(accountId: string, width: number): void {
-  writeAccountValue(accountId, "sidebar-width", String(clampSidebarWidth(width)));
-  removeAccountValue(accountId, SHARE_KEY);
+  const value = String(clampSidebarWidth(width));
+  writeAccountValue(accountId, "sidebar-width", value);
+  if (readAccountValue(accountId, "sidebar-width") === value) {
+    removeAccountValue(accountId, SHARE_KEY);
+  }
 }

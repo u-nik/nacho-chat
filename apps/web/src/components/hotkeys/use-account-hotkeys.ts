@@ -9,13 +9,16 @@ import {
   hotkeysSettingKey,
   readCustomHotkeys,
   readHotkeySync,
+  sameHotkeys,
   sanitizeHotkeys,
   syncStart,
   writeCustomHotkeys,
   writeHotkeySync,
 } from "@/lib/hotkeys";
+import { accountQueries } from "@/lib/queries/account";
 import { adoptResponse, cacheStamp } from "@/lib/queries/changes";
 import { clientSettingQueries } from "@/lib/queries/client-settings";
+import { accountStorageKey } from "@/lib/storage";
 import { useMessages } from "@/messages";
 import type { HotkeySync } from "./hotkey-sync";
 
@@ -63,6 +66,24 @@ export function useAccountHotkeys(): AccountHotkeys {
     }
   }, [account.id, remote]);
 
+  // The switch applies to the device: another tab of the browser that turns it on or off, or changes the device's
+  // bindings, is followed here, so that a tab no longer writes to the account once syncing is off.
+  useEffect(() => {
+    const syncKey = accountStorageKey(account.id, "hotkeys-sync");
+    const hotkeysKey = accountStorageKey(account.id, "hotkeys");
+    const follow = (event: StorageEvent) => {
+      if (event.key === syncKey || event.key === null) {
+        setOn(readHotkeySync(account.id));
+      }
+      if (event.key === hotkeysKey || event.key === null) {
+        const stored = readCustomHotkeys(account.id);
+        setLocal((current) => (sameHotkeys(current, stored) ? current : stored));
+      }
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [account.id]);
+
   const change = (next: CustomHotkeys) => {
     if (!on) {
       setLocal(next);
@@ -81,26 +102,37 @@ export function useAccountHotkeys(): AccountHotkeys {
     });
   };
 
+  // Signing out, here or in another tab, empties the cache: what was started for the account no longer applies then.
+  const signedIn = () => queryClient.getQueryData(accountQueries.current().queryKey)?.id === account.id;
+
   // The account's bindings win; if the device has bindings of its own, they go only once the person has confirmed it.
-  // If the account keeps none yet, it gets the device's.
+  // If the account keeps none yet, it gets the device's. What the device keeps is read now: another tab may have
+  // changed it since this one started.
   const turnOn = async () => {
     setStarting(true);
     try {
       const current = await queryClient.fetchQuery({ ...query, staleTime: 0 });
-      const start = syncStart(local, accountHotkeys(current));
+      if (!signedIn()) {
+        return;
+      }
+      const device = readCustomHotkeys(account.id);
+      const start = syncStart(device, accountHotkeys(current));
       if (start.kind === "confirm") {
         const confirmed = await alert({
           title: texts.sync.confirmTitle,
           description: texts.sync.confirmText,
           confirm: texts.sync.confirm,
         });
-        if (!confirmed) {
+        if (!confirmed || !signedIn()) {
           return;
         }
       }
       if (start.kind === "upload") {
         const stamp = cacheStamp(queryClient, query.queryKey);
-        const { data } = await api.PUT(SETTING_PATH, { params: { path: { key } }, body: { value: local } });
+        const { data } = await api.PUT(SETTING_PATH, { params: { path: { key } }, body: { value: device } });
+        if (!signedIn()) {
+          return;
+        }
         adoptResponse(queryClient, query.queryKey, data, stamp);
       }
       writeHotkeySync(account.id, true);

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
@@ -12,7 +13,8 @@ import { ShortcutRow } from "./shortcut-row";
 
 // "Use my shortcuts on all my devices", with what keeps the bindings from being changed right now. While a row is
 // recording, the switch stays as it is: the recording would catch the keys of the confirmation, and a binding it records
-// would come too late for the start.
+// would come too late for the start. "Try again" disappears once it is pressed or the account has answered: focus then
+// goes to the switch, or stays in the area while the switch is locked.
 function SyncSwitch({ recording }: { recording: boolean }) {
   const messages = useMessages();
   const texts = messages.hotkeys.sync;
@@ -26,7 +28,7 @@ function SyncSwitch({ recording }: { recording: boolean }) {
   const lock = sync.pending ? "saving" : recording ? "recording" : null;
   const error = failure ?? sync.loadError;
   return (
-    <div className="flex flex-col gap-2">
+    <FocusKeeper className="gap-2" testId="shortcuts-sync-region">
       <ul className="flex flex-col rounded-surface border border-border">
         <SettingSwitch
           label={texts.label}
@@ -52,7 +54,7 @@ function SyncSwitch({ recording }: { recording: boolean }) {
           </Button>
         </div>
       )}
-    </div>
+    </FocusKeeper>
   );
 }
 
