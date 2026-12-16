@@ -13,8 +13,12 @@ export type {
   BotToken,
   CreatedBotToken,
   CreatedCustomCommand,
+  CreatedEventSubscription,
   CreatedIncomingWebhook,
   CustomCommand,
+  EventDelivery,
+  EventSubscription,
+  EventType,
   IncomingWebhook,
 } from "./bot";
 export type { ChannelGroup, ChannelGroupList, SidebarSection, SidebarSectionName } from "./channel-group";

@@ -122,6 +122,7 @@ func LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botI
 	if err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversation.ID, map[string]any{"member": botID.String()}); err != nil {
 		return err
 	}
+	membersMoved(scope.Outbox, scope.Space.ID, conversation.ID, scope.Member.ID, tenant.MemberJoined, botID)
 	conversationMembersChanged(scope.Outbox, conversation)
 	// The guests of the channel see the bot from now on, as they see a person who is added.
 	if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {

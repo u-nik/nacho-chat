@@ -313,8 +313,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
-	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot; nil for every
-	// other message. Whoever sends checked it (docs/specification.md 3.23, 3.25).
+	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot, and how the
+	// notice the application writes as a bot marks itself (3.26); nil for every other message. Whoever sends checked
+	// it (docs/specification.md 3.23, 3.25).
 	Label *Label
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
@@ -534,10 +535,14 @@ func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conve
 }
 
 // messageChange is what caused an event about a message besides the message itself, if anything: a reaction
-// or a pin.
+// or a pin. occurred is what the bots that subscribed to the conversation hear of it (docs/specification.md 3.26),
+// empty where they hear nothing: a preview, a thumbnail, a pin, the count of a thread's replies.
 type messageChange struct {
 	reaction *openapi.ReactionChange
 	pin      *openapi.PinChange
+	occurred tenant.OccurrenceKind
+	// mentioned are the members a new message names, or an edit names anew.
+	mentioned []uuid.UUID
 }
 
 // sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
@@ -667,7 +672,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{}); err != nil {
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}); err != nil {
 		return openapi.Message{}, false, err
 	}
 	if root != nil {
@@ -706,6 +711,21 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
 		Reaction: change.reaction, Pin: change.pin,
 	})
+	if change.occurred == "" {
+		return nil
+	}
+	occurrence := tenant.Occurrence{
+		Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
+		Mentioned: change.mentioned, Actor: scope.Member.ID,
+	}
+	if change.occurred == tenant.MessageCreated {
+		// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
+		occurrence.Actor = message.Author.Id
+	}
+	if change.reaction != nil {
+		occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
+	}
+	scope.Outbox.Occur(occurrence)
 	return nil
 }
 
@@ -837,7 +857,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{}); err != nil {
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{
+			occurred: tenant.MessageChanged, mentioned: without(named.members, before.members),
+		}); err != nil {
 			return err
 		}
 		if err := s.renotify(ctx, scope, message, before, named); err != nil {
@@ -943,7 +965,7 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 		if err != nil {
 			return err
 		}
-		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin}); err != nil {
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted}); err != nil {
 			return err
 		}
 		return nil

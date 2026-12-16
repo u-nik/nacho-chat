@@ -48,6 +48,7 @@ const (
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
 type Service struct {
@@ -62,7 +63,9 @@ type Service struct {
 	installation installation.Settings
 	// commands are what the installation decides about custom commands (CustomCommands).
 	commands commandSettings
-	now      func() time.Time
+	// subscriptions are what the installation decides about event subscriptions (EventSubscriptions).
+	subscriptions subscriptionSettings
+	now           func() time.Time
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {

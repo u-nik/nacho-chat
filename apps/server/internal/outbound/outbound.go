@@ -1,5 +1,5 @@
-// Package outbound is the only way a role calls an address that comes from users: the links of messages and
-// the custom commands of a Space (docs/specification.md 3.10, 3.20). Web Push keeps its own, stricter list of
+// Package outbound is the only way a role calls an address that comes from users: the links of messages, the
+// custom commands and the event subscriptions of a Space (docs/specification.md 3.10, 3.20, 3.26). Web Push keeps its own, stricter list of
 // push services (internal/push).
 //
 // What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
@@ -17,6 +17,9 @@ package outbound
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -125,9 +128,33 @@ type Client struct {
 
 // Purposes of calls, the label of the metric.
 const (
-	PurposeLinkPreview   = "link_preview"
-	PurposeCustomCommand = "custom_command"
+	PurposeLinkPreview       = "link_preview"
+	PurposeCustomCommand     = "custom_command"
+	PurposeEventSubscription = "event_subscription"
 )
+
+// Headers of a signed call (SignedHeader).
+const (
+	HeaderSignature = "X-Nacho-Signature"
+	HeaderTimestamp = "X-Nacho-Timestamp"
+	signatureScheme = "v1"
+)
+
+// Sign returns the signature of a call to a system of a space: HMAC-SHA256 with the secret over "v1:", the time in
+// Unix seconds, ":" and the body, in hexadecimal, behind "v1=". The receiver computes it again and rejects a call
+// whose time is more than five minutes off (docs/specification.md 3.10, 3.26).
+func Sign(secret []byte, timestamp int64, body []byte) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(signatureScheme + ":" + strconv.FormatInt(timestamp, 10) + ":"))
+	mac.Write(body)
+	return signatureScheme + "=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// SignedHeader sets the signature of a call and the time it covers.
+func SignedHeader(header http.Header, secret []byte, timestamp int64, body []byte) {
+	header.Set(HeaderSignature, Sign(secret, timestamp, body))
+	header.Set(HeaderTimestamp, strconv.FormatInt(timestamp, 10))
+}
 
 // New builds the client of a role.
 func New(config Config) *Client {
@@ -148,7 +175,7 @@ func New(config Config) *Client {
 		},
 	}
 	// Every result from the start: a rate over a counter that appears late misses its first increase.
-	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand} {
+	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand, PurposeEventSubscription} {
 		for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
 			c.calls.WithLabelValues(purpose, result)
 		}
@@ -428,7 +455,8 @@ type PostRequest struct {
 }
 
 // Post sends a body to an address and reads the answer. It follows no redirect. Any status from 200 to 299 is an
-// answer, every other one a *StatusError; the other errors are those of Get, and none of them names the address.
+// answer, every other one a *StatusError; the other errors are those of Get, and none of them names the address. With
+// ErrTooLarge, the answer holds the status that came before the body.
 func (c *Client) Post(ctx context.Context, request PostRequest) (Answer, error) {
 	timeout := c.timeout
 	if request.Timeout > 0 && request.Timeout < timeout {
@@ -471,14 +499,14 @@ func (c *Client) post(ctx context.Context, request PostRequest) (Answer, int, er
 		return Answer{}, response.StatusCode, &StatusError{Status: response.StatusCode}
 	}
 	if response.ContentLength > request.Limit {
-		return Answer{}, response.StatusCode, ErrTooLarge
+		return Answer{Status: response.StatusCode}, response.StatusCode, ErrTooLarge
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, request.Limit+1))
 	if err != nil {
 		return Answer{}, response.StatusCode, err
 	}
 	if int64(len(body)) > request.Limit {
-		return Answer{}, response.StatusCode, ErrTooLarge
+		return Answer{Status: response.StatusCode}, response.StatusCode, ErrTooLarge
 	}
 	answer := Answer{URL: request.URL, Status: response.StatusCode, Body: body}
 	if mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil {

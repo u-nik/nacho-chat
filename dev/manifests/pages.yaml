@@ -1,7 +1,9 @@
 # A web site for the browser tests of link previews (docs/specification.md 3.20): worker fetches its pages as
 # it fetches those of the internet. It also stands in for the system behind a custom slash command (3.10): api
 # calls /command/reply and /command/post, which answer with a reply for the caller and with a message of the
-# command's bot. Nothing checks the signature here. For the local kind cluster only. The guard refuses addresses inside the
+# command's bot. And for the address of an event subscription (3.26): /events answers the challenge with its value
+# and every other call with 204; /events/down answers 503, a challenge included. Nothing checks the signature here.
+# For the local kind cluster only. The guard refuses addresses inside the
 # cluster; dev/values.local.yaml names this one host in outbound.internalHosts, under its full name, the way an
 # installation lets in an intranet. The Service listens on port 80, the only HTTP port the guard calls.
 apiVersion: v1
@@ -50,7 +52,65 @@ data:
         default_type application/json;
         return 200 '{"responseType":"in_channel","text":"The command posted this"}';
       }
+      # The body of a call is read into memory, where the script finds it.
+      location = /events {
+        client_body_buffer_size 64k;
+        js_content events.answer;
+      }
+      location = /events/down {
+        return 503;
+      }
     }
+---
+# nginx itself, as the image has it, with the module for scripts, and the script that answers the calls of event
+# subscriptions: the value of a challenge comes back, everything else is taken without a word.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacho-pages-nginx
+  labels:
+    app.kubernetes.io/name: pages
+data:
+  nginx.conf: |
+    load_module modules/ngx_http_js_module.so;
+    worker_processes 1;
+    error_log /var/log/nginx/error.log notice;
+    pid /tmp/nginx.pid;
+    events {
+      worker_connections 1024;
+    }
+    http {
+      proxy_temp_path /tmp/proxy_temp;
+      client_body_temp_path /tmp/client_temp;
+      fastcgi_temp_path /tmp/fastcgi_temp;
+      uwsgi_temp_path /tmp/uwsgi_temp;
+      scgi_temp_path /tmp/scgi_temp;
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      access_log /var/log/nginx/access.log;
+      sendfile on;
+      keepalive_timeout 65;
+      js_path /etc/nginx/njs;
+      js_import events from events.js;
+      include /etc/nginx/conf.d/*.conf;
+    }
+  events.js: |
+    function answer(r) {
+      var call;
+      try {
+        call = JSON.parse(r.requestText || "{}");
+      } catch (e) {
+        r.return(400);
+        return;
+      }
+      if (call.type === "challenge") {
+        r.headersOut["Content-Type"] = "application/json";
+        r.return(200, JSON.stringify({ challenge: call.challenge }));
+        return;
+      }
+      r.return(204);
+    }
+    export default { answer };
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -98,6 +158,14 @@ spec:
             - name: server
               mountPath: /etc/nginx/conf.d
               readOnly: true
+            - name: nginx
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: nginx
+              mountPath: /etc/nginx/njs/events.js
+              subPath: events.js
+              readOnly: true
             # nginx keeps its PID and temporary files there.
             - name: tmp
               mountPath: /tmp
@@ -108,6 +176,9 @@ spec:
         - name: server
           configMap:
             name: nacho-pages-server
+        - name: nginx
+          configMap:
+            name: nacho-pages-nginx
         - name: tmp
           emptyDir: {}
 ---
@@ -125,8 +196,8 @@ spec:
       port: 80
       targetPort: http
 ---
-# The chart's default deny covers every pod of the namespace: only worker fetches pages here, and only api calls
-# the commands.
+# The chart's default deny covers every pod of the namespace: worker fetches pages and makes the calls of event
+# subscriptions here, api calls the commands and asks the challenge.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
