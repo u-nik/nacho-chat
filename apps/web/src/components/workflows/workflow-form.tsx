@@ -22,6 +22,7 @@ import type { FieldErrorCode } from "@/lib/api/errors";
 import { formatDue, timeZoneName } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
+import { sameValue } from "@/lib/record-form";
 import {
   allSteps,
   hasMessage,
@@ -229,7 +230,11 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
             }}
           />
           {draft.trigger.kind === "schedule" && (
-            <ScheduleNoteLine workflow={workflow} trigger={draft.trigger} unsaved={form.dirty} />
+            <ScheduleNoteLine
+              workflow={workflow}
+              trigger={draft.trigger}
+              unsaved={!sameValue(draft.trigger, workflow.trigger) || draft.timeZone !== workflow.timeZone}
+            />
           )}
           {hasMessage(draft.trigger.kind) && (
             <Notice tone="info" testId="workflow-reads-messages">
@@ -296,9 +301,9 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   );
 }
 
-// Below the schedule: when the saved workflow runs next, in the reader's own time zone, when a published "once" ran, or
-// that a draft runs once it is published, also before the schedule is saved. Unsaved changes to the schedule of a
-// published workflow count only once they are saved, and a line says so.
+// Below the schedule: when the saved workflow runs next, in the reader's own time zone, when the time of a published
+// "once" was, or that a draft runs once it is published, also before the schedule is saved. A published workflow shows
+// what is saved: another schedule or time zone counts only once it is saved, and a line says so.
 function ScheduleNoteLine({
   workflow,
   trigger,
@@ -310,7 +315,7 @@ function ScheduleNoteLine({
 }) {
   const texts = useMessages().workflows.editor.trigger;
   const locale = useLocale();
-  const note = scheduleNote({ ...workflow, trigger });
+  const note = scheduleNote(workflow.state === "draft" ? { ...workflow, trigger } : workflow);
   if (note === null) {
     return null;
   }
@@ -324,7 +329,11 @@ function ScheduleNoteLine({
             ? texts.ran(formatDue(locale, note.at, now))
             : texts.draft}
       </p>
-      {unsaved && note.kind === "next" && <p className="text-caption text-muted">{texts.unsaved}</p>}
+      {unsaved && workflow.state === "published" && (
+        <p className="text-caption text-muted" data-testid="workflow-schedule-unsaved">
+          {texts.unsaved}
+        </p>
+      )}
     </div>
   );
 }

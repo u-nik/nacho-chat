@@ -2228,7 +2228,7 @@ export const en: Messages = {
         clocksHint:
           "A time the clocks skip when they change runs at the first minute after; one that comes twice runs once, the first time.",
         nextRun: (when, zone) => `Next run: ${when} (your time, ${zone})`,
-        ran: (when) => `Ran: ${when}. It does not run again.`,
+        ran: (when) => `Its time was ${when}. It does not run again.`,
         draft: "It runs on this schedule once it is published.",
         unsaved: "Saving works out the next run anew.",
       },

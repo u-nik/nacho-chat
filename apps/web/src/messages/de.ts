@@ -2328,7 +2328,7 @@ export const de = {
         clocksHint:
           "Eine Zeit, die die Uhrumstellung überspringt, läuft zur ersten Minute danach; eine, die es zweimal gibt, läuft einmal, beim ersten Mal.",
         nextRun: (when: string, zone: string) => `Nächster Lauf: ${when} (deine Zeit, ${zone})`,
-        ran: (when: string) => `Gelaufen: ${when}. Er läuft nicht noch einmal.`,
+        ran: (when: string) => `Seine Zeit war ${when}. Er läuft nicht noch einmal.`,
         draft: "Er läuft nach diesem Zeitplan, sobald er veröffentlicht ist.",
         unsaved: "Der nächste Lauf wird beim Speichern neu berechnet.",
       },

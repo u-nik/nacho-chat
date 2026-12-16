@@ -59,6 +59,8 @@ test("a weekly workflow shows its next run, and another time zone moves it", asy
   await expect(schedule.locator('[data-testid="trigger-weekday"][data-day="friday"]')).not.toBeChecked();
   await expect(schedule.getByTestId("trigger-time-zone")).toHaveAttribute("data-zone", "Europe/Berlin");
   await expect(editor.getByTestId("workflow-schedule-note")).toHaveAttribute("data-kind", "draft");
+  // Saving a draft plans nothing: no line says it would.
+  await expect(editor.getByTestId("workflow-schedule-unsaved")).toHaveCount(0);
 
   // Without a weekday it is not published; the error stands at the weekdays.
   await schedule.locator('[data-testid="trigger-weekday"][data-day="monday"]').click();
@@ -90,6 +92,9 @@ test("a weekly workflow shows its next run, and another time zone moves it", asy
   await expect(editor.getByTestId("workflow-time-zone")).toBeFocused();
   await editor.getByTestId("workflow-time-zone").selectOption("America/New_York");
   await expect(schedule.getByTestId("trigger-time-zone")).toHaveAttribute("data-zone", "America/New_York");
+  // Until it is saved, the published workflow shows the next run it has, and says that saving works it out anew.
+  await expect(editor.getByTestId("workflow-schedule-note").getByRole("status")).toHaveAttribute("data-at", berlin);
+  await expect(editor.getByTestId("workflow-schedule-unsaved")).toBeVisible();
   await save(editor);
   await expect
     .poll(async () => editor.getByTestId("workflow-schedule-note").getByRole("status").getAttribute("data-at"))
