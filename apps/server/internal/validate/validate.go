@@ -390,6 +390,23 @@ func EmojiKey(emoji string) string {
 	}, emoji)
 }
 
+// EmojiWithoutSkinTone returns the key of an emoji (EmojiKey) without its skin tones: what every skin tone of one
+// emoji shares, for a trigger of a workflow that matches a reaction in any of them (docs/specification.md 3.25).
+// A skin tone on its own, which is an emoji too, stays as it is.
+func EmojiWithoutSkinTone(emoji string) string {
+	key := EmojiKey(emoji)
+	without := strings.Map(func(r rune) rune {
+		if skinTone(r) {
+			return -1
+		}
+		return r
+	}, key)
+	if without == "" {
+		return key
+	}
+	return without
+}
+
 // Emoji checks an icon: empty or one emoji (oneEmoji), or one of the twelve keys. Letters, digits, spaces
 // and punctuation are out, which keeps plain text from standing in for an icon, and so is a second emoji
 // behind the first. The check goes by how an emoji is built, not by a list of them: symbols that are no

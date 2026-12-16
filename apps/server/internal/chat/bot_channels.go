@@ -152,3 +152,33 @@ func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[
 	}
 	return refs, nil
 }
+
+// Quote returns the text of a message as the acting member reads it, for a workflow that quotes the message that
+// started its run (docs/specification.md 3.25): as it stands now, and empty once it is deleted or gone, as a
+// deleted message loses its text everywhere (3.7). A conversation the member does not belong to is refused like
+// sending into it (Refusal: no_access), and a member who is no longer one of the space is not_found.
+func (s *Service) Quote(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (string, error) {
+	text := ""
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if _, err := readable(ctx, scope, conversationID); err != nil {
+			return refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
+		}
+		message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: spaceID, ConversationID: conversationID, ID: messageID})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load quoted message: %w", err)
+		}
+		if message.DeletedAt == nil {
+			text = message.Body
+		}
+		return nil
+	})
+	return text, err
+}
+
+// Permalink is the address of a message, as "copy link" hands it out (Message.permalink).
+func (s *Service) Permalink(slug string, conversationID, messageID uuid.UUID) string {
+	return s.public.Message(slug, conversationID.String(), messageID.String())
+}

@@ -75,11 +75,14 @@ var zoneName = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_+-]*(/[A-Z0-9][A-Za-z0-9_+
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	// InsertManyTx queues the start of workflows for a change, and the runs a trigger starts, each in one statement.
+	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 	// JobDeleteTx takes back the job of a run that was cancelled.
 	JobDeleteTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
-// Service is the workflows of all spaces. It counts the runs that end at this pod (prometheus.Collector).
+// Service is the workflows of all spaces. It counts the runs that end at this pod, and those a cap kept from
+// starting (prometheus.Collector). It queues the start of the workflows a change can start (Enqueue).
 type Service struct {
 	tenants *tenant.Tenants
 	jobs    Jobs
@@ -92,11 +95,11 @@ type Service struct {
 func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Service {
 	ended := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_workflow_runs_total",
-		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended.",
+		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended, and runs a cap kept from starting (capped).",
 	}, []string{"trigger", "result"})
 	// Every series from the start: a rate over a counter that appears late misses its first increase.
 	for trigger := range triggerVariables {
-		for _, result := range []string{runSucceeded, runFailed, runCancelled} {
+		for _, result := range []string{runSucceeded, runFailed, runCancelled, runCapped} {
 			ended.WithLabelValues(trigger, result)
 		}
 	}
@@ -560,7 +563,7 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		}
 		// The kind of the trigger decides what starts a run and which variables there are: it changes only while
 		// nothing runs.
-		if runs && made.trigger != before {
+		if runs && made.trigger.kind != before {
 			return invalidField("trigger.kind", apierror.FieldNotAllowed)
 		}
 		if runs {

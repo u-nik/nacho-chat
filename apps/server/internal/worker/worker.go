@@ -174,6 +174,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
 	tenants.Subscribe(spacesService)
 	workflowService := workflows.NewService(tenants, jobs, chatService)
+	// So does the start of the workflows a job's change starts, such as a scheduled message with a keyword
+	// (docs/specification.md 3.25).
+	tenants.Subscribe(workflowService)
 	calls := spaces.NewEventDeliveryMetric()
 	if deps.Metrics != nil {
 		deps.Metrics.MustRegister(workflowService, calls)
@@ -292,6 +295,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {

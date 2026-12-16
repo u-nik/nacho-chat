@@ -425,6 +425,27 @@ func TestEmojiKey(t *testing.T) {
 	}
 }
 
+// A trigger of a workflow matches a reaction in every skin tone and spelling of its emoji.
+func TestEmojiWithoutSkinTone(t *testing.T) {
+	for value, want := range map[string]string{
+		"👍":   "👍",
+		"👍🏽":  "👍",
+		"👍🏿":  "👍",
+		"❤️":  "❤",
+		"☝🏻️": "☝",
+		// Every person of a joined sequence loses the tone, the joiners and the rest stay.
+		"🕵🏽‍♂️":   "🕵‍♂",
+		"🧑🏻‍🤝‍🧑🏿": "🧑‍🤝‍🧑",
+		// A tone on its own is an emoji of its own.
+		"🏽":  "🏽",
+		"🇩🇪": "🇩🇪",
+	} {
+		if got := validate.EmojiWithoutSkinTone(value); got != want {
+			t.Errorf("EmojiWithoutSkinTone(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
 func TestStorable(t *testing.T) {
 	at := func(year int) *time.Time {
 		moment := time.Date(year, time.June, 1, 0, 0, 0, 0, time.UTC)

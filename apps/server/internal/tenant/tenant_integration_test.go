@@ -237,6 +237,7 @@ func newWorld(t *testing.T) *world {
 		      values ($1, $2, $3, 1, $4, '{"kind":"manual"}', '[]', $5, $6, 'succeeded', now())`, spaceID, runID, workflowID, channel, createdBy, id(t))
 		exec("insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome) values ($1, $2, $3, 0, 'send_message', 'succeeded')",
 			spaceID, runID, id(t))
+		exec("insert into workflow_capped_starts (space_id, workflow_id, hour, count) values ($1, $2, date_trunc('hour', now()), 3)", spaceID, workflowID)
 		return workflowID
 	}
 	w.workflowInAcme = workflow(w.acme, w.botInAcme, w.adaInAcme, w.acmeGeneral)
@@ -422,7 +423,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
-			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
+			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
 			column := "space_id"
@@ -464,6 +465,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update sidebar_sections set collapsed = false where space_id = $1",
 			"delete from sidebar_sections where space_id = $1",
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
+			"update workflow_capped_starts set count = 99 where space_id = $1",
+			"delete from workflow_capped_starts where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
 			"update shared_conversations set ended_at = now() where space_id = $1",
@@ -1210,7 +1213,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
 		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
-		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps",
+		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
 		"shared_conversations", "channel_invitations", "external_members", "message_copies",
 	} {
 		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {

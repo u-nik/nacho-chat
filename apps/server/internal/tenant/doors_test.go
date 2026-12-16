@@ -25,6 +25,8 @@ var doors = map[string][]string{
 	},
 	// Jobs, which act for the system. A call of an event subscription reads its subscription and notes how it went,
 	// or that it was given up, as the system; what it is about, it reads as the bot, through InSpace (prepareCall).
+	// The start of workflows on a change reads what happened and starts runs as the system; a step reads the text of
+	// the message as the bot, through InSpace (chat.Quote).
 	"InSpaceAsSystem": {
 		"internal/chat/file_jobs.go: FileScanWorker.Work",
 		"internal/chat/file_jobs.go: FileScanWorker.block",
@@ -75,6 +77,7 @@ var doors = map[string][]string{
 		"internal/workflows/engine.go: cancel",
 		"internal/workflows/engine.go: note",
 		"internal/workflows/engine.go: read",
+		"internal/workflows/triggers.go: startTriggered",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
 	// of its space with it: only for whoever the invitation is open to, the check PreviewInvitation makes

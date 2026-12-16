@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -115,6 +116,11 @@ type due struct {
 	label          chat.Label
 	mentionChannel bool
 	zone           *time.Location
+	// slug is the space's, for the link of a message.
+	slug string
+	// threadRoot is the thread a reply of the step goes into: the message of the trigger, or the message whose
+	// thread it stands in; nil where the message is gone.
+	threadRoot *uuid.UUID
 }
 
 // execute executes the steps of a run that are due, one after the other, until the run has ended or the job is no
@@ -179,10 +185,15 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 		}
 		found = &due{
 			runID: run.ID, conversationID: run.ConversationID, step: current, values: values, botID: workflow.MemberID,
-			label: chat.Label{Name: &workflow.Name}, mentionChannel: workflow.MentionChannel, zone: zone,
+			label: chat.Label{Name: &workflow.Name}, mentionChannel: workflow.MentionChannel, zone: zone, slug: scope.Space.Slug,
 		}
 		if workflow.Emoji != "" {
 			found.label.Emoji = &workflow.Emoji
+		}
+		if to := current.send.To; to != nil && to.Kind == openapi.WorkflowDestinationKindThread {
+			if found.threadRoot, err = threadOf(ctx, scope, run.ConversationID, values); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -196,6 +207,62 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 	return nil, s.cancel(ctx, args, jobID)
 }
 
+// threadOf returns the thread a reply into the thread of the trigger's message goes into: the message itself, or
+// the message whose thread it is a reply in. It is nil where the message is gone; sending refuses a thread that
+// takes no reply any more.
+func threadOf(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, values map[string]value) (*uuid.UUID, error) {
+	held, ok := values[variableMessage]
+	if !ok || held.Type != typeMessage {
+		return nil, nil
+	}
+	messageID, err := uuid.Parse(held.Value)
+	if err != nil {
+		return nil, nil
+	}
+	message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: scope.Space.ID, ConversationID: conversationID, ID: messageID})
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read message of trigger: %w", err)
+	}
+	if message.ThreadRootID != nil {
+		return message.ThreadRootID, nil
+	}
+	return &message.ID, nil
+}
+
+// resolve returns the values of a run with what a step's text asks of the message of its trigger read now: its text
+// as the bot reads it, empty once it is deleted, and its link. A run keeps the message, never its text
+// (docs/specification.md 3.25). It returns why the step refused, as act does.
+func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, text string) (map[string]value, openapi.WorkflowRunFailure, error) {
+	values := maps.Clone(next.values)
+	var quoted *string
+	for _, name := range placeholders(text) {
+		held, ok := next.values[name]
+		if !ok || (held.Type != typeMessageText && held.Type != typeMessageLink) {
+			continue
+		}
+		messageID, err := uuid.Parse(held.Value)
+		if err != nil {
+			return nil, openapi.WorkflowRunFailureInvalid, nil
+		}
+		if held.Type == typeMessageLink {
+			values[name] = value{Type: typeText, Value: s.channels.Permalink(next.slug, next.conversationID, messageID)}
+			continue
+		}
+		if quoted == nil {
+			read, err := s.channels.Quote(ctx, tenant.Bot(next.botID), spaceID, next.conversationID, messageID)
+			if failure, err := failureOf(err); err != nil || failure != "" {
+				return nil, failure, err
+			}
+			quoted = &read
+		}
+		values[name] = value{Type: typeText, Value: *quoted}
+	}
+	return values, "", nil
+}
+
 // act executes a step: it sends its message as the bot of the workflow, with every check of sending as it stands
 // now. It returns why the step refused, nothing if it went through; an error is one that another attempt may get
 // past.
@@ -204,14 +271,27 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (openapi
 	if send.To == nil || send.Text == nil {
 		return openapi.WorkflowRunFailureInvalid, nil
 	}
-	text, ok := render(*send.Text, next.values, next.zone)
+	values, failure, err := s.resolve(ctx, spaceID, next, *send.Text)
+	if err != nil || failure != "" {
+		return failure, err
+	}
+	text, ok := render(*send.Text, values, next.zone)
 	if !ok || text == "" || utf8.RuneCountInString(text) > chat.MaxMessageLength {
 		return openapi.WorkflowRunFailureInvalid, nil
 	}
 	bot := tenant.Bot(next.botID)
 	conversationID := next.conversationID
+	var thread *uuid.UUID
 	switch send.To.Kind {
 	case openapi.WorkflowDestinationKindRunChannel:
+	case openapi.WorkflowDestinationKindThread:
+		if next.threadRoot == nil {
+			if _, ok := values[variableMessage]; !ok {
+				return openapi.WorkflowRunFailureInvalid, nil
+			}
+			return openapi.WorkflowRunFailureThreadGone, nil
+		}
+		thread = next.threadRoot
 	case openapi.WorkflowDestinationKindChannel:
 		if send.To.ConversationId == nil {
 			return openapi.WorkflowRunFailureInvalid, nil
@@ -228,9 +308,10 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (openapi
 		}
 		conversationID = direct
 	}
-	_, _, err := s.channels.Send(ctx, bot, spaceID, conversationID, chat.Post{
+	_, _, err = s.channels.Send(ctx, bot, spaceID, conversationID, chat.Post{
 		// From the run and the step: an attempt that comes again finds the message of the one before.
-		ClientID: uuid.NewSHA1(next.runID, next.step.id[:]), Body: text, Label: &next.label, MentionChannel: &next.mentionChannel,
+		ClientID: uuid.NewSHA1(next.runID, next.step.id[:]), Body: text, ThreadRootID: thread, Label: &next.label,
+		MentionChannel: &next.mentionChannel,
 	})
 	return failureOf(err)
 }
@@ -297,6 +378,8 @@ func failureOf(err error) (openapi.WorkflowRunFailure, error) {
 			return openapi.WorkflowRunFailureArchived, nil
 		case openapi.ScheduledMessageFailureMentionNotAllowed:
 			return openapi.WorkflowRunFailureMentionNotAllowed, nil
+		case openapi.ScheduledMessageFailureThreadGone:
+			return openapi.WorkflowRunFailureThreadGone, nil
 		default:
 			return openapi.WorkflowRunFailureInvalid, nil
 		}
@@ -347,7 +430,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 		if err != nil {
 			return err
 		}
-		trigger = made.trigger
+		trigger = made.trigger.kind
 		current, ok := find(made.steps, *run.Position)
 		if !ok {
 			return fmt.Errorf("run %s is at a step it does not have", run.ID)

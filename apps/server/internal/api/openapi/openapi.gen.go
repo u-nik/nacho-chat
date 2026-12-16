@@ -1359,6 +1359,7 @@ const (
 	WorkflowDestinationKindChannel    WorkflowDestinationKind = "channel"
 	WorkflowDestinationKindMember     WorkflowDestinationKind = "member"
 	WorkflowDestinationKindRunChannel WorkflowDestinationKind = "run_channel"
+	WorkflowDestinationKindThread     WorkflowDestinationKind = "thread"
 	WorkflowDestinationKindVariable   WorkflowDestinationKind = "variable"
 )
 
@@ -1370,6 +1371,8 @@ func (e WorkflowDestinationKind) Valid() bool {
 	case WorkflowDestinationKindMember:
 		return true
 	case WorkflowDestinationKindRunChannel:
+		return true
+	case WorkflowDestinationKindThread:
 		return true
 	case WorkflowDestinationKindVariable:
 		return true
@@ -1414,6 +1417,7 @@ const (
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
 	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
+	WorkflowRunFailureThreadGone        WorkflowRunFailure = "thread_gone"
 )
 
 // Valid indicates whether the value is a known member of the WorkflowRunFailure enum.
@@ -1432,6 +1436,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureNoAccess:
 		return true
 	case WorkflowRunFailureRecipientGone:
+		return true
+	case WorkflowRunFailureThreadGone:
 		return true
 	default:
 		return false
@@ -1483,6 +1489,51 @@ const (
 func (e WorkflowTriggerManualKind) Valid() bool {
 	switch e {
 	case Manual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerMemberJoinedKind.
+const (
+	WorkflowTriggerMemberJoinedKindMemberJoined WorkflowTriggerMemberJoinedKind = "member_joined"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerMemberJoinedKind enum.
+func (e WorkflowTriggerMemberJoinedKind) Valid() bool {
+	switch e {
+	case WorkflowTriggerMemberJoinedKindMemberJoined:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerMessagePostedKind.
+const (
+	MessagePosted WorkflowTriggerMessagePostedKind = "message_posted"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerMessagePostedKind enum.
+func (e WorkflowTriggerMessagePostedKind) Valid() bool {
+	switch e {
+	case MessagePosted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerReactionAddedKind.
+const (
+	ReactionAdded WorkflowTriggerReactionAddedKind = "reaction_added"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerReactionAddedKind enum.
+func (e WorkflowTriggerReactionAddedKind) Valid() bool {
+	switch e {
+	case ReactionAdded:
 		return true
 	default:
 		return false
@@ -1962,7 +2013,11 @@ type ChannelWorkflow struct {
 	// its bot is in the channel, and the channel is not archived.
 	Startable bool `json:"startable"`
 
-	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+	// client that does not know a kind shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -2901,7 +2956,11 @@ type ExportedWorkflow struct {
 	Steps    []WorkflowStep `json:"steps"`
 	TimeZone string         `json:"timeZone"`
 
-	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+	// client that does not know a kind shows the workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4496,7 +4555,11 @@ type Workflow struct {
 	// TimeZone The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set.
 	TimeZone string `json:"timeZone"`
 
-	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+	// client that does not know a kind shows the workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4539,14 +4602,20 @@ type WorkflowCreate struct {
 	Steps          *[]WorkflowStep `json:"steps,omitempty"`
 	TimeZone       *string         `json:"timeZone,omitempty"`
 
-	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+	// client that does not know a kind shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
 // WorkflowDestination Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-// (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
 // `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
+// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
+// field that does not belong to the kind is `not_allowed`.
 type WorkflowDestination struct {
 	ConversationId *openapi_types.UUID     `json:"conversationId,omitempty"`
 	Kind           WorkflowDestinationKind `json:"kind"`
@@ -4626,7 +4695,8 @@ type WorkflowRunDetail struct {
 // `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
 // `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
 // large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-// was no longer an active member. `invalid`: the step could not be executed as it stands, for example a text
+// was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
+// no reply any more. `invalid`: the step could not be executed as it stands, for example a text
 // that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
 // not execute the step for another reason, after several attempts. A client that does not know a value shows
 // it like `error`.
@@ -4634,8 +4704,12 @@ type WorkflowRunFailure string
 
 // WorkflowRunList defines model for WorkflowRunList.
 type WorkflowRunList struct {
-	Items      []WorkflowRun `json:"items"`
-	NextCursor *string       `json:"nextCursor"`
+	// CappedCount How many runs a trigger did not start in the last 24 hours, counted by the hour, because the workflow had
+	// `unfinishedRunsPerWorkflow` or the Space `unfinishedRunsPerSpace` runs that had not ended. Absent from a
+	// server that does not count them yet.
+	CappedCount *int          `json:"cappedCount,omitempty"`
+	Items       []WorkflowRun `json:"items"`
+	NextCursor  *string       `json:"nextCursor"`
 }
 
 // WorkflowRunStart defines model for WorkflowRunStart.
@@ -4688,9 +4762,11 @@ type WorkflowStepSendMessage struct {
 	Text *string `json:"text,omitempty"`
 
 	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-	// (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+	// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
 	// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-	// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+	// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
+	// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
+	// field that does not belong to the kind is `not_allowed`.
 	To   *WorkflowDestination        `json:"to,omitempty"`
 	Type WorkflowStepSendMessageType `json:"type"`
 }
@@ -4698,7 +4774,11 @@ type WorkflowStepSendMessage struct {
 // WorkflowStepSendMessageType defines model for WorkflowStepSendMessage.Type.
 type WorkflowStepSendMessageType string
 
-// WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+// WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+// client that does not know a kind shows the workflow without changing its trigger.
 type WorkflowTrigger struct {
 	union json.RawMessage
 }
@@ -4713,6 +4793,54 @@ type WorkflowTriggerManual struct {
 // WorkflowTriggerManualKind defines model for WorkflowTriggerManual.Kind.
 type WorkflowTriggerManualKind string
 
+// WorkflowTriggerMemberJoined A person joins a channel the workflow is switched on in, every way in: on their own, added by somebody,
+// with a user group, and into a default channel or the main channel when they join the Space or when the
+// channel takes in the members of the Space. Joining again after leaving counts again; a bot joining starts
+// nothing. It provides `trigger.member` (who joined, a member), `trigger.channel`, `trigger.time` (when the run
+// started) and `workflow.name`.
+type WorkflowTriggerMemberJoined struct {
+	Kind WorkflowTriggerMemberJoinedKind `json:"kind"`
+}
+
+// WorkflowTriggerMemberJoinedKind defines model for WorkflowTriggerMemberJoined.Kind.
+type WorkflowTriggerMemberJoinedKind string
+
+// WorkflowTriggerMessagePosted A person writes a message in a channel the workflow is switched on in, and its text contains one of the
+// keywords, without regard to case and also inside a word. A message in the channel counts, a reply in one of
+// its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
+// message of a bot starts nothing, nor does an edit, also one that adds a keyword. It provides `trigger.member`
+// (who wrote it, a member), `trigger.message.text` (the text of the message as it stands when a step runs, a
+// text; empty once the message is deleted), `trigger.message.link` (its permalink, a text), `trigger.channel`,
+// `trigger.time` (when the run started) and `workflow.name`.
+type WorkflowTriggerMessagePosted struct {
+	// IncludeReplies Whether a reply in a thread of the channel counts as well.
+	IncludeReplies bool `json:"includeReplies"`
+
+	// Keywords 1 to `triggerKeywords` keywords, each 1 to `triggerKeywordLength` characters on one line, without the
+	// space around it. A draft may have none, and an empty entry.
+	Keywords []string                         `json:"keywords"`
+	Kind     WorkflowTriggerMessagePostedKind `json:"kind"`
+}
+
+// WorkflowTriggerMessagePostedKind defines model for WorkflowTriggerMessagePosted.Kind.
+type WorkflowTriggerMessagePostedKind string
+
+// WorkflowTriggerReactionAdded A person reacts with the emoji to a message of a channel the workflow is switched on in, a reply included,
+// whoever wrote it. Reactions are compared by their key, and the skin tone does not count: every skin tone and
+// spelling of the emoji matches. The same person on the same message with the same emoji starts it once,
+// also after taking the reaction back and giving it again; a reaction of a bot starts nothing. It provides
+// `trigger.member` (who reacted, a member), `trigger.emoji` (the emoji as the message carries it, a text),
+// `trigger.message.author` (who wrote the message, a member), `trigger.message.text`, `trigger.message.link`,
+// `trigger.channel`, `trigger.time` (when the run started) and `workflow.name`.
+type WorkflowTriggerReactionAdded struct {
+	// Emoji Exactly one emoji, as a reaction takes it; a draft may leave it empty.
+	Emoji string                           `json:"emoji"`
+	Kind  WorkflowTriggerReactionAddedKind `json:"kind"`
+}
+
+// WorkflowTriggerReactionAddedKind defines model for WorkflowTriggerReactionAdded.Kind.
+type WorkflowTriggerReactionAddedKind string
+
 // WorkflowUpdate The whole record of a workflow as its form saves it; the bot stays the one it was created with.
 type WorkflowUpdate struct {
 	Description    string         `json:"description"`
@@ -4722,7 +4850,11 @@ type WorkflowUpdate struct {
 	Steps          []WorkflowStep `json:"steps"`
 	TimeZone       string         `json:"timeZone"`
 
-	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+	// client that does not know a kind shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -5422,6 +5554,108 @@ func (t *WorkflowTrigger) MergeWorkflowTriggerManual(v WorkflowTriggerManual) er
 	return err
 }
 
+// AsWorkflowTriggerMessagePosted returns the union data inside the WorkflowTrigger as a WorkflowTriggerMessagePosted
+func (t WorkflowTrigger) AsWorkflowTriggerMessagePosted() (WorkflowTriggerMessagePosted, error) {
+	var body WorkflowTriggerMessagePosted
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerMessagePosted overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerMessagePosted
+func (t *WorkflowTrigger) FromWorkflowTriggerMessagePosted(v WorkflowTriggerMessagePosted) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"message_posted"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerMessagePosted performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerMessagePosted
+func (t *WorkflowTrigger) MergeWorkflowTriggerMessagePosted(v WorkflowTriggerMessagePosted) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"message_posted"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowTriggerReactionAdded returns the union data inside the WorkflowTrigger as a WorkflowTriggerReactionAdded
+func (t WorkflowTrigger) AsWorkflowTriggerReactionAdded() (WorkflowTriggerReactionAdded, error) {
+	var body WorkflowTriggerReactionAdded
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerReactionAdded overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerReactionAdded
+func (t *WorkflowTrigger) FromWorkflowTriggerReactionAdded(v WorkflowTriggerReactionAdded) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"reaction_added"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerReactionAdded performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerReactionAdded
+func (t *WorkflowTrigger) MergeWorkflowTriggerReactionAdded(v WorkflowTriggerReactionAdded) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"reaction_added"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowTriggerMemberJoined returns the union data inside the WorkflowTrigger as a WorkflowTriggerMemberJoined
+func (t WorkflowTrigger) AsWorkflowTriggerMemberJoined() (WorkflowTriggerMemberJoined, error) {
+	var body WorkflowTriggerMemberJoined
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerMemberJoined overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerMemberJoined
+func (t *WorkflowTrigger) FromWorkflowTriggerMemberJoined(v WorkflowTriggerMemberJoined) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"member_joined"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerMemberJoined performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerMemberJoined
+func (t *WorkflowTrigger) MergeWorkflowTriggerMemberJoined(v WorkflowTriggerMemberJoined) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"member_joined"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowTrigger) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -5438,6 +5672,12 @@ func (t WorkflowTrigger) ValueByDiscriminator() (any, error) {
 	switch discriminator {
 	case "manual":
 		return t.AsWorkflowTriggerManual()
+	case "member_joined":
+		return t.AsWorkflowTriggerMemberJoined()
+	case "message_posted":
+		return t.AsWorkflowTriggerMessagePosted()
+	case "reaction_added":
+		return t.AsWorkflowTriggerReactionAdded()
 	default:
 		return nil, errors.New("unknown discriminator value: " + discriminator)
 	}
