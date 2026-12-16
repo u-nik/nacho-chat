@@ -49,10 +49,14 @@ func TestAKeywordMatchesAsPartOfTheText(t *testing.T) {
 		what  event
 		start bool
 	}{
-		"the keyword":             {outage, said("There is an outage", false), true},
-		"in another case":         {outage, said("OUTAGE!", false), true},
-		"inside a word":           {outage, said("Netzwerkstörungen", false), true},
-		"the second keyword":      {outage, said("Eine STÖRUNG", false), true},
+		"the keyword":        {outage, said("There is an outage", false), true},
+		"in another case":    {outage, said("OUTAGE!", false), true},
+		"inside a word":      {outage, said("Netzwerkstörungen", false), true},
+		"the second keyword": {outage, said("Eine STÖRUNG", false), true},
+		// Simple case folding: a final sigma is a sigma, the Kelvin sign a K; ß and ss stay apart.
+		"a final sigma":           {trigger{kind: triggerMessagePosted, keywords: []string{"λόγος"}}, said("ΛΌΓΟΣ", false), true},
+		"the Kelvin sign":         {trigger{kind: triggerMessagePosted, keywords: []string{"5k"}}, said("5\u212a run", false), true},
+		"ß and ss":                {trigger{kind: triggerMessagePosted, keywords: []string{"straße"}}, said("STRASSE", false), false},
 		"none of them":            {outage, said("All good", false), false},
 		"in a reply":              {outage, said("outage", true), false},
 		"in a reply with replies": {replies, said("outage", true), true},

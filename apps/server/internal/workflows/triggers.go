@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,14 +21,14 @@ import (
 )
 
 // Workflows that start by themselves (docs/specification.md 3.25, 5.9): on a message with a keyword, a reaction with
-// an emoji, a person joining a channel they are switched on in. internal/chat notes what happened next to the
-// events of a change (tenant.Outbox.Occur), the same note the event subscriptions of bots hear (3.26); right before
-// the change commits, Enqueue asks which workflows listen in the conversation and compares their keywords and emoji
-// with what happened, then and there: an edit that adds a keyword before the job runs starts nothing. For those that
-// match it queues one job, conversation_event, in the change's transaction. The text of a message it reads there itself:
-// the note carries none. The job checks what may have changed
-// since (the message deleted, the reaction taken back, whoever joined gone again, the workflow unpublished) and a bot
-// as the author, and starts the runs, each with a key that keeps a repeated job from starting a run twice.
+// an emoji, a person joining a channel they are switched on in. internal/chat notes what happened next to the events
+// of a change (tenant.Outbox.Occur), the same note the event subscriptions of bots hear (3.26). Right before the change
+// commits, Enqueue asks which workflows listen in the conversation and compares their keywords and emoji with what
+// happened, then and there: an edit that adds a keyword before the job runs starts nothing. The text of a message it
+// reads there itself; the note carries none. For the workflows that match it queues one job, conversation_event, in
+// the change's transaction. The job checks what may have changed since (the message deleted, the reaction taken back,
+// whoever joined gone again, the workflow unpublished) and a bot as the author, and starts the runs, each with a key
+// that keeps a repeated job from starting a run twice.
 
 const (
 	// eventAttempts is how often the job tries when the database fails it; a run it starts is never started twice.
@@ -304,17 +305,17 @@ type event struct {
 }
 
 // matches reports whether what happened starts a workflow with this trigger: a message whose text contains one of
-// the keywords, without regard to case and also inside a word, in the channel or, where the trigger includes them,
-// in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
+// the keywords, without regard to case (folded) and also inside a word, in the channel or, where the trigger includes
+// them, in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
 func matches(t trigger, what event) bool {
 	switch t.kind {
 	case triggerMessagePosted:
 		if what.reply && !t.includeReplies {
 			return false
 		}
-		text := strings.ToLower(what.text)
+		text := folded(what.text)
 		return slices.ContainsFunc(t.keywords, func(keyword string) bool {
-			return keyword != "" && strings.Contains(text, strings.ToLower(keyword))
+			return keyword != "" && strings.Contains(text, folded(keyword))
 		})
 	case triggerReactionAdded:
 		return t.emoji != "" && what.emoji != "" && validate.EmojiWithoutSkinTone(t.emoji) == validate.EmojiWithoutSkinTone(what.emoji)
@@ -322,6 +323,19 @@ func matches(t trigger, what event) bool {
 		return what.joined
 	}
 	return false
+}
+
+// folded returns a text with every character as the least of those it equals without regard to case, by Unicode's
+// simple case folding: "Σ", "σ" and "ς" become one, and so do "K", "k" and the Kelvin sign. What folds only into
+// several characters stays apart: "ß" does not match "ss" (docs/specification.md 3.25).
+func folded(text string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			least = min(least, other)
+		}
+		return least
+	}, text)
 }
 
 // start is one run a trigger starts: for whom, and the key that keeps a repetition from starting it twice.
