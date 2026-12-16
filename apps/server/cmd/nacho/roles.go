@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -76,6 +78,19 @@ func limitMemory(limit int64) {
 		return
 	}
 	debug.SetMemoryLimit(limit / 10 * 9)
+}
+
+// workerMemory is the part of the container's memory limit that worker counts as its own: what the decoder
+// of images leaves of it (docs/specification.md 7.1), but at least half, so that a limit too small for both
+// does not leave worker next to nothing. tight says that it is too small for both.
+func workerMemory(limit int64) (memory int64, tight bool) {
+	if limit <= 0 {
+		return limit, false
+	}
+	if rest := limit - sandbox.Memory; rest >= limit/2 {
+		return rest, false
+	}
+	return limit / 2, true
 }
 
 func objectStore(cfg config.ObjectStore) *storage.Store {
@@ -328,7 +343,13 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	setupLogging(cfg.LogLevel, "worker")
-	limitMemory(cfg.MemoryLimit)
+	// Beside worker, the decoder of one image runs in the same container, with a limit of its own.
+	memory, tight := workerMemory(cfg.MemoryLimit)
+	if tight {
+		slog.Warn("the memory limit leaves worker little beside the decoder of images; add its share to the limit",
+			"limitBytes", cfg.MemoryLimit, "decoderBytes", sandbox.Memory)
+	}
+	limitMemory(memory)
 	stopTraces, err := startTraces(ctx, cfg.Traces, "worker")
 	if err != nil {
 		return err
@@ -367,6 +388,13 @@ func runWorker(ctx context.Context) error {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
 	store := objectStore(cfg.ObjectStore)
+	// The images whose header does not bound what decoding takes go to the binary itself, in a process of
+	// its own (docs/specification.md 3.11).
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the binary for the decoder of images: %w", err)
+	}
+	thumbnails := sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, self, "thumbnail")
 	var previews chat.Fetcher
 	var integrations spaces.EventCaller
 	if cfg.LinkPreviews || cfg.OutboundIntegrations {
@@ -398,6 +426,7 @@ func runWorker(ctx context.Context) error {
 		Presence:     realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:         pusher,
 		Scanner:      scanner,
+		Sandbox:      thumbnails,
 		Installation: cfg.Installation,
 		Previews:     previews,
 		Integrations: integrations,

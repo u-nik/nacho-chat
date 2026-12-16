@@ -2,7 +2,8 @@
 // surface (docs/specification.md 5.10): previews of files are made in worker only, after a file is
 // released. The pictures of accounts and spaces are made in api, of what a browser has scaled down before;
 // their bounds are tight enough that one of them costs little. Everything here works in memory and within
-// fixed bounds for bytes and pixels.
+// fixed bounds for bytes and pixels, except MakeWebPPreview: only a process with a memory limit of its own
+// calls that (package sandbox).
 package imaging
 
 import (
@@ -43,9 +44,10 @@ var (
 	// ErrTooLarge means the image is larger than the bound allows, or that what decoding it takes cannot be
 	// told beforehand.
 	ErrTooLarge = errors.New("imaging: image is too large")
-	// errUnbounded is ErrTooLarge for an image whose header does not bound what decoding it takes; the log
-	// says which of the two it was.
-	errUnbounded = fmt.Errorf("%w: decoding is not bounded by the header", ErrTooLarge)
+	// ErrUnbounded is ErrTooLarge for an image whose header does not bound what decoding it takes: a WebP
+	// stored losslessly or with a compressed alpha channel, or an animated one. Only a process with a memory
+	// limit of its own decodes such an image (MakeWebPPreview); elsewhere it counts as too large.
+	ErrUnbounded = fmt.Errorf("%w: decoding is not bounded by the header", ErrTooLarge)
 )
 
 // Preview is a smaller copy of an image, and what was read about the image itself.
@@ -62,7 +64,7 @@ type Preview struct {
 const jpegQuality = 82
 
 // decode reads an image of one of the formats a browser may show. Of an animated GIF it reads the first
-// frame; an animated WebP gets no preview and never comes here (webpBytesPerPixel).
+// frame; an animated WebP is unbounded and never comes here (webpBytesPerPixel, MakeWebPPreview).
 func decode(mediaType string, data []byte) (image.Image, error) {
 	reader := bytes.NewReader(data)
 	switch mediaType {
@@ -140,10 +142,10 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int
 // decodes, not from the colour model the header names. Only a lossy image (VP8) is bounded so, and with an
 // alpha channel (ALPH) only if that is stored uncompressed: The lossless decoder, which also unpacks a
 // compressed alpha channel, keeps tables whose number no header tells, up to about 140 MB for an image of
-// any size. Such a WebP counts as too large. A file with a chunk that claims more bytes than it has is no
-// image: The decoder would allocate for the claim before it notices, up to 8 × 16 MB (eight partitions).
-// An animation has no image chunk at the top and is no image to it either. Besides the pixels, the
-// decoder keeps a copy of the compressed image (MakePreview).
+// any size. Such a WebP is unbounded, and so is an animation: its frames lie in chunks of their own, which
+// the decoder does not read. A file with a chunk that claims more bytes than it has is no image: The
+// decoder would allocate for the claim before it notices, up to 8 × 16 MB (eight partitions). Besides the
+// pixels, the decoder keeps a copy of the compressed image (MakePreview).
 func webpBytesPerPixel(data []byte) (int, error) {
 	const (
 		// With full chroma, as a JPEG; a WebP keeps a quarter of it.
@@ -151,37 +153,36 @@ func webpBytesPerPixel(data []byte) (int, error) {
 		// The alpha channel, uncompressed.
 		alpha = 1
 	)
-	withAlpha := false
-	// The file header (RIFF, its size, WEBP) takes 12 bytes; then come chunks of a type, a size and the
-	// content, padded to an even length.
-	for at := 12; at+8 <= len(data); {
-		claimed := binary.LittleEndian.Uint32(data[at+4:])
-		content := at + 8
-		if uint64(claimed) > uint64(len(data)-content) {
-			return 0, ErrNotAnImage
-		}
-		size := int(claimed)
-		switch string(data[at : at+4]) {
+	perPixel, verdict, withAlpha := 0, ErrNotAnImage, false
+	// The file header (RIFF, its size, WEBP) takes 12 bytes; then come the chunks.
+	err := chunks(data, 12, func(kind string, content []byte) bool {
+		switch kind {
 		case "ALPH":
-			if size == 0 {
-				return 0, ErrNotAnImage
+			if len(content) == 0 {
+				return true
 			}
 			// The lowest two bits of its first byte say how the channel is compressed; 0 is not at all.
-			if data[content]&0x03 != 0 {
-				return 0, errUnbounded
+			if content[0]&0x03 != 0 {
+				verdict = ErrUnbounded
+				return true
 			}
 			withAlpha = true
 		case "VP8 ":
+			perPixel, verdict = lossy, nil
 			if withAlpha {
-				return lossy + alpha, nil
+				perPixel += alpha
 			}
-			return lossy, nil
-		case "VP8L":
-			return 0, errUnbounded
+			return true
+		case "VP8L", "ANMF":
+			verdict = ErrUnbounded
+			return true
 		}
-		at = content + size + size&1
+		return false
+	})
+	if err != nil {
+		return 0, err
 	}
-	return 0, ErrNotAnImage
+	return perPixel, verdict
 }
 
 // interlaced reports whether a PNG says it is stored in passes (Adam7). The header chunk comes first and
@@ -202,6 +203,18 @@ func scaleInto(dst *image.NRGBA, src image.Image, sr image.Rectangle) {
 		src, sr = halfway, halfway.Bounds()
 	}
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, sr, draw.Src, nil)
+}
+
+// fit is the size of an image of width by height pixels scaled down to fit into boxWidth by boxHeight,
+// with its proportions; an image that already fits keeps its size.
+func fit(width, height, boxWidth, boxHeight int) (int, int) {
+	if width <= boxWidth && height <= boxHeight {
+		return width, height
+	}
+	if width*boxHeight > height*boxWidth {
+		return boxWidth, max(height*boxWidth/width, 1)
+	}
+	return max(width*boxHeight/height, 1), boxHeight
 }
 
 // opaque reports whether every pixel of the image covers what lies behind it.
@@ -260,14 +273,7 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded 
 	if turn >= 5 {
 		boxWidth, boxHeight = maxHeight, maxWidth
 	}
-	scaledWidth, scaledHeight := width, height
-	if width > boxWidth || height > boxHeight {
-		if width*boxHeight > height*boxWidth {
-			scaledWidth, scaledHeight = boxWidth, max(height*boxWidth/width, 1)
-		} else {
-			scaledWidth, scaledHeight = max(width*boxHeight/height, 1), boxHeight
-		}
-	}
+	scaledWidth, scaledHeight := fit(width, height, boxWidth, boxHeight)
 	scaled := image.NewNRGBA(image.Rect(0, 0, scaledWidth, scaledHeight))
 	scaleInto(scaled, source, bounds)
 	upright := turned(scaled, turn)

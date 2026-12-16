@@ -12,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
@@ -49,6 +52,15 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
+
+// The test binary is also the decoder of images that worker starts in a process of its own, as the
+// server's binary is: started with "thumbnail", it serves as `nacho thumbnail` does.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "thumbnail" {
+		os.Exit(sandbox.Serve(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 // app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
 // the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
@@ -89,6 +101,19 @@ type app struct {
 	commands *commandCalls
 	// integrations is false where the installation switched outbound integrations off.
 	integrations bool
+	// thumbnails is the process worker decodes the images in whose header does not bound decoding.
+	thumbnails *countingSandbox
+}
+
+// countingSandbox is worker's sandbox as cmd/nacho wires it, and counts the images it gets.
+type countingSandbox struct {
+	*sandbox.Sandbox
+	images atomic.Int32
+}
+
+func (s *countingSandbox) MakePreview(ctx context.Context, data []byte, maxWidth, maxHeight int) (imaging.Preview, error) {
+	s.images.Add(1)
+	return s.Sandbox.MakePreview(ctx, data, maxWidth, maxHeight)
 }
 
 // commandCalls is the outbound client of custom commands in a test: it reaches localhost at the ports of the
@@ -329,6 +354,9 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
 		integrations: integrations,
+		thumbnails: &countingSandbox{
+			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
+		},
 	}
 }
 
@@ -346,6 +374,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
+		Sandbox: a.thumbnails,
 	}
 	if a.integrations {
 		deps.Integrations = a.commands
