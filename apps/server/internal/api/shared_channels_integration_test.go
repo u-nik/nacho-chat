@@ -827,17 +827,15 @@ func TestAMemberWhoComesBackTakesTheStandInsPlace(t *testing.T) {
 		return ok
 	})
 
-	// He comes back to acme under the member ID he had.
+	// He comes back to acme under the member ID he had, and a job puts him in his stand-in's place.
 	if back := a.join(t, s.ada, s.acme, s.tim, "member"); back.Id != timInAcme {
 		t.Fatalf("tim comes back as %s, want %s", back.Id, timInAcme)
 	}
-	members := a.channelMembers(t, s.ada, s.acme, s.launch.Id)
-	if !slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timInAcme }) {
-		t.Error("tim is not in acme's channel as its member")
-	}
-	if slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id }) {
-		t.Error("tim's stand-in is still in acme's channel")
-	}
+	eventually(t, "tim in acme's channel as its member, in place of his stand-in", func() bool {
+		members := a.channelMembers(t, s.ada, s.acme, s.launch.Id)
+		return slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timInAcme }) &&
+			!slices.ContainsFunc(members, func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id })
+	})
 	eventually(t, "tim leaves globex's copy again", func() bool {
 		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
 			return member.Member.Id == s.timMember
@@ -879,5 +877,85 @@ func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *te
 	})
 	if slices.ContainsFunc(a.channelMembers(t, s.ada, s.acme, s.launch.Id), func(member openapi.ConversationMember) bool { return member.Member.Id == timThere.Id }) {
 		t.Error("tim's stand-in is still in acme's channel")
+	}
+	// Globex's copy shows him as one of acme's people now.
+	eventually(t, "tim as acme's stand-in in globex's copy", func() bool {
+		standIn, ok := a.standIn(t, s.bob, s.globex, s.copy.Id, "Tim")
+		return ok && standIn.ExternalSpace != nil && *standIn.ExternalSpace == "Acme"
+	})
+}
+
+// A reply reaches the copy of its root although the deletion of the root got there first and the copy had no answers
+// yet: deleted on both sides, the root holds its thread there as it does where it was written.
+func TestAReplyReachesTheCopyOfARootDeletedBeforeIt(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	eventually(t, "mia in globex's copy", func() bool {
+		_, ok := a.standIn(t, s.tim, s.globex, s.copy.Id, "Mia")
+		return ok
+	})
+	root := a.say(t, s.ada, s.acme, s.launch.Id, "a question")
+	rootCopy := a.copied(t, s.tim, s.globex, s.copy.Id, "the question in globex", saying("a question"))
+	a.copiesWorked(t, root.Id)
+
+	// Globex stays locked: a copy that changes a stand-in there waits, one that changes none goes on.
+	ctx := context.Background()
+	held, err := a.database.Owner(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback(ctx) }()
+	if _, err := held.Exec(ctx, "select 1 from spaces where id = $1 for no key update", s.globex.Id); err != nil {
+		t.Fatal(err)
+	}
+	// Mia's new name makes the copy of her reply wait ...
+	if got := a.call(t, s.mia, http.MethodPatch, memberPath(s.acme, s.miaMember), object{"displayName": "Mia M."}); got.status >= 300 {
+		t.Fatalf("rename: status %d, body %q", got.status, got.body)
+	}
+	reply := a.reply(t, s.mia, s.acme, s.launch.Id, root.Id, "an answer")
+	eventually(t, "the copies that change mia's stand-in wait", func() bool {
+		return a.count(t, `select count(distinct l.pid) from pg_locks l join pg_stat_activity s on s.pid = l.pid
+		                   where not l.granted and s.datname = current_database()`) >= 2
+	})
+	// ... while the deletion of the root, whose author's stand-in stays as it is, reaches globex first.
+	if got := a.call(t, s.ada, http.MethodDelete, messagePath(s.acme, s.launch.Id, root.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the root: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "the copy of the root deleted before the reply", func() bool {
+		return a.count(t, "select count(*) from messages where space_id = $1 and id = $2 and deleted_at is not null and reply_count = 0", s.globex.Id, rootCopy.Id) == 1
+	})
+	if err := held.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.copiesWorked(t, reply.Id)
+	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, rootCopy.Id, ""); len(replies) != 1 || replies[0].Body != "an answer" {
+		t.Errorf("the deleted root in globex holds %v, want the answer", replies)
+	}
+}
+
+// A job whose reading of a message is older than the revision its copy shows changes nothing of the copy's files: a
+// file released and removed again before any copy took it does not arrive with a job that read it released.
+func TestAnOlderRevisionChangesNothingOfTheFilesOfACopy(t *testing.T) {
+	a := newApp(t)
+	release := a.holdScans()
+	defer close(release)
+	s := a.sharing(t)
+	plan := a.upload(t, s.ada, s.acme, s.launch.Id, "plan.txt", []byte("the plan for the launch"))
+	said := a.sayWith(t, s.ada, s.acme, s.launch.Id, "the plan", plan.Id)
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the plan in globex, its file still in the scan", func(message openapi.Message) bool {
+		return message.Body == "the plan" && len(message.Attachments) == 0
+	})
+	// The file goes while it is still in the scan: no copy ever has it.
+	if got := a.call(t, s.ada, http.MethodDelete, filePath(s.acme, plan.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the file: status %d, body %q", got.status, got.body)
+	}
+	a.copiesWorked(t, said.Id)
+
+	// What a job read in between: the file released, at the revision before its removal.
+	a.sql(t, "update files set status = 'released', deleted_at = null where space_id = $1 and id = $2", s.acme.Id, plan.Id)
+	a.sql(t, "update messages set revision = revision - 1 where space_id = $1 and id = $2", s.acme.Id, said.Id)
+	a.copyAgain(t, s.acme, said.Id)
+	if n := a.count(t, "select count(*) from files where space_id = $1 and original_id = $2", s.globex.Id, plan.Id); n != 0 {
+		t.Errorf("globex holds %d copies of the file the older reading saw", n)
 	}
 }

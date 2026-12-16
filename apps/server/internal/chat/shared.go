@@ -772,29 +772,13 @@ func (s *Service) StandInJoined(ctx context.Context, change Change, standIn dbge
 // another member ID: one who was removed and comes back, or the account of a second stand-in (docs/specification.md
 // 3.27). Somebody in both spaces takes part through the conversation of the space that shared it: in a channel this
 // space shared with the stand-in's space, the member takes the stand-in's place and leaves that space's copy. In a
-// copy here the stand-in stays, as the person who takes part through the other space. A stand-in that belongs to
-// nothing shared any more counts as a former member and stays the author of what it wrote. The caller holds the lock of
-// the space.
+// copy here the stand-in stays, as the person who takes part through the other space. A job does it (SharedReturnArgs),
+// which locks the conversations in its turn: the caller holds the invitation and the member already, which come after
+// conversations in the order of locks (AGENTS.md).
 func (s *Service) StandInReturned(ctx context.Context, change Change, standIn dbgen.ListAccountStandInsRow, memberID uuid.UUID) error {
-	conversations, err := change.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: change.SpaceID, MemberID: standIn.MemberID})
-	if err != nil {
-		return fmt.Errorf("list shared conversations of the stand-in: %w", err)
-	}
-	// In the order of their IDs (AGENTS.md), as the list comes.
-	for _, conversationID := range conversations {
-		link, err := activeLink(ctx, change.Queries, change.SpaceID, conversationID)
-		if err != nil {
-			return err
-		}
-		if link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {
-			continue
-		}
-		if err := s.takeStandInsPlace(ctx, change.Tx, change.Queries, change.Outbox, *link, standIn.MemberID, memberID, standIn.PeerMemberID); err != nil {
-			return err
-		}
-	}
-	if err := change.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: change.SpaceID, PeerSpaceID: standIn.PeerSpaceID}); err != nil {
-		return fmt.Errorf("mark the other space's people as gone: %w", err)
+	args := SharedReturnArgs{SpaceID: change.SpaceID, StandInID: standIn.MemberID, MemberID: memberID}
+	if _, err := s.jobs.InsertTx(ctx, change.Tx, args, nil); err != nil {
+		return fmt.Errorf("queue taking the stand-in's place: %w", err)
 	}
 	return nil
 }

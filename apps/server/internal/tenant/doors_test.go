@@ -54,6 +54,7 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: SharedMembersWorker.Work",
 		"internal/chat/shared_sync.go: SharedMessageWorker.Work",
 		"internal/chat/shared_sync.go: SharedRelinkWorker.Work",
+		"internal/chat/shared_sync.go: SharedReturnWorker.Work",
 		"internal/chat/shared_sync.go: SharedStartWorker.Work",
 		"internal/chat/shared_sync.go: copyFiles",
 		"internal/chat/shared_sync.go: copyPictures",

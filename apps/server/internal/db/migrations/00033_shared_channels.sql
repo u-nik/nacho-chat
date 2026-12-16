@@ -226,7 +226,8 @@ create function nacho_accounts_in_peer(peer uuid, accounts uuid[])
 -- +goose StatementEnd
 
 -- The Spaces that hold a stand-in of this account: its deletion has each of them forget it (3.1, 3.27), whether or not
--- the Space the account was a member of still has a link to them.
+-- the Space the account was a member of still has a link to them. It answers only for an account being deleted, like
+-- nacho_delete_account of 00012.
 -- +goose StatementBegin
 create function nacho_spaces_with_stand_ins_of(account uuid)
     returns table (space_id uuid)
@@ -236,6 +237,7 @@ create function nacho_spaces_with_stand_ins_of(account uuid)
         select distinct e.space_id
         from external_members e
         where e.peer_account_id = account
+          and exists (select 1 from accounts a where a.id = account and a.deleted_at is not null)
     $$;
 -- +goose StatementEnd
 

@@ -241,6 +241,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		func() error { return river.AddWorkerSafely(workers, chat.NewSharedRelinkWorker(chatService)) },
 		func() error { return river.AddWorkerSafely(workers, chat.NewSharedLeaveWorker(chatService)) },
 		func() error { return river.AddWorkerSafely(workers, chat.NewSharedForgetWorker(chatService)) },
+		func() error { return river.AddWorkerSafely(workers, chat.NewSharedReturnWorker(chatService)) },
 	} {
 		if err := add(); err != nil {
 			return nil, err

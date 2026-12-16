@@ -558,18 +558,16 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 			}
 		}
 		wanted := make([]uuid.UUID, 0, len(sources))
-		moved := false
+		moved, ownCame := false, false
 		for _, source := range sources {
 			if member, ok := own[accountOf(source)]; ok {
-				if member.Status == statusActive {
-					added, err := addMember(ctx, scope.Queries, &conversation, member.ID)
-					if err != nil {
-						return err
-					}
-					if added {
-						moved = true
-						conversationsChanged(scope.Outbox, scope.Space.ID, member.ID)
-					}
+				added, err := addMember(ctx, scope.Queries, &conversation, member.ID)
+				if err != nil {
+					return err
+				}
+				if added {
+					moved, ownCame = true, true
+					conversationsChanged(scope.Outbox, scope.Space.ID, member.ID)
 				}
 				leave := SharedLeaveArgs{SpaceID: args.SpaceID, ConversationID: args.ConversationID, MemberID: source.id}
 				if _, err := s.jobs.InsertTx(ctx, scope.Tx, leave, nil); err != nil {
@@ -627,6 +625,12 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 		}
 		if err := scope.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: scope.Space.ID, PeerSpaceID: args.SpaceID}); err != nil {
 			return fmt.Errorf("mark the other space's people as gone: %w", err)
+		}
+		if ownCame {
+			// One of this space's own came: the other side shows them as a stand-in of this space.
+			if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, scope.Space.ID, conversation.ID); err != nil {
+				return err
+			}
 		}
 		if moved {
 			conversationMembersChanged(scope.Outbox, conversation)
@@ -1248,27 +1252,19 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	var seq int64
 	if source.root != nil {
 		id, ok, err := copiedRoot(ctx, scope, conversation.ID, *source.root)
-		placeholder := false
 		if errors.Is(err, errRootMissing) && source.root.deleted() {
 			// The root was deleted there before it was copied, and holds a thread: its placeholder comes first.
 			if id, err = s.storeDeletedRoot(ctx, scope, conversation, source, rootAuthor); err != nil {
 				return dbgen.Message{}, false, err
 			}
-			ok, placeholder = true, true
+			ok = true
 		}
 		if err != nil || !ok {
 			return dbgen.Message{}, false, err
 		}
-		if placeholder {
-			// A deleted message takes no first answer here (noteReply); its placeholder takes the one it has there.
-			counted, err := scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: spaceID, ID: id, AuthorID: author})
-			if err != nil {
-				return dbgen.Message{}, false, fmt.Errorf("count answer: %w", err)
-			}
-			root = &counted
-		} else if root, err = s.noteReply(ctx, scope, conversation.ID, id, author); err != nil {
+		if root, err = s.noteCopiedReply(ctx, scope, conversation.ID, id, author); err != nil {
 			if isNotFound(err) {
-				// The root is deleted here and has no answers: the reply has nowhere to go.
+				// The root is not in this conversation: the reply has nowhere to go.
 				return dbgen.Message{}, false, nil
 			}
 			return dbgen.Message{}, false, err
@@ -1336,6 +1332,25 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 		}
 	}
 	return message, true, nil
+}
+
+// noteCopiedReply makes room for the copy of a reply on its root, as noteReply does for a reply written here, but also
+// on a root that is deleted here without answers: a deleted message starts no thread here (noteReply), but this thread
+// began where the reply was written, and the root holds it here as its placeholder, however the copy came to be deleted
+// and whichever job got here first. The caller holds the lock of the conversation.
+func (s *Service) noteCopiedReply(ctx context.Context, scope *tenant.Scope, conversationID, rootID, author uuid.UUID) (*dbgen.Message, error) {
+	root, err := lockMessage(ctx, scope, conversationID, rootID)
+	if err != nil {
+		return nil, err
+	}
+	if root.ThreadRootID != nil {
+		return nil, apierror.NotFound()
+	}
+	counted, err := scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: author})
+	if err != nil {
+		return nil, fmt.Errorf("count answer: %w", err)
+	}
+	return &counted, nil
 }
 
 // storeDeletedRoot stores the placeholder of a root that was deleted before it was copied, for a reply that needs it:
@@ -1722,7 +1737,7 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if err != nil {
 			return err
 		}
-		if !sameID(standIn.avatarID, opener.avatarID) {
+		if !standIn.forgotten && !sameID(standIn.avatarID, opener.avatarID) {
 			pictures = append(pictures, pictureCopy{source: opener.id, shadow: standIn.id, avatarID: opener.avatarID})
 		}
 		key := directKey([]uuid.UUID{args.MemberID, standIn.id})
@@ -1915,6 +1930,77 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		}
 		conversationsChanged(scope.Outbox, args.SpaceID, args.MemberID)
 		conversationMembersChanged(scope.Outbox, conversation)
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	return err
+}
+
+// SharedReturnArgs has a member take the place of the stand-in of the same person in the channels the space shared with
+// the stand-in's space (StandInReturned).
+type SharedReturnArgs struct {
+	SpaceID   uuid.UUID `json:"spaceId"`
+	StandInID uuid.UUID `json:"standInId"`
+	MemberID  uuid.UUID `json:"memberId"`
+}
+
+func (SharedReturnArgs) Kind() string { return "shared_return" }
+
+type SharedReturnWorker struct {
+	river.WorkerDefaults[SharedReturnArgs]
+	service *Service
+}
+
+func NewSharedReturnWorker(service *Service) *SharedReturnWorker {
+	return &SharedReturnWorker{service: service}
+}
+
+func (w *SharedReturnWorker) Work(ctx context.Context, job *river.Job[SharedReturnArgs]) error {
+	args := job.Args
+	s := w.service
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		// Who belongs to a conversation changes under the lock of the space; then come the conversations, in the order
+		// of their IDs, and then the members.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		member, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: args.SpaceID, ID: args.MemberID})
+		if isNoRows(err) || (err == nil && (member.Status != statusActive || member.Kind != memberKindPerson)) {
+			// Gone again meanwhile: the stand-in stays as it is.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load member: %w", err)
+		}
+		standIns, err := scope.Queries.ListExternalMembersOf(ctx, dbgen.ListExternalMembersOfParams{SpaceID: args.SpaceID, MemberIds: []uuid.UUID{args.StandInID}})
+		if err != nil {
+			return fmt.Errorf("load whom the stand-in stands for: %w", err)
+		}
+		if len(standIns) == 0 {
+			return nil
+		}
+		standIn := standIns[0]
+		conversations, err := scope.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: args.SpaceID, MemberID: standIn.MemberID})
+		if err != nil {
+			return fmt.Errorf("list shared conversations of the stand-in: %w", err)
+		}
+		for _, conversationID := range conversations {
+			link, err := activeLink(ctx, scope.Queries, args.SpaceID, conversationID)
+			if err != nil {
+				return err
+			}
+			if link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {
+				continue
+			}
+			if err := s.takeStandInsPlace(ctx, scope.Tx, scope.Queries, scope.Outbox, *link, standIn.MemberID, member.ID, standIn.PeerMemberID); err != nil {
+				return err
+			}
+		}
+		if err := scope.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: args.SpaceID, PeerSpaceID: standIn.PeerSpaceID}); err != nil {
+			return fmt.Errorf("mark the other space's people as gone: %w", err)
+		}
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {

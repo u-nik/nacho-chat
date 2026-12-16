@@ -411,14 +411,14 @@ where e.space_id = @space_id
 order by e.member_id;
 
 -- name: ListMembershipsOfAccounts :many
--- Which of these accounts are members of this Space themselves, not removed: in a channel this Space shared they take
--- part as such, not as stand-ins of the other Space (specification 3.27).
-select account_id::uuid, id, status
+-- Which of these accounts are active members of this Space themselves: in a channel this Space shared they take part as
+-- such, not as stand-ins of the other Space (specification 3.27), as nacho_accounts_in_peer counts them.
+select account_id::uuid, id
 from memberships
 where space_id = @space_id
   and kind = 'person'
   and account_id = any (@account_ids::uuid[])
-  and status in ('active', 'deactivated');
+  and status = 'active';
 
 -- name: ConvertStandIn :exec
 -- The account joins the Space itself: its stand-in becomes its membership, under the same member ID, so that what it

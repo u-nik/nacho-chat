@@ -1116,12 +1116,12 @@ func (q *Queries) ListGoneAccounts(ctx context.Context, accountIds []uuid.UUID) 
 }
 
 const listMembershipsOfAccounts = `-- name: ListMembershipsOfAccounts :many
-select account_id::uuid, id, status
+select account_id::uuid, id
 from memberships
 where space_id = $1
   and kind = 'person'
   and account_id = any ($2::uuid[])
-  and status in ('active', 'deactivated')
+  and status = 'active'
 `
 
 type ListMembershipsOfAccountsParams struct {
@@ -1132,11 +1132,10 @@ type ListMembershipsOfAccountsParams struct {
 type ListMembershipsOfAccountsRow struct {
 	AccountID uuid.UUID
 	ID        uuid.UUID
-	Status    string
 }
 
-// Which of these accounts are members of this Space themselves, not removed: in a channel this Space shared they take
-// part as such, not as stand-ins of the other Space (specification 3.27).
+// Which of these accounts are active members of this Space themselves: in a channel this Space shared they take part as
+// such, not as stand-ins of the other Space (specification 3.27), as nacho_accounts_in_peer counts them.
 func (q *Queries) ListMembershipsOfAccounts(ctx context.Context, arg ListMembershipsOfAccountsParams) ([]ListMembershipsOfAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listMembershipsOfAccounts, arg.SpaceID, arg.AccountIds)
 	if err != nil {
@@ -1146,7 +1145,7 @@ func (q *Queries) ListMembershipsOfAccounts(ctx context.Context, arg ListMembers
 	var items []ListMembershipsOfAccountsRow
 	for rows.Next() {
 		var i ListMembershipsOfAccountsRow
-		if err := rows.Scan(&i.AccountID, &i.ID, &i.Status); err != nil {
+		if err := rows.Scan(&i.AccountID, &i.ID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
