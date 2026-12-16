@@ -50,8 +50,8 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const guestsKey = memberQueries.list(space.id, "guest").queryKey;
   const spacesKey = spaceQueries.list().queryKey;
 
-  // Reconciles what a response does not carry (such as addresses that only admins see), and after an error shows the
-  // server's state.
+  // Reconciles what a response does not carry (such as the end date of a guest, which only admins see), and after an
+  // error shows the server's state.
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: membersKey });
     // The list of guests gains whoever became one: a response can only replace or remove a row it already has.
