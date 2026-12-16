@@ -1,10 +1,10 @@
 import { LIMITS } from "../constants/limits.ts";
 import { INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
-import type { FieldErrorCode } from "./api/errors.ts";
+import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
-import { canAddToChannel, canManageBots } from "./permissions.ts";
+import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { iconProblem } from "./validation.ts";
 
@@ -394,16 +394,17 @@ export function reasonOf(value: string | null): WorkflowReason | null {
 
 export type WorkflowBadge = "draft" | "published" | "inactive";
 
-// The state of a workflow as its badge shows it, and why it does not run: a draft is a draft; a published one that
-// cannot run anywhere (its bot was removed) and one the system switched off do not run, with the reason.
+// The state of a workflow as its badge shows it, and why it does not run: a draft is a draft, and says so only where it
+// could not run even published (its bot was removed); a published one that cannot run anywhere and one the system
+// switched off do not run, with the reason.
 export function workflowStatus(workflow: Pick<Workflow, "state" | "inactiveReason">): {
   badge: WorkflowBadge;
   reason: WorkflowReason | null;
 } {
-  if (workflow.state === "draft") {
-    return { badge: "draft", reason: null };
-  }
   const reason = reasonOf(workflow.inactiveReason);
+  if (workflow.state === "draft") {
+    return { badge: "draft", reason: reason === "bot_gone" ? reason : null };
+  }
   if (workflow.state === "published" && reason === null) {
     return { badge: "published", reason: null };
   }
@@ -442,7 +443,7 @@ interface ChannelLike {
 }
 
 export interface ChannelWorkflowRights {
-  // See what is switched on in the channel: everybody who belongs to it.
+  // See what is switched on in the channel and start it: everybody who belongs to it, except a guest (3.3).
   see: boolean;
   // Switch workflows on and off there and open their editor: whoever manages workflows.
   manage: boolean;
@@ -455,7 +456,8 @@ export function channelWorkflowRights(
   settings: { membersMayManageBots?: boolean },
   channel: ChannelLike,
 ): ChannelWorkflowRights {
-  const see = (channel.kind === "public" || channel.kind === "private") && channel.membership !== null;
+  const see =
+    (channel.kind === "public" || channel.kind === "private") && channel.membership !== null && seesWholeSpace(role);
   const manage = see && canManageWorkflows(role, settings);
   return {
     see,
@@ -491,6 +493,17 @@ export function channelEntry(
 ): Schema<"ChannelWorkflow"> {
   const { id, name, emoji, description, trigger } = workflow;
   return { id, name, emoji, description, trigger, startable: trigger.kind === "manual" };
+}
+
+// What a stop request came to: the server returns a run that had ended already unchanged, as it ended.
+export function cancellationOutcome(run: { state: string }): "cancelled" | "ended" {
+  return run.state === "cancelled" ? "cancelled" : "ended";
+}
+
+// What the composer says about a list of workflows that could not be loaded: nothing for the 404 of a pod that does
+// not know the routes yet (specification 9), the error for everything else.
+export function startListProblem(error: unknown): unknown {
+  return error === null || hasErrorCode(error, "not_found") ? null : error;
 }
 
 // The workflows the composer offers to start: those that start by hand and can be started now.

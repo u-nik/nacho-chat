@@ -14,6 +14,7 @@ import {
   call,
   createChannel,
   deleteChannel,
+  expectConversation,
   mainChannel,
   openChannelMenu,
   openConversation,
@@ -368,4 +369,110 @@ test("by keyboard alone a step is added, moved and removed, and focus returns to
   // The steps are as saved again: nothing is left to save.
   await expect(editor.getByTestId("workflow-unsaved")).toHaveCount(0);
   await expect(editor.getByTestId("workflow-save")).toBeDisabled();
+});
+
+test("whoever manages workflows switches one on and off in the channel, makes it a draft and removes it", async ({
+  page,
+}) => {
+  const { space, main } = await spaceOfOne(page);
+  const other = await createChannel(page, space, `nebenbei-${randomUUID().slice(0, 8)}`);
+  const workflow = await createWorkflow(page, main.spaceId, "Morgenrunde", [
+    step({ kind: "run_channel" }, "Guten Morgen"),
+  ]);
+  // Published and switched on in the other channel: nothing of it in the main channel yet.
+  await publishIn(page, other, workflow);
+  await openConversation(page, main.name);
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
+  await expect(page.getByTestId("composer-workflows")).toHaveCount(0);
+
+  // The channel's "Workflows" offers the Space's published workflows to the manager; switching on asks first.
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-workflows").click();
+  const dialog = page.getByTestId("channel-workflows-dialog");
+  const listed = dialog.locator(`[data-testid="channel-workflow"][data-workflow-id="${workflow.id}"]`);
+  const activate = async () => {
+    await dialog.getByTestId("channel-workflow-choice").selectOption(workflow.id);
+    await dialog.getByTestId("channel-workflow-activate").click();
+    await confirmAlert(page);
+    await expect(listed).toBeVisible();
+  };
+  await expect(dialog.getByTestId("channel-workflows-empty")).toBeVisible();
+  await activate();
+  await expect(page.getByTestId("toast-workflow-activated")).toBeVisible();
+  await expect(listed).toHaveAttribute("data-startable", "true");
+  await expect(dialog.getByTestId("channel-workflows-none-left")).toBeVisible();
+  await expect(page.getByTestId("composer-workflows")).toBeVisible();
+  // Switched off, it leaves the list and the composer.
+  await listed.getByTestId("channel-workflow-deactivate").click();
+  await expect(page.getByTestId("toast-workflow-deactivated")).toBeVisible();
+  await expect(dialog.getByTestId("channel-workflows-empty")).toBeVisible();
+  await expect(page.getByTestId("composer-workflows")).toHaveCount(0);
+  // On once more; "Edit" leads to the editor, which lists both channels.
+  await activate();
+  await listed.getByTestId("channel-workflow-edit").click();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  await expect(editor.getByTestId("workflow-channel")).toHaveCount(2);
+
+  // "Make a draft": the badge says so, the activations no longer run, and the channel no longer offers it.
+  await editor.getByTestId("workflow-unpublish").click();
+  await expect(page.getByTestId("toast-workflow-unpublished")).toBeVisible();
+  await expect(editor.getByTestId("workflow-state")).toHaveAttribute("data-state", "draft");
+  await expect(editor.getByTestId("workflow-publish")).toBeEnabled();
+  const here = editor.locator(`[data-testid="workflow-channel"][data-conversation-id="${main.id}"]`);
+  await expect(here).toHaveAttribute("data-active", "false");
+  await expect(here.getByTestId("workflow-channel-reason")).toHaveAttribute("data-reason", "draft");
+  await openConversation(page, main.name);
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
+  await expect(page.getByTestId("composer-workflows")).toHaveCount(0);
+
+  // In the editor it is switched off in the other channel, then removed: the confirmation names the one channel left.
+  // Input that was not saved goes with the workflow: leaving asks nothing, and the list shows nothing afterwards.
+  const again = await openEditor(page, "Morgenrunde");
+  const elsewhere = again.locator(`[data-testid="workflow-channel"][data-conversation-id="${other.id}"]`);
+  await elsewhere.getByTestId("workflow-channel-deactivate").click();
+  await expect(page.getByTestId("toast-workflow-deactivated").last()).toBeVisible();
+  await expect(elsewhere).toHaveCount(0);
+  await expect(again.getByTestId("workflow-channel")).toHaveCount(1);
+  await again.getByTestId("workflow-description").fill("Wird nicht mehr gespeichert");
+  await expect(again.getByTestId("workflow-unsaved")).toBeVisible();
+  await again.getByTestId("workflow-remove").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("1 Channel");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-workflow-removed")).toBeVisible();
+  await expect(page.getByTestId("workflows-empty")).toBeVisible();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+});
+
+test("if the channel's workflows cannot be loaded, the lightning says so and loads them again", async ({
+  page,
+  guard,
+}) => {
+  const { main } = await spaceOfOne(page);
+  const workflow = await createWorkflow(page, main.spaceId, "Ansage", [step({ kind: "run_channel" }, "Hallo")]);
+  await publishIn(page, main, workflow);
+  // The channel's list fails, also on every retry of the query.
+  const path = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflows`;
+  guard.allowStatus(500, path);
+  const failing = `**${path}`;
+  await page.route(failing, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "internal", error: "Kaputt", requestId: "e2e" }),
+    }),
+  );
+  await page.reload();
+  await expectConversation(page, main.name);
+  const lightning = page.getByTestId("composer-workflows");
+  await lightning.click();
+  await expect(page.getByTestId("composer-workflows-error")).toHaveAttribute("data-code", "internal");
+  await expect(page.getByTestId("composer-workflow")).toHaveCount(0);
+  // Once the list answers again, "Try again" brings it, and work goes on in the field.
+  await page.unroute(failing);
+  await page.getByTestId("composer-workflows-retry").click();
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await lightning.click();
+  await expect(page.locator('[data-testid="composer-workflow"][data-name="Ansage"]')).toBeVisible();
+  await expect(page.getByTestId("composer-workflows-error")).toHaveCount(0);
 });

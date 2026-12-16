@@ -1,5 +1,6 @@
-import { Zap } from "lucide-react";
+import { RotateCw, Zap } from "lucide-react";
 import { useRef } from "react";
+import { ErrorNote } from "@/components/layout/error-note";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +14,9 @@ import type { ChannelWorkflow } from "@/types";
 
 interface StartWorkflowMenuProps {
   workflows: readonly ChannelWorkflow[];
+  // Why the workflows could not be loaded: the menu says so and offers to try again.
+  error: unknown;
+  onRetry: () => void;
   disabled: boolean;
   onStart: (workflow: ChannelWorkflow) => void;
   // After a start, work continues in the text field: the button is disabled while the start is on its way.
@@ -21,10 +25,11 @@ interface StartWorkflowMenuProps {
 
 // The lightning in the composer box: the workflows that start by hand in this channel, each with emoji, name and
 // description. Absent where there is none.
-export function StartWorkflowMenu({ workflows, disabled, onStart, onPicked }: StartWorkflowMenuProps) {
-  const texts = useMessages().workflows.start;
+export function StartWorkflowMenu({ workflows, error, onRetry, disabled, onStart, onPicked }: StartWorkflowMenuProps) {
+  const messages = useMessages();
+  const texts = messages.workflows.start;
   const picked = useRef(false);
-  if (workflows.length === 0) {
+  if (workflows.length === 0 && error === null) {
     return null;
   }
   return (
@@ -52,6 +57,24 @@ export function StartWorkflowMenu({ workflows, disabled, onStart, onPicked }: St
         data-testid="composer-workflows-content"
       >
         <DropdownMenuLabel>{texts.menu}</DropdownMenuLabel>
+        {error !== null && (
+          <>
+            <div className="p-2">
+              <ErrorNote error={error} testId="composer-workflows-error" />
+            </div>
+            <DropdownMenuItem
+              onSelect={() => {
+                // An answer without workflows takes the lightning away: focus goes to the field instead.
+                picked.current = true;
+                onRetry();
+              }}
+              data-testid="composer-workflows-retry"
+            >
+              <RotateCw aria-hidden="true" />
+              {messages.errorView.retry}
+            </DropdownMenuItem>
+          </>
+        )}
         {workflows.map((workflow) => (
           <DropdownMenuItem
             key={workflow.id}

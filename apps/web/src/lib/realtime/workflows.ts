@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { reloadAfterFetch } from "../queries/changes.ts";
 
 // What is switched on in a channel, or whether it can start there, has changed (`workflows.changed`, and
 // `conversation.changed` for the channel and its members; specification 3.25, 5.8): its list of workflows, which the
@@ -11,5 +12,7 @@ export function workflowsChanged(
 ): void {
   const list = { queryKey, exact: true };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  // A fetch under way read the list before this change: its answer would clear the mark.
+  reloadAfterFetch(queryClient, queryKey);
   spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
 }

@@ -12,7 +12,12 @@ import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/workflows")({
-  loader: async ({ context, params }) => {
+  loader: async ({ context, params, cause }) => {
+    // The list loads when it opens, not when the pointer passes its link, nor again when a dialog adds a step to the
+    // history of the page.
+    if (cause !== "enter") {
+      return;
+    }
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null && canManageWorkflows(space.membership.role, space.settings)) {
       await context.queryClient.prefetchInfiniteQuery(workflowQueries.list(space.id));

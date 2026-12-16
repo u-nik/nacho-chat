@@ -20,7 +20,7 @@ interface ChannelWorkflowsProps {
 }
 
 // The content of a channel's "Workflows" dialog: what is switched on there, with what starts each one, for everybody in
-// the channel. Whoever manages workflows also switches them on and off here and follows a link to the editor.
+// the channel except guests. Whoever manages workflows also switches them on and off here and follows a link to the editor.
 export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps) {
   const messages = useMessages();
   const texts = messages.workflows.channelDialog;

@@ -12,6 +12,7 @@ import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
+import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { AttachButton } from "./attach-button";
@@ -58,8 +59,9 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         : texts.label(name);
   const composer = useComposer(space, conversation, threadRootId);
   const workflow = useStartWorkflow(space, conversation.id);
-  // Workflows start in a channel the person belongs to, not in a thread or a direct message (3.25).
-  const offersWorkflows = threadRootId === null && isChannel(conversation) && conversation.membership !== null;
+  // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
+  const offersWorkflows =
+    threadRootId === null && channelWorkflowRights(space.membership.role, space.settings, conversation).see;
   const startable = useStartableWorkflows(space, conversation.id, offersWorkflows);
   // Whoever goes on writing has seen what the last start failed on.
   const dismissStart = () => {
@@ -85,7 +87,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const placeholder =
     sheet && threadRootId === null
       ? // Next to the lightning the field is narrower still.
-        startable.workflows.length > 0
+        startable.workflows.length > 0 || startable.error !== null
         ? texts.placeholderShort
         : texts.placeholderNarrow
       : label;
@@ -173,6 +175,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             {offersWorkflows && (
               <StartWorkflowMenu
                 workflows={startable.workflows}
+                error={startable.error}
+                onRetry={startable.retry}
                 disabled={workflow.running}
                 onStart={workflow.start}
                 onPicked={focusInput}

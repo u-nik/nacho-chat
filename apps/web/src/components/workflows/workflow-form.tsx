@@ -63,8 +63,9 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
       data-unsaved={form.dirty ? "" : undefined}
       data-etag={form.etag}
     >
-      {/* `min-w-0`: a fieldset is as wide as its widest control by default, here the list of time zones. */}
-      <fieldset disabled={editor.saving} className="flex min-w-0 flex-col gap-12">
+      {/* `min-w-0`: a fieldset is as wide as its widest control by default, here the list of time zones. While publishing,
+          the steps stay as they were sent: the server names a step's errors by its place. */}
+      <fieldset disabled={editor.saving || editor.publishing} className="flex min-w-0 flex-col gap-12">
         <Section title={texts.about.title} testId="workflow-about">
           <FormField
             label={texts.about.name}

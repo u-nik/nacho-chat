@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
+import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -136,11 +137,23 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
   const steps = query.data.steps;
+  // A reload that failed leaves the steps that were read, with the error.
+  const failure = query.isError && (
+    <div className="flex flex-col items-start gap-2">
+      <ErrorNote error={query.error} testId="workflow-run-steps-error" />
+      <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+        {messages.errorView.retry}
+      </Button>
+    </div>
+  );
   if (steps.length === 0) {
     return (
-      <p className="text-caption text-muted" data-testid="workflow-run-steps-empty">
-        {texts.noSteps}
-      </p>
+      <>
+        {failure}
+        <p className="text-caption text-muted" data-testid="workflow-run-steps-empty">
+          {texts.noSteps}
+        </p>
+      </>
     );
   }
   const summaryTexts = {
@@ -148,38 +161,41 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
     variables: messages.workflows.editor.variables,
   };
   return (
-    <ol aria-label={texts.steps} className="flex flex-col gap-2" data-testid="workflow-run-steps">
-      {steps.map((entry) => {
-        const position = workflow.steps.findIndex((step) => step.id === entry.stepId);
-        const step = workflow.steps[position];
-        const failure = runFailure(entry.failure);
-        return (
-          <li
-            key={`${entry.stepId}-${entry.at}`}
-            className="flex flex-col gap-1"
-            data-testid="workflow-run-step"
-            data-step-id={entry.stepId}
-            data-outcome={entry.outcome}
-          >
-            <p className="flex flex-wrap items-center gap-2 text-label">
-              <span>
-                {step === undefined
-                  ? texts.stepRemoved
-                  : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
-              </span>
-              <Badge variant={entry.outcome === "failed" ? "danger" : "neutral"}>
-                {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
-              </Badge>
-            </p>
-            <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
-            {failure !== null && (
-              <p className="text-caption" data-testid="workflow-run-step-failure" data-failure={failure}>
-                {texts.failure[failure]}
+    <>
+      {failure}
+      <ol aria-label={texts.steps} className="flex flex-col gap-2" data-testid="workflow-run-steps">
+        {steps.map((entry) => {
+          const position = workflow.steps.findIndex((step) => step.id === entry.stepId);
+          const step = workflow.steps[position];
+          const failure = runFailure(entry.failure);
+          return (
+            <li
+              key={`${entry.stepId}-${entry.at}`}
+              className="flex flex-col gap-1"
+              data-testid="workflow-run-step"
+              data-step-id={entry.stepId}
+              data-outcome={entry.outcome}
+            >
+              <p className="flex flex-wrap items-center gap-2 text-label">
+                <span>
+                  {step === undefined
+                    ? texts.stepRemoved
+                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
+                </span>
+                <Badge variant={entry.outcome === "failed" ? "danger" : "neutral"}>
+                  {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
+                </Badge>
               </p>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+              <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              {failure !== null && (
+                <p className="text-caption" data-testid="workflow-run-step-failure" data-failure={failure}>
+                  {texts.failure[failure]}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }

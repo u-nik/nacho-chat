@@ -63,7 +63,19 @@ export function CreateWorkflowForm({ space }: { space: Space }) {
             </NativeSelect>
           )}
         </FormField>
-        {bots.isError && <ErrorNote error={bots.error} testId="workflow-bots-error" />}
+        {bots.isPending && (
+          <p role="status" className="text-caption text-muted" data-testid="workflow-bots-pending">
+            {messages.loading}
+          </p>
+        )}
+        {bots.isError && (
+          <div className="flex flex-col items-start gap-2">
+            <ErrorNote error={bots.error} testId="workflow-bots-error" />
+            <Button variant="secondary" size="sm" onClick={() => void bots.refetch()} data-testid="workflow-bots-retry">
+              {messages.errorView.retry}
+            </Button>
+          </div>
+        )}
         {bots.hasNextPage && (
           <div>
             <Button

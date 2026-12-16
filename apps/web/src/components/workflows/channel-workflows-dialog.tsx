@@ -1,4 +1,5 @@
 import { FormDialog } from "@/components/form/form-dialog";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelWorkflows } from "./channel-workflows";
@@ -20,7 +21,10 @@ export function ChannelWorkflowsDialog({ space, conversation, open, onOpenChange
       description={texts.description}
       testId="channel-workflows-dialog"
     >
-      <ChannelWorkflows space={space} conversation={conversation} />
+      {/* Switching off takes the row with the focused button away: focus goes to the same button of the next row. */}
+      <FocusKeeper testId="channel-workflows-region">
+        <ChannelWorkflows space={space} conversation={conversation} />
+      </FocusKeeper>
     </FormDialog>
   );
 }

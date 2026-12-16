@@ -2249,11 +2249,12 @@ export const en: Messages = {
       cancel: "Cancel",
       cancelConfirm: {
         title: "Cancel this run?",
-        text: "It runs no further step. What it has sent stays.",
+        text: "It starts no further step. What it has sent stays, and a step under way can still send.",
         confirm: "Cancel run",
         cancel: "Keep it running",
       },
       cancelled: "Run cancelled",
+      alreadyEnded: "The run had already ended. It now shows how it ended.",
       cancelFailed: "The run was not cancelled",
     },
     channelDialog: {

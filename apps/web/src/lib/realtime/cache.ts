@@ -30,7 +30,7 @@ import {
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
-import { workflowQueries } from "@/lib/queries/workflows";
+import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import { mayHoldNotice } from "@/lib/read-state";
 import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
@@ -159,8 +159,11 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
 // The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
-  // A bot is a member: whoever has the bots of the Space open sees one come, go or change.
+  // A bot is a member: whoever has the bots of the Space open sees one come, go or change. A workflow whose bot was
+  // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
+  void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(spaceId), refetchType: "none" });
+  spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).

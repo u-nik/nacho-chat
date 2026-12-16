@@ -55,6 +55,8 @@ export function useCreateWorkflowForm(space: Space): CreateWorkflowForm {
       });
       closeDialog();
     },
+    // Somebody may have taken the last place meanwhile: the list shows how it stands.
+    onError: () => void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) }),
   });
 
   // Disabled even after success: no second workflow may be created until the dialog closes.

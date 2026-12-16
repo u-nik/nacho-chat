@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ApiError, clientError } from "../../src/lib/api/errors.ts";
 import {
   activatableChannels,
   allSteps,
+  cancellationOutcome,
   channelEntry,
   channelWorkflowRights,
   createDraftChanged,
@@ -25,6 +27,7 @@ import {
   runOpen,
   runState,
   startableWorkflows,
+  startListProblem,
   stepSummary,
   stepTextField,
   storedStepText,
@@ -262,6 +265,11 @@ test("a step's summary names its destination in one line, as far as the names ar
 
 test("the state of a workflow and why it does not run", () => {
   assert.deepEqual(workflowStatus({ state: "draft", inactiveReason: "draft" }), { badge: "draft", reason: null });
+  // A draft whose bot is gone could not run even published: it says why.
+  assert.deepEqual(workflowStatus({ state: "draft", inactiveReason: "bot_gone" }), {
+    badge: "draft",
+    reason: "bot_gone",
+  });
   assert.deepEqual(workflowStatus({ state: "published", inactiveReason: null }), { badge: "published", reason: null });
   assert.deepEqual(workflowStatus({ state: "published", inactiveReason: "bot_gone" }), {
     badge: "inactive",
@@ -289,6 +297,10 @@ test("runs: known states, the reason of a failure, and whether one can be cancel
   assert.equal(runFailure("recipient_gone"), "recipient_gone");
   assert.equal(runFailure("timeout"), "error");
   assert.equal(runOpen({ endedAt: null }), true);
+  // A stop request to a run that ended meanwhile returns it as it ended.
+  assert.equal(cancellationOutcome({ state: "cancelled" }), "cancelled");
+  assert.equal(cancellationOutcome({ state: "succeeded" }), "ended");
+  assert.equal(cancellationOutcome({ state: "failed" }), "ended");
   assert.equal(runOpen({ endedAt: "2026-12-15T10:00:00Z" }), false);
 });
 
@@ -307,6 +319,12 @@ test("everybody in a channel sees its workflows; whoever manages them switches t
   });
   // Not in the channel, and a direct message, show nothing.
   assert.deepEqual(channelWorkflowRights("owner", {}, { ...joined, membership: null }), {
+    see: false,
+    manage: false,
+    activate: false,
+  });
+  // A guest in the channel sees none of it: what the Space has built is closed to guests (3.3).
+  assert.deepEqual(channelWorkflowRights("guest", { membersMayManageBots: true }, joined), {
     see: false,
     manage: false,
     activate: false,
@@ -442,4 +460,15 @@ test("a workflow switched on in a channel is listed there as it starts, until th
     trigger: MANUAL,
     startable: true,
   });
+});
+
+test("the composer keeps quiet only about the 404 of a pod that does not know the routes yet", () => {
+  const status = (code, httpStatus) =>
+    new ApiError({ code, message: "", status: httpStatus, requestId: "r", fields: [] });
+  assert.equal(startListProblem(null), null);
+  assert.equal(startListProblem(status("not_found", 404)), null);
+  const internal = status("internal", 500);
+  assert.equal(startListProblem(internal), internal);
+  const offline = clientError("network", "offline");
+  assert.equal(startListProblem(offline), offline);
 });

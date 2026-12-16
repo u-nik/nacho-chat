@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { RUN_STATES } from "@/constants/workflows";
-import { workflowQueries } from "@/lib/queries/workflows";
+import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
@@ -20,6 +20,7 @@ import { useRunActions } from "./use-run-actions";
 export function WorkflowRuns({ space, workflow }: { space: Space; workflow: Workflow }) {
   const messages = useMessages();
   const texts = messages.workflows.runs;
+  const queryClient = useQueryClient();
   const [state, setState] = useState("");
   const filterId = useId();
   const list = useInfiniteQuery({
@@ -57,7 +58,11 @@ export function WorkflowRuns({ space, workflow }: { space: Space; workflow: Work
         variant="secondary"
         size="sm"
         disabled={list.isFetching}
-        onClick={() => void list.refetch()}
+        onClick={() => {
+          void list.refetch();
+          // An opened run shows its steps: they may have gone on as well.
+          void queryClient.invalidateQueries({ queryKey: workflowKeys.runDetails(space.id, workflow.id) });
+        }}
         data-testid="workflow-runs-refresh"
       >
         <RefreshCw aria-hidden="true" className={cn(list.isRefetching && "motion-safe:animate-spin")} />

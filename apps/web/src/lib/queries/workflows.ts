@@ -81,6 +81,20 @@ export const workflowQueries = {
 export const workflowKeys = {
   // The list of a Space's workflows; the editor's record, its channels and its runs have keys of their own.
   ofSpace: (spaceId: string) => ["get", WORKFLOWS_PATH, { params: { path: { spaceId } } }] as const,
+  // What is switched on in each channel of a Space.
+  inChannels: (spaceId: string) =>
+    [
+      "get",
+      "/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows",
+      { params: { path: { spaceId } } },
+    ] as const,
+  // The runs of a workflow loaded one by one, with their steps.
+  runDetails: (spaceId: string, workflowId: string) =>
+    [
+      "get",
+      "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}",
+      { params: { path: { spaceId, workflowId } } },
+    ] as const,
   // The history of a workflow under every filter.
   runs: (spaceId: string, workflowId: string) =>
     ["get", RUNS_PATH, { params: { path: { spaceId, workflowId } } }] as const,

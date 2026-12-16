@@ -62,6 +62,12 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
   };
   const reload = () => void queryClient.invalidateQueries({ queryKey: detail.queryKey, exact: true });
+  // Publishing and unpublishing change whether it runs where it is switched on: its activations say so, and the
+  // channels offer it or not.
+  const reloadWhereOn = () => {
+    void queryClient.invalidateQueries({ queryKey: workflowQueries.channels(space.id, workflow.id).queryKey });
+    void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(space.id) });
+  };
 
   const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     onSuccess: (saved) => {
@@ -83,6 +89,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     onSuccess: (published) => {
       setAttempt(null);
       adopt(published);
+      reloadWhereOn();
       toast.success(texts.published, { testId: "toast-workflow-published" });
     },
     // Whatever the server refused for, its state applies: a step's channel archived, the bot gone.
@@ -95,6 +102,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       // The answer carries nothing: the new state and its version come with the record.
       reload();
       void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
+      reloadWhereOn();
       toast.success(texts.unpublished, { testId: "toast-workflow-unpublished" });
     },
     onError: reload,
@@ -132,6 +140,10 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     }
   };
   const path = { params: { path: { spaceId: space.id, workflowId: workflow.id } } };
+  const channelCount = () => {
+    const list = queryClient.getQueryData(workflowQueries.channels(space.id, workflow.id).queryKey);
+    return list === undefined ? workflow.channelCount : list.items.length + list.hiddenCount;
+  };
 
   return {
     form: {
@@ -201,7 +213,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       }
       const confirmed = await alert({
         title: texts.remove.confirmTitle(workflow.name),
-        description: texts.remove.confirmText(workflow.channelCount),
+        // The activations loaded below know a switch just made; the record learns it with its next reload.
+        description: texts.remove.confirmText(channelCount()),
         confirm: texts.remove.confirm,
         tone: "danger",
       });

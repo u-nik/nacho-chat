@@ -2342,11 +2342,12 @@ export const de = {
       cancel: "Abbrechen",
       cancelConfirm: {
         title: "Diesen Lauf abbrechen?",
-        text: "Er führt keinen weiteren Schritt aus. Was er schon gesendet hat, bleibt.",
+        text: "Er beginnt keinen weiteren Schritt. Was er schon gesendet hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden.",
         confirm: "Lauf abbrechen",
         cancel: "Weiterlaufen lassen",
       },
       cancelled: "Lauf abgebrochen",
+      alreadyEnded: "Der Lauf war schon beendet. Er zeigt jetzt, wie er ausgegangen ist.",
       cancelFailed: "Der Lauf wurde nicht abgebrochen",
     },
     channelDialog: {

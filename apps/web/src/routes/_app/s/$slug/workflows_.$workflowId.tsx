@@ -8,6 +8,7 @@ import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Notice } from "@/components/layout/notice";
 import { Section } from "@/components/layout/section";
 import { useSpace } from "@/components/space/use-active-space";
+import { Button } from "@/components/ui/button";
 import { RemoveWorkflow } from "@/components/workflows/remove-workflow";
 import { useWorkflowEditor } from "@/components/workflows/use-workflow-editor";
 import { WorkflowChannels } from "@/components/workflows/workflow-channels";
@@ -22,7 +23,12 @@ import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 
 export const Route = createFileRoute("/_app/s/$slug/workflows_/$workflowId")({
-  loader: async ({ context, params }) => {
+  loader: async ({ context, params, cause }) => {
+    // The record loads when the editor opens. Not again while it stays open: a dialog adds a step to the history of
+    // the same page, and closing the confirmation of removing would ask for the record the removal is ending.
+    if (cause !== "enter") {
+      return;
+    }
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null && canManageWorkflows(space.membership.role, space.settings)) {
       await context.queryClient.prefetchQuery(workflowQueries.detail(space.id, params.workflowId));
@@ -59,18 +65,33 @@ function WorkflowPage() {
       </p>,
     );
   }
-  if (query.data === undefined) {
-    return frame(
-      <FocusKeeper>
-        <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
-      </FocusKeeper>,
-    );
-  }
-  // A new workflow starts the form afresh.
-  return <Editor key={workflowId} space={space} workflow={query.data} />;
+  // The area holds focus from "Try again" until the editor is there.
+  return (
+    <FocusKeeper className="flex-1" testId="workflow-page">
+      {query.data === undefined ? (
+        frame(<ErrorPanel error={query.error} onRetry={() => void query.refetch()} />)
+      ) : (
+        // A new workflow starts the form afresh. A reload that failed leaves the record that was read, with the error.
+        <Editor
+          key={workflowId}
+          space={space}
+          workflow={query.data}
+          reloadError={query.isError ? query.error : null}
+          onRetry={() => void query.refetch()}
+        />
+      )}
+    </FocusKeeper>
+  );
 }
 
-function Editor({ space, workflow }: { space: Space; workflow: Workflow }) {
+interface EditorProps {
+  space: Space;
+  workflow: Workflow;
+  reloadError: unknown;
+  onRetry: () => void;
+}
+
+function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
   const messages = useMessages();
   const texts = messages.workflows;
   const editor = useWorkflowEditor(space, workflow);
@@ -83,8 +104,19 @@ function Editor({ space, workflow }: { space: Space; workflow: Workflow }) {
       context={space.name}
       actions={<WorkflowPublication workflow={workflow} editor={editor} />}
     >
-      {(editor.publishInvalid || editor.publishError !== null || (badge === "inactive" && reason !== null)) && (
+      {(reloadError !== null ||
+        editor.publishInvalid ||
+        editor.publishError !== null ||
+        (badge === "inactive" && reason !== null)) && (
         <div className="flex flex-col gap-4">
+          {reloadError !== null && (
+            <div className="flex flex-col items-start gap-2">
+              <ErrorNote error={reloadError} testId="workflow-reload-error" />
+              <Button variant="secondary" size="sm" onClick={onRetry} data-testid="workflow-reload-retry">
+                {messages.errorView.retry}
+              </Button>
+            </div>
+          )}
           {badge === "inactive" && reason !== null && (
             <Notice tone="warning" testId="workflow-inactive">
               <span data-reason={reason}>{texts.reason[reason]}</span>

@@ -94,8 +94,9 @@ export function useActivationActions(space: Space): ActivationActions {
         activation.mutate(
           { params: { path: { spaceId: space.id, workflowId: target.workflowId, conversationId } } },
           {
-            onSuccess: () => {
-              const { listed } = target;
+            onSuccess: (activation) => {
+              // Made a draft meanwhile, or not running there: the channel's answer says what holds.
+              const listed = activation.inactiveReason === null ? target.listed : null;
               const channel = workflowQueries.inChannel(space.id, conversationId).queryKey;
               // The channel's dialog lists it at once, at the end; the reload right after brings the server's order and
               // whether it can start. Writing the entry counts as fresh, so the reload comes after it.

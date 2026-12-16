@@ -22,8 +22,10 @@ test("workflows.changed makes the channel's list stale at once and reloads it la
     fetches += 1;
     return { items: [] };
   };
-  queryClient.setQueryData(KEY, { items: [{ id: "w1" }] });
+  // Loaded once by a view that is gone by now: the query knows how to fetch, nobody shows it.
+  await queryClient.fetchQuery({ queryKey: KEY, queryFn });
   queryClient.setQueryData(OTHER, { items: [] });
+  fetches = 0;
   const delayed = [];
   workflowsChanged(queryClient, KEY, (reload) => delayed.push(reload));
   // Whatever opens next loads it afresh; nothing has loaded yet, and another channel's list stays as it was.
@@ -46,5 +48,26 @@ test("workflows.changed makes the channel's list stale at once and reloads it la
   delayed[1]();
   await turn();
   assert.equal(fetches, before + 1);
+  stop();
+});
+
+test("a fetch of the channel's list under way when the event arrives is followed by another", async () => {
+  const queryClient = client();
+  let answer = () => {};
+  let fetches = 0;
+  const queryFn = () => {
+    fetches += 1;
+    return fetches === 1 ? new Promise((resolve) => (answer = () => resolve({ items: [] }))) : { items: [] };
+  };
+  const observer = new QueryObserver(queryClient, { queryKey: KEY, queryFn, staleTime: Number.POSITIVE_INFINITY });
+  const stop = observer.subscribe(() => {});
+  await turn();
+  assert.equal(fetches, 1);
+  // The first answer was read before the change: once it arrives, the list counts as stale and reloads.
+  workflowsChanged(queryClient, KEY, () => {});
+  answer();
+  await turn();
+  await turn();
+  assert.equal(fetches, 2);
   stop();
 });

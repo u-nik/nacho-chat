@@ -4,6 +4,7 @@ import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { replaceListItem } from "@/lib/lists";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
+import { cancellationOutcome } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Schema, Space, WorkflowRun } from "@/types";
 
@@ -31,7 +32,14 @@ export function useRunActions(space: Space, workflowId: string): RunActions {
         queryClient.setQueriesData<RunList>({ queryKey: runs }, (list) =>
           replaceListItem<WorkflowRun, Schema<"WorkflowRunList">, string | null>(list, run),
         );
-        toast.success(texts.cancelled, { testId: "toast-workflow-run-cancelled" });
+        // Under a filter by state the row may no longer belong: the lists reload behind it.
+        void queryClient.invalidateQueries({ queryKey: runs });
+        // A run that ended before the request arrived comes back as it ended: what it did, it did.
+        if (cancellationOutcome(run) === "cancelled") {
+          toast.success(texts.cancelled, { testId: "toast-workflow-run-cancelled" });
+        } else {
+          toast.info(texts.alreadyEnded, { testId: "toast-workflow-run-ended" });
+        }
       },
       onError: () => void queryClient.invalidateQueries({ queryKey: runs }),
     },
