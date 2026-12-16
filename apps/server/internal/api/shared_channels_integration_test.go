@@ -170,6 +170,16 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	if got := a.conversation(t, s.tim, s.globex, s.copy.Id).MemberCount; got != 4 {
 		t.Errorf("globex's channel counts %d members, want 4", got)
 	}
+	// Members see each other's addresses, but nobody sees one across spaces (3.3): a stand-in has none, neither in
+	// its profile nor in the list.
+	if tim := a.member(t, s.mia, s.acme, timThere.Id); tim.Email != nil {
+		t.Errorf("mia sees tim's stand-in with the address %q", *tim.Email)
+	}
+	for _, member := range a.members(t, s.mia, s.acme) {
+		if member.Kind == openapi.MemberKindExternal && member.Email != nil {
+			t.Errorf("the list shows %s of globex with the address %q", member.Name, *member.Email)
+		}
+	}
 
 	// A message with a mention of the other space's person, as acme knows them.
 	said := a.say(t, s.ada, s.acme, s.launch.Id, "hello <@"+timThere.Id.String()+"> and <#"+s.launch.Id.String()+">")
@@ -980,4 +990,77 @@ func TestAnOlderRevisionChangesNothingOfTheFilesOfACopy(t *testing.T) {
 	if n := a.count(t, "select count(*) from files where space_id = $1 and original_id = $2", s.globex.Id, plan.Id); n != 0 {
 		t.Errorf("globex holds %d copies of the file the older reading saw", n)
 	}
+}
+
+// A bot of one space hears of what the other space says in a shared channel as of every message of its conversation
+// (3.26): the copies come, change, go and get reactions from the stand-ins that wrote and reacted, and the stand-ins
+// come and go like members.
+func TestABotHearsOfWhatTheOtherSpaceSaysInASharedChannel(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	bot := a.bot(t, s.ada, s.acme, "Watcher")
+	a.addTo(t, s.ada, s.acme, s.launch.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	a.subscribe(t, s.ada, s.acme, bot.Id, object{"url": receiver.url, "eventTypes": allEventTypes})
+	var timThere, bobThere openapi.MemberRef
+	eventually(t, "globex's people in acme's channel", func() bool {
+		var ok1, ok2 bool
+		timThere, ok1 = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		bobThere, ok2 = a.standIn(t, s.ada, s.acme, s.launch.Id, "Bob")
+		return ok1 && ok2
+	})
+	heard := func(kind openapi.EventCallType, want func(openapi.EventCall) bool) openapi.EventCall {
+		t.Helper()
+		var found openapi.EventCall
+		eventually(t, "the bot hears "+string(kind), func() bool {
+			for _, got := range receiver.of(kind) {
+				if want(got.call) {
+					found = got.call
+					return true
+				}
+			}
+			return false
+		})
+		return found
+	}
+	by := func(call openapi.EventCall, member uuid.UUID) bool {
+		return call.ActorId != nil && *call.ActorId == member
+	}
+
+	said := a.say(t, s.tim, s.globex, s.copy.Id, "hello from globex")
+	created := heard(openapi.CallMessageCreated, func(call openapi.EventCall) bool {
+		return call.Message != nil && call.Message.Body == "hello from globex"
+	})
+	if !by(created, timThere.Id) || created.Message.Author.Id != timThere.Id {
+		t.Errorf("the copy came by %v, written by %s, want tim's stand-in %s", created.ActorId, created.Message.Author.Id, timThere.Id)
+	}
+	copyID := created.Message.Id
+
+	if got := a.call(t, s.bob, http.MethodPut, messagePath(s.globex, s.copy.Id, said.Id)+"/reactions/%F0%9F%91%8D", nil); got.status >= 300 {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	reacted := heard(openapi.CallReactionAdded, func(call openapi.EventCall) bool { return call.Message != nil && call.Message.Id == copyID })
+	if !by(reacted, bobThere.Id) || reacted.Reaction == nil || reacted.Reaction.Emoji != "👍" {
+		t.Errorf("the reaction came as %+v by %v, want 👍 by bob's stand-in", reacted.Reaction, reacted.ActorId)
+	}
+
+	if got := a.call(t, s.tim, http.MethodPatch, messagePath(s.globex, s.copy.Id, said.Id), object{"body": "hello again"}); got.status >= 300 {
+		t.Fatalf("edit: status %d, body %q", got.status, got.body)
+	}
+	changed := heard(openapi.CallMessageChanged, func(call openapi.EventCall) bool { return call.Message != nil && call.Message.Id == copyID })
+	if !by(changed, timThere.Id) {
+		t.Errorf("the edit came by %v, want tim's stand-in", changed.ActorId)
+	}
+	if got := a.call(t, s.tim, http.MethodDelete, messagePath(s.globex, s.copy.Id, said.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete: status %d, body %q", got.status, got.body)
+	}
+	deleted := heard(openapi.CallMessageDeleted, func(call openapi.EventCall) bool { return call.Message != nil && call.Message.Id == copyID })
+	if !by(deleted, timThere.Id) {
+		t.Errorf("the deletion came by %v, want tim's stand-in", deleted.ActorId)
+	}
+
+	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave: status %d, body %q", got.status, got.body)
+	}
+	heard(openapi.CallMemberLeft, func(call openapi.EventCall) bool { return call.Member != nil && call.Member.Id == bobThere.Id })
 }

@@ -80,6 +80,13 @@ const (
 	WorkflowRemoved     = "workflow.removed"
 	WorkflowActivated   = "workflow.activated"
 	WorkflowDeactivated = "workflow.deactivated"
+	// Event subscriptions of bots (docs/specification.md 3.26). The target is the bot; data names the subscription
+	// by its ID and never holds its address or its secret.
+	SubscriptionCreated  = "subscription.created"
+	SubscriptionUpdated  = "subscription.updated"
+	SubscriptionEnabled  = "subscription.enabled"
+	SubscriptionReissued = "subscription.reissued"
+	SubscriptionRemoved  = "subscription.removed"
 	// A channel and another Space (docs/specification.md 3.27): an invitation of another Space into a channel is
 	// created or revoked, the connection begins or ends. Each Space records what happens to its own channel; the
 	// data names the other Space by its name only.
@@ -104,6 +111,7 @@ var Actions = []string{
 	CommandCreated, CommandUpdated, CommandRemoved,
 	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
 	WorkflowActivated, WorkflowDeactivated,
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 }
 

@@ -473,8 +473,9 @@ func TestPostStopsAtItsTimeoutAndItsLimit(t *testing.T) {
 	if took := time.Since(started); took > time.Second {
 		t.Errorf("the call took %v", took)
 	}
-	if _, err := post(client, mustURL(t, "http://pages.test:"+port+"/large"), `{}`, time.Second); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("large: %v", err)
+	// The status of an answer that is too large is known, and kept.
+	if answer, err := post(client, mustURL(t, "http://pages.test:"+port+"/large"), `{}`, time.Second); !errors.Is(err, ErrTooLarge) || answer.Status != http.StatusOK {
+		t.Errorf("large: %v, status %d", err, answer.Status)
 	}
 }
 

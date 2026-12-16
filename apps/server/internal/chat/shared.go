@@ -570,6 +570,8 @@ func (s *Service) endLink(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 			if err := countMembers(ctx, queries, &conversation, -int32(len(removed))); err != nil {
 				return err
 			}
+			// The bots of the channel hear that the other space's people left it, by whoever ended the connection.
+			membersMoved(outbox, spaceID, conversation.ID, actor, tenant.MemberLeft, removed...)
 		}
 		if _, err := queries.RevokeOpenChannelInvitations(ctx, dbgen.RevokeOpenChannelInvitationsParams{SpaceID: spaceID, ConversationID: conversation.ID}); err != nil {
 			return fmt.Errorf("revoke open invitations of channel: %w", err)
@@ -807,10 +809,15 @@ func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbg
 			if err := countMembers(ctx, queries, &conversation, -1); err != nil {
 				return err
 			}
+			membersMoved(outbox, spaceID, conversation.ID, memberID, tenant.MemberLeft, standIn)
 		}
 	}
-	if _, err := addMember(ctx, queries, &conversation, memberID); err != nil {
+	added, err := addMember(ctx, queries, &conversation, memberID)
+	if err != nil {
 		return err
+	}
+	if added {
+		membersMoved(outbox, spaceID, conversation.ID, memberID, tenant.MemberJoined, memberID)
 	}
 	leave := SharedLeaveArgs{SpaceID: link.PeerSpaceID, ConversationID: link.PeerConversationID, MemberID: peerMemberID}
 	if _, err := s.jobs.InsertTx(ctx, tx, leave, nil); err != nil {

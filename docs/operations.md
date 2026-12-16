@@ -377,6 +377,30 @@ outboundIntegrations:
   created, and stays so: dropping that key makes the secret unreadable, and the command fails with `command_failed`
   until it is created anew (below, under the rotation of secrets).
 
+## Event subscriptions
+
+A bot is told what happens in its conversations through signed calls to an address of the team's (specification
+3.26). `worker` makes these calls, in a queue of its own (`webhooks`, 20 at once per pod), through the same guard and
+with the same `outbound` values as the link previews and custom commands above; `api` calls the address only for the
+challenge, when a subscription is created, gets a new address or is enabled again, and for a test event. `worker` therefore reads
+`outboundIntegrations.enabled` as well, and gets the `outbound` values even where link previews are off.
+
+- `outboundIntegrations.enabled: false` switches subscriptions off with the commands: no subscription is created, no
+  call is queued, and calls that wait are dropped. The subscriptions stay and go on once the switch is on again, without
+  a `resync` for what happened meanwhile: tell the Spaces that use subscriptions when the switch was off, so that their
+  receivers reload what they need over the API.
+- A call takes at most 5 seconds and is retried for 24 hours; a subscription whose calls all fail for 24 hours is
+  disabled when such a call gives up, and its bot tells the Space's owners and whoever created it in a direct message. Nothing of that concerns
+  the operators: an address that fails is the Space's matter.
+- `nacho_event_deliveries_total` counts the calls by result (`delivered`, `failed`, `given_up`, `dropped`),
+  `nacho_outbound_requests_total` with the purpose `event_subscription` by what the address answered. A backlog in
+  the queue `webhooks` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
+  calls, usually because many addresses answer slowly; more pods help.
+- Each call is a row in `event_deliveries` until it is finished; of the finished ones, the last 100 per subscription
+  stay. A subscription with more than 1,000 calls waiting pauses for a minute, so a Space cannot fill the queue
+  without end.
+- The log names the host and the status of a call, never its path, its query or its body.
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9 GiB of memory, without autoscaling:
@@ -556,7 +580,8 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   it earlier signs out everyone whose token is still encrypted with it. The secrets of custom slash commands are never
   sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
   whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
-  as such commands are in use.
+  as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
+  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the

@@ -313,8 +313,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
-	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot; nil for every
-	// other message. Whoever sends checked it (docs/specification.md 3.23, 3.25).
+	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot, and how the
+	// notice the application writes as a bot marks itself (3.26); nil for every other message. Whoever sends checked
+	// it (docs/specification.md 3.23, 3.25).
 	Label *Label
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
@@ -534,10 +535,17 @@ func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conve
 }
 
 // messageChange is what caused an event about a message besides the message itself, if anything: a reaction
-// or a pin.
+// or a pin. occurred is what the bots that subscribed to the conversation hear of it (docs/specification.md 3.26),
+// empty where they hear nothing: a preview, a thumbnail, a pin, the count of a thread's replies.
 type messageChange struct {
 	reaction *openapi.ReactionChange
 	pin      *openapi.PinChange
+	occurred tenant.OccurrenceKind
+	// mentioned are the members a new message names, or an edit names anew.
+	mentioned []uuid.UUID
+	// actor, if set, is who caused what occurred: the stand-in whose message or reaction a copy from the other space
+	// of a shared conversation brings (5.14), where no member of this space acts.
+	actor uuid.UUID
 }
 
 // sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
@@ -667,7 +675,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{}); err != nil {
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}); err != nil {
 		return openapi.Message{}, false, err
 	}
 	if root != nil {
@@ -706,6 +714,23 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
 		Reaction: change.reaction, Pin: change.pin,
 	})
+	if change.occurred != "" {
+		occurrence := tenant.Occurrence{
+			Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
+			Mentioned: change.mentioned, Actor: scope.Member.ID,
+		}
+		if change.occurred == tenant.MessageCreated {
+			// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
+			occurrence.Actor = message.Author.Id
+		}
+		if change.actor != uuid.Nil {
+			occurrence.Actor = change.actor
+		}
+		if change.reaction != nil {
+			occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
+		}
+		scope.Outbox.Occur(occurrence)
+	}
 	// What changes about a message of a shared conversation reaches the other space's copy as well (5.14).
 	return s.shareMessage(ctx, scope, message.ConversationId, message.Id)
 }
@@ -827,7 +852,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		return s.announceRewrite(ctx, scope, message, result, named, before)
+		return s.announceRewrite(ctx, scope, message, result, named, before, uuid.Nil)
 	})
 	return result, err
 }
@@ -894,7 +919,7 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 				return err
 			}
 		}
-		return s.announceErased(ctx, scope, deleted, pin)
+		return s.announceErased(ctx, scope, deleted, pin, uuid.Nil)
 	})
 }
 
@@ -934,13 +959,14 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	return deleted, pin, nil
 }
 
-// announceErased tells the conversation that a message is gone.
-func (s *Service) announceErased(ctx context.Context, scope *tenant.Scope, deleted dbgen.Message, pin *openapi.PinChange) error {
+// announceErased tells the conversation, and the bots that hear of it (3.26), that a message is gone. actor is who did
+// it where no member of this space acts (a copy, 5.14); uuid.Nil leaves it to the acting member.
+func (s *Service) announceErased(ctx context.Context, scope *tenant.Scope, deleted dbgen.Message, pin *openapi.PinChange, actor uuid.UUID) error {
 	shown, err := s.show(ctx, scope, deleted)
 	if err != nil {
 		return err
 	}
-	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin})
+	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted, actor: actor})
 }
 
 // rewrite stores the new text of a message whose lock the caller holds, after whatever checks its path makes, with
@@ -963,10 +989,14 @@ func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uu
 	return message, nil
 }
 
-// announceRewrite tells the conversation about a new text and settles what follows for those it mentions now or
-// mentioned before. shown is the message as the API hands it out.
-func (s *Service) announceRewrite(ctx context.Context, scope *tenant.Scope, message dbgen.Message, shown openapi.Message, named, before mentioned) error {
-	if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{}); err != nil {
+// announceRewrite tells the conversation, and the bots that hear of it (3.26), about a new text and settles what
+// follows for those it mentions now or mentioned before. shown is the message as the API hands it out; actor is as for
+// announceErased.
+func (s *Service) announceRewrite(ctx context.Context, scope *tenant.Scope, message dbgen.Message, shown openapi.Message, named, before mentioned, actor uuid.UUID) error {
+	err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{
+		occurred: tenant.MessageChanged, mentioned: without(named.members, before.members), actor: actor,
+	})
+	if err != nil {
 		return err
 	}
 	if err := s.renotify(ctx, scope, message, before, named); err != nil {

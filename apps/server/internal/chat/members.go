@@ -157,6 +157,9 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
 		}
+		if added {
+			membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberJoined, memberID)
+		}
 		conversationMembersChanged(scope.Outbox, conversation)
 		guests, err := guestsOf(ctx, scope.Queries, conversation)
 		if err != nil {
@@ -252,6 +255,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 				return err
 			}
 		}
+		membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberLeft, memberID)
 		// First what takes the connections of the one who goes off the channel, then what the others hear.
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		conversationMembersChanged(scope.Outbox, conversation)
@@ -350,6 +354,7 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 		if err != nil {
 			return err
 		}
+		membersMoved(scope.Outbox, spaceID, conversationID, scope.Member.ID, tenant.MemberJoined, joined...)
 		conversationMembersChanged(scope.Outbox, conversation)
 		// The guests of the channel see whoever came from now on, as when somebody is added alone.
 		if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {

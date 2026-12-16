@@ -568,6 +568,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 				if added {
 					moved, ownCame = true, true
 					conversationsChanged(scope.Outbox, scope.Space.ID, member.ID)
+					membersMoved(scope.Outbox, scope.Space.ID, conversation.ID, member.ID, tenant.MemberJoined, member.ID)
 				}
 				leave := SharedLeaveArgs{SpaceID: args.SpaceID, ConversationID: args.ConversationID, MemberID: source.id}
 				if _, err := s.jobs.InsertTx(ctx, scope.Tx, leave, nil); err != nil {
@@ -599,12 +600,17 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 		if err != nil {
 			return fmt.Errorf("list external members of conversation: %w", err)
 		}
+		// The bots of the conversation hear of each who comes and goes, a stand-in like anybody (3.26): as nobody of
+		// this space brings them, they come and go by themselves.
 		for _, memberID := range wanted {
 			added, err := addMember(ctx, scope.Queries, &conversation, memberID)
 			if err != nil {
 				return err
 			}
-			moved = moved || added
+			if added {
+				moved = true
+				membersMoved(scope.Outbox, scope.Space.ID, conversation.ID, memberID, tenant.MemberJoined, memberID)
+			}
 		}
 		for _, row := range current {
 			if slices.Contains(wanted, row.MemberID) {
@@ -621,6 +627,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 					return err
 				}
 				moved = true
+				membersMoved(scope.Outbox, scope.Space.ID, conversation.ID, row.MemberID, tenant.MemberLeft, row.MemberID)
 			}
 		}
 		if err := scope.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: scope.Space.ID, PeerSpaceID: args.SpaceID}); err != nil {
@@ -710,7 +717,19 @@ func (s *Service) copyPictures(ctx context.Context, spaceID, peerSpaceID uuid.UU
 		return err
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, peerSpaceID, func(scope *tenant.Scope) error {
+		// Several members change: under the lock of the space (AGENTS.md), which the forget job holds as well, so that a
+		// stand-in forgotten since the pictures were read gets none back.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
 		for _, picture := range pictures {
+			forgotten, err := scope.Queries.StandInForgotten(ctx, dbgen.StandInForgottenParams{SpaceID: peerSpaceID, MemberID: picture.shadow})
+			if isNoRows(err) || (err == nil && forgotten) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("look up stand-in: %w", err)
+			}
 			image, found := images[picture.source]
 			if !found {
 				if err := scope.Queries.DeleteMemberAvatar(ctx, dbgen.DeleteMemberAvatarParams{SpaceID: peerSpaceID, MemberID: picture.shadow}); err != nil {
@@ -1162,7 +1181,7 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 			if err != nil {
 				return err
 			}
-			if err := s.announceErased(ctx, scope, deleted, pin); err != nil {
+			if err := s.announceErased(ctx, scope, deleted, pin, message.AuthorID); err != nil {
 				return err
 			}
 			return setPeerRevision(ctx, scope, message.ID, source.message.ID, source.message.Revision)
@@ -1177,7 +1196,7 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 				if err != nil {
 					return err
 				}
-				if err := s.announceRewrite(ctx, scope, message, shown, named, before); err != nil {
+				if err := s.announceRewrite(ctx, scope, message, shown, named, before, message.AuthorID); err != nil {
 					return err
 				}
 				emitted = true
@@ -1324,7 +1343,8 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	if err != nil {
 		return message, false, err
 	}
-	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, shown, messageChange{}); err != nil {
+	// The bots of this space hear of it as of every message, from the stand-in that wrote it (3.26).
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, shown, messageChange{occurred: tenant.MessageCreated, mentioned: named.members}); err != nil {
 		return message, false, err
 	}
 	if root != nil {
@@ -1398,6 +1418,7 @@ func (s *Service) storeDeletedRoot(ctx context.Context, scope *tenant.Scope, con
 	if err != nil {
 		return uuid.Nil, err
 	}
+	// The bots of this space hear of the reply, not of a placeholder for something nobody here could read.
 	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, shown, messageChange{}); err != nil {
 		return uuid.Nil, err
 	}
@@ -1437,7 +1458,10 @@ func (s *Service) copyReactions(ctx context.Context, scope *tenant.Scope, messag
 		if err != nil {
 			return false, fmt.Errorf("remove reaction: %w", err)
 		}
-		changed = changed || removed > 0
+		if removed > 0 {
+			changed = true
+			reacted(scope, message, tenant.ReactionRemoved, reaction.MemberID, reaction.Emoji)
+		}
 	}
 	for k, emoji := range wanted {
 		spelling, known, err := spellingOf(ctx, scope, message.ID, k.emoji)
@@ -1451,9 +1475,21 @@ func (s *Service) copyReactions(ctx context.Context, scope *tenant.Scope, messag
 		if err != nil {
 			return false, fmt.Errorf("store reaction: %w", err)
 		}
-		changed = changed || added > 0
+		if added > 0 {
+			changed = true
+			reacted(scope, message, tenant.ReactionAdded, k.member, spelling)
+		}
 	}
 	return changed, nil
+}
+
+// reacted tells the bots of this space that a stand-in's reaction came or went (3.26), one by one, as each reaction of
+// a member of this space does: the copy of the message brings them all at once.
+func reacted(scope *tenant.Scope, message dbgen.Message, kind tenant.OccurrenceKind, member uuid.UUID, emoji string) {
+	scope.Outbox.Occur(tenant.Occurrence{
+		Kind: kind, SpaceID: scope.Space.ID, ConversationID: message.ConversationID, MessageID: message.ID,
+		MemberID: member, Emoji: emoji, Actor: member,
+	})
 }
 
 // fileCopy is a file of the original that the copy of its message is to carry, with where its objects lie here.
@@ -1626,7 +1662,7 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 	if err != nil || !exists || message.DeletedAt != nil || copiedLater(message, source) {
 		return err
 	}
-	changed := false
+	changed, lost := false, false
 	for _, planned := range copies {
 		file := planned.original
 		if planned.attached {
@@ -1651,7 +1687,7 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 		if err != nil {
 			return fmt.Errorf("remove file from copy: %w", err)
 		}
-		changed = changed || gone > 0
+		changed, lost = changed || gone > 0, lost || gone > 0
 	}
 	if !changed {
 		return nil
@@ -1668,7 +1704,13 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 	if err != nil {
 		return err
 	}
-	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{})
+	// A file removed changes the message for the bots of this space, as it does where it was written (3.26); one that
+	// arrives does not, as a release does not.
+	change := messageChange{}
+	if lost {
+		change = messageChange{occurred: tenant.MessageChanged, actor: message.AuthorID}
+	}
+	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, change)
 }
 
 // SharedDirectArgs creates the copy of a direct message that somebody of another space opened with an external member
@@ -1917,6 +1959,8 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		if err := countMembers(ctx, scope.Queries, &conversation, -1); err != nil {
 			return err
 		}
+		// They take part through the other space from now on; the bots of the conversation hear that they left.
+		membersMoved(scope.Outbox, args.SpaceID, args.ConversationID, args.MemberID, tenant.MemberLeft, args.MemberID)
 		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, args.SpaceID, args.ConversationID); err != nil {
 			return err
 		}

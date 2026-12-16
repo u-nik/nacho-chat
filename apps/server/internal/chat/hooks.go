@@ -76,12 +76,17 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 	}
 	for _, channel := range defaults {
 		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: kindPublic, LastSeq: channel.LastSeq}
-		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
+		added, err := addMember(ctx, change.Queries, &conversation, memberID)
+		if err != nil {
 			return err
 		}
 		// A default channel that is shared shows the newcomer in the other space's copy as well.
 		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, channel.ID); err != nil {
 			return err
+		}
+		// The bots of a channel hear of each who comes, though the browsers do not (docs/specification.md 3.26).
+		if added {
+			membersMoved(change.Outbox, change.SpaceID, channel.ID, change.Actor, tenant.MemberJoined, memberID)
 		}
 	}
 	return nil
@@ -104,15 +109,20 @@ func (s *Service) GuestJoining(ctx context.Context, change Change, invitationID 
 
 // GuestJoined puts a guest who enters the space into the channels of their invitation, and into nothing
 // else. As in MemberJoined, nobody is told channel by channel: the space hears that its members have
-// changed, and the guests who now share a channel with the newcomer hear it on their own subject.
+// changed, and the guests who now share a channel with the newcomer hear it on their own subject. The bots
+// of a channel hear of each who comes (docs/specification.md 3.26).
 func (s *Service) GuestJoined(ctx context.Context, change Change, memberID uuid.UUID, channels GuestChannels) error {
 	for _, channel := range channels {
 		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: channel.Kind, LastSeq: channel.LastSeq}
-		if _, err := addMember(ctx, change.Queries, &conversation, memberID); err != nil {
+		added, err := addMember(ctx, change.Queries, &conversation, memberID)
+		if err != nil {
 			return err
 		}
 		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, channel.ID); err != nil {
 			return err
+		}
+		if added {
+			membersMoved(change.Outbox, change.SpaceID, channel.ID, change.Actor, tenant.MemberJoined, memberID)
 		}
 	}
 	return nil
@@ -129,7 +139,8 @@ func (s *Service) BecomingGuest(ctx context.Context, change Change) error {
 
 // BecameGuest takes a member who has become a guest out of the main channel, which has no guests
 // (docs/specification.md 3.5); BecomingGuest has locked it. Every other conversation stays theirs. Their
-// connections stop listening to the main channel first, then its members hear that one has gone.
+// connections stop listening to the main channel first, then its members hear that one has gone, its bots
+// as well (3.26).
 func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.UUID) error {
 	main, err := change.Queries.GetMainConversation(ctx, change.SpaceID)
 	if isNoRows(err) {
@@ -157,6 +168,7 @@ func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.
 		return err
 	}
 	conversationMembersChanged(change.Outbox, main)
+	membersMoved(change.Outbox, change.SpaceID, main.ID, change.Actor, tenant.MemberLeft, memberID)
 	return nil
 }
 
@@ -198,8 +210,10 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 	if len(left) == 0 {
 		return nil
 	}
-	// Whoever leaves the space leaves the other spaces' copies of its shared channels as well.
+	// Whoever leaves the space leaves the other spaces' copies of its shared channels as well, and the bots of each
+	// channel hear of it (docs/specification.md 3.26).
 	for _, conversationID := range left {
+		membersMoved(change.Outbox, change.SpaceID, conversationID, change.Actor, tenant.MemberLeft, memberID)
 		if err := s.sharedMembersChanged(ctx, change.Tx, change.Queries, change.SpaceID, conversationID); err != nil {
 			return err
 		}

@@ -1000,7 +1000,7 @@ func (q *Queries) ListExternalMembersOf(ctx context.Context, arg ListExternalMem
 }
 
 const listExternalReactions = `-- name: ListExternalReactions :many
-select coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key, r.member_id, e.peer_member_id
+select coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key, r.emoji, r.member_id, e.peer_member_id
 from reactions r
 join external_members e on e.space_id = r.space_id and e.member_id = r.member_id
 where r.space_id = $1
@@ -1016,6 +1016,7 @@ type ListExternalReactionsParams struct {
 
 type ListExternalReactionsRow struct {
 	EmojiKey     string
+	Emoji        string
 	MemberID     uuid.UUID
 	PeerMemberID uuid.UUID
 }
@@ -1030,7 +1031,12 @@ func (q *Queries) ListExternalReactions(ctx context.Context, arg ListExternalRea
 	var items []ListExternalReactionsRow
 	for rows.Next() {
 		var i ListExternalReactionsRow
-		if err := rows.Scan(&i.EmojiKey, &i.MemberID, &i.PeerMemberID); err != nil {
+		if err := rows.Scan(
+			&i.EmojiKey,
+			&i.Emoji,
+			&i.MemberID,
+			&i.PeerMemberID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2036,6 +2042,27 @@ func (q *Queries) SpacesWithStandInsOf(ctx context.Context, accountID uuid.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const standInForgotten = `-- name: StandInForgotten :one
+select forgotten
+from external_members
+where space_id = $1
+  and member_id = $2
+`
+
+type StandInForgottenParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// Whether a stand-in forgot whom it stands for, the person having deleted their account; no row for a member that is no
+// stand-in (any more).
+func (q *Queries) StandInForgotten(ctx context.Context, arg StandInForgottenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, standInForgotten, arg.SpaceID, arg.MemberID)
+	var forgotten bool
+	err := row.Scan(&forgotten)
+	return forgotten, err
 }
 
 const startSharedConversation = `-- name: StartSharedConversation :one

@@ -23,7 +23,8 @@ var doors = map[string][]string{
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/spaces.go: Create",
 	},
-	// Jobs, which act for the system.
+	// Jobs, which act for the system. A call of an event subscription reads its subscription and notes how it went,
+	// or that it was given up, as the system; what it is about, it reads as the bot, through InSpace (prepareCall).
 	"InSpaceAsSystem": {
 		"internal/chat/file_jobs.go: FileScanWorker.Work",
 		"internal/chat/file_jobs.go: FileScanWorker.block",
@@ -62,6 +63,10 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: peerEnded",
 		"internal/chat/shared_sync.go: readSourceMessage",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/deliveries.go: EventSubscriptionNoticeWorker.Work",
+		"internal/spaces/deliveries.go: expireCall",
+		"internal/spaces/deliveries.go: noteCall",
+		"internal/spaces/deliveries.go: prepareCall",
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",

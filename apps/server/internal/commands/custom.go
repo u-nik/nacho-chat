@@ -3,9 +3,6 @@ package commands
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,11 +34,8 @@ const (
 	// MaxCommandsAtOnce is how many calls of custom commands of one space run at the same time on one api pod.
 	MaxCommandsAtOnce = 10
 
-	// Headers of a call. The signature covers the time and the body (Sign).
-	headerSignature = "X-Nacho-Signature"
-	headerTimestamp = "X-Nacho-Timestamp"
+	// headerRequestID names a call; the signature and its time are outbound.SignedHeader.
 	headerRequestID = "X-Nacho-Request-Id"
-	signatureScheme = "v1"
 )
 
 // Caller makes the HTTP call of a custom command: outbound.Client, which checks where the call leads.
@@ -54,16 +48,6 @@ type Caller interface {
 func Builtin(name string) bool {
 	_, ok := find(name)
 	return ok
-}
-
-// Sign returns the signature of a call: HMAC-SHA256 with the command's secret over "v1:", the time in Unix seconds,
-// ":" and the body, in hexadecimal, behind "v1=". The receiver computes it again and rejects a call whose time is
-// more than five minutes off.
-func Sign(secret []byte, timestamp int64, body []byte) string {
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(signatureScheme + ":" + strconv.FormatInt(timestamp, 10) + ":"))
-	mac.Write(body)
-	return signatureScheme + "=" + hex.EncodeToString(mac.Sum(nil))
 }
 
 // running counts the calls of custom commands per space on this pod. It is in memory: more pods allow more at
@@ -196,8 +180,7 @@ func (s *Service) callCommand(ctx context.Context, spaceID, conversationID uuid.
 	header := http.Header{}
 	header.Set("Content-Type", "application/json")
 	header.Set("Accept", "application/json")
-	header.Set(headerSignature, Sign(call.Secret, timestamp, encoded))
-	header.Set(headerTimestamp, strconv.FormatInt(timestamp, 10))
+	outbound.SignedHeader(header, call.Secret, timestamp, encoded)
 	header.Set(headerRequestID, requestID.String())
 	answer, err := s.caller.Post(ctx, outbound.PostRequest{
 		Purpose: outbound.PurposeCustomCommand, URL: call.URL, Header: header, Body: encoded,

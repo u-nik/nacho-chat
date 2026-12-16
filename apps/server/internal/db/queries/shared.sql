@@ -134,6 +134,14 @@ where e.space_id = @space_id
   and e.peer_space_id = @peer_space_id
   and e.peer_member_id = @peer_member_id;
 
+-- name: StandInForgotten :one
+-- Whether a stand-in forgot whom it stands for, the person having deleted their account; no row for a member that is no
+-- stand-in (any more).
+select forgotten
+from external_members
+where space_id = @space_id
+  and member_id = @member_id;
+
 -- name: ListExternalMembersOf :many
 -- Whom these external members stand for in the other Space.
 select member_id, peer_space_id, peer_member_id
@@ -265,7 +273,7 @@ order by r.created_at, r.member_id;
 
 -- name: ListExternalReactions :many
 -- The reactions to a message of the external members that stand for the other Space's people.
-select coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key, r.member_id, e.peer_member_id
+select coalesce(r.emoji_key, nacho_emoji_key(r.emoji))::text as emoji_key, r.emoji, r.member_id, e.peer_member_id
 from reactions r
 join external_members e on e.space_id = r.space_id and e.member_id = r.member_id
 where r.space_id = @space_id

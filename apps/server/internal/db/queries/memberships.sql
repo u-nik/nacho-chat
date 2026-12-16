@@ -27,8 +27,11 @@ insert into memberships (space_id, id, account_id, role, status, guest_until)
 values (@space_id, @id, @account_id, @role, 'active', sqlc.narg('guest_until'));
 
 -- name: GetMember :one
+-- An account whose deletion has begun shows no address any more, also while the job has yet to take it out
+-- of the Space (specification 3.3).
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(a.name, '') as account_name,
+       coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space
 from memberships m
@@ -53,11 +56,13 @@ for no key update;
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 -- status, if not empty, only lets through members with this status, role only those with this role;
 -- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
--- they see only themselves and whoever shares a conversation with them (specification 3.3). An external member
--- stands for somebody of another space in what the two share (specification 3.27): whoever reads (viewer) sees them
--- only where they see a conversation the external member belongs to, a public channel or one of their own.
+-- they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
+-- in GetMember. An external member stands for somebody of another space in what the two share (specification
+-- 3.27): whoever reads (viewer) sees them only where they see a conversation the external member belongs to, a public
+-- channel or one of their own. An external member has no account and so no address.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name, coalesce(a.email, '') as account_email, m.kind,
+       coalesce(a.name, '') as account_name,
+       coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name

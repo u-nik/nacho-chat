@@ -202,6 +202,10 @@ func runAPI(ctx context.Context) error {
 	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
 	registry.MustRegister(calls)
 	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
+	// What a request changes in a conversation queues the calls of the event subscriptions of the bots there, in its
+	// transaction; worker makes them (docs/specification.md 3.26).
+	spaceService.EventSubscriptions(calls, cfg.OutboundIntegrations)
+	tenants.Subscribe(spaceService)
 	var caller commands.Caller
 	if cfg.OutboundIntegrations {
 		caller = calls
@@ -364,12 +368,22 @@ func runWorker(ctx context.Context) error {
 	}
 	store := objectStore(cfg.ObjectStore)
 	var previews chat.Fetcher
-	if cfg.LinkPreviews {
+	var integrations spaces.EventCaller
+	if cfg.LinkPreviews || cfg.OutboundIntegrations {
 		caller := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
 		registry.MustRegister(caller)
-		previews = caller
-	} else {
+		if cfg.LinkPreviews {
+			previews = caller
+		}
+		if cfg.OutboundIntegrations {
+			integrations = caller
+		}
+	}
+	if !cfg.LinkPreviews {
 		slog.Info("link previews switched off")
+	}
+	if !cfg.OutboundIntegrations {
+		slog.Info("outbound integrations switched off")
 	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
@@ -386,6 +400,7 @@ func runWorker(ctx context.Context) error {
 		Scanner:      scanner,
 		Installation: cfg.Installation,
 		Previews:     previews,
+		Integrations: integrations,
 		Metrics:      registry,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
@@ -412,9 +427,10 @@ func runWorker(ctx context.Context) error {
 	return group.Wait()
 }
 
-// outboundClient is how a role calls addresses from users: worker the pages of links, api the custom commands of
-// a Space. The installation itself is never one of them: neither the application nor its object storage nor its
-// Keycloak (docs/specification.md 3.10, 3.20).
+// outboundClient is how a role calls addresses from users: worker the pages of links and the event subscriptions of
+// a Space, api the custom commands of a Space and the challenges of its subscriptions. The installation itself is
+// never one of them: neither the application nor its object storage nor its Keycloak (docs/specification.md 3.10,
+// 3.20, 3.26).
 func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL, issuerURL string) *outbound.Client {
 	own := []string{publicURL.Hostname(), filesURL.Hostname()}
 	if issuer, err := url.Parse(issuerURL); err == nil && issuer.Hostname() != "" {

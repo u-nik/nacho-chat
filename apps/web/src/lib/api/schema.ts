@@ -1120,6 +1120,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The event subscriptions of a bot
+         * @description For those who may manage bots. At most `eventSubscriptionsPerBot`, the oldest first, each with its state;
+         *     the secret of a subscription is never shown again.
+         */
+        get: operations["listEventSubscriptions"];
+        put?: never;
+        /**
+         * Subscribe a bot to events
+         * @description For those who may manage bots. The address must be one the guard of the installation may call
+         *     (`not_allowed` on `url`), and it must answer the challenge (`EventCall` of the type `challenge`) within
+         *     `eventDeliveryTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
+         *     stored (`challenge_failed`). Where the installation switched outbound integrations off, no subscription
+         *     is created (`integrations_off`). A bot has at most `eventSubscriptionsPerBot` subscriptions
+         *     (`limit_reached`). The response is the only time the secret is shown.
+         */
+        post: operations["createEventSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        /** An event subscription of a bot */
+        get: operations["getEventSubscription"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an event subscription
+         * @description Calls that wait are not made any more; the list of its last calls goes with it.
+         */
+        delete: operations["deleteEventSubscription"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an event subscription
+         * @description Address and event types, with the rules of creating. A new address must answer the challenge first
+         *     (`challenge_failed`, `integrations_off`); until it has, nothing changes, and a change of the subscription
+         *     meanwhile, such as a new secret, is `precondition_failed`. Calls that wait go to the address the subscription
+         *     has when they are made. A new address starts without the failures of the old one (`failingSince`), and
+         *     gets a `resync` at once if calls may have been left out that the subscription was not told of yet.
+         */
+        patch: operations["updateEventSubscription"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable a disabled event subscription again
+         * @description A subscription is disabled when its calls failed for `eventDeliveryRetryHours`. Enabling it asks the address
+         *     the challenge again (`challenge_failed`, `integrations_off`), again if the subscription changed meanwhile,
+         *     such as by a new secret; then it starts afresh with a `resync`: what happened while it was disabled is not
+         *     told, nor is a call from before. Enabling one that is not disabled changes nothing.
+         */
+        put: operations["putEventSubscriptionActivation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an event subscription a new secret
+         * @description Every call from now on is signed with the new secret, also those that already wait. The response is
+         *     the only time it is shown. The subscription gets a new `etag` and, like with a new address, starts without
+         *     the failures of before. A call already under way goes out with the old signature; if the address rejects it,
+         *     that counts against nothing, and its retry is signed anew.
+         */
+        post: operations["createEventSubscriptionSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The last calls of an event subscription
+         * @description The newest first, at most `eventDeliveriesListed` of the last `eventDeliveriesKeptDays` days, with state, status
+         *     and duration of the last attempt; no call keeps its body.
+         */
+        get: operations["listEventDeliveries"];
+        put?: never;
+        /**
+         * Send a test event
+         * @description Calls the address at once with an `EventCall` of the type `test` and answers with how it went: the call
+         *     is in the list of the last calls, but a failure counts toward nothing. Also for a disabled or paused
+         *     subscription. Where the installation switched outbound integrations off, nothing is called
+         *     (`integrations_off`).
+         */
+        post: operations["createEventDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries/{deliveryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+                deliveryId: components["parameters"]["DeliveryId"];
+            };
+            cookie?: never;
+        };
+        /** A call of an event subscription */
+        get: operations["getEventDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}": {
         parameters: {
             query?: never;
@@ -3515,7 +3695,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -3587,6 +3767,10 @@ export interface components {
              *     - `command.created`, `command.updated`, `command.removed`: the target is the bot the command answers
              *       as; `command`, its ID, and `name`, its name at the time. `command.updated`: `changed`, the fields
              *       (`name`, `usageHint`, `description`, `url`, `mentions`). No entry holds the address or the secret.
+             *     - `subscription.created`, `subscription.updated`, `subscription.enabled`, `subscription.reissued`,
+             *       `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
+             *       `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
+             *       new secret. No entry holds the address or the secret.
              */
             data: {
                 [key: string]: unknown;
@@ -3691,7 +3875,10 @@ export interface components {
              *     `avatarUrl` names the avatar of their account.
              */
             spaceAvatar: boolean;
-            /** @description Only set for owners and admins and in the member's own entry. */
+            /**
+             * @description The address of the member's account. Every member of the Space sees it, a guest only in their own
+             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+             */
             email?: string | null;
             /**
              * Format: date-time
@@ -5274,6 +5461,204 @@ export interface components {
             /** @description Address of the message in the web client. */
             permalink: string;
         };
+        /**
+         * @description What a bot can subscribe to, in the conversations it belongs to: a message or a reply was created, changed
+         *     (its text, or a file was removed from it) or deleted; a reaction was added or removed; the bot was added to
+         *     or removed from a conversation; another member joined or left one; a message named the bot, when it was
+         *     sent or by an edit. Nothing the bot did itself is told, except that it was added or removed.
+         * @enum {string}
+         */
+        EventType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned";
+        /**
+         * @description The type of a call: an `EventType`, or `challenge` (whether the address wants the calls), `resync` (calls
+         *     were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
+         * @enum {string}
+         */
+        EventCallType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned" | "challenge" | "resync" | "test";
+        /**
+         * @description `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
+         *     nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
+         *     `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+         *     the installation switched outbound integrations off.
+         * @enum {string}
+         */
+        EventSubscriptionState: "active" | "paused" | "disabled" | "off";
+        /** @description A bot's subscription to events, without its secret, which is shown once. */
+        EventSubscription: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The version for `If-Match` when changing it. A new address, other event types, a new secret, disabling and
+             *     enabling it give it a new one.
+             */
+            etag: string;
+            /** Format: uuid */
+            botId: string;
+            /** @description The address the calls go to, `http` or `https`. */
+            url: string;
+            /** @description In the order of `EventType`. */
+            eventTypes: components["schemas"]["EventType"][];
+            state: components["schemas"]["EventSubscriptionState"];
+            /**
+             * Format: date-time
+             * @description Since when every call has failed; `null` after a call that was delivered.
+             */
+            failingSince: string | null;
+            /** Format: date-time */
+            disabledAt: string | null;
+            /**
+             * Format: date-time
+             * @description Until when nothing new is queued, while `state` is `paused`.
+             */
+            pausedUntil: string | null;
+            createdBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        EventSubscriptionList: {
+            items: components["schemas"]["EventSubscription"][];
+        };
+        EventSubscriptionCreate: {
+            url: string;
+            eventTypes: components["schemas"]["EventType"][];
+        };
+        /** @description What is missing stays as it is. */
+        EventSubscriptionUpdate: {
+            url?: string;
+            eventTypes?: components["schemas"]["EventType"][];
+        };
+        CreatedEventSubscription: {
+            subscription: components["schemas"]["EventSubscription"];
+            /**
+             * @description The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
+             *     loses it gives the subscription a new one (`createEventSubscriptionSecret`).
+             */
+            secret: string;
+        };
+        /**
+         * @description `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
+         *     it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+         *     failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+         *     conversation, the subscription was disabled or the installation switched outbound integrations off
+         *     before, or the server failed at every attempt.
+         * @enum {string}
+         */
+        EventDeliveryState: "pending" | "delivered" | "failed" | "dropped";
+        /**
+         * @description Why the last attempt failed: the guard refused the address (`refused`), no answer within
+         *     `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+         *     64 KiB (`too_large`), or no connection or a broken answer (`error`).
+         * @enum {string}
+         */
+        EventDeliveryError: "refused" | "timeout" | "status" | "too_large" | "error";
+        /** @description One call of a subscription, without its body. */
+        EventDelivery: {
+            /**
+             * Format: uuid
+             * @description The delivery ID of the call, also in its header `X-Nacho-Delivery-Id`.
+             */
+            id: string;
+            type: components["schemas"]["EventCallType"];
+            state: components["schemas"]["EventDeliveryState"];
+            attempts: number;
+            /** @description The status the address answered the last attempt with. */
+            status: number | null;
+            error: components["schemas"]["EventDeliveryError"] | null;
+            /** @description How long the last attempt took, in milliseconds. */
+            durationMs: number | null;
+            /**
+             * Format: date-time
+             * @description When it was queued.
+             */
+            createdAt: string;
+            /** Format: date-time */
+            attemptedAt: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+        };
+        EventDeliveryList: {
+            items: components["schemas"]["EventDelivery"][];
+        };
+        /** @description The reaction a call of `reaction.added` or `reaction.removed` is about. */
+        EventReaction: {
+            /** @description As the message carries it. */
+            emoji: string;
+            /**
+             * Format: uuid
+             * @description Who reacted.
+             */
+            memberId: string;
+        };
+        /**
+         * @description The body of a call of an event subscription, `POST` to its address, signed as the introduction describes.
+         *     It carries the data, unlike the events of the WebSocket connection: the receiver has no session to load
+         *     it with, and the server checked when making the call that the bot may read it. Fields may be added; a
+         *     receiver ignores those it does not know.
+         */
+        EventCall: {
+            type: components["schemas"]["EventCallType"];
+            /**
+             * Format: uuid
+             * @description Names the call; a retry repeats it, so a receiver drops a call whose ID it has seen. Also in the header
+             *     `X-Nacho-Delivery-Id`.
+             */
+            deliveryId: string;
+            /** Format: uuid */
+            subscriptionId: string;
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            botId: string;
+            /**
+             * Format: date-time
+             * @description When it happened; for `challenge` and `test`, when the call was made.
+             */
+            occurredAt: string;
+            /**
+             * Format: uuid
+             * @description The conversation it happened in; `null` for `challenge`, `resync` and `test`.
+             */
+            conversationId: string | null;
+            /**
+             * Format: uuid
+             * @description The member who caused it, where there is one.
+             */
+            actorId: string | null;
+            /**
+             * @description For the types about a message (`message.*`, `reaction.*`, `bot.mentioned`): the message as the API
+             *     returns it to the bot when the call is made, a deleted one with an empty text and `deletedAt`.
+             */
+            message: components["schemas"]["Message"] | null;
+            /**
+             * @description The `revision` of the message. Calls come in no guaranteed order: a receiver that holds the message with
+             *     a higher revision drops the call's message as stale.
+             */
+            revision: number | null;
+            reaction: components["schemas"]["EventReaction"] | null;
+            /** @description Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`. */
+            member: components["schemas"]["MemberRef"] | null;
+            /** @description For `challenge`, the value the answer repeats (`EventChallengeAnswer`). */
+            challenge: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the oldest call
+             *     was queued that was not made because it was disabled, or an earlier gap whose `resync` did not arrive.
+             */
+            gapStart: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
+             */
+            gapEnd: string | null;
+        };
+        /**
+         * @description What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
+         *     299. Other fields are ignored.
+         */
+        EventChallengeAnswer: {
+            /** @description The value of the call's `challenge`. */
+            challenge: string;
+        };
         /** @description A thread as the requesting member sees it. */
         Thread: {
             root: components["schemas"]["Message"];
@@ -5786,6 +6171,8 @@ export interface components {
         /** @description The member ID of the bot. */
         BotId: string;
         TokenId: string;
+        SubscriptionId: string;
+        DeliveryId: string;
         CommandId: string;
         WebhookId: string;
         WorkflowId: string;
@@ -7623,6 +8010,281 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listEventSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscriptionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventSubscriptionCreate"];
+            };
+        };
+        responses: {
+            /** @description The subscription and its secret */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedEventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, without its secret */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventSubscriptionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed subscription */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putEventSubscriptionActivation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enabled subscription */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventSubscriptionSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription with its new secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedEventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listEventDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calls */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDeliveryList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call, made */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDelivery"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEventDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+                deliveryId: components["parameters"]["DeliveryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDelivery"];
                 };
             };
             default: components["responses"]["Error"];

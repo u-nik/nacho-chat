@@ -50,6 +50,10 @@ type world struct {
 	group openapi.Group
 	// channelGroup is a channel group of the member with the main channel in it.
 	channelGroup uuid.UUID
+	// subscription tells the bot what happens, at receiver; delivery is a call it made.
+	subscription openapi.EventSubscription
+	receiver     *eventReceiver
+	delivery     uuid.UUID
 	// workflow is published and switched on in the main channel, acting as the bot; run is a run of it that the
 	// owner started and no worker has executed.
 	workflow openapi.Workflow
@@ -82,6 +86,9 @@ func (a *app) world(t *testing.T) world {
 	webhook := a.webhook(t, ada, acme, channel.Id, object{"botId": bot.Id})
 	channelGroup := a.channelGroup(t, mia, acme, member.Id, object{"name": "Mine", "conversationId": channel.Id})
 	command := a.customCommand(t, ada, acme, object{"name": "deploy", "url": "https://hooks.example.com/deploy", "botId": bot.Id})
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}})
+	delivery := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Subscription.Id, "/deliveries"), nil), http.StatusCreated)
 	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
 	channel = a.conversation(t, ada, acme, channel.Id)
@@ -90,6 +97,7 @@ func (a *app) world(t *testing.T) world {
 		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
+		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id,
 	}
 }
@@ -146,6 +154,8 @@ func (w world) bodies() map[string]struct {
 		"createCustomCommand": {body: object{"name": "planted", "url": "https://hooks.example.com/planted", "botId": w.bot.Id}},
 		"updateCustomCommand": {body: object{"name": "taken"}, header: ifMatch(w.command.Etag)},
 
+		"createEventSubscription": {body: object{"url": w.receiver.url, "eventTypes": []string{"bot.mentioned"}}},
+		"updateEventSubscription": {body: object{"eventTypes": []string{"bot.added"}}, header: ifMatch(w.subscription.Etag)},
 		// The member's channel groups are theirs alone; the bodies are what they could send.
 		"createChannelGroup":     {body: object{"name": "Planted"}},
 		"updateChannelGroup":     {body: object{"name": "Taken over"}},
@@ -181,6 +191,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{webhookId}", w.webhook.String(),
 		"{channelGroupId}", w.channelGroup.String(),
 		"{commandId}", w.command.Id.String(),
+		"{subscriptionId}", w.subscription.Id.String(),
+		"{deliveryId}", w.delivery.String(),
 		"{section}", "channels",
 		"{workflowId}", w.workflow.Id.String(),
 		"{runId}", w.run.String(),
@@ -263,6 +275,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'webhook ' || t::text from incoming_webhooks t
 			union all select 'command ' || t::text from custom_commands t
 			union all select 'command response ' || t::text from command_responses t
+			union all select 'event subscription ' || t::text from event_subscriptions t
+			union all select 'event delivery ' || t::text from event_deliveries t
 			union all select 'workflow ' || t::text from workflows t
 			union all select 'workflow channel ' || t::text from workflow_channels t
 			union all select 'workflow run ' || t::text from workflow_runs t
