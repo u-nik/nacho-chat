@@ -525,3 +525,45 @@ func TestATriggerStartsOnlyWhereTheWorkflowRuns(t *testing.T) {
 		t.Errorf("runs of the unpublished workflow %d, want still 1", a.runsOf(t, theirs.Id))
 	}
 }
+
+// What the people of another space do in a shared channel starts no workflow here: their stand-ins never act, and
+// what they do starts the workflows of their own space. A person of this space still does.
+func TestTheStandInsOfASharedChannelStartNoWorkflow(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	deploy := a.running(t, s.ada, s.acme, s.launch.Id, "Deploy", object{"trigger": keywords(false, "deploy")})
+	flag := a.running(t, s.ada, s.acme, s.launch.Id, "Flag", object{"trigger": object{"kind": "reaction_added", "emoji": "👍"}})
+	greet := a.running(t, s.ada, s.acme, s.launch.Id, "Greet", object{"trigger": object{"kind": "member_joined"}})
+
+	// A message of tim's, from globex, arrives in acme's channel as his stand-in's.
+	a.say(t, s.tim, s.globex, s.copy.Id, "deploy from globex")
+	a.copied(t, s.ada, s.acme, s.launch.Id, "the copy of tim's message", saying("deploy from globex"))
+	// tim reacts to mia's message in globex's copy; the reaction arrives in acme as his stand-in's.
+	ours := a.say(t, s.mia, s.acme, s.launch.Id, "ready when you are")
+	theirs := a.copied(t, s.tim, s.globex, s.copy.Id, "the copy of mia's message", saying("ready when you are"))
+	if got := a.call(t, s.tim, http.MethodPut, reactionPath(s.globex, s.copy.Id, theirs.Id, "👍"), nil); got.status >= 300 {
+		t.Fatalf("tim reacts: status %d, body %q", got.status, got.body)
+	}
+	a.copied(t, s.ada, s.acme, s.launch.Id, "tim's reaction", func(message openapi.Message) bool {
+		return message.Id == ours.Id && len(message.Reactions) == 1
+	})
+	// eve joins globex and its copy; her stand-in joins acme's channel.
+	eve := a.person(t, "eve")
+	eveMember := a.join(t, s.bob, s.globex, eve, "member")
+	a.addTo(t, s.bob, s.globex, s.copy.Id, eveMember.Id)
+	eventually(t, "eve's stand-in", func() bool {
+		_, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, "Eve")
+		return ok
+	})
+	a.workflowsDone(t)
+	if a.runsOf(t, deploy.Id) != 0 || a.runsOf(t, flag.Id) != 0 || a.runsOf(t, greet.Id) != 0 {
+		t.Errorf("stand-ins started runs: %d, %d, %d", a.runsOf(t, deploy.Id), a.runsOf(t, flag.Id), a.runsOf(t, greet.Id))
+	}
+
+	// mia, a person of acme, starts it.
+	a.say(t, s.mia, s.acme, s.launch.Id, "deploy from acme")
+	a.workflowsDone(t)
+	if n := a.runsOf(t, deploy.Id); n != 1 {
+		t.Errorf("%d runs after mia's message, want 1", n)
+	}
+}
