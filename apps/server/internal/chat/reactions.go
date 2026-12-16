@@ -73,7 +73,13 @@ func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conv
 			return err
 		}
 		if changed {
-			if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{reaction: &openapi.ReactionChange{Emoji: spelling, MemberId: scope.Member.ID, Added: added}}); err != nil {
+			occurred := tenant.ReactionRemoved
+			if added {
+				occurred = tenant.ReactionAdded
+			}
+			if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{
+				reaction: &openapi.ReactionChange{Emoji: spelling, MemberId: scope.Member.ID, Added: added}, occurred: occurred,
+			}); err != nil {
 				return err
 			}
 		}

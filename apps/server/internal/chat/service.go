@@ -381,6 +381,14 @@ func conversationMembersChanged(outbox *tenant.Outbox, conversation dbgen.Conver
 	})
 }
 
+// membersMoved tells the bots that subscribed to a conversation that members joined or left it
+// (docs/specification.md 3.26). actor is who did it: whoever joins or leaves on their own did it themselves.
+func membersMoved(outbox *tenant.Outbox, spaceID, conversationID, actor uuid.UUID, kind tenant.OccurrenceKind, members ...uuid.UUID) {
+	for _, member := range members {
+		outbox.Occur(tenant.Occurrence{Kind: kind, SpaceID: spaceID, ConversationID: conversationID, MemberID: member, Actor: actor})
+	}
+}
+
 // conversationsChanged tells one member that they belong to other conversations than before. It makes
 // their connections listen elsewhere. Where it adds a conversation it goes out after the other events of
 // the change, so that the browser asks once the connection follows; where it takes one away it goes out

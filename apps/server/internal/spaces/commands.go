@@ -215,10 +215,16 @@ func (c commandSettings) commandName(fields *validate.Fields, raw string) string
 	return name
 }
 
-// commandURL checks the address of a command: absolute, http or https, without credentials, and one the guard of
-// the installation may call.
+// commandURL checks the address of a command (integrationURL).
 func (c commandSettings) commandURL(fields *validate.Fields, raw string) string {
-	value := fields.Line("url", raw, 1, MaxCommandURLLength)
+	return integrationURL(fields, c.guard, raw, MaxCommandURLLength)
+}
+
+// integrationURL checks the address of a system of the space that the server calls, a command's or an event
+// subscription's: absolute, http or https, without credentials or fragment, and one the guard of the installation may
+// call, as far as the address tells. Where a name leads is checked by every call.
+func integrationURL(fields *validate.Fields, guard URLGuard, raw string, maxLength int) string {
+	value := fields.Line("url", raw, 1, maxLength)
 	if value == "" {
 		return value
 	}
@@ -227,7 +233,7 @@ func (c commandSettings) commandURL(fields *validate.Fields, raw string) string 
 		fields.Add("url", apierror.FieldInvalid)
 		return value
 	}
-	if c.guard != nil && c.guard.Allowed(address) != nil {
+	if guard != nil && guard.Allowed(address) != nil {
 		fields.Add("url", apierror.FieldNotAllowed)
 	}
 	return value

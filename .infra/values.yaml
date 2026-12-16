@@ -323,15 +323,17 @@ push:
 linkPreviews:
   enabled: true
 
-# Outbound integrations (docs/specification.md 3.10): custom slash commands of a Space call an address of the
-# team's systems from api. enabled: false switches them off for the whole installation, for clusters without a
-# way to those systems; Spaces keep their commands, and nobody can run them until they are switched on again.
+# Outbound integrations (docs/specification.md 3.10, 3.26): custom slash commands of a Space call an address of the
+# team's systems from api, and event subscriptions tell a bot's address from worker what happens in its
+# conversations. enabled: false switches both off for the whole installation, for clusters without a way to those
+# systems; Spaces keep their commands and subscriptions, nobody can run a command, and no call goes out until they
+# are switched on again.
 outboundIntegrations:
   enabled: true
 
-# Calls to addresses that come from members: the links of messages (worker, docs/specification.md 3.20) and the
-# addresses of custom slash commands (api, 3.10). Only
-# http and https on ports 80 and 443; addresses inside the cluster and private networks are refused. Every
+# Calls to addresses that come from members: the links of messages (worker, docs/specification.md 3.20), the
+# addresses of custom slash commands (api, 3.10) and of event subscriptions (worker; api for the challenge and a test
+# event, 3.26). Only http and https on ports 80 and 443; addresses inside the cluster and private networks are refused. Every
 # list holds host names in lower case, without scheme, port and path; allowHosts and denyHosts also match
 # the names below an entry. The installation's own hosts are always denied.
 outbound:

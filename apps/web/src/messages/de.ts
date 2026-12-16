@@ -9,6 +9,7 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
+import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
@@ -145,6 +146,8 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    challenge_failed:
+      "Die Adresse hat die Challenge nicht beantwortet. Sie muss rechtzeitig mit dem Wert der Challenge antworten.",
     channel_has_guests: "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
@@ -158,6 +161,7 @@ export const de = {
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
     insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
+    integrations_off: "Diese Installation ruft gerade keine Systeme von euch auf.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
     invitation_gone: "Diese Einladung gilt nicht mehr.",
@@ -1459,7 +1463,7 @@ export const de = {
         channels: "Channels",
         groups: "Gruppen",
         content: "Nachrichten und Dateien",
-        integrations: "Bots, Tokens, Webhooks und Commands",
+        integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Workflows",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
@@ -1469,7 +1473,7 @@ export const de = {
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
-        integrations: "Alles zu Bots, Tokens, Webhooks und Commands",
+        integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Alles zu Workflows",
       } satisfies Record<AuditGroup, string>,
       actions: {
@@ -1519,6 +1523,11 @@ export const de = {
         "workflow.removed": "Workflow entfernt",
         "workflow.activated": "Workflow in einem Channel eingeschaltet",
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+        "subscription.created": "Abonnement angelegt",
+        "subscription.updated": "Abonnement geändert",
+        "subscription.enabled": "Abonnement wieder eingeschaltet",
+        "subscription.reissued": "Neues Secret für ein Abonnement",
+        "subscription.removed": "Abonnement entfernt",
       } satisfies Record<AuditAction, string>,
       actor: {
         label: "Ausgeführt von",
@@ -1571,6 +1580,7 @@ export const de = {
       trigger: "Auslöser",
       steps: "Schritte",
       mentionChannel: "@channel und @here",
+      eventTypes: "Events",
     },
     list: (items: readonly string[]) => list.format(items),
     // Ein Satz je Aktion, aus dem, was der Eintrag nennt (AuditParts).
@@ -1686,6 +1696,16 @@ export const de = {
         `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+      "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
+      "subscription.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat ein Event-Abonnement von ${target} geändert`
+          : `${actor} hat ein Event-Abonnement von ${target} geändert: ${changed}`,
+      "subscription.enabled": ({ actor, target }) =>
+        `${actor} hat ein Event-Abonnement von ${target} wieder eingeschaltet`,
+      "subscription.reissued": ({ actor, target }) =>
+        `${actor} hat einem Event-Abonnement von ${target} ein neues Secret gegeben`,
+      "subscription.removed": ({ actor, target }) => `${actor} hat ein Event-Abonnement von ${target} entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -1780,6 +1800,151 @@ export const de = {
         copied: "Secret kopiert",
         copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
         done: "Fertig",
+      },
+    },
+    subscriptions: {
+      title: "Event-Abonnements",
+      text: (max: number) =>
+        `Nacho meldet dem Bot mit einem signierten POST an eine Adresse von euch, was in seinen Unterhaltungen passiert. Höchstens ${max} je Bot.`,
+      add: "Abonnement anlegen",
+      empty: "Noch kein Abonnement. Ohne eines erfährt der Bot nur, was ein Skript selbst abfragt.",
+      integrationsOff:
+        "Diese Installation ruft gerade keine Systeme auf. Die Abonnements bleiben; ihre Aufrufe gehen wieder raus, sobald der Betrieb ausgehende Integrationen einschaltet.",
+      createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
+      states: {
+        active: "Aktiv",
+        paused: "Pausiert",
+        disabled: "Abgeschaltet",
+        off: "Aus",
+        unknown: "Nicht aktiv",
+      } satisfies Record<SubscriptionState | "unknown", string>,
+      notes: {
+        failing: (date: string, hours: number) =>
+          `Aufrufe schlagen seit ${date} fehl. Gibt ein Aufruf nach ${hours} Stunden auf, ohne dass einer ankam, wird das Abonnement abgeschaltet.`,
+        paused: (time: string, waiting: number) =>
+          `Mehr als ${waiting.toLocaleString("de")} Aufrufe warteten: Bis ${time} kommt nichts Neues dazu. Danach erhält die Adresse ein Resync.`,
+        disabled: (date: string, hours: number) =>
+          `Am ${date} abgeschaltet, weil ${hours} Stunden lang kein Aufruf ankam. Schalte es wieder ein, sobald die Adresse antwortet.`,
+        off: "Die Installation hat ausgehende Integrationen ausgeschaltet.",
+      },
+      types: {
+        "message.created": "Nachricht geschrieben",
+        "message.changed": "Nachricht geändert",
+        "message.deleted": "Nachricht gelöscht",
+        "reaction.added": "Reaktion hinzugefügt",
+        "reaction.removed": "Reaktion entfernt",
+        "bot.added": "Bot hinzugefügt",
+        "bot.removed": "Bot entfernt",
+        "member.joined": "Mitglied beigetreten",
+        "member.left": "Mitglied gegangen",
+        "bot.mentioned": "Bot erwähnt",
+      } satisfies Record<EventType, string>,
+      enable: "Wieder einschalten",
+      enabled: "Abonnement wieder eingeschaltet",
+      enableFailed: "Das Abonnement wurde nicht eingeschaltet",
+      test: {
+        button: "Test-Event senden",
+        delivered: "Das Test-Event ist angekommen",
+        notDelivered: "Das Test-Event ist nicht angekommen. Die letzten Aufrufe zeigen, warum.",
+        failed: "Das Test-Event wurde nicht gesendet",
+      },
+      form: {
+        url: "Adresse",
+        urlHint: (seconds: number) =>
+          `Nacho schickt jeden Aufruf mit POST an diese Adresse, signiert mit dem Secret. Sie muss zuerst die Challenge beantworten, innerhalb von ${seconds} Sekunden.`,
+        urlNotAllowed: "Die Installation darf diese Adresse nicht aufrufen.",
+        types: "Events",
+        typesHint:
+          "Was der Bot erfährt, nur aus den Unterhaltungen, zu denen er gehört. Was er selbst tut, erfährt er nicht.",
+        typesRequired: "Wähle mindestens ein Event.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        create: "Anlegen",
+        save: "Speichern",
+        checking: "Prüfe die Adresse …",
+        limitReached: (max: number) => `Ein Bot hat höchstens ${max} Abonnements. Entferne zuerst eines.`,
+      },
+      create: {
+        title: (bot: string) => `Event-Abonnement für ${bot}`,
+        description:
+          "Nacho prüft die Adresse mit einer Challenge. Danach bekommst du einmal das Secret, mit dem sie die Aufrufe prüft.",
+      },
+      edit: {
+        title: (bot: string) => `Event-Abonnement von ${bot} bearbeiten`,
+        description: "Adresse und Events. Eine neue Adresse beantwortet zuerst die Challenge; das Secret bleibt.",
+        button: "Bearbeiten",
+        saved: "Abonnement gespeichert",
+      },
+      remove: {
+        button: "Entfernen",
+        title: "Abonnement entfernen?",
+        text: "Wartende Aufrufe gehen nicht mehr raus, und die Liste der letzten Aufrufe geht mit.",
+        confirm: "Entfernen",
+        removed: "Abonnement entfernt",
+        failed: "Das Abonnement wurde nicht entfernt",
+      },
+      reissue: {
+        button: "Neues Secret",
+        title: "Neues Secret erzeugen?",
+        text: "Ab sofort signiert Nacho jeden Aufruf mit dem neuen Secret, auch die wartenden. Hinterlege es gleich an der Adresse.",
+        confirm: "Neues Secret",
+        failed: "Es wurde kein neues Secret erzeugt",
+        dialogTitle: "Das neue Secret",
+        dialogDescription: "Es wird nur jetzt angezeigt.",
+      },
+      created: {
+        title: "Das Secret des Abonnements",
+        reissuedTitle: "Das neue Secret",
+        warning:
+          "Hinterlege das Secret jetzt an der Adresse. Später lässt es sich nicht mehr anzeigen; dann hilft nur ein neues.",
+        reissuedWarning: "Hinterlege das neue Secret jetzt an der Adresse. Das alte gilt nicht mehr.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Delivery-Id, X-Nacho-Event und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Weise Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht, und verwirf eine Delivery-ID, die schon kam.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
+      },
+      deliveries: {
+        show: "Letzte Aufrufe",
+        refresh: "Neu laden",
+        hide: "Aufrufe ausblenden",
+        title: "Letzte Aufrufe",
+        text: (max: number, days: number) => `Die letzten ${max} Aufrufe der letzten ${days} Tage, ohne ihren Inhalt.`,
+        empty: "Keine Aufrufe in dieser Zeit.",
+        types: {
+          "message.created": "Nachricht geschrieben",
+          "message.changed": "Nachricht geändert",
+          "message.deleted": "Nachricht gelöscht",
+          "reaction.added": "Reaktion hinzugefügt",
+          "reaction.removed": "Reaktion entfernt",
+          "bot.added": "Bot hinzugefügt",
+          "bot.removed": "Bot entfernt",
+          "member.joined": "Mitglied beigetreten",
+          "member.left": "Mitglied gegangen",
+          "bot.mentioned": "Bot erwähnt",
+          challenge: "Challenge",
+          resync: "Resync",
+          test: "Test-Event",
+        },
+        states: {
+          pending: "Wartet",
+          delivered: "Angekommen",
+          failed: "Fehlgeschlagen",
+          dropped: "Nicht gesendet",
+          unknown: "Unbekannt",
+        } satisfies Record<DeliveryOutcome, string>,
+        errors: {
+          refused: "Adresse abgelehnt",
+          timeout: "Keine Antwort rechtzeitig",
+          status: "Fehlerstatus",
+          too_large: "Antwort zu groß",
+          error: "Nicht erreichbar",
+          unknown: "Fehlgeschlagen",
+        } satisfies Record<DeliveryError | "unknown", string>,
+        status: (status: number) => `Status ${status}`,
+        duration: (ms: number) => `${ms} ms`,
+        attempts: (count: number) => `${count} Versuche`,
       },
     },
     form: {

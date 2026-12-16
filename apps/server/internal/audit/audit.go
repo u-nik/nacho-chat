@@ -80,6 +80,13 @@ const (
 	WorkflowRemoved     = "workflow.removed"
 	WorkflowActivated   = "workflow.activated"
 	WorkflowDeactivated = "workflow.deactivated"
+	// Event subscriptions of bots (docs/specification.md 3.26). The target is the bot; data names the subscription
+	// by its ID and never holds its address or its secret.
+	SubscriptionCreated  = "subscription.created"
+	SubscriptionUpdated  = "subscription.updated"
+	SubscriptionEnabled  = "subscription.enabled"
+	SubscriptionReissued = "subscription.reissued"
+	SubscriptionRemoved  = "subscription.removed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -97,6 +104,7 @@ var Actions = []string{
 	CommandCreated, CommandUpdated, CommandRemoved,
 	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
 	WorkflowActivated, WorkflowDeactivated,
+	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.

@@ -153,9 +153,15 @@ findings:
   the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
   or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
-  the step, which is the bot's own.
-- Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
-  webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  the step, which is the bot's own. An event subscription (specification 3.26) comes after its bot: managing it locks
+  the Space, the bot, then the subscription with `for no key update`. The job of a call locks only the subscription
+  that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
+  of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
+  `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
+  same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
+  (`skip locked`) and queues the calls after all.
+- Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
+  subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
@@ -174,7 +180,10 @@ findings:
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
-  same transaction as the change.
+  same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
+  conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
+  `internal/tenant` hands that to the one hook that queues their calls (specification 3.26, 5.5). A new way to change
+  one of these notes it too, or bots hear nothing of it; 3.26 lists the few that deliberately do not.
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to
   (`typ.`, `pres.`). It is stored nowhere except in the NATS key-value store, which lives in memory and forgets after

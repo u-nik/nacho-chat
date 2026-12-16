@@ -84,9 +84,11 @@ type app struct {
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
 	// preview, as where the installation switched them off.
 	previews chat.Fetcher
-	// commands calls the systems of custom commands, as cmd/nacho wires it, only that it reaches the servers of
-	// a test (commandReceiver).
+	// commands calls the systems of custom commands and the addresses of event subscriptions, as cmd/nacho wires it,
+	// only that it reaches the servers of a test (commandReceiver, eventReceiver).
 	commands *commandCalls
+	// integrations is false where the installation switched outbound integrations off.
+	integrations bool
 }
 
 // commandCalls is the outbound client of custom commands in a test: it reaches localhost at the ports of the
@@ -292,6 +294,8 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, settings)
 	calls := newCommandCalls()
 	spaceService.CustomCommands(calls, integrations, commands.Builtin)
+	spaceService.EventSubscriptions(calls, integrations)
+	tenants.Subscribe(spaceService)
 	var caller commands.Caller
 	if integrations {
 		caller = calls
@@ -324,6 +328,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
+		integrations: integrations,
 	}
 }
 
@@ -337,11 +342,15 @@ func (a *app) startWorker(t *testing.T) {
 // moment the test wants to act in.
 func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
-	client, err := worker.NewClient(a.database.Pool, worker.Dependencies{
+	deps := worker.Dependencies{
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
-	})
+	}
+	if a.integrations {
+		deps.Integrations = a.commands
+	}
+	client, err := worker.NewClient(a.database.Pool, deps)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

@@ -241,6 +241,11 @@ func newWorld(t *testing.T) *world {
 	}
 	w.workflowInAcme = workflow(w.acme, w.botInAcme, w.adaInAcme, w.acmeGeneral)
 	workflow(w.globex, botInGlobex, w.eveInGlobex, w.globexGeneral)
+	// An event subscription of the bot and one of its calls (3.26).
+	subscription := id(t)
+	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
+	      values ($1, $2, $3, 'https://hooks.example.com/events', '{bot.mentioned}', '\x00'::bytea, $4)`, w.acme, subscription, w.botInAcme, w.adaInAcme)
+	exec(`insert into event_deliveries (space_id, id, subscription_id, event_type) values ($1, $2, $3, 'bot.mentioned')`, w.acme, id(t), subscription)
 	return w
 }
 
@@ -390,7 +395,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
-			"custom_commands": 1, "command_responses": 1,
+			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
 		} {
