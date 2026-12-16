@@ -314,7 +314,9 @@ func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	channel := a.mainChannel(t, ada, acme)
-	// 204 x 204 pixels, whose codes take about 140 MB to decode; the file ends before the pixels.
+	// 204 x 204 pixels, whose codes take about 140 MB to decode; the file ends before the pixels. Under the
+	// production limit the codes fit, so the child ends with "not an image" because the file is cut off, not
+	// at its memory limit; that the limit ends a child is the sandbox's unit test (96 MiB).
 	crafted := imagingtest.ManyTables(false)
 	file := a.upload(t, ada, acme, channel.Id, "crafted.webp", crafted)
 	a.sayWith(t, ada, acme, channel.Id, "", file.Id)

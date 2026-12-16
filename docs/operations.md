@@ -530,8 +530,12 @@ From the release with thumbnails for lossless and animated WebP on (specificatio
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
 that `worker` keeps what it had. An installation that sets `worker.resources` itself adds 256 MiB to both; otherwise
-`worker` and the decoder share the old limit, and with a limit of 256 MiB or less the runtime of `worker` gets no limit
-at all. Images released before that release keep their state: nothing makes thumbnails for them afterwards.
+`worker` and the decoder share the old limit. Below 512 MiB, `worker` keeps nine tenths of half the limit for its
+runtime and warns at its start: "the memory limit leaves worker little beside the decoder of images". Images released
+before that release keep their state: nothing makes thumbnails for them afterwards. The same holds for an image whose
+job an old `worker` pod takes while the rollout runs, and for a job that waits during a rollback: such a pod finishes
+it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
+on thumbnails of such images.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is
