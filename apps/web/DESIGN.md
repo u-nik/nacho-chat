@@ -288,13 +288,13 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
   the account's avatar with one's presence in the open Space on its disc.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
-  name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Shared channels and
-  Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and one's own status as a toggle. On a
-  touch screen the name and the status grow their area for a finger, not their box, so that the status stays right
-  below the name: the name's upward (`touch-target-up`), the status's downward (`touch-target-down`), so that the two
-  do not overlap. The list below is positioned and keeps its own taps, also scrolled: the status's area ends with the
-  header, short of 44 px, since the designs put the switcher right below it. The switcher field is 36 px on
-  `surface-glass` with a border, its shortcut "⌘K" in one piece.
+  name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
+  channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
+  one's own status as a toggle. On a touch screen the name and the status grow their area for a finger, not their box,
+  so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
+  (`touch-target-down`), so that the two do not overlap. The list below is positioned and keeps its own taps, also
+  scrolled: the status's area ends with the header, short of 44 px, since the designs put the switcher right below it.
+  The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for a bot, a conversation shared with another Space
   (`Link2`), muted, archived and somebody no longer active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
@@ -386,11 +386,13 @@ their presence at the corner of the avatar; what was typed is bold (`font-bold`:
 900). A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
 the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
-The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, the
-field, the emoji and Send with "Send later" as a split button. That button is `muted` on `surface-raised` while the
+The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, in a
+channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send with "Send later" as a
+split button. That button is `muted` on `surface-raised` while the
 message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
-channel with its "#"; in the narrow layout it is only "Write a message". Editing a message is the same box with its
-files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
+channel with its "#"; in the narrow layout it is only "Write a message", next to the lightning only "Message". Editing
+a message is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save"
+(`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

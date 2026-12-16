@@ -1,0 +1,227 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { type FormEvent, useState } from "react";
+import { toast } from "sonner";
+import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
+import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
+import { alert } from "@/lib/alertdialog";
+import { $api } from "@/lib/api/client";
+import { fieldErrors, hasErrorCode } from "@/lib/api/errors";
+import { removeListItem, replaceListItem } from "@/lib/lists";
+import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
+import {
+  draftProblems,
+  type FieldProblem,
+  mergeProblems,
+  type WorkflowDraft,
+  withMentionChannel,
+  workflowDraft,
+  workflowUpdate,
+} from "@/lib/workflows";
+import { useMessages } from "@/messages";
+import type { Space, Workflow } from "@/types";
+
+export interface WorkflowEditor {
+  form: RecordForm<Workflow, WorkflowDraft>;
+  submit: (event: FormEvent) => void;
+  saving: boolean;
+  // What is wrong, by field, as far as it shows: the input's own after the first attempt to save or publish, and what
+  // the server named at the last attempt.
+  problems: FieldProblem[];
+  // The last attempt to save was refused at fields: the save button says so.
+  invalid: boolean;
+  // An error of saving that belongs to no field.
+  saveError: unknown;
+  publish: () => void;
+  unpublish: () => void;
+  publishing: boolean;
+  // The last attempt to publish was refused; at fields, `publishInvalid` says so, the fields say what.
+  publishError: unknown;
+  publishInvalid: boolean;
+  remove: () => void;
+  removing: boolean;
+}
+
+// The editor of a workflow: the whole record as one form with If-Match, publishing, unpublishing and removing. Publishing
+// takes what is saved, so it waits for unsaved changes; what it would refuse without the database is checked first.
+export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEditor {
+  const messages = useMessages();
+  const texts = messages.workflows.editor;
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const detail = workflowQueries.detail(space.id, workflow.id);
+  const form = useRecordForm(workflow, workflowDraft);
+  // Which checks show: none before the first attempt, then those of the last one.
+  const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
+  useUnsavedGuard(form.dirty);
+
+  // The record changed: the editor, the list and its count of channels show it.
+  const adopt = (saved: Workflow) => {
+    queryClient.setQueryData(detail.queryKey, saved);
+    queryClient.setQueryData(workflowQueries.list(space.id).queryKey, (list) => replaceListItem(list, saved));
+    void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
+  };
+  const reload = () => void queryClient.invalidateQueries({ queryKey: detail.queryKey, exact: true });
+  // Publishing and unpublishing change whether it runs where it is switched on: its activations say so, and the
+  // channels offer it or not.
+  const reloadWhereOn = () => {
+    void queryClient.invalidateQueries({ queryKey: workflowQueries.channels(space.id, workflow.id).queryKey });
+    void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(space.id) });
+  };
+
+  const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
+    onSuccess: (saved) => {
+      form.adopt(saved);
+      setAttempt(null);
+      adopt(saved);
+      toast.success(texts.saved, { testId: "toast-workflow-saved" });
+    },
+    onError: async (error) => {
+      // The server's state applies (the bot removed meanwhile, a step's channel archived). After a conflict the input
+      // stays: the form shows the conflict once the newer state is there and lets the person choose.
+      const reloaded = queryClient.invalidateQueries({ queryKey: detail.queryKey, exact: true });
+      if (hasErrorCode(error, "precondition_failed")) {
+        await reloaded;
+      }
+    },
+  });
+  const publication = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", {
+    onSuccess: (published) => {
+      setAttempt(null);
+      adopt(published);
+      reloadWhereOn();
+      toast.success(texts.published, { testId: "toast-workflow-published" });
+    },
+    // Whatever the server refused for, its state applies: a step's channel archived, the bot gone.
+    onError: reload,
+  });
+  const unpublication = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", {
+    meta: { errorToast: texts.unpublishFailed },
+    onSuccess: () => {
+      publication.reset();
+      // The answer carries nothing: the new state and its version come with the record.
+      reload();
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
+      reloadWhereOn();
+      toast.success(texts.unpublished, { testId: "toast-workflow-unpublished" });
+    },
+    onError: reload,
+  });
+  const removal = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
+    meta: { errorToast: texts.remove.failed },
+    onSuccess: async () => {
+      queryClient.setQueryData(workflowQueries.list(space.id).queryKey, (list) => removeListItem(list, workflow.id));
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
+      // The input goes with the workflow: leaving asks nothing.
+      form.discard();
+      await navigate({ to: "/s/$slug/workflows", params: { slug: space.slug }, ignoreBlocker: true });
+      queryClient.removeQueries({ queryKey: detail.queryKey, exact: true });
+      toast.success(texts.remove.removed(workflow.name), { testId: "toast-workflow-removed" });
+    },
+    onError: reload,
+  });
+
+  // A published workflow saves only what publishing would take (3.25).
+  const complete = attempt === "publish" || workflow.state !== "draft";
+  const local = attempt === null ? [] : draftProblems(form.draft, complete);
+  const lastError = attempt === "publish" ? publication.error : save.error;
+  const server = fieldErrors(lastError);
+  const problems = mergeProblems(local, server);
+  // The form itself shows the conflict as soon as the newer state is loaded.
+  const conflictShown = hasErrorCode(save.error, "precondition_failed") && form.outdated;
+  const busy = save.isPending || publication.isPending || unpublication.isPending || removal.isPending;
+
+  const clearErrors = () => {
+    if (save.isError) {
+      save.reset();
+    }
+    if (publication.isError) {
+      publication.reset();
+    }
+  };
+  const path = { params: { path: { spaceId: space.id, workflowId: workflow.id } } };
+  const channelCount = () => {
+    const list = queryClient.getQueryData(workflowQueries.channels(space.id, workflow.id).queryKey);
+    return list === undefined ? workflow.channelCount : list.items.length + list.hiddenCount;
+  };
+
+  return {
+    form: {
+      ...form,
+      setField: (field, value) => {
+        clearErrors();
+        form.setField(field, value);
+      },
+      change: (edit) => {
+        clearErrors();
+        form.change(edit);
+      },
+      discard: () => {
+        clearErrors();
+        setAttempt(null);
+        form.discard();
+      },
+      rebase: () => {
+        clearErrors();
+        form.rebase();
+        // The other version may have changed "May address everybody": the texts follow it, as when it is switched.
+        form.change((current) => withMentionChannel(current, current.mentionChannel));
+      },
+    },
+    submit: (event) => {
+      event.preventDefault();
+      if (busy || !form.dirty || form.outdated) {
+        return;
+      }
+      publication.reset();
+      setAttempt("save");
+      if (draftProblems(form.draft, workflow.state !== "draft").length > 0) {
+        return;
+      }
+      save.mutate({
+        ...path,
+        params: { ...path.params, header: { "If-Match": form.etag } },
+        body: workflowUpdate(form.draft),
+      });
+    },
+    saving: save.isPending,
+    problems,
+    invalid: attempt === "save" && problems.length > 0,
+    saveError: save.isError && server.length === 0 && !conflictShown ? save.error : null,
+    publish: () => {
+      if (busy || form.dirty) {
+        return;
+      }
+      save.reset();
+      setAttempt("publish");
+      if (draftProblems(form.draft, true).length > 0) {
+        return;
+      }
+      publication.mutate(path);
+    },
+    unpublish: () => {
+      if (!busy) {
+        unpublication.mutate(path);
+      }
+    },
+    publishing: publication.isPending || unpublication.isPending,
+    publishError: attempt === "publish" && publication.isError && server.length === 0 ? publication.error : null,
+    publishInvalid: attempt === "publish" && problems.length > 0,
+    remove: async () => {
+      if (busy) {
+        return;
+      }
+      const confirmed = await alert({
+        title: texts.remove.confirmTitle(workflow.name),
+        // The activations loaded below know a switch just made; the record learns it with its next reload.
+        description: texts.remove.confirmText(channelCount()),
+        confirm: texts.remove.confirm,
+        tone: "danger",
+      });
+      if (confirmed) {
+        removal.mutate(path);
+      }
+    },
+    removing: removal.isPending,
+  };
+}

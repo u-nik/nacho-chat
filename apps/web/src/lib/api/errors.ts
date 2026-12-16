@@ -179,6 +179,17 @@ export function fieldErrorCode(error: unknown, field: string): FieldErrorCode | 
   return isFieldErrorCode(entry.code) ? entry.code : "invalid";
 }
 
+// Every field the server names, with its error; an unknown code counts as `invalid`, as for `fieldErrorCode`.
+export function fieldErrors(error: unknown): { field: string; code: FieldErrorCode }[] {
+  if (!(error instanceof ApiError)) {
+    return [];
+  }
+  return error.fields.map((entry) => ({
+    field: entry.field,
+    code: isFieldErrorCode(entry.code) ? entry.code : "invalid",
+  }));
+}
+
 // True if the server names fields that the form does not show: then the error belongs above the whole form.
 export function hasOtherFieldErrors(error: unknown, shown: readonly string[]): boolean {
   return error instanceof ApiError && error.fields.some((entry) => !shown.includes(entry.field));

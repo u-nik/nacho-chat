@@ -30,7 +30,9 @@ import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
 import { Route as AppSSlugSharedChannelsRouteImport } from './routes/_app/s/$slug/shared-channels'
 import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
+import { Route as AppSSlugWorkflowsRouteImport } from './routes/_app/s/$slug/workflows'
 import { Route as AppSSlugCConversationIdRouteRouteImport } from './routes/_app/s/$slug/c/$conversationId/route'
+import { Route as AppSSlugWorkflowsWorkflowIdRouteImport } from './routes/_app/s/$slug/workflows_.$workflowId'
 import { Route as AppSSlugCConversationIdIndexRouteImport } from './routes/_app/s/$slug/c/$conversationId/index'
 import { Route as AppSSlugCConversationIdMMessageIdRouteImport } from './routes/_app/s/$slug/c/$conversationId/m/$messageId'
 
@@ -139,10 +141,21 @@ const AppSSlugThreadsRoute = AppSSlugThreadsRouteImport.update({
   path: '/threads',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugWorkflowsRoute = AppSSlugWorkflowsRouteImport.update({
+  id: '/workflows',
+  path: '/workflows',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugCConversationIdRouteRoute =
   AppSSlugCConversationIdRouteRouteImport.update({
     id: '/c/$conversationId',
     path: '/c/$conversationId',
+    getParentRoute: () => AppSSlugRouteRoute,
+  } as any)
+const AppSSlugWorkflowsWorkflowIdRoute =
+  AppSSlugWorkflowsWorkflowIdRouteImport.update({
+    id: '/workflows_/$workflowId',
+    path: '/workflows/$workflowId',
     getParentRoute: () => AppSSlugRouteRoute,
   } as any)
 const AppSSlugCConversationIdIndexRoute =
@@ -178,8 +191,10 @@ export interface FileRoutesByFullPath {
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug/': typeof AppSSlugIndexRoute
   '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/s/$slug/workflows/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
   '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
@@ -202,7 +217,9 @@ export interface FileRoutesByTo {
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug': typeof AppSSlugIndexRoute
+  '/s/$slug/workflows/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdIndexRoute
   '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
@@ -228,8 +245,10 @@ export interface FileRoutesById {
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
   '/_app/s/$slug/shared-channels': typeof AppSSlugSharedChannelsRoute
   '/_app/s/$slug/threads': typeof AppSSlugThreadsRoute
+  '/_app/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/_app/s/$slug/': typeof AppSSlugIndexRoute
   '/_app/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/_app/s/$slug/workflows_/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/_app/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
   '/_app/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
 }
@@ -255,8 +274,10 @@ export interface FileRouteTypes {
     | '/s/$slug/settings'
     | '/s/$slug/shared-channels'
     | '/s/$slug/threads'
+    | '/s/$slug/workflows'
     | '/s/$slug/'
     | '/s/$slug/c/$conversationId'
+    | '/s/$slug/workflows/$workflowId'
     | '/s/$slug/c/$conversationId/'
     | '/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesByTo: FileRoutesByTo
@@ -279,7 +300,9 @@ export interface FileRouteTypes {
     | '/s/$slug/settings'
     | '/s/$slug/shared-channels'
     | '/s/$slug/threads'
+    | '/s/$slug/workflows'
     | '/s/$slug'
+    | '/s/$slug/workflows/$workflowId'
     | '/s/$slug/c/$conversationId'
     | '/s/$slug/c/$conversationId/m/$messageId'
   id:
@@ -304,8 +327,10 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/settings'
     | '/_app/s/$slug/shared-channels'
     | '/_app/s/$slug/threads'
+    | '/_app/s/$slug/workflows'
     | '/_app/s/$slug/'
     | '/_app/s/$slug/c/$conversationId'
+    | '/_app/s/$slug/workflows_/$workflowId'
     | '/_app/s/$slug/c/$conversationId/'
     | '/_app/s/$slug/c/$conversationId/m/$messageId'
   fileRoutesById: FileRoutesById
@@ -466,11 +491,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugThreadsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/workflows': {
+      id: '/_app/s/$slug/workflows'
+      path: '/workflows'
+      fullPath: '/s/$slug/workflows'
+      preLoaderRoute: typeof AppSSlugWorkflowsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/c/$conversationId': {
       id: '/_app/s/$slug/c/$conversationId'
       path: '/c/$conversationId'
       fullPath: '/s/$slug/c/$conversationId'
       preLoaderRoute: typeof AppSSlugCConversationIdRouteRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/workflows_/$workflowId': {
+      id: '/_app/s/$slug/workflows_/$workflowId'
+      path: '/workflows/$workflowId'
+      fullPath: '/s/$slug/workflows/$workflowId'
+      preLoaderRoute: typeof AppSSlugWorkflowsWorkflowIdRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/c/$conversationId/': {
@@ -519,8 +558,10 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
   AppSSlugSharedChannelsRoute: typeof AppSSlugSharedChannelsRoute
   AppSSlugThreadsRoute: typeof AppSSlugThreadsRoute
+  AppSSlugWorkflowsRoute: typeof AppSSlugWorkflowsRoute
   AppSSlugIndexRoute: typeof AppSSlugIndexRoute
   AppSSlugCConversationIdRouteRoute: typeof AppSSlugCConversationIdRouteRouteWithChildren
+  AppSSlugWorkflowsWorkflowIdRoute: typeof AppSSlugWorkflowsWorkflowIdRoute
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
@@ -535,9 +576,11 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,
   AppSSlugSharedChannelsRoute: AppSSlugSharedChannelsRoute,
   AppSSlugThreadsRoute: AppSSlugThreadsRoute,
+  AppSSlugWorkflowsRoute: AppSSlugWorkflowsRoute,
   AppSSlugIndexRoute: AppSSlugIndexRoute,
   AppSSlugCConversationIdRouteRoute:
     AppSSlugCConversationIdRouteRouteWithChildren,
+  AppSSlugWorkflowsWorkflowIdRoute: AppSSlugWorkflowsWorkflowIdRoute,
 }
 
 const AppSSlugRouteRouteWithChildren = AppSSlugRouteRoute._addFileChildren(
