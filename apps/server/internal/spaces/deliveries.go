@@ -152,7 +152,8 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	if len(subscriptions) == 0 {
 		return nil
 	}
-	now := s.now()
+	// Postgres keeps microseconds: cut the time to them, so that a call says what the database says (paused_until).
+	now := s.now().Truncate(time.Microsecond)
 	rows := dbgen.InsertEventDeliveriesParams{SpaceID: spaceID}
 	var jobs []river.InsertManyParams
 	for _, subscription := range subscriptions {
@@ -232,8 +233,10 @@ func (s *Service) pause(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, 
 }
 
 // queueResync queues a call that tells the address that calls were left out since gapStart, to be made at the given
-// time, which ends the gap. generation is the subscription's now.
+// time, which ends the gap. generation is the subscription's now. Both times are cut to the microseconds Postgres
+// keeps, so that the gap the call names is the one the database notes.
 func (s *Service) queueResync(ctx context.Context, tx pgx.Tx, spaceID, subscriptionID uuid.UUID, generation int32, at, gapStart time.Time) error {
+	at, gapStart = at.Truncate(time.Microsecond), gapStart.Truncate(time.Microsecond)
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
