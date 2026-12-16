@@ -3,6 +3,7 @@ package workflows
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -361,6 +362,11 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
 	}
 	for _, one := range steps {
+		// The run and its steps are read one after the other: a step that came to its end in between belongs to a
+		// later read than a run that still waits at it.
+		if waiting := row.WorkflowRun; waiting.State == runWaiting && waiting.Position != nil && *waiting.Position == one.StepID {
+			continue
+		}
 		executed := openapi.WorkflowRunStep{StepId: one.StepID, Type: one.Type, Outcome: one.Outcome, At: one.At}
 		if one.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*one.Failure)
@@ -391,6 +397,26 @@ func (s *Service) GetRun(ctx context.Context, who tenant.Principal, spaceID, wor
 // CancelRun ends a run that has not ended: it executes no further step, and what a step has sent stays. A run that
 // has ended comes back unchanged.
 func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID) (openapi.WorkflowRunDetail, error) {
+	var detail openapi.WorkflowRunDetail
+	var err error
+	for attempt := 1; ; attempt++ {
+		detail, err = s.cancelRun(ctx, who, spaceID, workflowID, runID, attempt == cancelAttempts)
+		if !errors.Is(err, errBeganToWait) {
+			return detail, err
+		}
+	}
+}
+
+// cancelAttempts is how often a cancel starts over when its run began to wait in the moment between reading it and
+// locking it; the last attempt closes those buttons by a job.
+const cancelAttempts = 3
+
+// errBeganToWait starts a cancel over: its run began to wait for buttons after it was read without a lock, and the
+// message of those buttons is locked before the run.
+var errBeganToWait = errors.New("workflows: the run began to wait while it was being cancelled")
+
+// cancelRun is one attempt of CancelRun; last lets it close buttons by a job instead of starting over.
+func (s *Service) cancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID, last bool) (openapi.WorkflowRunDetail, error) {
 	var detail openapi.WorkflowRunDetail
 	trigger := ""
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -427,8 +453,12 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
 				return err
 			}
-			// It began to wait after the question above: those buttons close by a job.
+			// It began to wait after the question above: the cancel starts over and closes those buttons in its
+			// transaction, or, after a few times, by a job.
 			if run.WaitingMessageID != nil && (closed == nil || *closed != *run.WaitingMessageID) {
+				if !last {
+					return errBeganToWait
+				}
 				if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
 					return err
 				}

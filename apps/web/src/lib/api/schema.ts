@@ -3485,7 +3485,7 @@ export interface components {
              */
             workflowRuns?: components["schemas"]["ExportedWorkflowRun"][];
             /**
-             * @description The buttons the account chose (`Message.actions`), by time, also on messages deleted since. Missing in a
+             * @description The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
              *     file of a server that did not know buttons yet.
              */
             choices?: components["schemas"]["ExportedOwnChoice"][];
@@ -3497,7 +3497,7 @@ export interface components {
             conversationId: string;
             /** Format: uuid */
             buttonId: string;
-            /** @description The label of the chosen button; empty once the message is deleted, which takes the labels with its text. */
+            /** @description The label of the chosen button. */
             label: string;
             /** Format: date-time */
             chosenAt: string;
@@ -4274,8 +4274,8 @@ export interface components {
          * @description Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
          *     started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
          *     (`memberIds`) and those variables of the type member name (`variables`), together at most
-         *     `choosersPerMessage`. A direct message goes to one person, who chooses: there it is `everyone`. A field
-         *     that does not belong to the kind is `not_allowed`.
+         *     `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+         *     chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
          */
         WorkflowChoosers: {
             /** @enum {string} */

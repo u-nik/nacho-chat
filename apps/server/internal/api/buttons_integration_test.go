@@ -297,12 +297,9 @@ func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
 	run := a.start(t, ada, acme, general.Id, quick.Id)
 	asked := a.asked(t, mia, acme, general.Id)
 	eventually(t, "the engine waiting to note the step", blocked)
-	// What a choice that committed before the engine held the message leaves behind, and its job found no run waiting;
-	// then the message was deleted as well, which keeps the choice without the labels (eraseActions).
-	a.sql(t, `update message_actions set state = 'decided', button_id = $2, chosen_by = $3, chosen_at = now(), job_id = null,
-		buttons = (select jsonb_agg(b - 'label' order by i) from jsonb_array_elements(buttons) with ordinality as e(b, i))
+	// What a choice that committed before the engine held the message leaves behind, and its job found no run waiting.
+	a.sql(t, `update message_actions set state = 'decided', button_id = $2, chosen_by = $3, chosen_at = now(), job_id = null
 		where message_id = $1`, asked.Id, buttonOf(t, asked, "No"), member.Id)
-	a.sql(t, "update messages set body = '', deleted_at = now() where id = $1", asked.Id)
 	if n := a.count(t, "select count(*) from workflow_runs where id = $1 and ended_at is null and state <> 'waiting' and job_id is not null", run.Id); n != 1 {
 		t.Fatal("the run waits, has ended or lost its job while the engine waits for the workflow")
 	}
@@ -743,9 +740,9 @@ func TestButtonsAsAReplyInAThread(t *testing.T) {
 	}
 }
 
-// Deleting a message whose buttons were decided keeps the choice without the labels, for a run that has not taken it
-// yet; the access request still names it, without its label.
-func TestDeletingADecidedMessageKeepsTheChoiceWithoutItsLabels(t *testing.T) {
+// Deleting a message whose buttons were decided takes the choice with it, as it takes the reactions: the access
+// request names it no more.
+func TestDeletingADecidedMessageTakesTheChoiceWithIt(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -759,16 +756,51 @@ func TestDeletingADecidedMessageKeepsTheChoiceWithoutItsLabels(t *testing.T) {
 	if got := a.choose(t, mia, acme, asked, "Salad"); got.status != http.StatusCreated {
 		t.Fatalf("choice: status %d, body %q", got.status, got.body)
 	}
-	a.ended(t, ada, acme, run)
+	if detail := a.ended(t, ada, acme, run); detail.State != "succeeded" {
+		t.Fatalf("ended run = %+v", detail)
+	}
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, asked.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
-	if n := a.count(t, `select count(*) from message_actions where message_id = $1 and state = 'decided' and button_id = $2
-		and not exists (select 1 from jsonb_array_elements(buttons) b where b ? 'label') and jsonb_array_length(buttons) = 2`, asked.Id, buttonOf(t, asked, "Salad")); n != 1 {
-		t.Error("the deleted message does not keep its choice without the labels")
+	if n := a.count(t, "select count(*) from message_actions where message_id = $1", asked.Id); n != 0 {
+		t.Error("the deleted message keeps its buttons")
 	}
 	own := exported[openapi.AccountExport](t, a, mia, "/api/v1/account/export", "nacho-account")
-	if choices := own.Spaces[0].Choices; choices == nil || len(*choices) != 1 || (*choices)[0].Label != "" || (*choices)[0].MessageId != asked.Id {
+	if choices := own.Spaces[0].Choices; choices == nil || len(*choices) != 0 {
 		t.Errorf("choices in the access request after the deletion = %+v", choices)
 	}
+}
+
+// A run that cannot go on with what became of its buttons, however often the job tries, fails with `error` at its
+// step after the last attempt instead of waiting for good.
+func TestARunThatCannotGoOnFailsInsteadOfWaiting(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	ask := a.running(t, ada, acme, general.Id, "Ask", object{"steps": []object{askStep("answer", "Well?", nil, []string{"Yes"}, nil), sendStep("not reached", nil)}})
+	run := a.start(t, ada, acme, general.Id, ask.Id)
+	a.waiting(t, ada, acme, run)
+	asked := a.asked(t, mia, acme, general.Id)
+	// Variables nobody can read: every attempt to go on fails.
+	a.sql(t, `update workflow_runs set variables = '"broken"' where id = $1`, run.Id)
+	if got := a.choose(t, mia, acme, asked, "Yes"); got.status != http.StatusCreated {
+		t.Fatalf("choice: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "the first attempt failing", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and state = 'retryable'") == 1
+	})
+	// The next attempt is the last.
+	a.sql(t, `update river.river_job set max_attempts = attempt + 1, state = 'available', scheduled_at = now()
+		where kind = 'message_actions_settled' and state = 'retryable'`)
+	detail := a.ended(t, ada, acme, run)
+	if detail.State != "failed" || detail.Failure == nil || *detail.Failure != openapi.WorkflowRunFailureError ||
+		detail.FailedStepId == nil || len(detail.Steps) != 1 || detail.Steps[0].Outcome != "failed" {
+		t.Errorf("run = %+v", detail)
+	}
+	eventually(t, "the job finishing once the run is marked", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and state = 'completed'") == 1
+	})
 }

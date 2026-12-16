@@ -25,7 +25,8 @@ var doors = map[string][]string{
 	},
 	// Jobs, which act for the system. A call of an event subscription reads its subscription and notes how it went,
 	// or that it was given up, as the system; what it is about, it reads as the bot, through InSpace (prepareCall).
-	// Buttons on a message expire and close as the system, and the run that waited for them goes on as the system.
+	// Buttons on a message expire and close as the system, and the run that waited for them goes on, or fails, as the
+	// system.
 	"InSpaceAsSystem": {
 		"internal/chat/actions.go: ActionsCloseWorker.Work",
 		"internal/chat/actions.go: ActionsExpireWorker.Work",
@@ -76,6 +77,7 @@ var doors = map[string][]string{
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 		"internal/workflows/engine.go: cancel",
+		"internal/workflows/engine.go: failWaiting",
 		"internal/workflows/engine.go: note",
 		"internal/workflows/engine.go: read",
 		"internal/workflows/engine.go: settle",

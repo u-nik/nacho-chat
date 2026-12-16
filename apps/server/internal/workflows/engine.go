@@ -612,11 +612,78 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err != nil && job.Attempt >= job.MaxAttempts {
-		// Discarded, the job would leave the run waiting for good, its buttons no longer able to tell it: the job
-		// comes back instead, as a snooze counts no attempt, until the run goes on.
-		slog.ErrorContext(ctx, "a run that waits for buttons could not go on", "spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID, "error", err)
+	if err == nil || job.Attempt < job.MaxAttempts {
+		return err
+	}
+	// The last attempt: discarded, the job would leave the run waiting for good, its buttons no longer able to tell
+	// it. The history says that the run did not go on instead, as for a run whose step failed every attempt.
+	slog.ErrorContext(ctx, "a run that waits for buttons could not go on", "spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID, "error", err)
+	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runFailTimeout)
+	defer cancel()
+	if err := w.service.failWaiting(failCtx, job.Args); err != nil {
+		// A snooze counts no attempt: the job comes back until the database answers.
+		slog.ErrorContext(ctx, "a run that waits for buttons could not be marked as failed", "spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID, "error", err)
 		return river.JobSnooze(runFailRetry)
+	}
+	return nil
+}
+
+// failWaiting ends the run that waits for the buttons of a message as failed with `error`, at its step: what became
+// of the buttons could not be applied, however often the job tried.
+func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs) error {
+	var triggers []string
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
+		if err != nil {
+			return fmt.Errorf("find run waiting for buttons: %w", err)
+		}
+		for _, found := range waiting {
+			workflow, err := scope.Queries.LockWorkflowOfRun(ctx, dbgen.LockWorkflowOfRunParams{SpaceID: args.SpaceID, ID: found.WorkflowID})
+			if err != nil {
+				return fmt.Errorf("lock workflow of run: %w", err)
+			}
+			run, err := scope.Queries.LockWorkflowRun(ctx, dbgen.LockWorkflowRunParams{SpaceID: args.SpaceID, ID: found.ID})
+			if isNoRows(err) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("lock run: %w", err)
+			}
+			if run.EndedAt != nil || run.State != runWaiting || run.Position == nil || run.WaitingMessageID == nil || *run.WaitingMessageID != args.MessageID {
+				continue
+			}
+			trigger, err := triggerOf(run.Trigger)
+			if err != nil {
+				return err
+			}
+			failure := string(openapi.WorkflowRunFailureError)
+			// Only a step that sends buttons waits; the copy of the steps is not read, as it may be what failed.
+			err = scope.Queries.AddWorkflowRunStep(ctx, dbgen.AddWorkflowRunStepParams{
+				SpaceID: args.SpaceID, RunID: run.ID, StepID: *run.Position, Type: stepSendButtons, Outcome: stepFailed, Failure: &failure,
+			})
+			if err != nil {
+				return fmt.Errorf("note step of run: %w", err)
+			}
+			err = scope.Queries.EndWorkflowRun(ctx, dbgen.EndWorkflowRunParams{
+				SpaceID: args.SpaceID, ID: run.ID, State: runFailed, Failure: &failure, FailedStep: run.Position,
+			})
+			if err != nil {
+				return fmt.Errorf("end run: %w", err)
+			}
+			if err := s.count(ctx, scope, workflow, true); err != nil {
+				return err
+			}
+			triggers = append(triggers, trigger)
+		}
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	if err == nil {
+		for _, trigger := range triggers {
+			s.ended.WithLabelValues(trigger, runFailed).Inc()
+		}
 	}
 	return err
 }

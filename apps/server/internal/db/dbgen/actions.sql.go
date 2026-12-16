@@ -71,10 +71,11 @@ func (q *Queries) DecideMessageActions(ctx context.Context, arg DecideMessageAct
 	return result.RowsAffected(), nil
 }
 
-const deleteMessageActions = `-- name: DeleteMessageActions :exec
+const deleteMessageActions = `-- name: DeleteMessageActions :one
 delete from message_actions
 where space_id = $1
   and message_id = $2
+returning state, job_id
 `
 
 type DeleteMessageActionsParams struct {
@@ -82,10 +83,17 @@ type DeleteMessageActionsParams struct {
 	MessageID uuid.UUID
 }
 
-// A deleted message takes its open buttons with it. The caller holds the lock of the message.
-func (q *Queries) DeleteMessageActions(ctx context.Context, arg DeleteMessageActionsParams) error {
-	_, err := q.db.Exec(ctx, deleteMessageActions, arg.SpaceID, arg.MessageID)
-	return err
+type DeleteMessageActionsRow struct {
+	State string
+	JobID *int64
+}
+
+// A deleted message takes its buttons with it; returns what they were, for the job that tells whoever waited.
+func (q *Queries) DeleteMessageActions(ctx context.Context, arg DeleteMessageActionsParams) (DeleteMessageActionsRow, error) {
+	row := q.db.QueryRow(ctx, deleteMessageActions, arg.SpaceID, arg.MessageID)
+	var i DeleteMessageActionsRow
+	err := row.Scan(&i.State, &i.JobID)
+	return i, err
 }
 
 const endMessageActions = `-- name: EndMessageActions :execrows
@@ -269,6 +277,7 @@ join messages m on m.space_id = a.space_id and m.id = a.message_id
 where a.space_id = $1
   and a.chosen_by = $2
   and m.conversation_id = any ($3::uuid[])
+  and m.deleted_at is null
   and (a.chosen_at, a.message_id) > ($4::timestamptz, $5::uuid)
 order by a.chosen_at, a.message_id
 limit $6
@@ -291,8 +300,8 @@ type ListOwnChoicesForExportRow struct {
 	ChosenAt       time.Time
 }
 
-// One page of the buttons @member_id chose, on messages of @conversation_ids, by time; after_at and after_message are
-// the last entry of the previous page. A deleted message keeps the choice without the labels.
+// One page of the buttons @member_id chose, on messages of @conversation_ids that are not deleted, by time; after_at
+// and after_message are the last entry of the previous page.
 func (q *Queries) ListOwnChoicesForExport(ctx context.Context, arg ListOwnChoicesForExportParams) ([]ListOwnChoicesForExportRow, error) {
 	rows, err := q.db.Query(ctx, listOwnChoicesForExport,
 		arg.SpaceID,
@@ -369,26 +378,4 @@ func (q *Queries) LockMessageByID(ctx context.Context, arg LockMessageByIDParams
 		&i.PeerMessageID,
 	)
 	return i, err
-}
-
-const stripMessageActions = `-- name: StripMessageActions :exec
-update message_actions
-set buttons = (select coalesce(jsonb_agg(button - 'label' order by position), '[]'::jsonb)
-               from jsonb_array_elements(buttons) with ordinality as listed(button, position)),
-    job_id  = null
-where space_id = $1
-  and message_id = $2
-`
-
-type StripMessageActionsParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-}
-
-// A deleted message keeps of buttons that are no longer open only what they came to: which button was chosen, by whom
-// and when, and their state, for a run that has not taken it yet. Their labels go with the text. The caller holds the
-// lock of the message.
-func (q *Queries) StripMessageActions(ctx context.Context, arg StripMessageActionsParams) error {
-	_, err := q.db.Exec(ctx, stripMessageActions, arg.SpaceID, arg.MessageID)
-	return err
 }

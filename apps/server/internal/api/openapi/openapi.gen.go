@@ -1680,7 +1680,7 @@ type AccountExportVersion int
 
 // AccountExportSpace What the account is and wrote in a Space.
 type AccountExportSpace struct {
-	// Choices The buttons the account chose (`Message.actions`), by time, also on messages deleted since. Missing in a
+	// Choices The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
 	// file of a server that did not know buttons yet.
 	Choices *[]ExportedOwnChoice `json:"choices,omitempty"`
 
@@ -2914,7 +2914,7 @@ type ExportedOwnChoice struct {
 	ChosenAt       time.Time          `json:"chosenAt"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// Label The label of the chosen button; empty once the message is deleted, which takes the labels with its text.
+	// Label The label of the chosen button.
 	Label     string             `json:"label"`
 	MessageId openapi_types.UUID `json:"messageId"`
 }
@@ -4736,8 +4736,8 @@ type WorkflowChannelList struct {
 // WorkflowChoosers Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
 // started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
 // (`memberIds`) and those variables of the type member name (`variables`), together at most
-// `choosersPerMessage`. A direct message goes to one person, who chooses: there it is `everyone`. A field
-// that does not belong to the kind is `not_allowed`.
+// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
 type WorkflowChoosers struct {
 	Kind      WorkflowChoosersKind  `json:"kind"`
 	MemberIds *[]openapi_types.UUID `json:"memberIds,omitempty"`
@@ -4929,8 +4929,8 @@ type WorkflowStepSendButtons struct {
 	// Choosers Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
 	// started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
 	// (`memberIds`) and those variables of the type member name (`variables`), together at most
-	// `choosersPerMessage`. A direct message goes to one person, who chooses: there it is `everyone`. A field
-	// that does not belong to the kind is `not_allowed`.
+	// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
 	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
 
 	// ExpiresInHours How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
