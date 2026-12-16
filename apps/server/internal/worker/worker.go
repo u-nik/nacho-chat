@@ -129,6 +129,9 @@ const (
 	// workflowWorkers is how many runs of workflows a pod executes at once (workflows.QueueRuns): a workflow
 	// that is slow holds up no other jobs.
 	workflowWorkers = 4
+	// buttonWorkers is how many jobs of buttons on messages a pod works at once (chat.QueueButtons): each is a short
+	// transaction.
+	buttonWorkers = 4
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
 	// waits at most five seconds for an address outside, and holds little memory.
 	webhookWorkers = 20
@@ -144,6 +147,7 @@ func queues() map[string]river.QueueConfig {
 		push.Queue:           {MaxWorkers: pushWorkers},
 		chat.QueuePreviews:   {MaxWorkers: previewWorkers},
 		workflows.QueueRuns:  {MaxWorkers: workflowWorkers},
+		chat.QueueButtons:    {MaxWorkers: buttonWorkers},
 		spaces.QueueWebhooks: {MaxWorkers: webhookWorkers},
 	}
 }

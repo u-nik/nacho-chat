@@ -231,8 +231,8 @@ func TestTwoChooseAtOnceAndOneDecides(t *testing.T) {
 		t.Errorf("the run went on %d times", n)
 	}
 
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and max_attempts = 5"); n != 1 {
-		t.Error("the job that tells of the choice does not try five times")
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_settled' and max_attempts = 5 and queue = 'buttons'"); n != 1 {
+		t.Error("the job that tells of the choice does not try five times in the queue of buttons")
 	}
 	// The job that tells of the choice, run once more, finds the run past the step.
 	a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), finalized_at = null, attempt = 0
@@ -313,6 +313,33 @@ func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
 	}
 	if last := a.last(t, ada, acme, general.Id); last.Body != "<@"+member.Id.String()+"> said No" {
 		t.Errorf("body = %q, want the choice", last.Body)
+	}
+}
+
+// Buttons past their time when the engine notes that the run waits end it as expired, as they show and as a choice
+// finds them, also before the job that marks them has come.
+func TestButtonsPastTheirTimeBeforeTheRunWaitsEndIt(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	late := a.running(t, ada, acme, general.Id, "Late", object{"steps": []object{
+		askStep("answer", "Too late?", nil, []string{"Yes"}, object{"expiresInHours": 1}),
+		sendStep("not reached", nil),
+	}})
+	release, blocked := a.holdWorkflow(t, late.Id)
+	run := a.start(t, ada, acme, general.Id, late.Id)
+	asked := a.asked(t, ada, acme, general.Id)
+	eventually(t, "the engine waiting to note the step", blocked)
+	a.sql(t, "update message_actions set expires_at = now() - interval '1 second' where message_id = $1", asked.Id)
+	release()
+	detail := a.ended(t, ada, acme, run)
+	if detail.State != "expired" || len(detail.Steps) != 1 || detail.Steps[0].Outcome != "expired" {
+		t.Fatalf("run = %+v", detail)
+	}
+	if n := a.count(t, "select count(*) from messages where body = 'not reached'"); n != 0 {
+		t.Error("the run went on past the time of its buttons")
 	}
 }
 
@@ -463,7 +490,7 @@ func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
 	if left := time.Until(asked.Actions.ExpiresAt); left < 59*time.Minute || left > 61*time.Minute {
 		t.Errorf("the buttons expire in %v, want an hour", left)
 	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_expire' and scheduled_at > now() + interval '59 minutes' and max_attempts = 5"); n != 1 {
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'message_actions_expire' and scheduled_at > now() + interval '59 minutes' and max_attempts = 5 and queue = 'buttons'"); n != 1 {
 		t.Error("no job expires the buttons at their time, with five attempts")
 	}
 

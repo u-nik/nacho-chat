@@ -27,6 +27,11 @@ import (
 // belongs to internal/workflows: this package knows nothing of runs. The buttons expire by a job at their time, which
 // their row names; a deleted message takes them with it.
 
+// QueueButtons is the queue of the jobs of buttons (expire, close, and settled, which internal/workflows works): a
+// worker of the release before buttons does not work it, so it takes none of them and fails none as unknown during a
+// rollout; they wait for a new worker.
+const QueueButtons = "buttons"
+
 // Limits of buttons. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step.
 const (
 	MaxButtonsPerMessage  = 5
@@ -151,7 +156,7 @@ func (s *Service) attachActions(ctx context.Context, scope *tenant.Scope, messag
 	// PostgreSQL keeps microseconds, and so does the answer.
 	expiresAt := s.now().Add(time.Duration(actions.Hours) * time.Hour).UTC().Truncate(time.Microsecond)
 	queued, err := s.jobs.InsertTx(ctx, scope.Tx, ActionsExpireArgs{SpaceID: scope.Space.ID, MessageID: message.ID},
-		&river.InsertOpts{ScheduledAt: expiresAt, MaxAttempts: actionsAttempts})
+		&river.InsertOpts{ScheduledAt: expiresAt, Queue: QueueButtons, MaxAttempts: actionsAttempts})
 	if err != nil {
 		return fmt.Errorf("queue expiry of buttons: %w", err)
 	}
@@ -276,7 +281,7 @@ func (ActionsSettledArgs) Kind() string { return "message_actions_settled" }
 const actionsAttempts = 5
 
 func (ActionsSettledArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: actionsAttempts}
+	return river.InsertOpts{Queue: QueueButtons, MaxAttempts: actionsAttempts}
 }
 
 // settled queues the job that tells whatever waited for the buttons of a message what became of them.
@@ -294,10 +299,11 @@ type Settled struct {
 	MemberID uuid.UUID
 }
 
-// ActionsOf says what became of the buttons of a message: false while they are open. A message without buttons
-// (any more) is OutcomeDeleted: its buttons went with it. internal/workflows asks this when its run begins to wait,
+// ActionsOf says what became of the buttons of a message at a time: false while they are open. A message without
+// buttons (any more) is OutcomeDeleted: its buttons went with it. Open buttons past their time are OutcomeExpired, as
+// they show and as a choice finds them, also before the job has marked them. internal/workflows asks this when its run begins to wait,
 // in case a choice came first.
-func ActionsOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (Settled, bool, error) {
+func ActionsOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, now time.Time) (Settled, bool, error) {
 	row, err := scope.Queries.GetMessageActions(ctx, dbgen.GetMessageActionsParams{SpaceID: scope.Space.ID, MessageID: messageID})
 	if isNoRows(err) {
 		return Settled{Outcome: OutcomeDeleted}, true, nil
@@ -305,10 +311,10 @@ func ActionsOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (S
 	if err != nil {
 		return Settled{}, false, fmt.Errorf("load buttons of message: %w", err)
 	}
-	switch row.State {
-	case actionsOpen:
+	switch ShownState(row.State, row.ExpiresAt, now) {
+	case openapi.ActionsOpen:
 		return Settled{}, false, nil
-	case actionsDecided:
+	case openapi.ActionsDecided:
 		buttons, err := storedButtons(row)
 		if err != nil {
 			return Settled{}, false, err
@@ -318,7 +324,7 @@ func ActionsOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (S
 			return Settled{}, false, fmt.Errorf("buttons of message %s were decided without a button of theirs", messageID)
 		}
 		return Settled{Outcome: OutcomeDecided, Button: position, MemberID: *row.ChosenBy}, true, nil
-	case actionsExpired:
+	case openapi.ActionsExpired:
 		return Settled{Outcome: OutcomeExpired}, true, nil
 	default:
 		return Settled{Outcome: OutcomeClosed}, true, nil
@@ -506,7 +512,7 @@ type ActionsExpireArgs struct {
 func (ActionsExpireArgs) Kind() string { return "message_actions_expire" }
 
 func (ActionsExpireArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: actionsAttempts}
+	return river.InsertOpts{Queue: QueueButtons, MaxAttempts: actionsAttempts}
 }
 
 // ActionsExpireWorker expires buttons and tells whatever waited for them.
@@ -545,13 +551,32 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 		return err
 	}
 	// The last attempt: the buttons could not be marked. Past their time they show as expired and take no choice
-	// anyway (ShownState); whatever waits for them still hears that they expired, instead of waiting for good.
+	// anyway (ShownState); whatever waits for them still hears what became of them, instead of waiting for good.
 	slog.ErrorContext(ctx, "buttons could not expire", "spaceId", args.SpaceID, "messageId", args.MessageID, "error", err)
 	// The time of the attempt may be up; telling the run gets its own.
 	tellCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionsTellTimeout)
 	defer cancel()
 	told := s.tenants.InSpaceAsSystem(tellCtx, args.SpaceID, func(scope *tenant.Scope) error {
-		return s.settled(tellCtx, scope, ActionsSettledArgs{SpaceID: args.SpaceID, MessageID: args.MessageID, Outcome: OutcomeExpired})
+		// Under the lock of the message, as every change of its buttons: what it says now, not what it said when the
+		// job was due. A message or buttons gone are a deletion, which told the run already or tells it now.
+		outcome := OutcomeExpired
+		if _, err := scope.Queries.LockMessageByID(tellCtx, dbgen.LockMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID}); isNoRows(err) {
+			outcome = OutcomeDeleted
+		} else if err != nil {
+			return fmt.Errorf("lock message: %w", err)
+		} else {
+			row, err := scope.Queries.GetMessageActions(tellCtx, dbgen.GetMessageActionsParams{SpaceID: args.SpaceID, MessageID: args.MessageID})
+			switch {
+			case isNoRows(err):
+				outcome = OutcomeDeleted
+			case err != nil:
+				return fmt.Errorf("load buttons of message: %w", err)
+			case row.State != actionsOpen || s.now().Before(row.ExpiresAt):
+				// Decided, closed or marked meanwhile: whatever did it told the run.
+				return nil
+			}
+		}
+		return s.settled(tellCtx, scope, ActionsSettledArgs{SpaceID: args.SpaceID, MessageID: args.MessageID, Outcome: outcome})
 	})
 	if told != nil && !errors.Is(told, tenant.ErrSpaceGone) {
 		// A snooze counts no attempt: the job comes back until the database answers.
@@ -577,7 +602,7 @@ type ActionsCloseArgs struct {
 func (ActionsCloseArgs) Kind() string { return "message_actions_close" }
 
 func (ActionsCloseArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: actionsAttempts}
+	return river.InsertOpts{Queue: QueueButtons, MaxAttempts: actionsAttempts}
 }
 
 // ActionsCloseWorker closes buttons.

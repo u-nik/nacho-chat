@@ -457,7 +457,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 		if failure == "" && result.waitFor != uuid.Nil {
 			// A choice, the time or the deletion of the message may have come before the run waits: then the job
 			// that told of it found no run waiting, and the run goes on here.
-			settled, known, err := chat.ActionsOf(ctx, scope, result.waitFor)
+			settled, known, err := chat.ActionsOf(ctx, scope, result.waitFor, s.now())
 			if err != nil {
 				return err
 			}
