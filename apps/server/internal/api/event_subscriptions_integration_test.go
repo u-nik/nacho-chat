@@ -447,6 +447,52 @@ func TestABotThatAWorkflowLetsInHearsItAndTheOtherBotsHearItsRuns(t *testing.T) 
 	}
 }
 
+// A guest comes and goes through channels like anybody else, and the bots there hear it: a guest who enters through
+// an invitation joins its channels, a member who becomes a guest leaves the main channel, and a guest who becomes a
+// member again joins it, as whoever joins the space does (docs/specification.md 3.26).
+func TestABotHearsOfGuestsComingAndGoing(t *testing.T) {
+	a := newApp(t)
+	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	samMember := a.join(t, ada, acme, sam, "member").Id
+	general := a.mainChannel(t, ada, acme)
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	bot := a.bot(t, ada, acme, "Watcher")
+	a.addTo(t, ada, acme, general.Id, bot.Id)
+	a.addTo(t, ada, acme, lobby.Id, bot.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, ada, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"member.joined", "member.left"}}).Subscription
+	a.startWorker(t)
+
+	// call waits for the nth call of a kind and checks that it tells of the member in the conversation.
+	call := func(kind openapi.EventCallType, n int, conversation, member uuid.UUID) {
+		t.Helper()
+		eventually(t, string(kind)+" of "+member.String(), func() bool { return len(receiver.of(kind)) >= n })
+		got := receiver.of(kind)[n-1].call
+		if got.ConversationId == nil || *got.ConversationId != conversation || got.Member == nil || got.Member.Id != member || got.ActorId == nil {
+			t.Errorf("%s number %d = %+v", kind, n, got)
+		}
+	}
+
+	miaMember := a.guest(t, ada, acme, mia, lobby.Id)
+	call(openapi.CallMemberJoined, 1, lobby.Id, miaMember.Id)
+
+	role := func(role string) {
+		t.Helper()
+		if got := a.call(t, ada, http.MethodPatch, memberPath(acme, samMember), object{"role": role}); got.status != http.StatusOK {
+			t.Fatalf("make sam a %s: status %d, body %q", role, got.status, got.body)
+		}
+	}
+	role("guest")
+	call(openapi.CallMemberLeft, 1, general.Id, samMember)
+	role("member")
+	call(openapi.CallMemberJoined, 2, general.Id, samMember)
+
+	if n := a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and event_type like 'member.%'", subscription.Id); n != 3 {
+		t.Errorf("%d calls of members coming and going, want 3", n)
+	}
+}
+
 // A call that waits is made only if the bot may still read what it is about when it is made: a bot taken out of the
 // conversation in the meantime hears that it was removed, and not what was said there before.
 func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
@@ -987,6 +1033,7 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 	if got := failing.of(openapi.CallMessageCreated); len(got) != 2 || got[1].call.DeliveryId != underWay.DeliveryId {
 		t.Errorf("%d calls at the address now, want the first attempt of the first and the retry of the second", len(got))
 	}
+
 }
 
 // Before a subscription is created or gets a new address, the address must answer the challenge with its value;

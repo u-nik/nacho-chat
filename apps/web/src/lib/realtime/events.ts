@@ -48,9 +48,11 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   }
   const status = MEMBER_STATUSES.find((candidate) => candidate === value.status);
   const avatarUrl = typeof value.avatarUrl === "string" ? value.avatarUrl : null;
-  // A pod of the previous release names no kind: everybody was a person then.
+  // A pod of the previous release names no kind: everybody was a person then. Nor does it mark guests: it has none.
   const kind = value.kind === "bot" ? "bot" : "person";
-  return status === undefined ? null : { id: value.id, kind, name: value.name, avatarUrl, status };
+  return status === undefined
+    ? null
+    : { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
 }
 
 function parseMembers(value: unknown): Schemas["MemberRef"][] {

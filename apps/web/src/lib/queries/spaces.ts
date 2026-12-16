@@ -39,6 +39,12 @@ export function ownMemberIdIn(queryClient: QueryClient, spaceId: string): string
   return spaces?.items.find((space) => space.id === spaceId)?.membership.memberId ?? null;
 }
 
+// The person's role in a Space, as the list of their Spaces has it; null without the list or the membership.
+export function ownRoleIn(queryClient: QueryClient, spaceId: string): Space["membership"]["role"] | null {
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
+  return spaces?.items.find((space) => space.id === spaceId)?.membership.role ?? null;
+}
+
 // For loaders: the Space for the route's slug, the same way as `useActiveSpace`, only without React.
 export async function loadSpaceBySlug(queryClient: QueryClient, slug: string): Promise<Space | null> {
   const spaces = await queryClient.ensureQueryData(spaceQueries.list());

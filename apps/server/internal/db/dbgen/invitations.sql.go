@@ -12,6 +12,39 @@ import (
 	"github.com/google/uuid"
 )
 
+const addInvitationChannels = `-- name: AddInvitationChannels :exec
+insert into invitation_channels (space_id, invitation_id, conversation_id)
+select $1, $2, unnest($3::uuid[])
+on conflict do nothing
+`
+
+type AddInvitationChannelsParams struct {
+	SpaceID         uuid.UUID
+	InvitationID    uuid.UUID
+	ConversationIds []uuid.UUID
+}
+
+func (q *Queries) AddInvitationChannels(ctx context.Context, arg AddInvitationChannelsParams) error {
+	_, err := q.db.Exec(ctx, addInvitationChannels, arg.SpaceID, arg.InvitationID, arg.ConversationIds)
+	return err
+}
+
+const clearInvitationChannels = `-- name: ClearInvitationChannels :exec
+delete from invitation_channels
+where space_id = $1
+  and invitation_id = $2
+`
+
+type ClearInvitationChannelsParams struct {
+	SpaceID      uuid.UUID
+	InvitationID uuid.UUID
+}
+
+func (q *Queries) ClearInvitationChannels(ctx context.Context, arg ClearInvitationChannelsParams) error {
+	_, err := q.db.Exec(ctx, clearInvitationChannels, arg.SpaceID, arg.InvitationID)
+	return err
+}
+
 const countInvitationUse = `-- name: CountInvitationUse :exec
 update invitations
 set uses = uses + 1
@@ -32,7 +65,7 @@ func (q *Queries) CountInvitationUse(ctx context.Context, arg CountInvitationUse
 const createLinkInvitation = `-- name: CreateLinkInvitation :one
 insert into invitations (space_id, id, kind, token_hash, created_by, invited_by_name, expires_at, max_uses)
 values ($1, $2, 'link', $3, $4, $5, $6, $7)
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 `
 
 type CreateLinkInvitationParams struct {
@@ -69,6 +102,8 @@ func (q *Queries) CreateLinkInvitation(ctx context.Context, arg CreateLinkInvita
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -93,7 +128,7 @@ func (q *Queries) ForgetInviterName(ctx context.Context, arg ForgetInviterNamePa
 }
 
 const getInvitationByTokenHash = `-- name: GetInvitationByTokenHash :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 from invitations
 where token_hash = $1
 `
@@ -116,6 +151,8 @@ func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash []byte
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -130,6 +167,7 @@ where i.space_id = $1
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
 `
 
@@ -196,6 +234,7 @@ where i.id = $1
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $3 and m.status = 'active')
@@ -223,13 +262,14 @@ func (q *Queries) GetInvitedSpaceIcon(ctx context.Context, arg GetInvitedSpaceIc
 }
 
 const getOpenInvitation = `-- name: GetOpenInvitation :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 from invitations
 where space_id = $1
   and id = $2
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
 `
 
 type GetOpenInvitationParams struct {
@@ -253,6 +293,8 @@ func (q *Queries) GetOpenInvitation(ctx context.Context, arg GetOpenInvitationPa
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -281,8 +323,58 @@ func (q *Queries) InvitationIsFor(ctx context.Context, arg InvitationIsForParams
 	return exists, err
 }
 
+const listInvitationChannels = `-- name: ListInvitationChannels :many
+select ic.invitation_id, ic.conversation_id,
+       (c.kind = 'public' or exists (select 1
+                                     from conversation_members cm
+                                     where cm.space_id = c.space_id
+                                       and cm.conversation_id = c.id
+                                       and cm.member_id = $1))::boolean as visible
+from invitation_channels ic
+join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id and c.deleted_at is null
+where ic.space_id = $2
+  and ic.invitation_id = any ($3::uuid[])
+order by ic.invitation_id, ic.conversation_id
+`
+
+type ListInvitationChannelsParams struct {
+	MemberID      uuid.UUID
+	SpaceID       uuid.UUID
+	InvitationIds []uuid.UUID
+}
+
+type ListInvitationChannelsRow struct {
+	InvitationID   uuid.UUID
+	ConversationID uuid.UUID
+	Visible        bool
+}
+
+// The channels of the given invitations that still exist, for whoever manages invitations, each with whether the
+// reader sees it: a public channel, or one they belong to. A private channel of others stays invisible to them
+// (specification 3.3): the caller counts it and hands on nothing else of it. A test in internal/tenant pins who
+// calls this.
+func (q *Queries) ListInvitationChannels(ctx context.Context, arg ListInvitationChannelsParams) ([]ListInvitationChannelsRow, error) {
+	rows, err := q.db.Query(ctx, listInvitationChannels, arg.MemberID, arg.SpaceID, arg.InvitationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvitationChannelsRow
+	for rows.Next() {
+		var i ListInvitationChannelsRow
+		if err := rows.Scan(&i.InvitationID, &i.ConversationID, &i.Visible); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvitationsForEmail = `-- name: ListInvitationsForEmail :many
-select i.id, i.invited_by_name, i.expires_at, s.name as space_name, s.icon as space_icon,
+select i.id, i.invited_by_name, i.expires_at, i.role, s.name as space_name, s.icon as space_icon,
        s.icon_image_id as space_icon_image_id
 from invitations i
 join spaces s on s.id = i.space_id
@@ -291,6 +383,7 @@ where i.kind = 'email'
   and i.revoked_at is null
   and i.uses = 0
   and i.expires_at > now()
+  and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $2 and m.status = 'active')
@@ -311,6 +404,7 @@ type ListInvitationsForEmailRow struct {
 	ID               uuid.UUID
 	InvitedByName    string
 	ExpiresAt        time.Time
+	Role             string
 	SpaceName        string
 	SpaceIcon        string
 	SpaceIconImageID *uuid.UUID
@@ -337,6 +431,7 @@ func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitatio
 			&i.ID,
 			&i.InvitedByName,
 			&i.ExpiresAt,
+			&i.Role,
 			&i.SpaceName,
 			&i.SpaceIcon,
 			&i.SpaceIconImageID,
@@ -352,12 +447,13 @@ func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitatio
 }
 
 const listOpenInvitations = `-- name: ListOpenInvitations :many
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 from invitations
 where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
   and (created_at, id) < ($2::timestamptz, $3::uuid)
 order by created_at desc, id desc
 limit $4
@@ -398,6 +494,8 @@ func (q *Queries) ListOpenInvitations(ctx context.Context, arg ListOpenInvitatio
 			&i.Uses,
 			&i.RevokedAt,
 			&i.CreatedAt,
+			&i.Role,
+			&i.GuestUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -410,7 +508,7 @@ func (q *Queries) ListOpenInvitations(ctx context.Context, arg ListOpenInvitatio
 }
 
 const lockInvitation = `-- name: LockInvitation :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 from invitations
 where space_id = $1
   and id = $2
@@ -438,6 +536,8 @@ func (q *Queries) LockInvitation(ctx context.Context, arg LockInvitationParams) 
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -469,7 +569,7 @@ where space_id = $5
   and kind = 'email'
   and revoked_at is null
   and uses = 0
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 `
 
 type RenewEmailInvitationParams struct {
@@ -504,6 +604,8 @@ func (q *Queries) RenewEmailInvitation(ctx context.Context, arg RenewEmailInvita
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }
@@ -516,6 +618,7 @@ where space_id = $1
   and revoked_at is null
   and expires_at > now()
   and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
 returning email
 `
 
@@ -533,14 +636,18 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 }
 
 const upsertEmailInvitation = `-- name: UpsertEmailInvitation :one
-insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses)
-values ($1, $2, 'email', $3, $4, $5, $6, $7, 1)
+insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses,
+                         role, guest_until)
+values ($1, $2, 'email', $3, $4, $5, $6, $7, 1,
+        $8, $9)
 on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null and uses = 0
     do update set token_hash      = excluded.token_hash,
                   created_by      = excluded.created_by,
                   invited_by_name = excluded.invited_by_name,
-                  expires_at      = excluded.expires_at
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at
+                  expires_at      = excluded.expires_at,
+                  role            = excluded.role,
+                  guest_until     = excluded.guest_until
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
 `
 
 type UpsertEmailInvitationParams struct {
@@ -551,9 +658,12 @@ type UpsertEmailInvitationParams struct {
 	CreatedBy     uuid.UUID
 	InvitedByName string
 	ExpiresAt     time.Time
+	Role          string
+	GuestUntil    *time.Time
 }
 
-// There is one open invitation per Space and address; inviting again renews token and expiry.
+// There is one open invitation per Space and address; inviting again renews token and expiry, and what it
+// gives: the role and, for a guest, the end date (the channels are rows of their own).
 func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvitationParams) (Invitation, error) {
 	row := q.db.QueryRow(ctx, upsertEmailInvitation,
 		arg.SpaceID,
@@ -563,6 +673,8 @@ func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvi
 		arg.CreatedBy,
 		arg.InvitedByName,
 		arg.ExpiresAt,
+		arg.Role,
+		arg.GuestUntil,
 	)
 	var i Invitation
 	err := row.Scan(
@@ -578,6 +690,8 @@ func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvi
 		&i.Uses,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.Role,
+		&i.GuestUntil,
 	)
 	return i, err
 }

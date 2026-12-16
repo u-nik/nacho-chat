@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -32,19 +33,27 @@ func NewAudience(tenants *tenant.Tenants) *Audience {
 // per account keeps the number far below it.
 const maxAudienceSpaces = 1000
 
+// maxGuestContacts bounds of how many members a guest hears the status in one space. Whoever shares
+// conversations with more misses the status of the rest.
+const maxGuestContacts = 20000
+
 // Of returns what the connections of an account listen to: the account itself, every space it is an
-// active member of, itself as a member there, and every conversation it belongs to. Next to that it says
-// who the account is in each of those spaces.
+// active member of, itself as a member there, and every conversation it belongs to. A guest listens to the
+// guests of a space instead of the whole space. Next to that it says who the account is in each of those
+// spaces, and whom it sees there as a guest.
 func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error) {
 	subjects := []string{events.ToAccount(accountID)}
 	var members []events.Member
+	guestIn := map[uuid.UUID]bool{}
 	err := a.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		memberships, err := work.Queries.ListOwnMemberships(ctx, maxAudienceSpaces)
 		if err != nil {
 			return fmt.Errorf("list memberships of account: %w", err)
 		}
 		for _, membership := range memberships {
-			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away})
+			guest := !authz.JoinsDefaultChannels(authz.Role(membership.Role))
+			guestIn[membership.SpaceID] = guest
+			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away, Guest: guest})
 		}
 		rows, err := work.Queries.ListOwnConversations(ctx, maxAudienceRows)
 		if err != nil {
@@ -58,7 +67,14 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			// The rows of a space follow one another.
 			if row.SpaceID != space {
 				space = row.SpaceID
-				subjects = append(subjects, events.ToSpace(space), events.ToMember(space, row.MemberID))
+				// What goes to a whole space is for who is known not to be a guest there. A space beyond the
+				// memberships that were read has no role here: its connection hears nothing meant for everybody.
+				if guest, known := guestIn[space]; known && guest {
+					subjects = append(subjects, events.ToGuests(space))
+				} else if known {
+					subjects = append(subjects, events.ToSpace(space))
+				}
+				subjects = append(subjects, events.ToMember(space, row.MemberID))
 			}
 			if row.ConversationID != nil {
 				subjects = append(subjects, events.ToConversation(space, *row.ConversationID))
@@ -66,7 +82,37 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 		}
 		return nil
 	})
-	return events.Audience{Subjects: subjects, Members: members}, err
+	if err != nil {
+		return events.Audience{}, err
+	}
+	for i, member := range members {
+		if !member.Guest {
+			continue
+		}
+		// Whom a guest sees is a question inside the space, asked as the guest.
+		err := a.tenants.InSpace(ctx, tenant.Person(accountID), member.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
+			contacts, err := scope.Queries.ListContactsOfGuest(ctx, dbgen.ListContactsOfGuestParams{
+				SpaceID: member.SpaceID, GuestID: member.ID, MaxRows: maxGuestContacts,
+			})
+			if err != nil {
+				return fmt.Errorf("list contacts of guest: %w", err)
+			}
+			if len(contacts) == maxGuestContacts {
+				slog.WarnContext(ctx, "guest sees more members than a connection hears the status of", "spaceId", member.SpaceID)
+			}
+			members[i].Contacts = contacts
+			return nil
+		})
+		var refusal *apierror.Error
+		if errors.As(err, &refusal) && refusal.Code == apierror.CodeNotFound {
+			// Gone from the space since the list above: the connection hears it with the next change.
+			continue
+		}
+		if err != nil {
+			return events.Audience{}, err
+		}
+	}
+	return events.Audience{Subjects: subjects, Members: members}, nil
 }
 
 // OfBot returns what the connections of a bot listen to: its space, itself as a member there and every

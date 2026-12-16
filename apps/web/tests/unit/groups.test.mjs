@@ -7,6 +7,7 @@ import {
   groupDraft,
   groupDraftProblems,
   groupHandleProblem,
+  groupsToldBy,
   groupUpdate,
   mentionedThroughGroups,
   withGroup,
@@ -101,4 +102,22 @@ test("a message mentions the person through a group they belong to, as far as th
   assert.equal(mentionedThroughGroups(groups, [{ id: "g1" }], true), null);
   assert.equal(mentionedThroughGroups(groups, [{ id: "g2" }], true), null);
   assert.equal(mentionedThroughGroups(groups, [], true), false);
+});
+
+test("an event that names no group leaves the groups to the text, unless a guest wrote it", () => {
+  const g1 = "11111111-1111-4111-8111-111111111111";
+  const g2 = "22222222-2222-4222-8222-222222222222";
+  const body = `over to <@&${g1}>, <@&${g2}> and again <@&${g1}>`;
+  const author = { guest: false };
+  // What the message names itself counts as it is.
+  assert.deepEqual(groupsToldBy({ body, groupMentions: [{ id: g1, handle: "crew" }], author }), [
+    { id: g1, handle: "crew" },
+  ]);
+  // In a conversation with guests the event names none: the text does, each group once.
+  assert.deepEqual(groupsToldBy({ body, groupMentions: [], author }), [{ id: g1 }, { id: g2 }]);
+  assert.deepEqual(groupsToldBy({ body: "nobody in particular", groupMentions: [], author }), []);
+  // A guest mentions no group: their token stays text and reaches nobody.
+  assert.deepEqual(groupsToldBy({ body, groupMentions: [], author: { guest: true } }), []);
+  // A pod of the previous release marks no guests: it has none.
+  assert.deepEqual(groupsToldBy({ body, groupMentions: [], author: {} }), [{ id: g1 }, { id: g2 }]);
 });

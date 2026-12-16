@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { groupChannels, groupOf } from "@/lib/channel-groups";
 import { conversationSections, mentionTotal, unreadTotal } from "@/lib/conversations";
-import { canCreateChannel } from "@/lib/permissions";
+import { canCreateChannel, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
@@ -281,15 +281,18 @@ export function ConversationNav({ space }: { space: Space }) {
             </div>
           }
         >
-          <Link
-            to="/s/$slug/channels"
-            params={{ slug: space.slug }}
-            className={SIDEBAR_LINK}
-            data-testid="nav-channels"
-          >
-            <TextAlignJustifyStart aria-hidden="true" />
-            {messages.sidebar.browseChannels}
-          </Link>
+          {/* A guest has no channels to browse: they belong to what somebody put them into (3.3). */}
+          {seesWholeSpace(space.membership.role) && (
+            <Link
+              to="/s/$slug/channels"
+              params={{ slug: space.slug }}
+              className={SIDEBAR_LINK}
+              data-testid="nav-channels"
+            >
+              <TextAlignJustifyStart aria-hidden="true" />
+              {messages.sidebar.browseChannels}
+            </Link>
+          )}
         </Section>
         <Section
           space={space}

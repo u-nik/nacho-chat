@@ -31,6 +31,8 @@ interface MemberPickerProps {
   // What appears when, without a search, nobody is available to choose.
   none: string;
   noneTestId: string;
+  // Why someone cannot be chosen, such as a guest whom only owners and admins add; null if they can.
+  lockOf?: (member: Member) => string | null;
 }
 
 // A selection from the active members of the Space, without the person themselves unless `withSelf`. The search runs on
@@ -47,6 +49,7 @@ export function MemberPicker({
   disabled = false,
   none,
   noneTestId,
+  lockOf = () => null,
 }: MemberPickerProps) {
   const messages = useMessages();
   const texts = messages.memberPicker;
@@ -124,20 +127,30 @@ export function MemberPicker({
             {shown.map((member) => {
               const checked = selected.some((entry) => entry.id === member.id);
               const optionId = `${id}-${member.id}`;
+              const lock = lockOf(member);
               return (
                 <li key={member.id} className="flex items-center gap-3 px-3">
                   <Checkbox
                     id={optionId}
                     checked={checked}
                     onCheckedChange={() => onToggle(member)}
-                    disabled={disabled || (full && !checked)}
+                    disabled={disabled || (full && !checked) || (lock !== null && !checked)}
+                    aria-describedby={lock === null ? undefined : `${optionId}-lock`}
                     data-testid="member-option"
                     data-member-id={member.id}
                     data-name={member.name}
+                    data-locked={lock !== null}
                   />
                   <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2">
                     <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
-                    <span className="min-w-0 flex-1 truncate text-label">{member.name}</span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-label">{member.name}</span>
+                      {lock !== null && (
+                        <span id={`${optionId}-lock`} className="truncate text-caption text-muted">
+                          {lock}
+                        </span>
+                      )}
+                    </span>
                     <BotBadge kind={member.kind} />
                     <RoleBadge role={member.role} />
                   </label>

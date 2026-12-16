@@ -8,17 +8,28 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
-import { closedEdit, editedBody, type MessageEdit, pickedEdit, startedEdit, typedEdit } from "@/lib/message-edit";
+import {
+  closedEdit,
+  editedBody,
+  type KnownNames,
+  type MessageEdit,
+  pickedEdit,
+  startedEdit,
+  typedEdit,
+  withKnownNames,
+} from "@/lib/message-edit";
 import { isLastContent, withoutFile } from "@/lib/messages";
 import { pinOf, unpinnedSince } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
+import { groupQueries } from "@/lib/queries/groups";
+import { memberQueries } from "@/lib/queries/members";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
-import type { FileAttachment, LinkPreview, Message } from "@/types";
+import type { FileAttachment, LinkPreview, Member, Message } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
@@ -293,6 +304,14 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const handlers = useMemo<MessageActionHandlers>(() => {
     const texts = messages.message;
     const target = (message: Message) => ({ params: { path: { spaceId, conversationId, messageId: message.id } } });
+    // Names a message's text refers to without the message carrying them: the cache holds the member a row asked for
+    // and the groups of the Space (Mention).
+    const known: KnownNames = {
+      member: (id) => queryClient.getQueryData<Member>(memberQueries.one(spaceId, id).queryKey)?.name ?? null,
+      group: (id) =>
+        queryClient.getQueryData(groupQueries.list(spaceId).queryKey)?.items.find((entry) => entry.id === id)?.handle ??
+        null,
+    };
     return {
       // The server builds a message's address; the client does not assemble it.
       copyLink: (message) => {
@@ -315,14 +334,16 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           refused();
           return;
         }
-        const { text } = startedEdit(message, (id) => cachedChannelName(queryClient, spaceId, id));
+        const { text } = startedEdit(withKnownNames(message, known), (id) =>
+          cachedChannelName(queryClient, spaceId, id),
+        );
         clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
       },
       markUnread,
       startEdit: (message) => {
         resetEdit();
         unfocusedId.current = message.id;
-        setEdit(startedEdit(message, (id) => cachedChannelName(queryClient, spaceId, id)));
+        setEdit(startedEdit(withKnownNames(message, known), (id) => cachedChannelName(queryClient, spaceId, id)));
       },
       takeEditFocus: (message) => {
         const due = unfocusedId.current === message.id;

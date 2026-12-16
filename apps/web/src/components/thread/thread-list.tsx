@@ -6,6 +6,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -100,6 +101,12 @@ export function ThreadList({ space }: { space: Space }) {
                       <>
                         {" "}
                         <BotBadge kind="bot" />
+                      </>
+                    )}
+                    {root.author.guest === true && (
+                      <>
+                        {" "}
+                        <GuestMark guest />
                       </>
                     )}
                     :{" "}

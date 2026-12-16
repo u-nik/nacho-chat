@@ -10,19 +10,26 @@ interface SettingSwitchesProps {
 
 // A group of a Space's switches, each with its label and what it means.
 export function SettingSwitches({ keys, values, onChange }: SettingSwitchesProps) {
-  const texts = useMessages().settings.switches;
+  const settings = useMessages().settings;
+  const texts = settings.switches;
   return (
     <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
-      {keys.map((key) => (
-        <SettingSwitch
-          key={key}
-          label={texts[key].label}
-          hint={texts[key].hint}
-          checked={values[key]}
-          onCheckedChange={(checked) => onChange(key, checked)}
-          testId={`setting-${key}`}
-        />
-      ))}
+      {keys.map((key) => {
+        // The switch for guests widens the one for members and does nothing without it; it keeps its value.
+        const locked = key === "guestsMayMentionChannel" && !values.membersMayMentionChannel;
+        return (
+          <SettingSwitch
+            key={key}
+            label={texts[key].label}
+            hint={texts[key].hint}
+            lock={locked ? settings.guestsMentionLock : null}
+            lockCode={locked ? "membersMayMentionChannel" : null}
+            checked={values[key]}
+            onCheckedChange={(checked) => onChange(key, checked)}
+            testId={`setting-${key}`}
+          />
+        );
+      })}
     </ul>
   );
 }

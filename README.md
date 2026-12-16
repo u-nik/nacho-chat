@@ -85,6 +85,31 @@ Before every pull request, `task check`, `task test:integration`, `task test:e2e
 `task test:restore`; after changes to how `api` serves the web client, to when it reports ready or to the names of the
 client's built files, also `task test:rollout`. CI runs all of these tasks except `task test:rollout`.
 
+## Agentic worker
+
+Agents build the issues on the project board [Nacho Features](https://github.com/users/u-nik/projects/1):
+[t3aw](https://github.com/u-nik/t3-code-agentic-worker) watches the board and starts a T3 Code session for every issue
+that reaches the ready status of one of its workflows. `agentic-worker.yaml` holds the workflows, their statuses and
+their prompts.
+
+![The agentic worker's flow: an issue in Ready is built, its pull request rated by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person](docs/images/agentic-worker.svg)
+
+| Workflow | Takes | Does | Hands on to |
+|---|---|---|---|
+| build (`github`) | Ready | Implements the issue and opens the pull request | To Classify |
+| classify (`github/classify`) | To Classify | Rates the risk: `risk:low`, `risk:medium` or `risk:high` on the pull request and the issue | In Review |
+| review (`github/review`) | In Review | Reviews as deeply as the risk calls for | Approved; Ready with blocking findings |
+| merge (`github/merge`) | Approved, only `risk:low` | Checks the review, the checks and the mergeability again, then squash-merges | Done; Ready with red checks or conflicts; To Classify if the pull request changed after its review |
+
+- Pull requests rated `risk:medium` or `risk:high` stay in Approved until a person merges them. For `risk:low`, the
+  merge workflow checks everything itself and does not rely on branch protection.
+- Every workflow can ask in the issue (Needs Info) or stop (Blocked). Answer or unblock it, then move the issue back
+  to the ready status of that workflow: its thread continues.
+- The build and the review share one session at a time, the merge runs one at a time, the classification without a
+  limit.
+- `t3aw validate` checks the file against the board; `t3aw prompt --tracker github/merge --issue <number>` shows what
+  a session of a workflow would get.
+
 ## Release
 
 release-please prepares every release (specification 7.5): each push to `main` updates the pull request

@@ -20,6 +20,7 @@ export const LIMITS = {
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
   channelsPerSpace: 1000,
+  guestChannelsPerInvitation: 20,
   scheduledMessagesPerMember: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,

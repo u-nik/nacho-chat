@@ -5,6 +5,7 @@ import {
   type FieldMentions,
   insertMention,
   type MentionPick,
+  splitMentions,
   type Trigger,
   trackMentions,
 } from "./mentions.ts";
@@ -25,6 +26,36 @@ interface Editable {
   mentions: readonly { id: string; name: string }[];
   // A message of a server from before groups carries none.
   groupMentions?: readonly { id: string; handle: string }[];
+}
+
+// What the client knows beyond a message: the name of a member and the handle of a group by ID, null if unknown.
+export interface KnownNames {
+  member: (id: string) => string | null;
+  group: (id: string) => string | null;
+}
+
+// A message with the names its text refers to but it does not carry itself: an event names only the members of the
+// conversation and no group (specification 5.8), and the cache holds what the event said. What the client knows from
+// elsewhere fills in, so that an edit starts with names, not with IDs.
+export function withKnownNames<M extends Editable>(message: M, known: KnownNames): M {
+  const mentions = [...message.mentions];
+  const groupMentions = [...(message.groupMentions ?? [])];
+  for (const part of splitMentions(message.body)) {
+    if (part.kind === "member" && !mentions.some((entry) => entry.id === part.id)) {
+      const name = known.member(part.id);
+      if (name !== null) {
+        mentions.push({ id: part.id, name });
+      }
+    } else if (part.kind === "group" && !groupMentions.some((entry) => entry.id === part.id)) {
+      const handle = known.group(part.id);
+      if (handle !== null) {
+        groupMentions.push({ id: part.id, handle });
+      }
+    }
+  }
+  return mentions.length === message.mentions.length && groupMentions.length === (message.groupMentions?.length ?? 0)
+    ? message
+    : { ...message, mentions, groupMentions };
 }
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even

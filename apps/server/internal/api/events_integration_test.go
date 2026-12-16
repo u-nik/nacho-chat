@@ -82,12 +82,12 @@ type event struct {
 	ThreadRootID *uuid.UUID               `json:"threadRootId"`
 	Stopped      bool                     `json:"stopped"`
 	Members      []openapi.MemberPresence `json:"members"`
+	// MemberID belongs to member.updated.
+	MemberID uuid.UUID `json:"memberId"`
 	// FileID belongs to file.blocked. Name catches a name it must not carry: an event says what to load,
 	// the name comes with the file.
 	FileID uuid.UUID `json:"fileId"`
 	Name   string    `json:"name"`
-	// MemberID belongs to member.updated.
-	MemberID uuid.UUID `json:"memberId"`
 }
 
 // tab is one browser tab of a person with its connection.

@@ -45,7 +45,7 @@ func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uui
 	if err != nil {
 		return BotChannel{}, err
 	}
-	if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
+	if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
 		return BotChannel{}, apierror.Forbidden()
 	}
 	return BotChannel{conversation: conversation}, nil
@@ -80,10 +80,10 @@ func AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uu
 	if err != nil {
 		return err
 	}
-	if !SeesConversation(conversation.Kind, own != nil) {
+	if !SeesConversation(scope.Member, conversation.Kind, own != nil) {
 		return ErrNoSuchChannel
 	}
-	if !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic) {
+	if !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
 		return apierror.Forbidden()
 	}
 	channel := BotChannel{conversation: conversation}
@@ -124,6 +124,10 @@ func LetBotIn(ctx context.Context, scope *tenant.Scope, channel BotChannel, botI
 	}
 	membersMoved(scope.Outbox, scope.Space.ID, conversation.ID, scope.Member.ID, tenant.MemberJoined, botID)
 	conversationMembersChanged(scope.Outbox, conversation)
+	// The guests of the channel see the bot from now on, as they see a person who is added.
+	if err := guestsSeeOthers(ctx, scope.Queries, scope.Outbox, conversation); err != nil {
+		return err
+	}
 	conversationsChanged(scope.Outbox, scope.Space.ID, botID)
 	return nil
 }
@@ -140,7 +144,7 @@ func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[
 		return nil, fmt.Errorf("load members: %w", err)
 	}
 	for _, row := range rows {
-		refs[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID)
+		refs[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID)
 	}
 	return refs, nil
 }

@@ -9,7 +9,7 @@ type EmojiSkinTone = Schemas["EmojiSkinTone"];
 
 // An entry in one of the composer's suggestion lists (`@`, `#`, `:`, `/`).
 export type Suggestion =
-  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean }
+  | { kind: "member"; id: string; name: string; avatarUrl: string | null; bot: boolean; guest: boolean }
   // A group of the Space (3.21): typed and shown by its handle.
   | { kind: "group"; id: string; handle: string; name: string; memberCount: number }
   // All members of the conversation (`channel`) or those who are present right now (`here`).
@@ -61,9 +61,9 @@ export function stillMatching<T extends { name: string }>(members: readonly T[],
   return members.filter((member) => member.name.toLowerCase().includes(wanted));
 }
 
-// Members who can be mentioned: whoever is deactivated or removed no longer reads anything.
+// Members who can be mentioned: whoever is deactivated or removed no longer reads anything. A guest is marked as one.
 export function memberSuggestions(
-  members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl"> &
+  members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl" | "role"> &
     Partial<Pick<Schemas["Member"], "kind">>)[],
 ): Suggestion[] {
   return members
@@ -74,6 +74,7 @@ export function memberSuggestions(
       name: member.name,
       avatarUrl: member.avatarUrl,
       bot: member.kind === "bot",
+      guest: member.role === "guest",
     }));
 }
 
