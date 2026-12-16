@@ -503,8 +503,7 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 	if err != nil {
 		return err
 	}
-	emitMessage(scope, openapi.MessageUpdated, shown, messageChange{})
-	return nil
+	return s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{occurred: tenant.MessageChanged})
 }
 
 // FileContent returns a signed address under which a browser loads a released file, or its preview, from

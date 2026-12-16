@@ -20,6 +20,7 @@ export const LIMITS = {
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
   channelsPerSpace: 1000,
+  guestChannelsPerInvitation: 20,
   scheduledMessagesPerMember: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
@@ -51,6 +52,14 @@ export const LIMITS = {
   commandsAtOncePerSpace: 10,
   commandResponseMinutes: 30,
   commandResponseUses: 5,
+  eventSubscriptionsPerBot: 5,
+  eventSubscriptionUrlLength: 2000,
+  eventDeliveryTimeoutSeconds: 5,
+  eventDeliveryRetryHours: 24,
+  eventDeliveriesWaiting: 1000,
+  eventPauseSeconds: 60,
+  eventDeliveriesListed: 100,
+  eventDeliveriesKeptDays: 7,
   workflowsPerSpace: 50,
   workflowNameLength: 80,
   workflowDescriptionLength: 1000,
@@ -78,6 +87,7 @@ export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
 export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;
 export const COMMAND_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.customCommandDescriptionLength * 2;
 export const COMMAND_URL_INPUT_MAX_LENGTH = LIMITS.customCommandUrlLength * 2;
+export const SUBSCRIPTION_URL_INPUT_MAX_LENGTH = LIMITS.eventSubscriptionUrlLength * 2;
 export const WORKFLOW_NAME_INPUT_MAX_LENGTH = LIMITS.workflowNameLength * 2;
 export const WORKFLOW_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.workflowDescriptionLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.

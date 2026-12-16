@@ -1,4 +1,4 @@
-import { Crown, ShieldCheck, UserRound } from "lucide-react";
+import { Crown, Luggage, ShieldCheck, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useMessages } from "@/messages";
 import type { Role } from "@/types";
@@ -7,6 +7,7 @@ const ICONS = {
   owner: Crown,
   admin: ShieldCheck,
   member: UserRound,
+  guest: Luggage,
 } satisfies Record<Role, unknown>;
 
 export function RoleBadge({ role }: { role: Role }) {

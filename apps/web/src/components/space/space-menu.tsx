@@ -7,7 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { canEditSpaceSettings, canInvite, canManageBots } from "@/lib/permissions";
+import { canEditSpaceSettings, canInvite, canManageBots, seesWholeSpace } from "@/lib/permissions";
 import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -41,12 +41,15 @@ export function SpaceMenu({ space }: { space: Space }) {
             {texts.members}
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/s/$slug/groups" params={params} data-testid="nav-groups">
-            <AtSign aria-hidden="true" />
-            {texts.groups}
-          </Link>
-        </DropdownMenuItem>
+        {/* The groups of the Space are not a guest's to see (3.3). */}
+        {seesWholeSpace(role) && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/groups" params={params} data-testid="nav-groups">
+              <AtSign aria-hidden="true" />
+              {texts.groups}
+            </Link>
+          </DropdownMenuItem>
+        )}
         {canInvite(role, space.settings) && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/invitations" params={params} data-testid="nav-invitations">

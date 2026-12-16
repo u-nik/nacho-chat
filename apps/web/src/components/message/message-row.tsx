@@ -6,6 +6,7 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
 import { memberLabel } from "@/lib/members";
@@ -218,6 +219,7 @@ export const MessageRow = memo(function MessageRow({
               {author}
             </span>
             <BotBadge kind={message.author.kind} />
+            <GuestMark guest={message.author.guest} />
             <MessageLabel label={message.label} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>

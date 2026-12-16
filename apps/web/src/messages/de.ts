@@ -9,6 +9,7 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
+import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { ConnectionStatus } from "@/lib/realtime/store";
@@ -36,6 +37,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
+const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
 // Was „Hinzufügen“ im Channel aufnimmt: Mitglieder und Gruppen, die es gewählt hat.
 const chosen = (memberCount: number, groupCount: number) =>
@@ -91,6 +94,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       return field === "archived"
         ? "Der Haupt-Channel lässt sich nicht archivieren."
         : "Der Haupt-Channel bleibt öffentlich.";
+    case "guests":
+      return "Ein Channel mit Gästen wird erst Haupt-Channel, wenn sie ihn verlassen haben.";
   }
 }
 
@@ -141,6 +146,9 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    challenge_failed:
+      "Die Adresse hat die Challenge nicht beantwortet. Sie muss rechtzeitig mit dem Wert der Challenge antworten.",
+    channel_has_guests: "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
     channel_has_members:
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
@@ -153,13 +161,15 @@ export const de = {
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
     insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
+    integrations_off: "Diese Installation ruft gerade keine Systeme von euch auf.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
     invalid_request: "Die Eingaben wurden nicht angenommen.",
     invitation_gone: "Diese Einladung gilt nicht mehr.",
     invitation_not_for_you: "Diese Einladung ist für eine andere E-Mail-Adresse.",
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
-    main_channel: "Dem Haupt-Channel gehören alle an. Er lässt sich nicht verlassen.",
+    main_channel:
+      "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
     message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
     name_required: "Bitte gib zuerst deinen Namen an.",
@@ -202,6 +212,8 @@ export const de = {
     title: "Kein Zugriff",
     settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
     invitations: "In diesem Space laden nur Owner und Admins ein.",
+    channels: "Gäste sehen nur die Channels, denen sie angehören.",
+    groups: "Gäste sehen die Gruppen eines Space nicht.",
     integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
     workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
@@ -374,6 +386,7 @@ export const de = {
       group_dm: "Direktnachricht in der Gruppe",
     } satisfies Record<ConversationKind, string>,
     members,
+    guests,
     archived: "Archiviert",
     inactive: "Nicht mehr alle sind im Space aktiv",
     archivedNotice: {
@@ -506,6 +519,8 @@ export const de = {
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
+        guestLocked: "Gäste fügen nur Owner und Admins hinzu.",
+        guestMainLocked: "Der Haupt-Channel hat keine Gäste.",
         groups: "Gruppen",
         groupsHint:
           "Ihre aktiven Mitglieder kommen einmal dazu. Spätere Änderungen an der Gruppe ändern am Channel nichts.",
@@ -1034,10 +1049,19 @@ export const de = {
     owner: "Owner",
     admin: "Admin",
     member: "Mitglied",
+    guest: "Gast",
   } satisfies Record<Role, string>,
   members: {
     title: "Mitglieder",
     description: "Wer zu diesem Space gehört und welche Rolle die Person hat.",
+    descriptionGuest: "Wer mit dir in einer Konversation ist.",
+    filter: {
+      label: "Anzeigen",
+      all: "Alle",
+      guests: "Nur Gäste",
+    },
+    noGuests: "In diesem Space gibt es keine Gäste.",
+    guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
     bot: "Bot",
     deletedAccount: "Gelöschter Nutzer",
@@ -1078,6 +1102,11 @@ export const de = {
       title: (role: string) => `Eigene Rolle auf ${role} herabstufen?`,
       text: "Du gibst damit Rechte in diesem Space ab und kannst sie dir nicht selbst zurückgeben.",
       confirm: "Herabstufen",
+    },
+    confirmGuest: {
+      title: (name: string) => `${name} zum Gast machen?`,
+      text: "Die Person verlässt den Haupt-Channel und sieht danach nur noch die Konversationen, denen sie angehört, und wer darin ist. Ihre übrigen Channels und Direktnachrichten behält sie.",
+      confirm: "Zum Gast machen",
     },
     roleChanged: (name: string, role: string) => `${name} ist jetzt ${role}`,
     deactivated: (name: string) => `${name} ist deaktiviert`,
@@ -1223,6 +1252,7 @@ export const de = {
       adding: {
         title: "Mitglieder hinzufügen",
         none: "Alle aktiven Mitglieder des Space gehören der Gruppe schon an.",
+        guestLocked: "Gäste gehören keiner Gruppe an.",
         submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
@@ -1244,6 +1274,37 @@ export const de = {
       invalid: "Bitte gib eine gültige E-Mail-Adresse an.",
       submit: "Einladen",
       sent: (email: string) => `Einladung an ${email} gesendet`,
+      guestNotInvited:
+        "Der Gast wurde nicht eingeladen: Der Server wird gerade aktualisiert. Versuche es gleich noch einmal.",
+      guestNotTakenBack:
+        "Die Einladung wurde als Einladung für ein Mitglied gespeichert und ließ sich nicht zurücknehmen. Widerrufe sie in der Liste.",
+      guestsLost: {
+        title: "Nichts wurde gesendet",
+        text: "Du darfst keine Gäste mehr einladen. Das Formular lädt jetzt ein Mitglied ein: Prüfe es und sende es noch einmal.",
+      },
+      role: "Einladen als",
+      roleHint: "Ein Gast sieht nur die Channels, die du für ihn auswählst, und wer ihnen angehört.",
+      channels: "Channels",
+      channelsHint: (max: number) => `Der Gast tritt ihnen bei, höchstens ${max}. Den Haupt-Channel sieht kein Gast.`,
+      channelSearch: "Channels suchen",
+      channelSearchPlaceholder: "Teil des Namens",
+      channelOptions: "Channels für den Gast",
+      channelsSelected: (count: number, max: number) => `${count} von ${max} ausgewählt`,
+      channelsNone: "Es gibt keinen Channel, in den du einen Gast einladen kannst.",
+      channelsNoMatch: "Kein Channel passt zur Suche.",
+      channelsSearching: "Channels werden gesucht …",
+      channelErrors: (max: number): Record<FieldErrorCode, string> => ({
+        required: "Bitte wähle mindestens einen Channel.",
+        too_short: "Bitte wähle mindestens einen Channel.",
+        too_long: `Höchstens ${max} Channels.`,
+        invalid: "Mindestens einer der Channels ist archiviert oder für dich nicht mehr sichtbar. Bitte wähle neu.",
+        reserved: "Mindestens einer der Channels lässt sich nicht wählen. Bitte wähle neu.",
+        not_allowed: "Den Haupt-Channel sieht kein Gast. Bitte wähle andere Channels.",
+      }),
+      until: "Gast bis",
+      untilHint:
+        "Bis einschließlich zu diesem Tag. Danach ist der Gast deaktiviert. Ohne Angabe bleibt er, bis ihn jemand deaktiviert.",
+      untilInvalid: "Bitte wähle heute oder einen späteren Tag.",
     },
     link: {
       title: "Einladungslink",
@@ -1280,6 +1341,7 @@ export const de = {
       link: "Einladungslink",
       expires: (date: string) => `Gültig bis ${date}`,
       uses: (used: number, max: number | null) => (max === null ? `${used}-mal genutzt` : `${used} von ${max} genutzt`),
+      channels,
       resend: "Erneut senden",
       resent: "Einladung erneut gesendet",
       resendFailed: "Die Einladung wurde nicht erneut gesendet",
@@ -1303,7 +1365,7 @@ export const de = {
     slugHint: "Die Adresse steht seit dem Anlegen fest.",
     picture: "Bild als Icon",
     pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
-    rights: "Rechte der Mitglieder",
+    rights: "Rechte der Mitglieder und Gäste",
     messages: "Nachrichten",
     switches: {
       membersMayInvite: {
@@ -1334,6 +1396,16 @@ export const de = {
         label: "Mitglieder dürfen Bots verwalten",
         hint: "Sonst legen nur Owner und Admins Bots an, entfernen sie und geben ihnen Tokens.",
       },
+      guestsMayMentionChannel: {
+        label: "Gäste dürfen @channel und @here verwenden",
+        hint: "Nur zusammen mit dem Schalter für Mitglieder. In Direktnachrichten darf es jede Person.",
+      },
+    },
+    guestsMentionLock: "Das gilt erst, wenn auch Mitglieder @channel und @here verwenden dürfen.",
+    usage: {
+      title: "Mitglieder und Gäste",
+      members: "Aktive Mitglieder",
+      guests: "Aktive Gäste",
     },
     search: {
       title: "Suche",
@@ -1395,7 +1467,7 @@ export const de = {
         channels: "Channels",
         groups: "Gruppen",
         content: "Nachrichten und Dateien",
-        integrations: "Bots, Tokens, Webhooks und Commands",
+        integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Workflows",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
@@ -1405,7 +1477,7 @@ export const de = {
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
         content: "Alles zu Nachrichten und Dateien",
-        integrations: "Alles zu Bots, Tokens, Webhooks und Commands",
+        integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Alles zu Workflows",
       } satisfies Record<AuditGroup, string>,
       actions: {
@@ -1455,6 +1527,11 @@ export const de = {
         "workflow.removed": "Workflow entfernt",
         "workflow.activated": "Workflow in einem Channel eingeschaltet",
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+        "subscription.created": "Abonnement angelegt",
+        "subscription.updated": "Abonnement geändert",
+        "subscription.enabled": "Abonnement wieder eingeschaltet",
+        "subscription.reissued": "Neues Secret für ein Abonnement",
+        "subscription.removed": "Abonnement entfernt",
       } satisfies Record<AuditAction, string>,
       actor: {
         label: "Ausgeführt von",
@@ -1507,6 +1584,7 @@ export const de = {
       trigger: "Auslöser",
       steps: "Schritte",
       mentionChannel: "@channel und @here",
+      eventTypes: "Events",
     },
     list: (items: readonly string[]) => list.format(items),
     // Ein Satz je Aktion, aus dem, was der Eintrag nennt (AuditParts).
@@ -1622,6 +1700,16 @@ export const de = {
         `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+      "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
+      "subscription.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} hat ein Event-Abonnement von ${target} geändert`
+          : `${actor} hat ein Event-Abonnement von ${target} geändert: ${changed}`,
+      "subscription.enabled": ({ actor, target }) =>
+        `${actor} hat ein Event-Abonnement von ${target} wieder eingeschaltet`,
+      "subscription.reissued": ({ actor, target }) =>
+        `${actor} hat einem Event-Abonnement von ${target} ein neues Secret gegeben`,
+      "subscription.removed": ({ actor, target }) => `${actor} hat ein Event-Abonnement von ${target} entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -1716,6 +1804,151 @@ export const de = {
         copied: "Secret kopiert",
         copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
         done: "Fertig",
+      },
+    },
+    subscriptions: {
+      title: "Event-Abonnements",
+      text: (max: number) =>
+        `Nacho meldet dem Bot mit einem signierten POST an eine Adresse von euch, was in seinen Unterhaltungen passiert. Höchstens ${max} je Bot.`,
+      add: "Abonnement anlegen",
+      empty: "Noch kein Abonnement. Ohne eines erfährt der Bot nur, was ein Skript selbst abfragt.",
+      integrationsOff:
+        "Diese Installation ruft gerade keine Systeme auf. Die Abonnements bleiben; ihre Aufrufe gehen wieder raus, sobald der Betrieb ausgehende Integrationen einschaltet.",
+      createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
+      states: {
+        active: "Aktiv",
+        paused: "Pausiert",
+        disabled: "Abgeschaltet",
+        off: "Aus",
+        unknown: "Nicht aktiv",
+      } satisfies Record<SubscriptionState | "unknown", string>,
+      notes: {
+        failing: (date: string, hours: number) =>
+          `Aufrufe schlagen seit ${date} fehl. Gibt ein Aufruf nach ${hours} Stunden auf, ohne dass einer ankam, wird das Abonnement abgeschaltet.`,
+        paused: (time: string, waiting: number) =>
+          `Mehr als ${waiting.toLocaleString("de")} Aufrufe warteten: Bis ${time} kommt nichts Neues dazu. Danach erhält die Adresse ein Resync.`,
+        disabled: (date: string, hours: number) =>
+          `Am ${date} abgeschaltet, weil ${hours} Stunden lang kein Aufruf ankam. Schalte es wieder ein, sobald die Adresse antwortet.`,
+        off: "Die Installation hat ausgehende Integrationen ausgeschaltet.",
+      },
+      types: {
+        "message.created": "Nachricht geschrieben",
+        "message.changed": "Nachricht geändert",
+        "message.deleted": "Nachricht gelöscht",
+        "reaction.added": "Reaktion hinzugefügt",
+        "reaction.removed": "Reaktion entfernt",
+        "bot.added": "Bot hinzugefügt",
+        "bot.removed": "Bot entfernt",
+        "member.joined": "Mitglied beigetreten",
+        "member.left": "Mitglied gegangen",
+        "bot.mentioned": "Bot erwähnt",
+      } satisfies Record<EventType, string>,
+      enable: "Wieder einschalten",
+      enabled: "Abonnement wieder eingeschaltet",
+      enableFailed: "Das Abonnement wurde nicht eingeschaltet",
+      test: {
+        button: "Test-Event senden",
+        delivered: "Das Test-Event ist angekommen",
+        notDelivered: "Das Test-Event ist nicht angekommen. Die letzten Aufrufe zeigen, warum.",
+        failed: "Das Test-Event wurde nicht gesendet",
+      },
+      form: {
+        url: "Adresse",
+        urlHint: (seconds: number) =>
+          `Nacho schickt jeden Aufruf mit POST an diese Adresse, signiert mit dem Secret. Sie muss zuerst die Challenge beantworten, innerhalb von ${seconds} Sekunden.`,
+        urlNotAllowed: "Die Installation darf diese Adresse nicht aufrufen.",
+        types: "Events",
+        typesHint:
+          "Was der Bot erfährt, nur aus den Unterhaltungen, zu denen er gehört. Was er selbst tut, erfährt er nicht.",
+        typesRequired: "Wähle mindestens ein Event.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        create: "Anlegen",
+        save: "Speichern",
+        checking: "Prüfe die Adresse …",
+        limitReached: (max: number) => `Ein Bot hat höchstens ${max} Abonnements. Entferne zuerst eines.`,
+      },
+      create: {
+        title: (bot: string) => `Event-Abonnement für ${bot}`,
+        description:
+          "Nacho prüft die Adresse mit einer Challenge. Danach bekommst du einmal das Secret, mit dem sie die Aufrufe prüft.",
+      },
+      edit: {
+        title: (bot: string) => `Event-Abonnement von ${bot} bearbeiten`,
+        description: "Adresse und Events. Eine neue Adresse beantwortet zuerst die Challenge; das Secret bleibt.",
+        button: "Bearbeiten",
+        saved: "Abonnement gespeichert",
+      },
+      remove: {
+        button: "Entfernen",
+        title: "Abonnement entfernen?",
+        text: "Wartende Aufrufe gehen nicht mehr raus, und die Liste der letzten Aufrufe geht mit.",
+        confirm: "Entfernen",
+        removed: "Abonnement entfernt",
+        failed: "Das Abonnement wurde nicht entfernt",
+      },
+      reissue: {
+        button: "Neues Secret",
+        title: "Neues Secret erzeugen?",
+        text: "Ab sofort signiert Nacho jeden Aufruf mit dem neuen Secret, auch die wartenden. Hinterlege es gleich an der Adresse.",
+        confirm: "Neues Secret",
+        failed: "Es wurde kein neues Secret erzeugt",
+        dialogTitle: "Das neue Secret",
+        dialogDescription: "Es wird nur jetzt angezeigt.",
+      },
+      created: {
+        title: "Das Secret des Abonnements",
+        reissuedTitle: "Das neue Secret",
+        warning:
+          "Hinterlege das Secret jetzt an der Adresse. Später lässt es sich nicht mehr anzeigen; dann hilft nur ein neues.",
+        reissuedWarning: "Hinterlege das neue Secret jetzt an der Adresse. Das alte gilt nicht mehr.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Delivery-Id, X-Nacho-Event und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Weise Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht, und verwirf eine Delivery-ID, die schon kam.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
+      },
+      deliveries: {
+        show: "Letzte Aufrufe",
+        refresh: "Neu laden",
+        hide: "Aufrufe ausblenden",
+        title: "Letzte Aufrufe",
+        text: (max: number, days: number) => `Die letzten ${max} Aufrufe der letzten ${days} Tage, ohne ihren Inhalt.`,
+        empty: "Keine Aufrufe in dieser Zeit.",
+        types: {
+          "message.created": "Nachricht geschrieben",
+          "message.changed": "Nachricht geändert",
+          "message.deleted": "Nachricht gelöscht",
+          "reaction.added": "Reaktion hinzugefügt",
+          "reaction.removed": "Reaktion entfernt",
+          "bot.added": "Bot hinzugefügt",
+          "bot.removed": "Bot entfernt",
+          "member.joined": "Mitglied beigetreten",
+          "member.left": "Mitglied gegangen",
+          "bot.mentioned": "Bot erwähnt",
+          challenge: "Challenge",
+          resync: "Resync",
+          test: "Test-Event",
+        },
+        states: {
+          pending: "Wartet",
+          delivered: "Angekommen",
+          failed: "Fehlgeschlagen",
+          dropped: "Nicht gesendet",
+          unknown: "Unbekannt",
+        } satisfies Record<DeliveryOutcome, string>,
+        errors: {
+          refused: "Adresse abgelehnt",
+          timeout: "Keine Antwort rechtzeitig",
+          status: "Fehlerstatus",
+          too_large: "Antwort zu groß",
+          error: "Nicht erreichbar",
+          unknown: "Fehlgeschlagen",
+        } satisfies Record<DeliveryError | "unknown", string>,
+        status: (status: number) => `Status ${status}`,
+        duration: (ms: number) => `${ms} ms`,
+        attempts: (count: number) => `${count} Versuche`,
       },
     },
     form: {
@@ -2142,6 +2375,8 @@ export const de = {
   invitation: {
     title: (space: string) => `Einladung zu ${space}`,
     text: "Du wurdest eingeladen, diesem Space beizutreten.",
+    textGuest:
+      "Du wurdest als Gast eingeladen: Du siehst nur die Channels, in die man dich einlädt, und wer ihnen angehört.",
     expires: (date: string) => `Die Einladung gilt bis ${date}.`,
     join: "Beitreten",
     joining: "Du trittst bei …",
@@ -2205,6 +2440,7 @@ export const de = {
     description: "Einladungen an deine E-Mail-Adresse.",
     empty: "Zurzeit gibt es keine Einladung für dich.",
     invitedBy: (name: string) => `Eingeladen von ${name}`,
+    asGuest: "Als Gast",
     expires: (date: string) => `Gültig bis ${date}`,
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,

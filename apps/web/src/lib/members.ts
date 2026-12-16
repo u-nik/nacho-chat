@@ -15,7 +15,8 @@ export function nameQuery(text: string): string {
 }
 
 // What the cache shows of a member wherever it names them.
-export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar">;
+export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar"> &
+  Partial<Pick<Member, "role">>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -57,6 +58,10 @@ export function withMember(value: unknown, member: MemberLook): unknown {
     }
     if ("spaceAvatar" in value) {
       look.spaceAvatar = member.spaceAvatar;
+    }
+    // A `MemberRef` carries the mark of a guest, which goes with the role (docs/specification.md 3.3).
+    if ("guest" in value && member.role !== undefined) {
+      look.guest = member.role === "guest";
     }
     if (Object.entries(look).some(([field, shown]) => value[field] !== shown)) {
       changed = { ...value, ...look };

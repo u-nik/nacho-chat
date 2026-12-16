@@ -11,7 +11,7 @@ import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
-import { memberQueries } from "@/lib/queries/members";
+import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -163,6 +163,13 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
+  void queryClient.invalidateQueries({
+    queryKey: memberKeys.detailsOf(spaceId),
+    predicate: (query) => query.state.status === "error",
+  });
+  // The numbers of the Space count its members and guests: the settings reload them if they are open.
+  void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
   // loaded: they reload spread out, like the conversations.
   groupsChanged(queryClient, spaceId);
@@ -179,6 +186,29 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
       void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
     })();
   });
+}
+
+// The person belongs to other Spaces than before, or their role or away state in one has changed. A guest who becomes
+// a member sees everybody now, and a member who becomes a guest only some: once the list of Spaces has reloaded, the
+// members of each Space the person still belongs to reload too. Asking for those of a Space they have just lost would
+// only bring an error.
+function membershipsChanged(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  void (async () => {
+    await fetchSettled(queryClient, spaceQueries.list().queryKey);
+    // A second event may supersede the fetch; then the one that follows it counts.
+    const state = queryClient.getQueryState(spaceQueries.list().queryKey);
+    if (state === undefined || state.status !== "success" || state.isInvalidated) {
+      return;
+    }
+    for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
+      void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.memberListsOf(space.id) });
+      // The Space's own commands are a member's to run, not a guest's: the composer's list follows the role.
+      void queryClient.invalidateQueries({ queryKey: commandQueries.list(space.id).queryKey, exact: true });
+    }
+  })();
 }
 
 // A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
@@ -355,8 +385,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
       return;
     case "memberships.changed":
-      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+      membershipsChanged(queryClient);
       return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);

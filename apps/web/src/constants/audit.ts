@@ -30,6 +30,11 @@ export const AUDIT_GROUPS = {
     "command.created",
     "command.updated",
     "command.removed",
+    "subscription.created",
+    "subscription.updated",
+    "subscription.enabled",
+    "subscription.reissued",
+    "subscription.removed",
   ],
   workflows: [
     "workflow.created",

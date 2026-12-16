@@ -22,8 +22,16 @@ import (
 )
 
 // present turns stored messages into what the API hands out, as the acting member sees them: with the names
-// of everybody a message shows (author, mentioned, those who answered, who pinned it) and its reactions.
+// of everybody a message shows (author, mentioned, those who answered, who pinned it) and its reactions. A
+// guest sees the authors of what they read, but of the mentioned only whom they see otherwise as well: for
+// them, the mention of anybody else stays text, and so does the mention of a group, none of which they see.
 func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) ([]openapi.Message, error) {
+	return s.presentTo(ctx, scope, messages, !scope.Member.SeesWholeSpace())
+}
+
+// presentTo is present for a reader who sees only part of the space (narrowed, a guest), or for everybody: an
+// event about a message goes to the whole conversation, whoever caused it (emitMessage).
+func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message, narrowed bool) ([]openapi.Message, error) {
 	views := make([]openapi.Message, 0, len(messages))
 	if len(messages) == 0 {
 		return views, nil
@@ -64,12 +72,28 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 	if err != nil {
 		return nil, fmt.Errorf("load members of messages: %w", err)
 	}
+	seen := make(map[uuid.UUID]bool, len(memberIDs))
+	if narrowed {
+		if seen, err = seenMembers(ctx, scope, memberIDs); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, id := range memberIDs {
+			seen[id] = true
+		}
+	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
 	for _, row := range rows {
-		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.AvatarID)
+		avatar := row.AvatarID
+		if !seen[row.ID] {
+			// A guest reads who wrote in their conversation, also somebody who has left it since, but gets no
+			// picture of a member they do not see: its route would answer them 404.
+			avatar = nil
+		}
+		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar)
 	}
 	groups := map[uuid.UUID]openapi.GroupRef{}
-	if len(groupIDs) > 0 {
+	if len(groupIDs) > 0 && !narrowed {
 		refs, err := scope.Queries.ListGroupRefs(ctx, dbgen.ListGroupRefsParams{SpaceID: scope.Space.ID, Ids: groupIDs})
 		if err != nil {
 			return nil, fmt.Errorf("load groups of messages: %w", err)
@@ -121,8 +145,8 @@ func (s *Service) present(ctx context.Context, scope *tenant.Scope, messages []d
 			Label:          labelView(message),
 		}
 		for _, id := range named[i].members {
-			// An id nobody in the space answers to stays text.
-			if member, ok := members[id]; ok {
+			// An id nobody in the space answers to stays text, and so does one the reader does not see.
+			if member, ok := members[id]; ok && seen[id] {
 				view.Mentions = append(view.Mentions, member)
 			}
 		}
@@ -289,8 +313,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
-	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot; nil for every
-	// other message. Whoever sends checked it (docs/specification.md 3.23, 3.25).
+	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot, and how the
+	// notice the application writes as a bot marks itself (3.26); nil for every other message. Whoever sends checked
+	// it (docs/specification.md 3.23, 3.25).
 	Label *Label
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
@@ -338,34 +363,48 @@ func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, space
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
 // MaxGroupMentionsPerMessage groups, and everybody at once, or a group so large that it is a broadcast, only
 // for those the space lets. In a direct message everybody is a handful of people, and anybody may address
-// them.
-func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned, broadcast *bool) error {
+// them. It returns whom the text mentions: a guest names only whom they see and no group, and the id of
+// anybody else stays text that notifies nobody.
+func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned, broadcast *bool) (mentioned, error) {
 	if len(named.members) > MaxMentionsPerMessage || len(named.groups) > MaxGroupMentionsPerMessage {
-		return invalidField("body", apierror.FieldInvalid)
+		return named, invalidField("body", apierror.FieldInvalid)
+	}
+	if !scope.Member.SeesWholeSpace() {
+		seen, err := seenMembers(ctx, scope, named.members)
+		if err != nil {
+			return named, err
+		}
+		kept := mentioned{everyone: named.everyone}
+		for _, id := range named.members {
+			if seen[id] {
+				kept.members = append(kept.members, id)
+			}
+		}
+		named = kept
 	}
 	allowed := scope.Member.Can(authz.MentionChannel, scope.Settings())
 	if broadcast != nil {
 		allowed = *broadcast
 	}
 	if !isChannel(conversation) || allowed {
-		return nil
+		return named, nil
 	}
 	if named.everyone {
-		return apierror.Forbidden()
+		return named, apierror.Forbidden()
 	}
 	if len(named.groups) == 0 {
-		return nil
+		return named, nil
 	}
 	groups, err := scope.Queries.ListMentionedGroups(ctx, dbgen.ListMentionedGroupsParams{SpaceID: scope.Space.ID, Ids: named.groups})
 	if err != nil {
-		return fmt.Errorf("load mentioned groups: %w", err)
+		return named, fmt.Errorf("load mentioned groups: %w", err)
 	}
 	for _, group := range groups {
 		if group.MemberCount > GroupMentionFreeMembers {
-			return apierror.Forbidden()
+			return named, apierror.Forbidden()
 		}
 	}
-	return nil
+	return named, nil
 }
 
 // recordMentions stores whom a message mentions. before is what its text mentioned until now, nil for a
@@ -496,10 +535,14 @@ func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conve
 }
 
 // messageChange is what caused an event about a message besides the message itself, if anything: a reaction
-// or a pin.
+// or a pin. occurred is what the bots that subscribed to the conversation hear of it (docs/specification.md 3.26),
+// empty where they hear nothing: a preview, a thumbnail, a pin, the count of a thread's replies.
 type messageChange struct {
 	reaction *openapi.ReactionChange
 	pin      *openapi.PinChange
+	occurred tenant.OccurrenceKind
+	// mentioned are the members a new message names, or an edit names anew.
+	mentioned []uuid.UUID
 }
 
 // sendRefusal is a refusal of send together with what it means for a scheduled message that fails at its time.
@@ -555,7 +598,8 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return openapi.Message{}, false, fmt.Errorf("look up message of client: %w", err)
 	}
-	if err := mayMention(ctx, scope, conversation, post.named, post.MentionChannel); err != nil {
+	named, err := mayMention(ctx, scope, conversation, post.named, post.MentionChannel)
+	if err != nil {
 		// Too many members by name is a matter of the text; forbidden is everybody at once.
 		var refused *apierror.Error
 		if errors.As(err, &refused) && refused.Code == apierror.CodeForbidden {
@@ -563,6 +607,8 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		}
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
 	}
+	// Whom the text names for the one who sends it: everything below goes by that.
+	post.named = named
 	if conversation.ArchivedAt != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
 	}
@@ -626,7 +672,9 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	emitMessage(scope, openapi.MessageCreated, result, messageChange{})
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}); err != nil {
+		return openapi.Message{}, false, err
+	}
 	if root != nil {
 		if err := s.threadMoved(ctx, scope, *root); err != nil {
 			return openapi.Message{}, false, err
@@ -637,16 +685,79 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message
 // is to the acting member alone (their own reactions) stays out of it.
-func emitMessage(scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) {
+func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) error {
+	if !scope.Member.SeesWholeSpace() {
+		// What a guest gets back names only whom they see. The event is everybody's in the conversation, and
+		// their browsers put it in place of what they hold: it is built anew, as nobody in particular reads it.
+		row, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: scope.Space.ID, ConversationID: message.ConversationId, ID: message.Id})
+		if err != nil {
+			return fmt.Errorf("load message for its event: %w", err)
+		}
+		views, err := s.presentTo(ctx, scope, []dbgen.Message{row}, false)
+		if err != nil {
+			return err
+		}
+		message = views[0]
+	}
 	reactions := make([]openapi.Reaction, 0, len(message.Reactions))
 	for _, entry := range message.Reactions {
 		reactions = append(reactions, openapi.Reaction{Emoji: entry.Emoji, Count: entry.Count})
 	}
 	message.Reactions = reactions
+	if err := narrowToEveryoneIn(ctx, scope, &message); err != nil {
+		return err
+	}
 	scope.Emit(events.ToConversation(scope.Space.ID, message.ConversationId), openapi.MessageEvent{
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
 		Reaction: change.reaction, Pin: change.pin,
 	})
+	if change.occurred == "" {
+		return nil
+	}
+	occurrence := tenant.Occurrence{
+		Kind: change.occurred, SpaceID: scope.Space.ID, ConversationID: message.ConversationId, MessageID: message.Id,
+		Mentioned: change.mentioned, Actor: scope.Member.ID,
+	}
+	if change.occurred == tenant.MessageCreated {
+		// Whoever wrote it did it: the answer of a custom command is its bot's, though the person who ran it acts.
+		occurrence.Actor = message.Author.Id
+	}
+	if change.reaction != nil {
+		occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
+	}
+	scope.Outbox.Occur(occurrence)
+	return nil
+}
+
+// narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what any
+// of them may see: the members of the conversation and no group. It does so whether or not a guest belongs
+// to the conversation now: a guest may be let in between this transaction and the publication of its event,
+// and a reaction, which locks only its message, does not wait for that (AGENTS.md). Whoever reads the message
+// anew gets the names they may see (present); the client resolves the rest from the text
+// (docs/specification.md 5.8).
+func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *openapi.Message) error {
+	message.GroupMentions = []openapi.GroupRef{}
+	if len(message.Mentions) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(message.Mentions))
+	for _, ref := range message.Mentions {
+		ids = append(ids, ref.Id)
+	}
+	inside, err := scope.Queries.ListMembersAmong(ctx, dbgen.ListMembersAmongParams{
+		SpaceID: scope.Space.ID, ConversationID: message.ConversationId, Ids: ids,
+	})
+	if err != nil {
+		return fmt.Errorf("check members of conversation: %w", err)
+	}
+	kept := make([]openapi.MemberRef, 0, len(message.Mentions))
+	for _, ref := range message.Mentions {
+		if slices.Contains(inside, ref.Id) {
+			kept = append(kept, ref)
+		}
+	}
+	message.Mentions = kept
+	return nil
 }
 
 // GetMessage returns one message. A deleted one is gone: only the history still shows where it stood.
@@ -722,7 +833,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		changed := message.Body != text
 		before := mentionsIn(message.Body)
 		if changed {
-			if err := mayMention(ctx, scope, conversation, named, nil); err != nil {
+			if named, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
 			message, err = scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: spaceID, ID: messageID, Body: text})
@@ -746,7 +857,11 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		emitMessage(scope, openapi.MessageUpdated, result, messageChange{})
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, result, messageChange{
+			occurred: tenant.MessageChanged, mentioned: without(named.members, before.members),
+		}); err != nil {
+			return err
+		}
 		if err := s.renotify(ctx, scope, message, before, named); err != nil {
 			return err
 		}
@@ -850,7 +965,9 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 		if err != nil {
 			return err
 		}
-		emitMessage(scope, openapi.MessageUpdated, shown, messageChange{pin: pin})
+		if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{pin: pin, occurred: tenant.MessageDeleted}); err != nil {
+			return err
+		}
 		return nil
 	})
 }

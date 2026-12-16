@@ -8,6 +8,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} mention` : `${count} mentions`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+const guests = (count: number) => (plural.select(count) === "one" ? `${count} guest` : `${count} guests`);
+const channels = (count: number) => (plural.select(count) === "one" ? `${count} channel` : `${count} channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} group` : `${count} groups`);
 const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
@@ -60,6 +62,8 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
         return "It stays the main channel until you make another one the main channel.";
       }
       return field === "archived" ? "The main channel cannot be archived." : "The main channel stays public.";
+    case "guests":
+      return "A channel with guests becomes the main channel only once they have left it.";
   }
 }
 
@@ -109,6 +113,9 @@ export const en: Messages = {
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
+    challenge_failed:
+      "The address did not answer the challenge. It must answer in time with the value of the challenge.",
+    channel_has_guests: "Guests belong to this channel. It becomes the main channel only once they have left it.",
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     group_handle_taken: "There is already a group with this handle.",
@@ -120,13 +127,15 @@ export const en: Messages = {
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
     insufficient_scope: "The token lacks the permission for this.",
+    integrations_off: "This installation calls none of your systems at the moment.",
     internal: "Something went wrong on the server.",
     invalid_request: "Your input was not accepted.",
     invitation_gone: "This invitation is no longer valid.",
     invitation_not_for_you: "This invitation is for a different email address.",
     last_owner: "A space needs at least one owner. Appoint another one first.",
     limit_reached: "A limit has been reached. Please try again later.",
-    main_channel: "Everyone belongs to the main channel. It cannot be left.",
+    main_channel:
+      "Every member belongs to the main channel, but no guest. Nobody leaves it, and guests are not added to it.",
     member_deactivated: "Your membership in this space is deactivated.",
     message_would_be_empty: "A message keeps text or at least one file. Delete the message instead.",
     name_required: "Please enter your name first.",
@@ -169,6 +178,8 @@ export const en: Messages = {
     title: "No access",
     settings: "Only owners and admins change the settings of a space.",
     invitations: "Only owners and admins invite people to this space.",
+    channels: "Guests only see the channels they belong to.",
+    groups: "Guests do not see the groups of a space.",
     integrations: "Only owners and admins manage the bots of this space.",
     workflows: "Only owners and admins manage the workflows of this space.",
     auditLog: "Only owners read the audit log of a space.",
@@ -338,6 +349,7 @@ export const en: Messages = {
       group_dm: "Group direct message",
     },
     members,
+    guests,
     archived: "Archived",
     inactive: "Not everyone is still active in the space",
     archivedNotice: {
@@ -468,6 +480,8 @@ export const en: Messages = {
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,
         failed: "Not everyone was added",
+        guestLocked: "Only owners and admins add guests.",
+        guestMainLocked: "The main channel has no guests.",
         groups: "Groups",
         groupsHint: "Their active members are added once. Later changes to the group do not change the channel.",
         noGroups: "There are no groups in this space.",
@@ -978,10 +992,19 @@ export const en: Messages = {
     owner: "Owner",
     admin: "Admin",
     member: "Member",
+    guest: "Guest",
   },
   members: {
     title: "Members",
     description: "Who belongs to this space and which role each person has.",
+    descriptionGuest: "Who shares a conversation with you.",
+    filter: {
+      label: "Show",
+      all: "All",
+      guests: "Guests only",
+    },
+    noGuests: "This space has no guests.",
+    guestUntil: (date) => `Guest until ${date}`,
     you: "You",
     bot: "Bot",
     deletedAccount: "Deleted user",
@@ -1019,6 +1042,11 @@ export const en: Messages = {
       title: (role) => `Lower your own role to ${role}?`,
       text: "You give up permissions in this space and cannot give them back to yourself.",
       confirm: "Lower my role",
+    },
+    confirmGuest: {
+      title: (name) => `Make ${name} a guest?`,
+      text: "The person leaves the main channel and from then on sees only the conversations they belong to and who is in them. They keep their other channels and direct messages.",
+      confirm: "Make guest",
     },
     roleChanged: (name, role) => `${name} is now ${role}`,
     deactivated: (name) => `${name} is deactivated`,
@@ -1163,6 +1191,7 @@ export const en: Messages = {
       adding: {
         title: "Add members",
         none: "All active members of the space already belong to the group.",
+        guestLocked: "Guests belong to no group.",
         submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
         submitting: "Adding …",
         added: (count) => `${members(count)} added`,
@@ -1183,6 +1212,36 @@ export const en: Messages = {
       invalid: "Please enter a valid email address.",
       submit: "Invite",
       sent: (email) => `Invitation sent to ${email}`,
+      guestNotInvited: "The guest was not invited: the server is being updated. Try again in a moment.",
+      guestsLost: {
+        title: "Nothing was sent",
+        text: "You may no longer invite guests. The form now invites a member: check it and send it again.",
+      },
+      guestNotTakenBack:
+        "The invitation was stored as one for a member and could not be taken back. Revoke it in the list.",
+      role: "Invite as",
+      roleHint: "A guest sees only the channels you choose for them and who belongs to them.",
+      channels: "Channels",
+      channelsHint: (max) => `The guest joins them, at most ${max}. No guest sees the main channel.`,
+      channelSearch: "Search channels",
+      channelSearchPlaceholder: "Part of the name",
+      channelOptions: "Channels for the guest",
+      channelsSelected: (count, max) => `${count} of ${max} selected`,
+      channelsNone: "There is no channel you can invite a guest into.",
+      channelsNoMatch: "No channel matches the search.",
+      channelsSearching: "Searching channels …",
+      channelErrors: (max) => ({
+        required: "Please choose at least one channel.",
+        too_short: "Please choose at least one channel.",
+        too_long: `At most ${max} channels.`,
+        invalid: "At least one of the channels is archived or no longer visible to you. Please choose again.",
+        reserved: "At least one of the channels cannot be chosen. Please choose again.",
+        not_allowed: "No guest sees the main channel. Please choose other channels.",
+      }),
+      until: "Guest until",
+      untilHint:
+        "Up to and including this day. After that the guest is deactivated. Without a date they stay until someone deactivates them.",
+      untilInvalid: "Please choose today or a later day.",
     },
     link: {
       title: "Invitation link",
@@ -1219,6 +1278,7 @@ export const en: Messages = {
       link: "Invitation link",
       expires: (date) => `Valid until ${date}`,
       uses: (used, max) => (max === null ? `Used ${times(used)}` : `${used} of ${max} used`),
+      channels,
       resend: "Send again",
       resent: "Invitation sent again",
       resendFailed: "The invitation was not sent again",
@@ -1242,7 +1302,7 @@ export const en: Messages = {
     slugHint: "The address has been fixed since the space was created.",
     picture: "Picture as icon",
     pictureHint: "Takes precedence over the emoji. Nacho crops it to a square.",
-    rights: "Member permissions",
+    rights: "Permissions of members and guests",
     messages: "Messages",
     switches: {
       membersMayInvite: {
@@ -1273,6 +1333,16 @@ export const en: Messages = {
         label: "Members may manage bots",
         hint: "Otherwise only owners and admins create and remove bots and give them tokens.",
       },
+      guestsMayMentionChannel: {
+        label: "Guests may use @channel and @here",
+        hint: "Only together with the switch for members. In direct messages everybody may.",
+      },
+    },
+    guestsMentionLock: "This applies only once members may use @channel and @here as well.",
+    usage: {
+      title: "Members and guests",
+      members: "Active members",
+      guests: "Active guests",
     },
     search: {
       title: "Search",
@@ -1334,7 +1404,7 @@ export const en: Messages = {
         channels: "Channels",
         groups: "User groups",
         content: "Messages and files",
-        integrations: "Bots, tokens, webhooks and commands",
+        integrations: "Bots, tokens, webhooks, commands and subscriptions",
         workflows: "Workflows",
       },
       wholeGroup: {
@@ -1344,7 +1414,7 @@ export const en: Messages = {
         channels: "Everything about channels",
         groups: "Everything about user groups",
         content: "Everything about messages and files",
-        integrations: "Everything about bots, tokens, webhooks and commands",
+        integrations: "Everything about bots, tokens, webhooks, commands and subscriptions",
         workflows: "Everything about workflows",
       },
       actions: {
@@ -1394,6 +1464,11 @@ export const en: Messages = {
         "workflow.removed": "Workflow removed",
         "workflow.activated": "Workflow switched on in a channel",
         "workflow.deactivated": "Workflow switched off in a channel",
+        "subscription.created": "Subscription added",
+        "subscription.updated": "Subscription changed",
+        "subscription.enabled": "Subscription switched on again",
+        "subscription.reissued": "New secret for a subscription",
+        "subscription.removed": "Subscription removed",
       },
       actor: {
         label: "Done by",
@@ -1444,6 +1519,7 @@ export const en: Messages = {
       trigger: "trigger",
       steps: "steps",
       mentionChannel: "@channel and @here",
+      eventTypes: "events",
     },
     list: (items) => list.format(items),
     actions: {
@@ -1541,6 +1617,14 @@ export const en: Messages = {
         `${actor} switched the workflow ${workflow} on in ${target}`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} switched the workflow ${workflow} off in ${target}`,
+      "subscription.created": ({ actor, target }) => `${actor} added an event subscription for ${target}`,
+      "subscription.updated": ({ actor, target, changed }) =>
+        changed === ""
+          ? `${actor} changed an event subscription of ${target}`
+          : `${actor} changed an event subscription of ${target}: ${changed}`,
+      "subscription.enabled": ({ actor, target }) => `${actor} switched an event subscription of ${target} on again`,
+      "subscription.reissued": ({ actor, target }) => `${actor} gave an event subscription of ${target} a new secret`,
+      "subscription.removed": ({ actor, target }) => `${actor} removed an event subscription of ${target}`,
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -1633,6 +1717,150 @@ export const en: Messages = {
         copied: "Secret copied",
         copyFailed: "Copying was not possible. Select the secret and copy it by hand.",
         done: "Done",
+      },
+    },
+    subscriptions: {
+      title: "Event subscriptions",
+      text: (max) =>
+        `Nacho tells the bot what happens in its conversations, with a signed POST to an address of yours. At most ${max} per bot.`,
+      add: "Add subscription",
+      empty: "No subscription yet. Without one, the bot learns only what a script asks for.",
+      integrationsOff:
+        "This installation calls no systems at the moment. The subscriptions stay; their calls go out again as soon as the operators switch outbound integrations on.",
+      createdBy: (name, date) => `Created by ${name} on ${date}`,
+      states: {
+        active: "Active",
+        paused: "Paused",
+        disabled: "Switched off",
+        off: "Off",
+        unknown: "Not active",
+      },
+      notes: {
+        failing: (date, hours) =>
+          `Calls have failed since ${date}. If a call gives up after ${hours} hours and none arrived meanwhile, the subscription is switched off.`,
+        paused: (time, waiting) =>
+          `More than ${waiting.toLocaleString("en")} calls were waiting: nothing new is added until ${time}. Then the address gets a resync.`,
+        disabled: (date, hours) =>
+          `Switched off on ${date} because no call arrived for ${hours} hours. Switch it on again once the address answers.`,
+        off: "The installation has switched outbound integrations off.",
+      },
+      types: {
+        "message.created": "Message written",
+        "message.changed": "Message changed",
+        "message.deleted": "Message deleted",
+        "reaction.added": "Reaction added",
+        "reaction.removed": "Reaction removed",
+        "bot.added": "Bot added",
+        "bot.removed": "Bot removed",
+        "member.joined": "Member joined",
+        "member.left": "Member left",
+        "bot.mentioned": "Bot mentioned",
+      },
+      enable: "Switch on again",
+      enabled: "Subscription switched on again",
+      enableFailed: "The subscription was not switched on",
+      test: {
+        button: "Send a test event",
+        delivered: "The test event arrived",
+        notDelivered: "The test event did not arrive. The last calls show why.",
+        failed: "The test event was not sent",
+      },
+      form: {
+        url: "Address",
+        urlHint: (seconds) =>
+          `Nacho sends every call to this address with POST, signed with the secret. It must answer the challenge first, within ${seconds} seconds.`,
+        urlNotAllowed: "The installation may not call this address.",
+        types: "Events",
+        typesHint:
+          "What the bot learns, only from the conversations it belongs to. It does not learn what it does itself.",
+        typesRequired: "Choose at least one event.",
+        tooLong: (max) => `At most ${max} characters.`,
+        create: "Add",
+        save: "Save",
+        checking: "Checking the address …",
+        limitReached: (max) => `A bot has at most ${max} subscriptions. Remove one first.`,
+      },
+      create: {
+        title: (bot) => `Event subscription for ${bot}`,
+        description:
+          "Nacho checks the address with a challenge. Afterwards you get the secret once, with which it checks the calls.",
+      },
+      edit: {
+        title: (bot) => `Edit an event subscription of ${bot}`,
+        description: "Address and events. A new address answers the challenge first; the secret stays.",
+        button: "Edit",
+        saved: "Subscription saved",
+      },
+      remove: {
+        button: "Remove",
+        title: "Remove this subscription?",
+        text: "Calls that wait no longer go out, and the list of its last calls goes with it.",
+        confirm: "Remove",
+        removed: "Subscription removed",
+        failed: "The subscription was not removed",
+      },
+      reissue: {
+        button: "New secret",
+        title: "Create a new secret?",
+        text: "From now on, Nacho signs every call with the new secret, also those that wait. Store it at the address right away.",
+        confirm: "New secret",
+        failed: "No new secret was created",
+        dialogTitle: "The new secret",
+        dialogDescription: "It is shown only now.",
+      },
+      created: {
+        title: "The secret of the subscription",
+        reissuedTitle: "The new secret",
+        warning: "Store the secret at the address now. It cannot be shown again later; then only a new one helps.",
+        reissuedWarning: "Store the new secret at the address now. The old one no longer counts.",
+        signature:
+          "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Delivery-Id, X-Nacho-Event and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off, and drop a delivery ID that came before.",
+        label: "Secret",
+        copy: "Copy",
+        copied: "Secret copied",
+        copyFailed: "Copying was not possible. Select the secret and copy it by hand.",
+        done: "Done",
+      },
+      deliveries: {
+        show: "Last calls",
+        refresh: "Reload",
+        hide: "Hide calls",
+        title: "Last calls",
+        text: (max, days) => `The last ${max} calls of the last ${days} days, without their content.`,
+        empty: "No calls in this time.",
+        types: {
+          "message.created": "Message written",
+          "message.changed": "Message changed",
+          "message.deleted": "Message deleted",
+          "reaction.added": "Reaction added",
+          "reaction.removed": "Reaction removed",
+          "bot.added": "Bot added",
+          "bot.removed": "Bot removed",
+          "member.joined": "Member joined",
+          "member.left": "Member left",
+          "bot.mentioned": "Bot mentioned",
+          challenge: "Challenge",
+          resync: "Resync",
+          test: "Test event",
+        },
+        states: {
+          pending: "Waiting",
+          delivered: "Delivered",
+          failed: "Failed",
+          dropped: "Not sent",
+          unknown: "Unknown",
+        },
+        errors: {
+          refused: "Address refused",
+          timeout: "No answer in time",
+          status: "Error status",
+          too_large: "Answer too large",
+          error: "Not reachable",
+          unknown: "Failed",
+        },
+        status: (status) => `Status ${status}`,
+        duration: (ms) => `${ms} ms`,
+        attempts: (count) => `${count} attempts`,
       },
     },
     form: {
@@ -2055,6 +2283,8 @@ export const en: Messages = {
   invitation: {
     title: (space) => `Invitation to ${space}`,
     text: "You have been invited to join this space.",
+    textGuest:
+      "You have been invited as a guest: you see only the channels you are invited into and who belongs to them.",
     expires: (date) => `The invitation is valid until ${date}.`,
     join: "Join",
     joining: "Joining …",
@@ -2117,6 +2347,7 @@ export const en: Messages = {
     description: "Invitations sent to your email address.",
     empty: "There is no invitation for you at the moment.",
     invitedBy: (name) => `Invited by ${name}`,
+    asGuest: "As a guest",
     expires: (date) => `Valid until ${date}`,
     accept: "Join",
     acceptSpace: (space) => `Join ${space}`,

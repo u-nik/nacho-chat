@@ -37,6 +37,8 @@ const (
 	MaxSpacesCreatedPerDay       = 5
 	MaxInvitationsPerSpaceAndDay = 200
 	EmailInvitationDays          = 7
+	// MaxGuestChannels is how many channels one invitation can put a guest into.
+	MaxGuestChannels = 20
 
 	// deletionGrace is how long a deleted space can be restored before worker removes it for good.
 	deletionGrace = 30 * 24 * time.Hour
@@ -46,6 +48,7 @@ const (
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
 type Service struct {
@@ -60,7 +63,9 @@ type Service struct {
 	installation installation.Settings
 	// commands are what the installation decides about custom commands (CustomCommands).
 	commands commandSettings
-	now      func() time.Time
+	// subscriptions are what the installation decides about event subscriptions (EventSubscriptions).
+	subscriptions subscriptionSettings
+	now           func() time.Time
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {
@@ -70,18 +75,57 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *url
 // What the browsers of the people concerned hear about a change (docs/specification.md 5.8). The events
 // carry no content: whoever receives one loads again what it shows.
 
-// spaceChanged tells the members of a space that its name, icon, settings or deletion have changed.
+// spaceChanged tells the members and the guests of a space that its name, icon, settings or deletion have
+// changed.
 func spaceChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
-	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID})
+	event := openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID}
+	outbox.Emit(events.ToSpace(spaceID), event)
+	outbox.Emit(events.ToGuests(spaceID), event)
 }
 
-// membersChanged tells the members of a space that somebody came or went, or changed role, status or name.
-func membersChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
+// membersChanged tells the members of a space that somebody came or went, or changed role, status or name;
+// the guests who share a conversation with one of whom it is about hear it on their own subject. The
+// caller asks after the change where it adds what guests share, before it where it takes it away
+// (notedGuests).
+func membersChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID uuid.UUID, members ...uuid.UUID) error {
 	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: spaceID})
+	return chat.TellGuestsAbout(ctx, queries, outbox, spaceID, members...)
+}
+
+// notedGuests is membersChanged for a change that takes away what guests share with the member: who is to
+// hear of it is read before the change, the events are emitted with tell after it.
+type notedGuests struct {
+	outbox  *tenant.Outbox
+	spaceID uuid.UUID
+	guests  []uuid.UUID
+}
+
+func noteGuests(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, member uuid.UUID) (notedGuests, error) {
+	guests, err := chat.GuestsSharingWith(ctx, queries, spaceID, member)
+	if err != nil {
+		return notedGuests{}, err
+	}
+	return notedGuests{outbox: outbox, spaceID: spaceID, guests: guests}, nil
+}
+
+func (n notedGuests) tell() {
+	n.outbox.Emit(events.ToSpace(n.spaceID), openapi.SpaceChangedEvent{Type: openapi.MembersChanged, SpaceId: n.spaceID})
+	chat.TellGuests(n.outbox, n.spaceID, n.guests)
+}
+
+// show is memberUpdated for a member who has gone: the space hears it, and so do the guests who shared a
+// conversation with them before they went, whom a list read now would no longer find.
+func (n notedGuests) show(member uuid.UUID) {
+	event := openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: n.spaceID, MemberId: member}
+	n.outbox.Emit(events.ToSpace(n.spaceID), event)
+	for _, guest := range n.guests {
+		n.outbox.Emit(events.ToMember(n.spaceID, guest), event)
+	}
 }
 
 // groupsChanged tells the members of a space that a group came, changed or went, or that somebody joined or
 // left one. Mentions and the pickers of channels read the groups; every browser of the space reloads them.
+// Guests do not hear it: the groups of the space are not theirs to see (docs/specification.md 3.3).
 func groupsChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
 	outbox.Emit(events.ToSpace(spaceID), openapi.SpaceChangedEvent{Type: openapi.GroupsChanged, SpaceId: spaceID})
 }
@@ -96,9 +140,12 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 }
 
 // memberUpdated tells the members of a space that a member goes by another name or picture there. Their browsers
-// load the member once and show the new ones wherever they show the member; no list reloads for it.
-func memberUpdated(outbox *tenant.Outbox, spaceID, memberID uuid.UUID) {
+// load the member once and show the new ones wherever they show the member; no list reloads for it. The
+// guests who share a conversation with the member hear it on their own subject, and so does the member if
+// they are a guest themselves (guest).
+func memberUpdated(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, memberID uuid.UUID, guest bool) error {
 	outbox.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
+	return chat.ShowGuestsMember(ctx, queries, outbox, spaceID, memberID, guest)
 }
 
 // maxInvitationAudience bounds how many members hear that the invitations of a space have changed: as many
@@ -205,6 +252,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			MembersMayInvite:         space.MembersMayInvite,
 			MembersMayCreateChannels: space.MembersMayCreateChannels,
 			MembersMayMentionChannel: space.MembersMayMentionChannel,
+			GuestsMayMentionChannel:  space.GuestsMayMentionChannel,
 			MembersMayManageBots:     space.MembersMayManageBots,
 			MembersMayManageGroups:   space.MembersMayManageGroups,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,

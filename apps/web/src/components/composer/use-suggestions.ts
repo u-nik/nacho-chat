@@ -4,7 +4,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { EMOJI_SUGGESTIONS, GROUP_SUGGESTIONS_MAX, SUGGESTIONS_MAX } from "@/constants/chat";
 import { skinToneOf } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
-import { canMentionChannel, canMentionGroup } from "@/lib/permissions";
+import { canMentionChannel, canMentionGroup, seesWholeSpace } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { emojiQueries } from "@/lib/queries/emoji";
@@ -31,7 +31,8 @@ const NONE: Suggestion[] = [];
 // hundred per Space) come from the Space's list, channels from the person's list and the public ones of the Space,
 // commands from the server, emoji from the language's data, in the skin tone the account prefers. The server is asked
 // once the typing rests; until its answer is there, the list shows of the previous matches what still matches. If a
-// fetch fails, the list stays empty: the field accepts the text anyway.
+// fetch fails, the list stays empty: the field accepts the text anyway. A guest has no directory of channels and sees no
+// group: for them, channels come from their own list alone, and the Space's groups are not asked for (3.3).
 export function useSuggestions(space: Space, conversation: Conversation, trigger: Trigger | null): Suggestion[] {
   const locale = useLocale();
   const skinTone = skinToneOf(useSignedInAccount());
@@ -52,12 +53,14 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     // While typing continues, the previous matches stay until the new ones are there.
     placeholderData: keepPreviousData,
   });
-  const groups = useQuery({ ...groupQueries.list(space.id), enabled: kind === "member" });
+  // A member who became a guest in this tab still has both in the cache: neither is theirs to use any more.
+  const wholeSpace = seesWholeSpace(role);
+  const groups = useQuery({ ...groupQueries.list(space.id), enabled: kind === "member" && wholeSpace });
   // Read only: the sidebar holds the list of the person's conversations.
   const own = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   const browsed = useInfiniteQuery({
     ...conversationQueries.channels(space.id, asked?.query ?? ""),
-    enabled: asked?.kind === "channel",
+    enabled: asked?.kind === "channel" && wholeSpace,
     placeholderData: keepPreviousData,
   });
   const emoji = useQuery({ ...emojiQueries.all(locale), enabled: kind === "emoji" });
@@ -73,14 +76,19 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
           canMentionGroup(role, space.settings, conversation.kind, group.memberCount);
         return mentionSuggestions(
           memberSuggestions(members.isPlaceholderData || !current ? stillMatching(found, query) : found),
-          groupSuggestions(groups.data?.items ?? [], query, mayMention),
+          groupSuggestions(wholeSpace ? (groups.data?.items ?? []) : [], query, mayMention),
           broadcast ? broadcastSuggestions(query) : [],
           SUGGESTIONS_MAX,
           GROUP_SUGGESTIONS_MAX,
         );
       }
       case "channel":
-        return channelSuggestions(own.data?.items ?? [], browsed.data?.pages[0]?.items ?? [], query, SUGGESTIONS_MAX);
+        return channelSuggestions(
+          own.data?.items ?? [],
+          wholeSpace ? (browsed.data?.pages[0]?.items ?? []) : [],
+          query,
+          SUGGESTIONS_MAX,
+        );
       case "emoji":
         return emojiSuggestions(emoji.data ?? [], query, skinTone, EMOJI_SUGGESTIONS);
       case "command":
@@ -90,6 +98,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     kind,
     query,
     role,
+    wholeSpace,
     space.settings,
     conversation.kind,
     broadcast,

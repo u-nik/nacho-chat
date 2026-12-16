@@ -7,7 +7,7 @@ import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { settingsDraft, settingsUpdate } from "@/lib/space-settings";
-import { withSpace } from "@/lib/spaces";
+import { withKnownUsage, withSpace } from "@/lib/spaces";
 import { trimSpace } from "@/lib/text";
 import { iconProblem, nameProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
@@ -39,7 +39,7 @@ export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
     onSuccess: (saved) => {
       form.adopt(saved);
       setChecked(false);
-      queryClient.setQueryData(detail.queryKey, saved);
+      queryClient.setQueryData(detail.queryKey, (previous) => withKnownUsage(previous, saved));
       // Name, icon and switches are also in the list of Spaces, which the rail and navigation depend on; the response
       // carries all of it.
       queryClient.setQueryData(spaceQueries.list().queryKey, (list) => withSpace(list, saved));

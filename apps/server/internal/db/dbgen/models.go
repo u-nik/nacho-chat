@@ -143,6 +143,38 @@ type CustomCommand struct {
 	Version     int32
 }
 
+type EventDelivery struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	SubscriptionID uuid.UUID
+	EventType      string
+	State          string
+	Attempts       int32
+	Status         *int32
+	Error          *string
+	DurationMs     *int32
+	CreatedAt      time.Time
+	AttemptedAt    *time.Time
+	FinishedAt     *time.Time
+}
+
+type EventSubscription struct {
+	SpaceID      uuid.UUID
+	ID           uuid.UUID
+	MemberID     uuid.UUID
+	Url          string
+	EventTypes   []string
+	Secret       []byte
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	Version      int32
+	FailingSince *time.Time
+	DisabledAt   *time.Time
+	PausedUntil  *time.Time
+	Generation   int32
+	GapSince     *time.Time
+}
+
 type File struct {
 	SpaceID            uuid.UUID
 	ID                 uuid.UUID
@@ -192,6 +224,14 @@ type Invitation struct {
 	Uses          int32
 	RevokedAt     *time.Time
 	CreatedAt     time.Time
+	Role          string
+	GuestUntil    *time.Time
+}
+
+type InvitationChannel struct {
+	SpaceID        uuid.UUID
+	InvitationID   uuid.UUID
+	ConversationID uuid.UUID
 }
 
 type LinkPreview struct {
@@ -246,6 +286,7 @@ type Membership struct {
 	AvatarID    *uuid.UUID
 	Kind        string
 	Colors      *string
+	GuestUntil  *time.Time
 }
 
 type Mention struct {
@@ -411,6 +452,7 @@ type Space struct {
 	LinkPreviews             bool
 	MembersMayManageGroups   bool
 	MembersMayManageBots     bool
+	GuestsMayMentionChannel  bool
 }
 
 type SpaceIcon struct {

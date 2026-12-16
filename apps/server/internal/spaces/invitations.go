@@ -35,15 +35,24 @@ const (
 	purposeInvitationToken = "invitation-token"
 )
 
-func invitationView(invitation dbgen.Invitation) openapi.Invitation {
+// invitationView shows an invitation. channels are the channels it puts a guest into that the reader sees,
+// count how many there are in all: a private channel the reader does not belong to is only counted.
+func invitationView(invitation dbgen.Invitation, channels []uuid.UUID, count int) openapi.Invitation {
 	view := openapi.Invitation{
-		Id:        invitation.ID,
-		Kind:      openapi.InvitationKind(invitation.Kind),
-		Email:     invitation.Email,
-		CreatedBy: invitation.CreatedBy,
-		CreatedAt: invitation.CreatedAt,
-		ExpiresAt: invitation.ExpiresAt,
-		Uses:      int(invitation.Uses),
+		Id:           invitation.ID,
+		Kind:         openapi.InvitationKind(invitation.Kind),
+		Email:        invitation.Email,
+		Role:         openapi.InvitedRole(invitation.Role),
+		ChannelIds:   channels,
+		ChannelCount: count,
+		GuestUntil:   invitation.GuestUntil,
+		CreatedBy:    invitation.CreatedBy,
+		CreatedAt:    invitation.CreatedAt,
+		ExpiresAt:    invitation.ExpiresAt,
+		Uses:         int(invitation.Uses),
+	}
+	if view.ChannelIds == nil {
+		view.ChannelIds = []uuid.UUID{}
 	}
 	if invitation.MaxUses != nil {
 		maxUses := int(*invitation.MaxUses)
@@ -52,12 +61,54 @@ func invitationView(invitation dbgen.Invitation) openapi.Invitation {
 	return view
 }
 
+// invitationViews shows invitations to the member reader with the channels they put a guest into, as far as
+// those still exist and the reader sees them; the others are counted (invitationView).
+func invitationViews(ctx context.Context, queries *dbgen.Queries, spaceID, reader uuid.UUID, invitations ...dbgen.Invitation) ([]openapi.Invitation, error) {
+	views := make([]openapi.Invitation, 0, len(invitations))
+	var guests []uuid.UUID
+	for _, invitation := range invitations {
+		if invitation.Role == string(authz.RoleGuest) {
+			guests = append(guests, invitation.ID)
+		}
+	}
+	channels := map[uuid.UUID][]uuid.UUID{}
+	counts := map[uuid.UUID]int{}
+	if len(guests) > 0 {
+		rows, err := queries.ListInvitationChannels(ctx, dbgen.ListInvitationChannelsParams{SpaceID: spaceID, InvitationIds: guests, MemberID: reader})
+		if err != nil {
+			return nil, fmt.Errorf("list channels of invitations: %w", err)
+		}
+		for _, row := range rows {
+			counts[row.InvitationID]++
+			if row.Visible {
+				channels[row.InvitationID] = append(channels[row.InvitationID], row.ConversationID)
+			}
+		}
+	}
+	for _, invitation := range invitations {
+		views = append(views, invitationView(invitation, channels[invitation.ID], counts[invitation.ID]))
+	}
+	return views, nil
+}
+
+// oneInvitationView is invitationViews for a single invitation.
+func oneInvitationView(ctx context.Context, queries *dbgen.Queries, reader uuid.UUID, invitation dbgen.Invitation) (openapi.Invitation, error) {
+	views, err := invitationViews(ctx, queries, invitation.SpaceID, reader, invitation)
+	if err != nil {
+		return openapi.Invitation{}, err
+	}
+	return views[0], nil
+}
+
 // open reports whether somebody can still join through the invitation.
 func (s *Service) open(invitation dbgen.Invitation, space dbgen.Space) bool {
 	switch {
 	case invitation.RevokedAt != nil, !invitation.ExpiresAt.After(s.now()):
 		return false
 	case invitation.MaxUses != nil && invitation.Uses >= *invitation.MaxUses:
+		return false
+	case invitation.GuestUntil != nil && !invitation.GuestUntil.After(s.now()):
+		// Whoever joined as a guest now would be one past their end date.
 		return false
 	case space.DeletedAt != nil:
 		return false
@@ -103,8 +154,8 @@ func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid
 			return fmt.Errorf("list invitations: %w", err)
 		}
 		rows, more := page.Next(rows, size)
-		for _, row := range rows {
-			list.Items = append(list.Items, invitationView(row))
+		if list.Items, err = invitationViews(ctx, scope.Queries, spaceID, scope.Member.ID, rows...); err != nil {
+			return err
 		}
 		if more {
 			last := rows[len(rows)-1]
@@ -163,22 +214,62 @@ func (s *Service) queueInvitationEmail(ctx context.Context, scope *tenant.Scope,
 	return nil
 }
 
-func recordInvitation(ctx context.Context, scope *tenant.Scope, action string, invitation dbgen.Invitation) error {
+func recordInvitation(ctx context.Context, scope *tenant.Scope, action string, invitation dbgen.Invitation, channels int) error {
 	return audit.Record(ctx, scope.Queries, scope.Space.ID, audit.Event{
 		Action:     action,
 		Actor:      scope.Member.ID,
 		TargetType: audit.TargetInvitation,
 		Target:     invitation.ID,
-		Data:       map[string]any{"kind": invitation.Kind},
+		Data:       invitationRecord(invitation, channels),
 	})
 }
 
-// CreateInvitation invites one address by e-mail or creates a link that many can use.
+// invitationRecord is what the audit log keeps of an invitation: how it reaches whoever is invited and, for a
+// guest, that it makes one and into how many channels. Which channels they are is on record once the guest
+// joins them (join): until then the invitation can change, and a list of IDs would show private channels to
+// whoever reads the log without belonging to them.
+func invitationRecord(invitation dbgen.Invitation, channels int) map[string]any {
+	data := map[string]any{"kind": invitation.Kind}
+	if invitation.Role == string(authz.RoleGuest) {
+		data["role"] = invitation.Role
+		data["channels"] = channels
+	}
+	return data
+}
+
+// CreateInvitation invites one address by e-mail or creates a link that many can use. An invitation by
+// e-mail can make a guest of whoever accepts it, with the channels the guest joins and an optional end date
+// (docs/specification.md 3.3).
 func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.InvitationCreate) (openapi.Invitation, error) {
 	fields := &validate.Fields{}
 	var email string
 	days := defaultLinkDays
 	var maxUses *int32
+	role := openapi.InvitedRoleMember
+	if body.Role != nil {
+		role = *body.Role
+	}
+	guest := role == openapi.InvitedRoleGuest
+	var channelIDs []uuid.UUID
+	switch {
+	case !role.Valid():
+		fields.Add("role", apierror.FieldInvalid)
+	case guest && body.Kind == openapi.Link:
+		// A link reaches whoever has it; a guest is somebody in particular.
+		fields.Add("role", apierror.FieldNotAllowed)
+	case guest:
+		channelIDs = guestChannelIDs(fields, body.ChannelIds)
+		if body.GuestUntil != nil && !body.GuestUntil.After(s.now()) {
+			fields.Add("guestUntil", apierror.FieldInvalid)
+		}
+	default:
+		if body.ChannelIds != nil {
+			fields.Add("channelIds", apierror.FieldNotAllowed)
+		}
+		if body.GuestUntil != nil {
+			fields.Add("guestUntil", apierror.FieldNotAllowed)
+		}
+	}
 	switch body.Kind {
 	case openapi.Email:
 		if body.Email == nil {
@@ -233,6 +324,12 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 		if body.Kind == openapi.Link && !scope.Space.InvitationLinksEnabled {
 			return apierror.Forbidden()
 		}
+		if guest && !scope.Member.CanInviteGuests() {
+			return apierror.Forbidden()
+		}
+		if err := checkGuestChannels(ctx, scope, channelIDs); err != nil {
+			return err
+		}
 		if err := s.reserveInvitation(ctx, scope); err != nil {
 			return err
 		}
@@ -254,20 +351,20 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 			if err != nil {
 				return fmt.Errorf("create invitation link: %w", err)
 			}
-			if err := recordInvitation(ctx, scope, audit.InvitationCreated, invitation); err != nil {
+			if err := recordInvitation(ctx, scope, audit.InvitationCreated, invitation, 0); err != nil {
 				return err
 			}
 			if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, nil); err != nil {
 				return err
 			}
-			view = invitationView(invitation)
+			view = invitationView(invitation, nil, 0)
 			link := s.public.Invitation(token)
 			view.Url = &link
 			return nil
 		}
 
 		// An open invitation to the same address is renewed instead of joined by a second one: the old link
-		// stops working and the new one goes out.
+		// stops working and the new one goes out, with what this one gives.
 		invitation, err := scope.Queries.UpsertEmailInvitation(ctx, dbgen.UpsertEmailInvitationParams{
 			SpaceID:       spaceID,
 			ID:            invitationID,
@@ -276,15 +373,27 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 			CreatedBy:     scope.Member.ID,
 			InvitedByName: name,
 			ExpiresAt:     s.now().Add(EmailInvitationDays * day),
+			Role:          string(role),
+			GuestUntil:    body.GuestUntil,
 		})
 		if err != nil {
 			return fmt.Errorf("create invitation: %w", err)
+		}
+		err = scope.Queries.ClearInvitationChannels(ctx, dbgen.ClearInvitationChannelsParams{SpaceID: spaceID, InvitationID: invitation.ID})
+		if err != nil {
+			return fmt.Errorf("clear channels of invitation: %w", err)
+		}
+		if len(channelIDs) > 0 {
+			err = scope.Queries.AddInvitationChannels(ctx, dbgen.AddInvitationChannelsParams{SpaceID: spaceID, InvitationID: invitation.ID, ConversationIds: channelIDs})
+			if err != nil {
+				return fmt.Errorf("add channels of invitation: %w", err)
+			}
 		}
 		action := audit.InvitationCreated
 		if invitation.ID != invitationID {
 			action = audit.InvitationRenewed
 		}
-		if err := recordInvitation(ctx, scope, action, invitation); err != nil {
+		if err := recordInvitation(ctx, scope, action, invitation, len(channelIDs)); err != nil {
 			return err
 		}
 		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
@@ -293,10 +402,61 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 		if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, invitation.Email); err != nil {
 			return err
 		}
-		view = invitationView(invitation)
+		view = invitationView(invitation, channelIDs, len(channelIDs))
 		return nil
 	})
 	return view, err
+}
+
+// guestChannelIDs checks the form of the channels a guest invitation names: at least one, at most
+// MaxGuestChannels, each once.
+func guestChannelIDs(fields *validate.Fields, ids *[]uuid.UUID) []uuid.UUID {
+	if ids == nil || len(*ids) == 0 {
+		fields.Add("channelIds", apierror.FieldRequired)
+		return nil
+	}
+	if len(*ids) > MaxGuestChannels {
+		fields.Add("channelIds", apierror.FieldTooLong)
+		return nil
+	}
+	seen := make(map[uuid.UUID]bool, len(*ids))
+	for _, id := range *ids {
+		if seen[id] {
+			fields.Add("channelIds", apierror.FieldInvalid)
+			return nil
+		}
+		seen[id] = true
+	}
+	return *ids
+}
+
+// checkGuestChannels checks that the inviting member may put a guest into each of the channels: one they
+// see, not archived and not the main channel, which has no guests. A channel they do not see is invalid like
+// one that does not exist, so that the answer tells nothing about it.
+func checkGuestChannels(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := scope.Queries.ListChannelsForInvitation(ctx, dbgen.ListChannelsForInvitationParams{SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID})
+	if err != nil {
+		return fmt.Errorf("load channels of invitation: %w", err)
+	}
+	fields := &validate.Fields{}
+	usable := 0
+	for _, row := range rows {
+		switch {
+		case !chat.SeesConversation(scope.Member, row.Kind, row.Member):
+		case row.IsMain:
+			fields.Add("channelIds", apierror.FieldNotAllowed)
+			return fields.Err()
+		case row.ArchivedAt == nil:
+			usable++
+		}
+	}
+	if usable != len(ids) {
+		fields.Add("channelIds", apierror.FieldInvalid)
+	}
+	return fields.Err()
 }
 
 func openInvitation(ctx context.Context, scope *tenant.Scope, invitationID uuid.UUID) (dbgen.Invitation, error) {
@@ -321,8 +481,8 @@ func (s *Service) GetInvitation(ctx context.Context, actor Actor, spaceID, invit
 		if err != nil {
 			return err
 		}
-		view = invitationView(invitation)
-		return nil
+		view, err = oneInvitationView(ctx, scope.Queries, scope.Member.ID, invitation)
+		return err
 	})
 	return view, err
 }
@@ -374,6 +534,10 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 		if current.Kind != kindEmail {
 			return apierror.InvalidRequest("only an invitation by e-mail can be sent again")
 		}
+		// Whoever may not invite guests does not renew an invitation as one either.
+		if authz.Role(current.Role) == authz.RoleGuest && !scope.Member.CanInviteGuests() {
+			return apierror.Forbidden()
+		}
 		if err := s.reserveInvitation(ctx, scope); err != nil {
 			return err
 		}
@@ -396,17 +560,16 @@ func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, in
 		if err != nil {
 			return fmt.Errorf("renew invitation: %w", err)
 		}
-		if err := recordInvitation(ctx, scope, audit.InvitationRenewed, invitation); err != nil {
+		if view, err = oneInvitationView(ctx, scope.Queries, scope.Member.ID, invitation); err != nil {
+			return err
+		}
+		if err := recordInvitation(ctx, scope, audit.InvitationRenewed, invitation, view.ChannelCount); err != nil {
 			return err
 		}
 		if err := s.queueInvitationEmail(ctx, scope, invitation.ID, token, actor); err != nil {
 			return err
 		}
-		if err := invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, invitation.Email); err != nil {
-			return err
-		}
-		view = invitationView(invitation)
-		return nil
+		return invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, invitation.Email)
 	})
 	return view, err
 }
@@ -515,6 +678,7 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 		preview = openapi.InvitationPreview{
 			Space:         invited,
 			Kind:          openapi.InvitationKind(invitation.Kind),
+			Role:          openapi.InvitedRole(invitation.Role),
 			ExpiresAt:     invitation.ExpiresAt,
 			AlreadyMember: member,
 		}
@@ -573,9 +737,16 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if err != nil {
 		return none, false, fmt.Errorf("lock space of invitation: %w", err)
 	}
-	// The channels a new member is put into come before the invitation and the member (AGENTS.md).
+	// The channels a new member is put into come before the invitation and the member (AGENTS.md): the
+	// default channels for a member, those of the invitation for a guest. Which of the two the invitation
+	// gives is read only once it is locked, so both are locked here; under the lock of the space neither
+	// changes. An invitation for a member has no channels, one for a guest locks the defaults for nothing.
 	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
 	if err := s.channels.MemberJoining(ctx, change); err != nil {
+		return none, false, err
+	}
+	guestChannels, err := s.channels.GuestJoining(ctx, change, invitationID)
+	if err != nil {
 		return none, false, err
 	}
 	invitation, err := queries.LockInvitation(ctx, dbgen.LockInvitationParams{SpaceID: spaceID, ID: invitationID})
@@ -633,7 +804,13 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		return none, false, err
 	}
 
-	viewer.Role = authz.RoleMember
+	// The invitation gives the role, a guest also the end date; whoever was removed and comes back gets
+	// what the invitation says, not what they had.
+	viewer.Role = authz.Role(invitation.Role)
+	var guestUntil *time.Time
+	if viewer.Role == authz.RoleGuest {
+		guestUntil = invitation.GuestUntil
+	}
 	if known {
 		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again.
 		previous, err := queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: membership.ID})
@@ -642,7 +819,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		}
 		err = queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
 			SpaceID: spaceID, ID: membership.ID,
-			Role: string(authz.RoleMember), Status: statusActive, DisplayName: previous.DisplayName,
+			Role: string(viewer.Role), Status: statusActive, DisplayName: previous.DisplayName, GuestUntil: guestUntil,
 		})
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
@@ -652,7 +829,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 			return none, false, err
 		}
 		err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
-			SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(authz.RoleMember),
+			SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
 		})
 		if err != nil {
 			return none, false, fmt.Errorf("create membership: %w", err)
@@ -666,16 +843,31 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		Actor:      viewer.ID,
 		TargetType: audit.TargetMember,
 		Target:     viewer.ID,
-		Data:       map[string]any{"invitation": invitationID.String()},
+		Data:       map[string]any{"invitation": invitationID.String(), "role": string(viewer.Role)},
 	})
 	if err != nil {
 		return none, false, err
 	}
 	change.Actor = viewer.ID
-	if err := s.channels.MemberJoined(ctx, change, viewer.ID); err != nil {
+	if viewer.Role == authz.RoleGuest {
+		err = s.channels.GuestJoined(ctx, change, viewer.ID, guestChannels)
+		// Which channels the invitation put the guest into is on record with each of them, as when somebody adds
+		// a guest by hand: the invitation and its channels are gone once it is removed.
+		for i := 0; err == nil && i < len(guestChannels); i++ {
+			err = audit.Record(ctx, queries, spaceID, audit.Event{
+				Action: audit.ChannelMemberAdded, Actor: viewer.ID, TargetType: audit.TargetConversation, Target: guestChannels[i].ID,
+				Data: map[string]any{"member": viewer.ID.String(), "invitation": invitationID.String()},
+			})
+		}
+	} else {
+		err = s.channels.MemberJoined(ctx, change, viewer.ID)
+	}
+	if err != nil {
 		return none, false, err
 	}
-	membersChanged(work.Outbox, spaceID)
+	if err := membersChanged(ctx, queries, work.Outbox, spaceID, viewer.ID); err != nil {
+		return none, false, err
+	}
 	membershipsChanged(work.Outbox, &account.ID)
 	member, err := loadMember(ctx, queries, viewer, spaceID, viewer.ID)
 	if err != nil {
@@ -777,6 +969,7 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 				Id:        row.ID,
 				Space:     space,
 				InvitedBy: row.InvitedByName,
+				Role:      openapi.InvitedRole(row.Role),
 				ExpiresAt: row.ExpiresAt,
 			})
 		}

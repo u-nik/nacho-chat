@@ -18,10 +18,11 @@ import {
   withReadState,
   withSpaceUnread,
 } from "@/lib/conversations";
-import { mentionedThroughGroups } from "@/lib/groups";
+import { groupsToldBy, mentionedThroughGroups } from "@/lib/groups";
 import { type MemberLook, showsMember, withMember } from "@/lib/members";
 import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
+import { seesWholeSpace } from "@/lib/permissions";
 import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
@@ -31,7 +32,7 @@ import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
-import { ownMemberIdIn } from "./spaces";
+import { ownMemberIdIn, ownRoleIn } from "./spaces";
 import { threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
@@ -323,15 +324,17 @@ export function applyMessage(
     return;
   }
   // A group mention counts as a mention of its members (specification 3.21); without the Space's groups as they are now,
-  // only the server knows whether the person is one of them.
+  // only the server knows whether the person is one of them. A guest belongs to no group and loads none (3.3).
   const groupsKey = groupQueries.list(spaceId).queryKey;
-  const throughGroup = own
-    ? false
-    : mentionedThroughGroups(
-        queryClient.getQueryData(groupsKey),
-        message.groupMentions,
-        queryClient.getQueryState(groupsKey)?.isInvalidated ?? false,
-      );
+  const role = ownRoleIn(queryClient, spaceId);
+  const throughGroup =
+    own || (role !== null && !seesWholeSpace(role))
+      ? false
+      : mentionedThroughGroups(
+          queryClient.getQueryData(groupsKey),
+          groupsToldBy(message),
+          queryClient.getQueryState(groupsKey)?.isInvalidated ?? false,
+        );
   const mentioned =
     message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
   if (throughGroup === null && !mentioned) {
@@ -634,6 +637,15 @@ export async function reloadMember(queryClient: QueryClient, spaceId: string, me
     // loads, and so does what is being fetched right now.
     if (!isCancelledError(error)) {
       markFetchesStale(queryClient, spaceId);
+    }
+    // Not found: the person no longer sees the member (a guest who shared a channel with somebody who went). What
+    // shows the member reloads, so that it shows them as the server does now, without the picture it may not load.
+    if (hasErrorCode(error, "not_found")) {
+      for (const query of queriesOf(queryClient, spaceId)) {
+        if (showsMember(query.state.data, memberId)) {
+          void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        }
+      }
     }
     return;
   }

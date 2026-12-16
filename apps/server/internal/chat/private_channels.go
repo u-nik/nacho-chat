@@ -112,8 +112,7 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 		}
 		// Its people are deactivated and hear nothing now; whoever is let back in loads their conversations
 		// anew and no longer finds it. A bot still in it hears this and finds it gone.
-		conversationChanged(scope.Outbox, dbgen.Conversation{SpaceID: spaceID, ID: channel.ID, Kind: kindPrivate}, false)
-		return nil
+		return conversationChanged(ctx, scope.Queries, scope.Outbox, dbgen.Conversation{SpaceID: spaceID, ID: channel.ID, Kind: kindPrivate}, false)
 	})
 }
 

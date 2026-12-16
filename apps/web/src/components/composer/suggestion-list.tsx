@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
+import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Dotted } from "@/components/ui/dotted";
@@ -61,6 +62,7 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
             <Marked text={suggestion.name} query={query} />
           </span>
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
+          <GuestMark guest={suggestion.guest} />
         </>
       );
     case "group":

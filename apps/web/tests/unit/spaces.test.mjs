@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shownSpace, spaceBySlug, startSpace, withoutSpace, withSpace, withSpaceChange } from "../../src/lib/spaces.ts";
+import {
+  shownSpace,
+  spaceBySlug,
+  startSpace,
+  withKnownUsage,
+  withoutSpace,
+  withSpace,
+  withSpaceChange,
+} from "../../src/lib/spaces.ts";
 
 function space(id, slug, deletion = null) {
   return { id, slug, deletion };
@@ -83,4 +91,16 @@ test("without a loaded list there is nothing to update", () => {
     withSpaceChange(undefined, "s1", (entry) => entry),
     undefined,
   );
+});
+
+test("the answer of a change keeps the numbers of the Space that only loading it names", () => {
+  const usage = { members: 12, guests: 2 };
+  const loaded = { ...space("s1", "alpha"), usage };
+  const saved = { ...space("s1", "alpha"), name: "Neu" };
+  assert.deepEqual(withKnownUsage(loaded, saved), { ...saved, usage });
+  // Numbers the answer names itself count; without any before, there are none.
+  const counted = { ...saved, usage: { members: 13, guests: 2 } };
+  assert.equal(withKnownUsage(loaded, counted), counted);
+  assert.equal(withKnownUsage(undefined, saved), saved);
+  assert.equal(withKnownUsage(space("s1", "alpha"), saved), saved);
 });

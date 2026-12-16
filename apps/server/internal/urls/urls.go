@@ -78,6 +78,11 @@ func (p *Public) Space(slug string) string {
 	return p.Absolute(spacePrefix + url.PathEscape(slug))
 }
 
+// Integrations is the address of the administration of a space's bots, where its event subscriptions are.
+func (p *Public) Integrations(slug string) string {
+	return p.Space(slug) + "/integrations"
+}
+
 // Message is the address of a message: the conversation it stands in, scrolled to it. It is what "copy
 // link" hands out.
 func (p *Public) Message(slug, conversationID, messageID string) string {

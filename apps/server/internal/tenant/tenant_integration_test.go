@@ -190,6 +190,10 @@ func newWorld(t *testing.T) *world {
 	w.acmeSecret = conversation(w.acme, "private", "secret", 1, w.adaInAcme)
 	w.globexGeneral = conversation(w.globex, "public", "general", 1, w.eveInGlobex, w.adaInGlobex)
 	w.globexDirect = conversation(w.globex, "dm", "eve-and-ada", 1, w.eveInGlobex, w.adaInGlobex)
+	// The invitation by e-mail is one for a guest, with the channel the guest joins.
+	exec("update invitations set role = 'guest' where space_id = $1 and id = $2", w.globex, w.globexInvitation)
+	exec("insert into invitation_channels (space_id, invitation_id, conversation_id) values ($1, $2, $3)",
+		w.globex, w.globexInvitation, w.globexGeneral)
 	// Ada sorts the general channel of each space into a channel group of her own and collapses her direct messages
 	// (3.24).
 	for spaceID, own := range map[uuid.UUID][2]uuid.UUID{w.acme: {w.adaInAcme, w.acmeGeneral}, w.globex: {w.adaInGlobex, w.globexGeneral}} {
@@ -237,6 +241,11 @@ func newWorld(t *testing.T) *world {
 	}
 	w.workflowInAcme = workflow(w.acme, w.botInAcme, w.adaInAcme, w.acmeGeneral)
 	workflow(w.globex, botInGlobex, w.eveInGlobex, w.globexGeneral)
+	// An event subscription of the bot and one of its calls (3.26).
+	subscription := id(t)
+	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
+	      values ($1, $2, $3, 'https://hooks.example.com/events', '{bot.mentioned}', '\x00'::bytea, $4)`, w.acme, subscription, w.botInAcme, w.adaInAcme)
+	exec(`insert into event_deliveries (space_id, id, subscription_id, event_type) values ($1, $2, $3, 'bot.mentioned')`, w.acme, id(t), subscription)
 	return w
 }
 
@@ -386,7 +395,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
-			"custom_commands": 1, "command_responses": 1,
+			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1,
 		} {

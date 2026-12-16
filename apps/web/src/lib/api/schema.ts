@@ -488,7 +488,8 @@ export interface paths {
          * @description Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-         *     for a direct message or a channel.
+         *     for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
+         *     whoever shares a conversation with them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -534,6 +535,11 @@ export interface paths {
          *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
          *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
          *     does itself, and a Space learns nothing about the other Spaces of a member.
+         *
+         *     A guest becomes a member and a member a guest, nothing else (`forbidden`): nobody is owner or admin
+         *     while a guest. Whoever becomes a guest leaves the main channel and keeps every other conversation; whoever
+         *     stops being one joins the main channel and the default channels, and loses the end date. Reactivating
+         *     a guest clears the end date as well.
          */
         patch: operations["updateMember"];
         trace?: never;
@@ -550,7 +556,8 @@ export interface paths {
         /**
          * Groups of a Space
          * @description Every member of the Space sees every group, sorted by handle. A Space has at most `groupsPerSpace`
-         *     groups: whoever needs all of them for the `@` list reads a few pages.
+         *     groups: whoever needs all of them for the `@` list reads a few pages. A guest sees no group of the
+         *     Space, here or on any other route of the groups (`forbidden`).
          */
         get: operations["listGroups"];
         put?: never;
@@ -639,7 +646,9 @@ export interface paths {
         /**
          * Add a member to a group
          * @description Whoever may change the group adds members. Only active members of the Space are added (`not_found`
-         *     otherwise). A group has at most `membersPerGroup` members (`limit_reached`).
+         *     otherwise), and no guest: for the groups of the Space a guest is not there (`not_found` as well), and a
+         *     member who becomes a guest leaves theirs. A group has at most `membersPerGroup` members
+         *     (`limit_reached`).
          */
         put: operations["putGroupMember"];
         post?: never;
@@ -674,6 +683,9 @@ export interface paths {
          * @description `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
          *     already an open invitation for the address, it is renewed and sent again.
          *     `kind: link` creates a link that can be used several times; its address appears only in this response.
+         *     `role: guest` invites a guest into the channels it names, with an optional end date: only by e-mail and
+         *     only by owners and admins (`forbidden` otherwise). The guest joins these channels and no default
+         *     channel.
          */
         post: operations["createInvitation"];
         delete?: never;
@@ -718,7 +730,7 @@ export interface paths {
         /**
          * Send an invitation again
          * @description Only for invitations by email. The invitation gets a new link and a new time limit; the old link is no
-         *     longer valid.
+         *     longer valid. An invitation as a guest is sent again only by owners and admins.
          */
         post: operations["createInvitationDelivery"];
         delete?: never;
@@ -1108,6 +1120,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The event subscriptions of a bot
+         * @description For those who may manage bots. At most `eventSubscriptionsPerBot`, the oldest first, each with its state;
+         *     the secret of a subscription is never shown again.
+         */
+        get: operations["listEventSubscriptions"];
+        put?: never;
+        /**
+         * Subscribe a bot to events
+         * @description For those who may manage bots. The address must be one the guard of the installation may call
+         *     (`not_allowed` on `url`), and it must answer the challenge (`EventCall` of the type `challenge`) within
+         *     `eventDeliveryTimeoutSeconds` with a status from 200 to 299 and `EventChallengeAnswer`; otherwise nothing is
+         *     stored (`challenge_failed`). Where the installation switched outbound integrations off, no subscription
+         *     is created (`integrations_off`). A bot has at most `eventSubscriptionsPerBot` subscriptions
+         *     (`limit_reached`). The response is the only time the secret is shown.
+         */
+        post: operations["createEventSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        /** An event subscription of a bot */
+        get: operations["getEventSubscription"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an event subscription
+         * @description Calls that wait are not made any more; the list of its last calls goes with it.
+         */
+        delete: operations["deleteEventSubscription"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an event subscription
+         * @description Address and event types, with the rules of creating. A new address must answer the challenge first
+         *     (`challenge_failed`, `integrations_off`); until it has, nothing changes, and a change of the subscription
+         *     meanwhile, such as a new secret, is `precondition_failed`. Calls that wait go to the address the subscription
+         *     has when they are made. A new address starts without the failures of the old one (`failingSince`), and
+         *     gets a `resync` at once if calls may have been left out that the subscription was not told of yet.
+         */
+        patch: operations["updateEventSubscription"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable a disabled event subscription again
+         * @description A subscription is disabled when its calls failed for `eventDeliveryRetryHours`. Enabling it asks the address
+         *     the challenge again (`challenge_failed`, `integrations_off`), again if the subscription changed meanwhile,
+         *     such as by a new secret; then it starts afresh with a `resync`: what happened while it was disabled is not
+         *     told, nor is a call from before. Enabling one that is not disabled changes nothing.
+         */
+        put: operations["putEventSubscriptionActivation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an event subscription a new secret
+         * @description Every call from now on is signed with the new secret, also those that already wait. The response is
+         *     the only time it is shown. The subscription gets a new `etag` and, like with a new address, starts without
+         *     the failures of before. A call already under way goes out with the old signature; if the address rejects it,
+         *     that counts against nothing, and its retry is signed anew.
+         */
+        post: operations["createEventSubscriptionSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The last calls of an event subscription
+         * @description The newest first, at most `eventDeliveriesListed` of the last `eventDeliveriesKeptDays` days, with state, status
+         *     and duration of the last attempt; no call keeps its body.
+         */
+        get: operations["listEventDeliveries"];
+        put?: never;
+        /**
+         * Send a test event
+         * @description Calls the address at once with an `EventCall` of the type `test` and answers with how it went: the call
+         *     is in the list of the last calls, but a failure counts toward nothing. Also for a disabled or paused
+         *     subscription. Where the installation switched outbound integrations off, nothing is called
+         *     (`integrations_off`).
+         */
+        post: operations["createEventDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries/{deliveryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+                deliveryId: components["parameters"]["DeliveryId"];
+            };
+            cookie?: never;
+        };
+        /** A call of an event subscription */
+        get: operations["getEventDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}": {
         parameters: {
             query?: never;
@@ -1248,7 +1440,7 @@ export interface paths {
          *     named. Whoever reads a reference to a channel (`<#id>`) asks this way for the names of all channels a
          *     text names in one call: a private channel is missing from the answer, like one that does not exist or
          *     no longer does, and like a channel of another Space. A bot's token gets only the channels the bot
-         *     belongs to.
+         *     belongs to, and so does a guest, who has no directory of channels.
          */
         get: operations["listChannels"];
         put?: never;
@@ -1361,7 +1553,8 @@ export interface paths {
          * A conversation
          * @description Visible are the conversations one belongs to and every public channel. Everything else is `not_found`,
          *     including a private channel that exists. A bot sees only the conversations it belongs to, so for its
-         *     token a public channel it is not in is `not_found` too, on every route of the conversation.
+         *     token a public channel it is not in is `not_found` too, on every route of the conversation. The same
+         *     holds for a guest.
          */
         get: operations["getConversation"];
         put?: never;
@@ -1385,8 +1578,10 @@ export interface paths {
          *     A default channel can be neither archived nor made private (`default_channel`); the main channel only
          *     loses its rank when another one gets it (`main_channel`). `main: true` makes the channel a default
          *     channel and adds all members of the Space except bots; `addExistingMembers` does that when setting it
-         *     as a default channel. An archived channel accepts no change except restoring (`conversation_archived`). Direct
-         *     messages cannot be changed (`forbidden`).
+         *     as a default channel. Neither adds guests: they belong to no default channel they were not put into,
+         *     and never to the main channel, so a channel with guests becomes the main channel only once they have
+         *     left it (`channel_has_guests`). An archived channel accepts no change except restoring
+         *     (`conversation_archived`). Direct messages cannot be changed (`forbidden`). Guests change no channel.
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -1439,8 +1634,10 @@ export interface paths {
          * @description With their own member ID a member joins a public channel; a bot does not join by itself, somebody adds
          *     it. Whoever belongs to the channel adds others,
          *     and in public channels owners and admins do as well. Only active members of the Space are added
-         *     (`not_found` otherwise). An archived channel takes in nobody (`conversation_archived`), a direct
-         *     message keeps its participants (`forbidden`). Whoever comes back to a channel follows no thread there
+         *     (`not_found` otherwise). A guest is added only by owners and admins, and never to the main channel
+         *     (`main_channel`); a guest neither joins nor adds anybody (`forbidden`). An archived channel takes in
+         *     nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`). Whoever comes
+         *     back to a channel follows no thread there
          *     until they reply, are mentioned or follow again, or until a message of theirs gets its first reply.
          */
         put: operations["putConversationMember"];
@@ -1579,7 +1776,8 @@ export interface paths {
          * The workflows that are switched on in a channel
          * @description For every person in the conversation (`forbidden` in a public channel one has not joined): the published
          *     workflows that are switched on there, by name, and whether each can be started by hand now. A direct
-         *     message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows.
+         *     message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows. A
+         *     guest sees none of them, in their own channel either (`forbidden`).
          */
         get: operations["listChannelWorkflows"];
         put?: never;
@@ -1604,8 +1802,9 @@ export interface paths {
         put?: never;
         /**
          * Start a workflow by hand
-         * @description For every person who may write in the channel (`forbidden` in a public channel one has not joined), for a
-         *     workflow that is published, switched on there and has the trigger `manual`. `clientId` names the run: the
+         * @description For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
+         *     for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+         *     trigger `manual`. `clientId` names the run: the
          *     same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
          *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
          *     (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
@@ -1884,7 +2083,8 @@ export interface paths {
         };
         /**
          * Who reacted to a message
-         * @description One entry per member and emoji, in the order of the reactions.
+         * @description One entry per member and emoji, in the order of the reactions. A guest gets no picture of a member
+         *     they do not see.
          */
         get: operations["listReactions"];
         put?: never;
@@ -2387,8 +2587,9 @@ export interface paths {
          * @description What is offered for selection in the composer after a `/`, with invocation and description in the
          *     language of the account: the built-in commands, then the Space's own (`source: custom`) by name. A
          *     custom command that is disabled (`CustomCommand.disabledReason`) is missing, and so are all of them
-         *     where the installation switched outbound integrations off. It is short and does not page; the Space
-         *     hears `commands.changed` when it changes.
+         *     where the installation switched outbound integrations off. A guest gets the built-in commands only:
+         *     the Space's own are not theirs to see or to run. It is short and does not page; the Space hears
+         *     `commands.changed` when it changes.
          */
         get: operations["listCommands"];
         put?: never;
@@ -2478,7 +2679,8 @@ export interface paths {
          * Run a slash command
          * @description Runs what someone wrote in the composer of the conversation after a `/`. A command is never stored as
          *     a message: the server answers one that does not exist with `unknown_command`, missing or wrong
-         *     arguments with `invalid_request` on the field `text`.
+         *     arguments with `invalid_request` on the field `text`. For a guest, a command of the Space's own does
+         *     not exist.
          *
          *     Every command checks the same permissions as the route that does the same thing, and answers with its
          *     errors. Members and channels appear in the arguments as identifiers (`<@id>`, `<#id>`), as in a
@@ -2885,8 +3087,17 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
-        Role: "owner" | "admin" | "member";
+        /**
+         * @description `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+         *     guest becomes a member and back, and nothing else.
+         * @enum {string}
+         */
+        Role: "owner" | "admin" | "member" | "guest";
+        /**
+         * @description The role an invitation gives.
+         * @enum {string}
+         */
+        InvitedRole: "member" | "guest";
         /**
          * @description The language in which the search reduces words to their stem and skips stop words. A Space has one:
          *     the one in which most of what is written there is written.
@@ -2903,6 +3114,8 @@ export interface components {
             membersMayManageBots: boolean;
             /** @description Members without the admin role may also create groups, and manage the groups they created. */
             membersMayManageGroups: boolean;
+            /** @description Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on. */
+            guestsMayMentionChannel: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
             invitationLinksEnabled: boolean;
             searchLanguage: components["schemas"]["SearchLanguage"];
@@ -2920,6 +3133,7 @@ export interface components {
             membersMayMentionChannel?: boolean;
             membersMayManageBots?: boolean;
             membersMayManageGroups?: boolean;
+            guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
             /**
@@ -3310,7 +3524,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -3353,18 +3567,21 @@ export interface components {
              *
              *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
              *       `settings.…`).
-             *     - `member.joined`: `invitation`, the invitation that was used.
+             *     - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+             *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
+             *       no actor.
              *     - `member.role_changed`: `from` and `to`, the roles.
              *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
              *       account was deleted.
-             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+             *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
+             *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
              *       `default`, `main`).
              *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
              *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
-             *       added at once.
+             *       added at once. With `invitation`, a guest joined the channel through that invitation.
              *     - `channel.member_removed`: `member`.
              *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
              *     - `group.member_added`, `group.member_removed`: `member`.
@@ -3379,6 +3596,10 @@ export interface components {
              *     - `command.created`, `command.updated`, `command.removed`: the target is the bot the command answers
              *       as; `command`, its ID, and `name`, its name at the time. `command.updated`: `changed`, the fields
              *       (`name`, `usageHint`, `description`, `url`, `mentions`). No entry holds the address or the secret.
+             *     - `subscription.created`, `subscription.updated`, `subscription.enabled`, `subscription.reissued`,
+             *       `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
+             *       `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
+             *       new secret. No entry holds the address or the secret.
              */
             data: {
                 [key: string]: unknown;
@@ -3419,8 +3640,19 @@ export interface components {
             membership: components["schemas"]["SpaceMembership"];
             /** @description Set while the Space is deleted and can still be restored. */
             deletion?: components["schemas"]["SpaceDeletion"] | null;
+            usage?: components["schemas"]["SpaceUsage"];
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+         *     separately from members.
+         */
+        SpaceUsage: {
+            /** @description Active members of every role except guest; a bot counts as neither. */
+            members: number;
+            /** @description Active guests. */
+            guests: number;
         };
         SpaceList: {
             items: components["schemas"]["Space"][];
@@ -3472,6 +3704,12 @@ export interface components {
             spaceAvatar: boolean;
             /** @description Only set for owners and admins and in the member's own entry. */
             email?: string | null;
+            /**
+             * Format: date-time
+             * @description For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
+             *     and admins and in the guest's own entry.
+             */
+            guestUntil?: string | null;
             /** Format: date-time */
             joinedAt: string;
             /**
@@ -3988,6 +4226,23 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["InvitationKind"];
+            role: components["schemas"]["InvitedRole"];
+            /**
+             * @description With `role: guest`, the channels the guest joins that still exist and that the reader sees: the
+             *     public ones and those the reader belongs to. Empty otherwise.
+             */
+            channelIds: string[];
+            /**
+             * @description With `role: guest`, how many channels the guest joins that still exist, private channels the
+             *     reader does not belong to included: of those the reader learns the number and nothing else. 0
+             *     otherwise.
+             */
+            channelCount: number;
+            /**
+             * Format: date-time
+             * @description With `role: guest`, the end date the membership gets.
+             */
+            guestUntil?: string | null;
             /** @description The invited address with `kind: email`. */
             email?: string | null;
             /**
@@ -4017,6 +4272,23 @@ export interface components {
             expiresInDays?: number;
             /** @description Only with `kind: link`; unlimited without a value. */
             maxUses?: number;
+            /**
+             * @description `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+             *     the same address again replaces role, channels and end date.
+             */
+            role?: components["schemas"]["InvitedRole"];
+            /**
+             * @description Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+             *     each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
+             *     the inviting person does not see `invalid`.
+             */
+            channelIds?: string[];
+            /**
+             * Format: date-time
+             * @description Only with `role: guest`, and in the future: from then on, the membership of the guest is
+             *     deactivated. None without a value.
+             */
+            guestUntil?: string;
         };
         /** @description What someone sees of a Space they are invited to. */
         InvitedSpace: {
@@ -4033,6 +4305,7 @@ export interface components {
         InvitationPreview: {
             space: components["schemas"]["InvitedSpace"];
             kind: components["schemas"]["InvitationKind"];
+            role: components["schemas"]["InvitedRole"];
             /** Format: date-time */
             expiresAt: string;
             /** @description The account is already an active member of the Space. */
@@ -4042,6 +4315,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             space: components["schemas"]["InvitedSpace"];
+            role: components["schemas"]["InvitedRole"];
             /** @description Name of the inviting person in the Space. */
             invitedBy: string;
             /** Format: date-time */
@@ -4085,6 +4359,8 @@ export interface components {
             /** @description As on `Member`. */
             avatarUrl: string | null;
             status: components["schemas"]["MemberStatus"];
+            /** @description The member is a guest; everybody sees it next to their name. */
+            guest: boolean;
         };
         /**
          * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
@@ -4194,9 +4470,9 @@ export interface components {
             name: string;
             topic: string;
             description: string;
-            /** @description Default channel that new members of the Space join automatically. */
+            /** @description Default channel that new members of the Space join automatically; guests do not. */
             isDefault: boolean;
-            /** @description The main channel of the Space, which every person belongs to; a bot only where added. */
+            /** @description The main channel of the Space, which every person belongs to except guests; a bot only where added. */
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
@@ -4206,6 +4482,8 @@ export interface components {
              */
             createdBy: string | null;
             memberCount: number;
+            /** @description How many of the members of the conversation are guests; they count in `memberCount` as well. */
+            guestCount: number;
             /** @description The participants of a direct message, at most eight; empty for channels. */
             participants: components["schemas"]["MemberRef"][];
             /**
@@ -4914,6 +5192,204 @@ export interface components {
             /** @description Address of the message in the web client. */
             permalink: string;
         };
+        /**
+         * @description What a bot can subscribe to, in the conversations it belongs to: a message or a reply was created, changed
+         *     (its text, or a file was removed from it) or deleted; a reaction was added or removed; the bot was added to
+         *     or removed from a conversation; another member joined or left one; a message named the bot, when it was
+         *     sent or by an edit. Nothing the bot did itself is told, except that it was added or removed.
+         * @enum {string}
+         */
+        EventType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned";
+        /**
+         * @description The type of a call: an `EventType`, or `challenge` (whether the address wants the calls), `resync` (calls
+         *     were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
+         * @enum {string}
+         */
+        EventCallType: "message.created" | "message.changed" | "message.deleted" | "reaction.added" | "reaction.removed" | "bot.added" | "bot.removed" | "member.joined" | "member.left" | "bot.mentioned" | "challenge" | "resync" | "test";
+        /**
+         * @description `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
+         *     nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
+         *     `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+         *     the installation switched outbound integrations off.
+         * @enum {string}
+         */
+        EventSubscriptionState: "active" | "paused" | "disabled" | "off";
+        /** @description A bot's subscription to events, without its secret, which is shown once. */
+        EventSubscription: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The version for `If-Match` when changing it. A new address, other event types, a new secret, disabling and
+             *     enabling it give it a new one.
+             */
+            etag: string;
+            /** Format: uuid */
+            botId: string;
+            /** @description The address the calls go to, `http` or `https`. */
+            url: string;
+            /** @description In the order of `EventType`. */
+            eventTypes: components["schemas"]["EventType"][];
+            state: components["schemas"]["EventSubscriptionState"];
+            /**
+             * Format: date-time
+             * @description Since when every call has failed; `null` after a call that was delivered.
+             */
+            failingSince: string | null;
+            /** Format: date-time */
+            disabledAt: string | null;
+            /**
+             * Format: date-time
+             * @description Until when nothing new is queued, while `state` is `paused`.
+             */
+            pausedUntil: string | null;
+            createdBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        EventSubscriptionList: {
+            items: components["schemas"]["EventSubscription"][];
+        };
+        EventSubscriptionCreate: {
+            url: string;
+            eventTypes: components["schemas"]["EventType"][];
+        };
+        /** @description What is missing stays as it is. */
+        EventSubscriptionUpdate: {
+            url?: string;
+            eventTypes?: components["schemas"]["EventType"][];
+        };
+        CreatedEventSubscription: {
+            subscription: components["schemas"]["EventSubscription"];
+            /**
+             * @description The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
+             *     loses it gives the subscription a new one (`createEventSubscriptionSecret`).
+             */
+            secret: string;
+        };
+        /**
+         * @description `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
+         *     it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+         *     failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+         *     conversation, the subscription was disabled or the installation switched outbound integrations off
+         *     before, or the server failed at every attempt.
+         * @enum {string}
+         */
+        EventDeliveryState: "pending" | "delivered" | "failed" | "dropped";
+        /**
+         * @description Why the last attempt failed: the guard refused the address (`refused`), no answer within
+         *     `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+         *     64 KiB (`too_large`), or no connection or a broken answer (`error`).
+         * @enum {string}
+         */
+        EventDeliveryError: "refused" | "timeout" | "status" | "too_large" | "error";
+        /** @description One call of a subscription, without its body. */
+        EventDelivery: {
+            /**
+             * Format: uuid
+             * @description The delivery ID of the call, also in its header `X-Nacho-Delivery-Id`.
+             */
+            id: string;
+            type: components["schemas"]["EventCallType"];
+            state: components["schemas"]["EventDeliveryState"];
+            attempts: number;
+            /** @description The status the address answered the last attempt with. */
+            status: number | null;
+            error: components["schemas"]["EventDeliveryError"] | null;
+            /** @description How long the last attempt took, in milliseconds. */
+            durationMs: number | null;
+            /**
+             * Format: date-time
+             * @description When it was queued.
+             */
+            createdAt: string;
+            /** Format: date-time */
+            attemptedAt: string | null;
+            /** Format: date-time */
+            finishedAt: string | null;
+        };
+        EventDeliveryList: {
+            items: components["schemas"]["EventDelivery"][];
+        };
+        /** @description The reaction a call of `reaction.added` or `reaction.removed` is about. */
+        EventReaction: {
+            /** @description As the message carries it. */
+            emoji: string;
+            /**
+             * Format: uuid
+             * @description Who reacted.
+             */
+            memberId: string;
+        };
+        /**
+         * @description The body of a call of an event subscription, `POST` to its address, signed as the introduction describes.
+         *     It carries the data, unlike the events of the WebSocket connection: the receiver has no session to load
+         *     it with, and the server checked when making the call that the bot may read it. Fields may be added; a
+         *     receiver ignores those it does not know.
+         */
+        EventCall: {
+            type: components["schemas"]["EventCallType"];
+            /**
+             * Format: uuid
+             * @description Names the call; a retry repeats it, so a receiver drops a call whose ID it has seen. Also in the header
+             *     `X-Nacho-Delivery-Id`.
+             */
+            deliveryId: string;
+            /** Format: uuid */
+            subscriptionId: string;
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            botId: string;
+            /**
+             * Format: date-time
+             * @description When it happened; for `challenge` and `test`, when the call was made.
+             */
+            occurredAt: string;
+            /**
+             * Format: uuid
+             * @description The conversation it happened in; `null` for `challenge`, `resync` and `test`.
+             */
+            conversationId: string | null;
+            /**
+             * Format: uuid
+             * @description The member who caused it, where there is one.
+             */
+            actorId: string | null;
+            /**
+             * @description For the types about a message (`message.*`, `reaction.*`, `bot.mentioned`): the message as the API
+             *     returns it to the bot when the call is made, a deleted one with an empty text and `deletedAt`.
+             */
+            message: components["schemas"]["Message"] | null;
+            /**
+             * @description The `revision` of the message. Calls come in no guaranteed order: a receiver that holds the message with
+             *     a higher revision drops the call's message as stale.
+             */
+            revision: number | null;
+            reaction: components["schemas"]["EventReaction"] | null;
+            /** @description Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`. */
+            member: components["schemas"]["MemberRef"] | null;
+            /** @description For `challenge`, the value the answer repeats (`EventChallengeAnswer`). */
+            challenge: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, since when calls may have been left out: when the subscription paused, or when the oldest call
+             *     was queued that was not made because it was disabled, or an earlier gap whose `resync` did not arrive.
+             */
+            gapStart: string | null;
+            /**
+             * Format: date-time
+             * @description For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
+             */
+            gapEnd: string | null;
+        };
+        /**
+         * @description What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
+         *     299. Other fields are ignored.
+         */
+        EventChallengeAnswer: {
+            /** @description The value of the call's `challenge`. */
+            challenge: string;
+        };
         /** @description A thread as the requesting member sees it. */
         Thread: {
             root: components["schemas"]["Message"];
@@ -5019,6 +5495,9 @@ export interface components {
          *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
          *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
          *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+         *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
+         *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
+         *     whoever loads the message gets every name they may see.
          */
         MessageEvent: {
             /** @enum {string} */
@@ -5083,8 +5562,8 @@ export interface components {
         };
         /**
          * @description A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
-         *     public channel itself changes, the event goes to all members of the Space, otherwise to those of the
-         *     conversation. Only the members of the conversation learn who joins and leaves, even for a public
+         *     public channel itself changes, the event goes to all members of the Space and to the guests of the
+         *     channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
          *     channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
          *     channel. If a member changes how much they want to hear from the conversation
          *     (`putNotificationLevel`), the event goes only to this member, on all devices.
@@ -5209,7 +5688,12 @@ export interface components {
          *     `members.changed` also the list of its conversations, because with a member of the Space, members of its
          *     channels come and go as well, and direct messages show the names and status of their participants, and
          *     the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
-         *     Goes to all members of the Space. Restoring a deleted Space reports no `space.changed`: nobody is
+         *     Goes to all members of the Space except its guests. A guest hears `space.changed`, and
+         *     `members.changed` only on their own devices and only when whom they see has changed: somebody who
+         *     shares a conversation with them joined or left the Space or one of these conversations, or changed
+         *     role or status, or they themselves were put into a conversation or taken out of one, a channel of
+         *     theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
+         *     reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
          *     connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
          *     name also comes as `member.updated`; from the next release on, only that way.
          */
@@ -5222,9 +5706,10 @@ export interface components {
         /**
          * @description The name or the picture of a member has changed: their display name or their picture in the Space,
          *     or the name or the avatar of their account, which applies in every Space where they are an active
-         *     member and have none of their own. Goes to all members of the Space, once per Space of the account. A client that holds the
-         *     member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
-         *     name and picture wherever it shows them; it reloads no list for it.
+         *     member and have none of their own. Goes to all members of the Space, once per Space of the account; to
+         *     a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
+         *     that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
+         *     and replaces name and picture wherever it shows them; it reloads no list for it.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */
@@ -5251,9 +5736,10 @@ export interface components {
         };
         /**
          * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
-         *     itself away there or changed its colors there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
-         *     restored, every active member of it hears this, whoever restored it at once and the others shortly
-         *     after through a job.
+         *     itself away there or changed its colors there; the client reloads its Spaces, and in those it still
+         *     belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
+         *     Goes only to this account. If a deleted Space is restored, every active member of it hears this,
+         *     whoever restored it at once and the others shortly after through a job.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
@@ -5416,6 +5902,8 @@ export interface components {
         /** @description The member ID of the bot. */
         BotId: string;
         TokenId: string;
+        SubscriptionId: string;
+        DeliveryId: string;
         CommandId: string;
         WebhookId: string;
         WorkflowId: string;
@@ -6163,6 +6651,8 @@ export interface operations {
                 query?: string;
                 /** @description Only members with this status. */
                 status?: "active" | "deactivated";
+                /** @description Only members with this role. */
+                role?: components["schemas"]["Role"];
                 /**
                  * @description Only members who do not belong to this conversation. Whoever may not see the conversation gets
                  *     `not_found`, as with the conversation itself.
@@ -7251,6 +7741,281 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowRunDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listEventSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscriptionList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventSubscriptionCreate"];
+            };
+        };
+        responses: {
+            /** @description The subscription and its secret */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedEventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, without its secret */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateEventSubscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventSubscriptionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed subscription */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putEventSubscriptionActivation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enabled subscription */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventSubscriptionSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription with its new secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedEventSubscription"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listEventDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calls */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDeliveryList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEventDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call, made */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDelivery"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEventDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description The member ID of the bot. */
+                botId: components["parameters"]["BotId"];
+                subscriptionId: components["parameters"]["SubscriptionId"];
+                deliveryId: components["parameters"]["DeliveryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDelivery"];
                 };
             };
             default: components["responses"]["Error"];

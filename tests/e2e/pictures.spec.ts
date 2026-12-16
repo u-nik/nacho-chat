@@ -295,11 +295,14 @@ test("a picture of one's own in a Space shows only there, for others without rel
 
   // Ben looks at the members of the first Space; there Anna shows the picture from her profile for now.
   const annaForBen = memberRow(bensPage, anna).getByTestId("avatar");
+  // The Space menu belongs to the sidebar of a Space: it opens once the switch is done, or the switch takes it away.
   await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
   await openView(bensPage, "members");
   await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
 
   await railItem(page, space.slug).click();
+  await expectInSpace(page, space);
   await openView(page, "members");
   const own = ownMemberRow(page);
   await own.getByTestId("member-menu").click();
@@ -323,9 +326,11 @@ test("a picture of one's own in a Space shows only there, for others without rel
   // Ben sees the new picture without reloading, but only in this Space: in the other one the profile's applies.
   await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
   await railItem(bensPage, other.slug).click();
+  await expectInSpace(bensPage, other);
   await openView(bensPage, "members");
   await expect.poll(() => shownWidth(annaForBen)).toBe(PROFILE_SIDE);
   await railItem(bensPage, space.slug).click();
+  await expectInSpace(bensPage, space);
   await openView(bensPage, "members");
   await expect.poll(() => shownWidth(annaForBen)).toBe(SPACE_SIDE);
 

@@ -64,6 +64,8 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
             selected={selected}
             onToggle={(member) => setSelected(toggleSelected(selected, member, Number.POSITIVE_INFINITY))}
             disabled={actions.busy}
+            // A guest belongs to no group: for the groups of the Space, a guest is not there (3.3).
+            lockOf={(member) => (member.role === "guest" ? texts.adding.guestLocked : null)}
             none={texts.adding.none}
             noneTestId="add-group-members-none"
           />

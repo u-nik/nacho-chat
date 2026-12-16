@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { LIMITS } from "@/constants/limits";
 import { channelLookups } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { groupQueries } from "@/lib/queries/groups";
+import { memberQueries } from "@/lib/queries/members";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { ConversationList } from "@/types";
+import type { ConversationList, GroupList } from "@/types";
 import { GroupMention } from "./group-mention";
 import { type MentionScope, useMentionScope } from "./use-mention-scope";
 
@@ -20,6 +22,10 @@ interface ChannelReferenceProps {
   scope: MentionScope;
   conversationId: string;
 }
+
+// This long the name of a member the mentions do not name stays valid: a reference that scrolls back into view does not
+// ask again each time.
+const REFERENCE_STALE_MS = 5 * 60 * 1000;
 
 const NONE: readonly string[] = [];
 
@@ -92,12 +98,83 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
   );
 }
 
+interface MemberMarkProps {
+  scope: MentionScope;
+  member: { id: string; name: string };
+}
+
+function MemberMark({ scope, member }: MemberMarkProps) {
+  const messages = useMessages();
+  const own = member.id === scope.ownMemberId;
+  return (
+    <span
+      className={cn(MARK, own ? OWN : PLAIN)}
+      data-testid="mention"
+      data-mention="member"
+      data-member-id={member.id}
+      data-own={own}
+    >
+      @{member.name === "" ? messages.members.deletedAccount : member.name}
+    </span>
+  );
+}
+
+interface MemberReferenceProps {
+  scope: MentionScope;
+  memberId: string;
+  // What stands in the text, as long as nobody knows the name.
+  children: ReactNode;
+}
+
+// A member the message's mentions do not name: an event names only the members of the
+// conversation. The reader asks for the member: the server answers a guest for whom they see, in another conversation
+// perhaps, and with "not found" for anybody else. Then, as when the question fails, the text stays as it is.
+function MemberReference({ scope, memberId, children }: MemberReferenceProps) {
+  const { data } = useQuery({
+    ...memberQueries.one(scope.spaceId, memberId),
+    staleTime: REFERENCE_STALE_MS,
+    retry: false,
+    // Whatever was asked for once in vain, the next row with the same mention does not ask for again.
+    retryOnMount: false,
+  });
+  return data === undefined ? <span>{children}</span> : <MemberMark scope={scope} member={data} />;
+}
+
+interface GroupReferenceProps {
+  scope: MentionScope;
+  groupId: string;
+  // What stands in the text, as long as nobody knows the group.
+  children: ReactNode;
+}
+
+// A group the message's mentions do not name: an event names no group. Whoever sees the
+// whole Space has its groups loaded (the sidebar keeps them) and reads the handle there; a guest has none, and for them,
+// as for a group that does not exist (any more), the text stays as it is.
+function GroupReference({ scope, groupId, children }: GroupReferenceProps) {
+  // Read only: nothing is asked for a mention.
+  const { data: handle } = useQuery({
+    ...groupQueries.list(scope.spaceId),
+    enabled: false,
+    select: (list: GroupList) => list.items.find((entry) => entry.id === groupId)?.handle ?? null,
+  });
+  if (!scope.seesWholeSpace || handle === undefined || handle === null) {
+    return <span>{children}</span>;
+  }
+  return (
+    <GroupMention
+      spaceId={scope.spaceId}
+      ownMemberId={scope.ownMemberId}
+      group={{ id: groupId, handle }}
+      className={cn(MARK, PLAIN)}
+    />
+  );
+}
+
 type MentionProps = ComponentProps<"span"> & { "data-mention"?: string; "data-id"?: string };
 
 // A `span` in a message's text: the Markdown plugin `markMentions` turns every ID into one, with the ID itself as
 // content. Here it becomes the name; where none is known, whatever is in the text stays.
 export function Mention({ children, "data-mention": kind, "data-id": id }: MentionProps) {
-  const messages = useMessages();
   const scope = useMentionScope();
   if (scope === null || kind === undefined) {
     return <span>{children}</span>;
@@ -120,28 +197,22 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
     return <ChannelReference scope={scope} conversationId={id} />;
   }
   if (kind === "group") {
-    // A group that does not exist (any more) stays what is in the text.
     const group = scope.groupMentions.find((entry) => entry.id === id);
     return group === undefined ? (
-      <span>{children}</span>
+      <GroupReference scope={scope} groupId={id}>
+        {children}
+      </GroupReference>
     ) : (
       <GroupMention spaceId={scope.spaceId} ownMemberId={scope.ownMemberId} group={group} className={cn(MARK, PLAIN)} />
     );
   }
   const member = scope.mentions.find((entry) => entry.id === id);
   if (member === undefined) {
-    return <span>{children}</span>;
+    return (
+      <MemberReference scope={scope} memberId={id}>
+        {children}
+      </MemberReference>
+    );
   }
-  const own = member.id === scope.ownMemberId;
-  return (
-    <span
-      className={cn(MARK, own ? OWN : PLAIN)}
-      data-testid="mention"
-      data-mention="member"
-      data-member-id={member.id}
-      data-own={own}
-    >
-      @{member.name === "" ? messages.members.deletedAccount : member.name}
-    </span>
-  );
+  return <MemberMark scope={scope} member={member} />;
 }

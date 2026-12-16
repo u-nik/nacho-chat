@@ -6,6 +6,7 @@ import { DangerZone } from "@/components/settings/danger-zone";
 import { SpaceAuditLog } from "@/components/settings/space-audit-log";
 import { SpaceExport } from "@/components/settings/space-export";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
+import { SpaceUsage } from "@/components/settings/space-usage";
 import { useSpace } from "@/components/space/use-active-space";
 import { canDeleteSpace, canEditSpaceSettings, canExportSpace, canReadAuditLog } from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
@@ -42,7 +43,10 @@ function Settings() {
               </p>
             }
           >
-            <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
+            <div className="flex flex-col gap-12">
+              <SpaceUsage spaceId={space.id} />
+              <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
+            </div>
           </Area>
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}

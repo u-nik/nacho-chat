@@ -20,15 +20,63 @@ import (
 )
 
 // Outbox collects the events of a transaction. They go out once the transaction is committed and not at
-// all when it is not: nobody hears of a change that did not happen (AGENTS.md, Mandantentrennung).
+// all when it is not: nobody hears of a change that did not happen (AGENTS.md, Mandantentrennung). Next to them
+// it collects what happened in conversations for the bots that subscribed to them (Occur): those calls are
+// queued in the same transaction, just before it commits (Subscribers).
 type Outbox struct {
-	batch []events.Event
+	batch    []events.Event
+	occurred []Occurrence
 }
 
 // Emit notes an event for whoever listens on subject (events.ToConversation and its siblings); payload is
 // one of the event schemas of the API description.
 func (o *Outbox) Emit(subject string, payload any) {
 	o.batch = append(o.batch, events.Event{Subject: subject, Payload: payload})
+}
+
+// Occur notes what happened in a conversation, for the bots that subscribed to hear of it.
+func (o *Outbox) Occur(occurrence Occurrence) {
+	o.occurred = append(o.occurred, occurrence)
+}
+
+// OccurrenceKind is what happened in a conversation, as the subscriptions of bots tell it
+// (docs/specification.md 3.26). That a bot was mentioned, added or removed follows from these.
+type OccurrenceKind string
+
+const (
+	MessageCreated  OccurrenceKind = "message.created"
+	MessageChanged  OccurrenceKind = "message.changed"
+	MessageDeleted  OccurrenceKind = "message.deleted"
+	ReactionAdded   OccurrenceKind = "reaction.added"
+	ReactionRemoved OccurrenceKind = "reaction.removed"
+	MemberJoined    OccurrenceKind = "member.joined"
+	MemberLeft      OccurrenceKind = "member.left"
+)
+
+// Occurrence is one thing that happened in a conversation. Unlike an event to browsers it says who did what to
+// whom: the calls of a subscription carry the data, and a browser's event is too coarse for them (who joined a
+// channel is not in it).
+type Occurrence struct {
+	Kind           OccurrenceKind
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	// MessageID is the message of a message or a reaction.
+	MessageID uuid.UUID
+	// MemberID is who joined or left, or who reacted.
+	MemberID uuid.UUID
+	// Emoji is the reaction, as the message carries it.
+	Emoji string
+	// Mentioned are the members a new message names, or an edit names anew.
+	Mentioned []uuid.UUID
+	// Actor is who caused it: the bot of a subscription hears nothing of what it did itself.
+	Actor uuid.UUID
+}
+
+// Subscribers queues the calls of the subscriptions of bots for what a transaction let happen, in that transaction
+// and right before it commits: a change and the calls it causes exist together or not at all. An error rolls the
+// transaction back.
+type Subscribers interface {
+	Enqueue(ctx context.Context, tx pgx.Tx, occurred []Occurrence) error
 }
 
 // Publisher sends what a transaction has collected (events.Publisher).
@@ -87,12 +135,13 @@ func (s *Scope) Lock(ctx context.Context) error {
 	return nil
 }
 
-// Settings returns what the space allows its plain members.
+// Settings returns what the space allows its plain members and its guests.
 func (s *Scope) Settings() authz.Settings {
 	return authz.Settings{
 		MembersMayInvite:         s.Space.MembersMayInvite,
 		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
 		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
+		GuestsMayMentionChannel:  s.Space.GuestsMayMentionChannel,
 		MembersMayManageBots:     s.Space.MembersMayManageBots,
 		MembersMayManageGroups:   s.Space.MembersMayManageGroups,
 	}
@@ -149,12 +198,20 @@ func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, space
 type Tenants struct {
 	pool      *pgxpool.Pool
 	publisher Publisher
+	// subscribers queues the calls of event subscriptions; nil where nobody does.
+	subscribers Subscribers
 }
 
 // New returns the way into tenant data. publisher sends the events of committed transactions; a role
 // without a connection to NATS passes nil, and what its transactions emit goes nowhere.
 func New(pool *pgxpool.Pool, publisher Publisher) *Tenants {
 	return &Tenants{pool: pool, publisher: publisher}
+}
+
+// Subscribe sets what queues the calls of event subscriptions for what transactions let happen. It is called once,
+// while the role is put together; until then nothing is queued.
+func (t *Tenants) Subscribe(subscribers Subscribers) {
+	t.subscribers = subscribers
 }
 
 func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx, outbox *Outbox) error) error {
@@ -170,6 +227,11 @@ func (t *Tenants) inTxWith(ctx context.Context, options pgx.TxOptions, fn func(t
 	outbox := &Outbox{}
 	if err := fn(tx, outbox); err != nil {
 		return err
+	}
+	if t.subscribers != nil && len(outbox.occurred) > 0 {
+		if err := t.subscribers.Enqueue(ctx, tx, outbox.occurred); err != nil {
+			return fmt.Errorf("queue calls of event subscriptions: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)

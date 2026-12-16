@@ -265,7 +265,7 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			return nil, fmt.Errorf("list conversations of the audit log: %w", err)
 		}
 		for _, row := range rows {
-			if row.DeletedAt != nil || !chat.SeesConversation(row.Kind, row.Joined) {
+			if row.DeletedAt != nil || !chat.SeesConversation(scope.Member, row.Kind, row.Joined) {
 				continue
 			}
 			visible[row.ID] = true

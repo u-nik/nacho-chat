@@ -99,6 +99,11 @@ const (
 	AuditActionSpaceExported        AuditAction = "space.exported"
 	AuditActionSpaceRestored        AuditAction = "space.restored"
 	AuditActionSpaceUpdated         AuditAction = "space.updated"
+	AuditActionSubscriptionCreated  AuditAction = "subscription.created"
+	AuditActionSubscriptionEnabled  AuditAction = "subscription.enabled"
+	AuditActionSubscriptionReissued AuditAction = "subscription.reissued"
+	AuditActionSubscriptionRemoved  AuditAction = "subscription.removed"
+	AuditActionSubscriptionUpdated  AuditAction = "subscription.updated"
 	AuditActionTokenCreated         AuditAction = "token.created"
 	AuditActionTokenRevoked         AuditAction = "token.revoked"
 	AuditActionWebhookCreated       AuditAction = "webhook.created"
@@ -182,6 +187,16 @@ func (e AuditAction) Valid() bool {
 	case AuditActionSpaceRestored:
 		return true
 	case AuditActionSpaceUpdated:
+		return true
+	case AuditActionSubscriptionCreated:
+		return true
+	case AuditActionSubscriptionEnabled:
+		return true
+	case AuditActionSubscriptionReissued:
+		return true
+	case AuditActionSubscriptionRemoved:
+		return true
+	case AuditActionSubscriptionUpdated:
 		return true
 	case AuditActionTokenCreated:
 		return true
@@ -448,6 +463,174 @@ func (e EmojiSkinTone) Valid() bool {
 	}
 }
 
+// Defines values for EventCallType.
+const (
+	CallBotAdded        EventCallType = "bot.added"
+	CallBotMentioned    EventCallType = "bot.mentioned"
+	CallBotRemoved      EventCallType = "bot.removed"
+	CallChallenge       EventCallType = "challenge"
+	CallMemberJoined    EventCallType = "member.joined"
+	CallMemberLeft      EventCallType = "member.left"
+	CallMessageChanged  EventCallType = "message.changed"
+	CallMessageCreated  EventCallType = "message.created"
+	CallMessageDeleted  EventCallType = "message.deleted"
+	CallReactionAdded   EventCallType = "reaction.added"
+	CallReactionRemoved EventCallType = "reaction.removed"
+	CallResync          EventCallType = "resync"
+	CallTest            EventCallType = "test"
+)
+
+// Valid indicates whether the value is a known member of the EventCallType enum.
+func (e EventCallType) Valid() bool {
+	switch e {
+	case CallBotAdded:
+		return true
+	case CallBotMentioned:
+		return true
+	case CallBotRemoved:
+		return true
+	case CallChallenge:
+		return true
+	case CallMemberJoined:
+		return true
+	case CallMemberLeft:
+		return true
+	case CallMessageChanged:
+		return true
+	case CallMessageCreated:
+		return true
+	case CallMessageDeleted:
+		return true
+	case CallReactionAdded:
+		return true
+	case CallReactionRemoved:
+		return true
+	case CallResync:
+		return true
+	case CallTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EventDeliveryError.
+const (
+	EventDeliveryErrorError    EventDeliveryError = "error"
+	EventDeliveryErrorRefused  EventDeliveryError = "refused"
+	EventDeliveryErrorStatus   EventDeliveryError = "status"
+	EventDeliveryErrorTimeout  EventDeliveryError = "timeout"
+	EventDeliveryErrorTooLarge EventDeliveryError = "too_large"
+)
+
+// Valid indicates whether the value is a known member of the EventDeliveryError enum.
+func (e EventDeliveryError) Valid() bool {
+	switch e {
+	case EventDeliveryErrorError:
+		return true
+	case EventDeliveryErrorRefused:
+		return true
+	case EventDeliveryErrorStatus:
+		return true
+	case EventDeliveryErrorTimeout:
+		return true
+	case EventDeliveryErrorTooLarge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EventDeliveryState.
+const (
+	DeliveryDelivered EventDeliveryState = "delivered"
+	DeliveryDropped   EventDeliveryState = "dropped"
+	DeliveryFailed    EventDeliveryState = "failed"
+	DeliveryPending   EventDeliveryState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the EventDeliveryState enum.
+func (e EventDeliveryState) Valid() bool {
+	switch e {
+	case DeliveryDelivered:
+		return true
+	case DeliveryDropped:
+		return true
+	case DeliveryFailed:
+		return true
+	case DeliveryPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EventSubscriptionState.
+const (
+	EventSubscriptionStateActive   EventSubscriptionState = "active"
+	EventSubscriptionStateDisabled EventSubscriptionState = "disabled"
+	EventSubscriptionStateOff      EventSubscriptionState = "off"
+	EventSubscriptionStatePaused   EventSubscriptionState = "paused"
+)
+
+// Valid indicates whether the value is a known member of the EventSubscriptionState enum.
+func (e EventSubscriptionState) Valid() bool {
+	switch e {
+	case EventSubscriptionStateActive:
+		return true
+	case EventSubscriptionStateDisabled:
+		return true
+	case EventSubscriptionStateOff:
+		return true
+	case EventSubscriptionStatePaused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EventType.
+const (
+	EventBotAdded        EventType = "bot.added"
+	EventBotMentioned    EventType = "bot.mentioned"
+	EventBotRemoved      EventType = "bot.removed"
+	EventMemberJoined    EventType = "member.joined"
+	EventMemberLeft      EventType = "member.left"
+	EventMessageChanged  EventType = "message.changed"
+	EventMessageCreated  EventType = "message.created"
+	EventMessageDeleted  EventType = "message.deleted"
+	EventReactionAdded   EventType = "reaction.added"
+	EventReactionRemoved EventType = "reaction.removed"
+)
+
+// Valid indicates whether the value is a known member of the EventType enum.
+func (e EventType) Valid() bool {
+	switch e {
+	case EventBotAdded:
+		return true
+	case EventBotMentioned:
+		return true
+	case EventBotRemoved:
+		return true
+	case EventMemberJoined:
+		return true
+	case EventMemberLeft:
+		return true
+	case EventMessageChanged:
+		return true
+	case EventMessageCreated:
+		return true
+	case EventMessageDeleted:
+		return true
+	case EventReactionAdded:
+		return true
+	case EventReactionRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportedPictureMediaType.
 const (
 	Imagejpeg ExportedPictureMediaType = "image/jpeg"
@@ -580,6 +763,24 @@ const (
 func (e InvitationsChangedEventType) Valid() bool {
 	switch e {
 	case InvitationsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvitedRole.
+const (
+	InvitedRoleGuest  InvitedRole = "guest"
+	InvitedRoleMember InvitedRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the InvitedRole enum.
+func (e InvitedRole) Valid() bool {
+	switch e {
+	case InvitedRoleGuest:
+		return true
+	case InvitedRoleMember:
 		return true
 	default:
 		return false
@@ -874,6 +1075,7 @@ func (e ResyncEventType) Valid() bool {
 // Defines values for Role.
 const (
 	RoleAdmin  Role = "admin"
+	RoleGuest  Role = "guest"
 	RoleMember Role = "member"
 	RoleOwner  Role = "owner"
 )
@@ -882,6 +1084,8 @@ const (
 func (e Role) Valid() bool {
 	switch e {
 	case RoleAdmin:
+		return true
+	case RoleGuest:
 		return true
 	case RoleMember:
 		return true
@@ -1417,6 +1621,9 @@ type AccountInvitation struct {
 	// InvitedBy Name of the inviting person in the Space.
 	InvitedBy string `json:"invitedBy"`
 
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
+
 	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
 }
@@ -1480,18 +1687,21 @@ type AuditEvent struct {
 	//
 	// - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
 	//   `settings.…`).
-	// - `member.joined`: `invitation`, the invitation that was used.
+	// - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+	// - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
+	//   no actor.
 	// - `member.role_changed`: `from` and `to`, the roles.
 	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
 	//   account was deleted.
-	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`.
+	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
+	//   also `role` and `channels`, how many channels it names.
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
 	//   `default`, `main`).
 	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
 	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
-	//   added at once.
+	//   added at once. With `invitation`, a guest joined the channel through that invitation.
 	// - `channel.member_removed`: `member`.
 	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
 	// - `group.member_added`, `group.member_removed`: `member`.
@@ -1506,6 +1716,10 @@ type AuditEvent struct {
 	// - `command.created`, `command.updated`, `command.removed`: the target is the bot the command answers
 	//   as; `command`, its ID, and `name`, its name at the time. `command.updated`: `changed`, the fields
 	//   (`name`, `usageHint`, `description`, `url`, `mentions`). No entry holds the address or the secret.
+	// - `subscription.created`, `subscription.updated`, `subscription.enabled`, `subscription.reissued`,
+	//   `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
+	//   `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
+	//   new secret. No entry holds the address or the secret.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -1811,13 +2025,16 @@ type Conversation struct {
 
 	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
 	// the data it belongs to and returns it as `If-Match`.
-	Etag ETag               `json:"etag"`
-	Id   openapi_types.UUID `json:"id"`
+	Etag ETag `json:"etag"`
 
-	// IsDefault Default channel that new members of the Space join automatically.
+	// GuestCount How many of the members of the conversation are guests; they count in `memberCount` as well.
+	GuestCount int                `json:"guestCount"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// IsDefault Default channel that new members of the Space join automatically; guests do not.
 	IsDefault bool `json:"isDefault"`
 
-	// IsMain The main channel of the Space, which every person belongs to; a bot only where added.
+	// IsMain The main channel of the Space, which every person belongs to except guests; a bot only where added.
 	IsMain bool `json:"isMain"`
 
 	// Kind Public or private channel, direct message between two or as a group.
@@ -1839,8 +2056,8 @@ type Conversation struct {
 }
 
 // ConversationChangedEvent A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
-// public channel itself changes, the event goes to all members of the Space, otherwise to those of the
-// conversation. Only the members of the conversation learn who joins and leaves, even for a public
+// public channel itself changes, the event goes to all members of the Space and to the guests of the
+// channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
 // channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
 // channel. If a member changes how much they want to hear from the conversation
 // (`putNotificationLevel`), the event goes only to this member, on all devices.
@@ -1868,7 +2085,10 @@ type ConversationMember struct {
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
-	Role   Role      `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // ConversationMemberList defines model for ConversationMemberList.
@@ -1962,6 +2182,16 @@ type CreatedCustomCommand struct {
 	// Secret The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
 	// loses it removes the command and creates it again.
 	Secret string `json:"secret"`
+}
+
+// CreatedEventSubscription defines model for CreatedEventSubscription.
+type CreatedEventSubscription struct {
+	// Secret The key of the signature of every call (`X-Nacho-Signature`). Shown only in this response; whoever
+	// loses it gives the subscription a new one (`createEventSubscriptionSecret`).
+	Secret string `json:"secret"`
+
+	// Subscription A bot's subscription to events, without its secret, which is shown once.
+	Subscription EventSubscription `json:"subscription"`
 }
 
 // CreatedIncomingWebhook defines model for CreatedIncomingWebhook.
@@ -2145,6 +2375,184 @@ type Error struct {
 	RequestId string `json:"requestId"`
 }
 
+// EventCall The body of a call of an event subscription, `POST` to its address, signed as the introduction describes.
+// It carries the data, unlike the events of the WebSocket connection: the receiver has no session to load
+// it with, and the server checked when making the call that the bot may read it. Fields may be added; a
+// receiver ignores those it does not know.
+type EventCall struct {
+	// ActorId The member who caused it, where there is one.
+	ActorId *openapi_types.UUID `json:"actorId"`
+	BotId   openapi_types.UUID  `json:"botId"`
+
+	// Challenge For `challenge`, the value the answer repeats (`EventChallengeAnswer`).
+	Challenge *string `json:"challenge"`
+
+	// ConversationId The conversation it happened in; `null` for `challenge`, `resync` and `test`.
+	ConversationId *openapi_types.UUID `json:"conversationId"`
+
+	// DeliveryId Names the call; a retry repeats it, so a receiver drops a call whose ID it has seen. Also in the header
+	// `X-Nacho-Delivery-Id`.
+	DeliveryId openapi_types.UUID `json:"deliveryId"`
+
+	// GapEnd For `resync`, until when calls may have been left out, the end of the pause or when the subscription was enabled again.
+	GapEnd *time.Time `json:"gapEnd"`
+
+	// GapStart For `resync`, since when calls may have been left out: when the subscription paused, or when the oldest call
+	// was queued that was not made because it was disabled, or an earlier gap whose `resync` did not arrive.
+	GapStart *time.Time `json:"gapStart"`
+
+	// Member Who joined or left, for `member.*` and `bot.*` except `bot.mentioned`.
+	Member *MemberRef `json:"member"`
+
+	// Message For the types about a message (`message.*`, `reaction.*`, `bot.mentioned`): the message as the API
+	// returns it to the bot when the call is made, a deleted one with an empty text and `deletedAt`.
+	Message *Message `json:"message"`
+
+	// OccurredAt When it happened; for `challenge` and `test`, when the call was made.
+	OccurredAt time.Time      `json:"occurredAt"`
+	Reaction   *EventReaction `json:"reaction"`
+
+	// Revision The `revision` of the message. Calls come in no guaranteed order: a receiver that holds the message with
+	// a higher revision drops the call's message as stale.
+	Revision       *int               `json:"revision"`
+	SpaceId        openapi_types.UUID `json:"spaceId"`
+	SubscriptionId openapi_types.UUID `json:"subscriptionId"`
+
+	// Type The type of a call: an `EventType`, or `challenge` (whether the address wants the calls), `resync` (calls
+	// were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
+	Type EventCallType `json:"type"`
+}
+
+// EventCallType The type of a call: an `EventType`, or `challenge` (whether the address wants the calls), `resync` (calls
+// were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
+type EventCallType string
+
+// EventChallengeAnswer What the address answers a challenge with, within `eventDeliveryTimeoutSeconds` and with a status from 200 to
+// 299. Other fields are ignored.
+type EventChallengeAnswer struct {
+	// Challenge The value of the call's `challenge`.
+	Challenge string `json:"challenge"`
+}
+
+// EventDelivery One call of a subscription, without its body.
+type EventDelivery struct {
+	AttemptedAt *time.Time `json:"attemptedAt"`
+	Attempts    int        `json:"attempts"`
+
+	// CreatedAt When it was queued.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DurationMs How long the last attempt took, in milliseconds.
+	DurationMs *int                `json:"durationMs"`
+	Error      *EventDeliveryError `json:"error"`
+	FinishedAt *time.Time          `json:"finishedAt"`
+
+	// Id The delivery ID of the call, also in its header `X-Nacho-Delivery-Id`.
+	Id openapi_types.UUID `json:"id"`
+
+	// State `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
+	// it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+	// failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+	// conversation, the subscription was disabled or the installation switched outbound integrations off
+	// before, or the server failed at every attempt.
+	State EventDeliveryState `json:"state"`
+
+	// Status The status the address answered the last attempt with.
+	Status *int `json:"status"`
+
+	// Type The type of a call: an `EventType`, or `challenge` (whether the address wants the calls), `resync` (calls
+	// were left out: reload over the API) and `test` (sent by hand), which every subscription gets.
+	Type EventCallType `json:"type"`
+}
+
+// EventDeliveryError Why the last attempt failed: the guard refused the address (`refused`), no answer within
+// `eventDeliveryTimeoutSeconds` (`timeout`), a status outside 200 to 299 (`status`), an answer larger than
+// 64 KiB (`too_large`), or no connection or a broken answer (`error`).
+type EventDeliveryError string
+
+// EventDeliveryList defines model for EventDeliveryList.
+type EventDeliveryList struct {
+	Items []EventDelivery `json:"items"`
+}
+
+// EventDeliveryState `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
+// it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+// failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+// conversation, the subscription was disabled or the installation switched outbound integrations off
+// before, or the server failed at every attempt.
+type EventDeliveryState string
+
+// EventReaction The reaction a call of `reaction.added` or `reaction.removed` is about.
+type EventReaction struct {
+	// Emoji As the message carries it.
+	Emoji string `json:"emoji"`
+
+	// MemberId Who reacted.
+	MemberId openapi_types.UUID `json:"memberId"`
+}
+
+// EventSubscription A bot's subscription to events, without its secret, which is shown once.
+type EventSubscription struct {
+	BotId     openapi_types.UUID `json:"botId"`
+	CreatedAt time.Time          `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy  MemberRef  `json:"createdBy"`
+	DisabledAt *time.Time `json:"disabledAt"`
+
+	// Etag The version for `If-Match` when changing it. A new address, other event types, a new secret, disabling and
+	// enabling it give it a new one.
+	Etag string `json:"etag"`
+
+	// EventTypes In the order of `EventType`.
+	EventTypes []EventType `json:"eventTypes"`
+
+	// FailingSince Since when every call has failed; `null` after a call that was delivered.
+	FailingSince *time.Time         `json:"failingSince"`
+	Id           openapi_types.UUID `json:"id"`
+
+	// PausedUntil Until when nothing new is queued, while `state` is `paused`.
+	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// State `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
+	// nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
+	// `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+	// the installation switched outbound integrations off.
+	State EventSubscriptionState `json:"state"`
+
+	// Url The address the calls go to, `http` or `https`.
+	Url string `json:"url"`
+}
+
+// EventSubscriptionCreate defines model for EventSubscriptionCreate.
+type EventSubscriptionCreate struct {
+	EventTypes []EventType `json:"eventTypes"`
+	Url        string      `json:"url"`
+}
+
+// EventSubscriptionList defines model for EventSubscriptionList.
+type EventSubscriptionList struct {
+	Items []EventSubscription `json:"items"`
+}
+
+// EventSubscriptionState `active`: calls go out. `paused`: more than `eventDeliveriesWaiting` calls waited, so for `eventPauseSeconds`
+// nothing new is queued, and a `resync` names the gap once it is over. `disabled`: its calls failed for
+// `eventDeliveryRetryHours`; it stays so until it is enabled again (`putEventSubscriptionActivation`). `off`:
+// the installation switched outbound integrations off.
+type EventSubscriptionState string
+
+// EventSubscriptionUpdate What is missing stays as it is.
+type EventSubscriptionUpdate struct {
+	EventTypes *[]EventType `json:"eventTypes,omitempty"`
+	Url        *string      `json:"url,omitempty"`
+}
+
+// EventType What a bot can subscribe to, in the conversations it belongs to: a message or a reply was created, changed
+// (its text, or a file was removed from it) or deleted; a reaction was added or removed; the bot was added to
+// or removed from a conversation; another member joined or left one; a message named the bot, when it was
+// sent or by an edit. Nothing the bot did itself is told, except that it was added or removed.
+type EventType string
+
 // ExportedAccount defines model for ExportedAccount.
 type ExportedAccount struct {
 	Avatar *ExportedPicture `json:"avatar"`
@@ -2259,7 +2667,10 @@ type ExportedMember struct {
 	Kind MemberKind `json:"kind"`
 
 	// Name As with `Member`; empty for a deleted account.
-	Name   string       `json:"name"`
+	Name string `json:"name"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
 }
@@ -2280,7 +2691,10 @@ type ExportedMembership struct {
 
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
-	Role     Role               `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 
 	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
 	SidebarSections []SidebarSection `json:"sidebarSections"`
@@ -2588,7 +3002,10 @@ type GroupMember struct {
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
-	Role   Role      `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // GroupMemberList defines model for GroupMemberList.
@@ -2692,19 +3109,33 @@ type IncomingWebhookPosted struct {
 
 // Invitation defines model for Invitation.
 type Invitation struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// ChannelCount With `role: guest`, how many channels the guest joins that still exist, private channels the
+	// reader does not belong to included: of those the reader learns the number and nothing else. 0
+	// otherwise.
+	ChannelCount int `json:"channelCount"`
+
+	// ChannelIds With `role: guest`, the channels the guest joins that still exist and that the reader sees: the
+	// public ones and those the reader belongs to. Empty otherwise.
+	ChannelIds []openapi_types.UUID `json:"channelIds"`
+	CreatedAt  time.Time            `json:"createdAt"`
 
 	// CreatedBy Member ID of the inviting person.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 
 	// Email The invited address with `kind: email`.
-	Email     *string            `json:"email"`
-	ExpiresAt time.Time          `json:"expiresAt"`
-	Id        openapi_types.UUID `json:"id"`
-	Kind      InvitationKind     `json:"kind"`
+	Email     *string   `json:"email"`
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// GuestUntil With `role: guest`, the end date the membership gets.
+	GuestUntil *time.Time         `json:"guestUntil"`
+	Id         openapi_types.UUID `json:"id"`
+	Kind       InvitationKind     `json:"kind"`
 
 	// MaxUses Upper limit of an invitation link; unlimited without a value.
 	MaxUses *int `json:"maxUses"`
+
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
 
 	// Url The invitation link; only set in the response to creating a link.
 	Url  *string `json:"url"`
@@ -2719,15 +3150,28 @@ type InvitationAcceptance struct {
 
 // InvitationCreate defines model for InvitationCreate.
 type InvitationCreate struct {
+	// ChannelIds Required with `role: guest`, otherwise not allowed: the channels the guest joins on accepting,
+	// each a channel the inviting person sees. The main channel is `not_allowed`, an archived one or one
+	// the inviting person does not see `invalid`.
+	ChannelIds *[]openapi_types.UUID `json:"channelIds,omitempty"`
+
 	// Email Required with `kind: email`, otherwise not allowed. At most 255 bytes (UTF-8).
 	Email *string `json:"email,omitempty"`
 
 	// ExpiresInDays Only with `kind: link`; 7 days without a value.
-	ExpiresInDays *int           `json:"expiresInDays,omitempty"`
-	Kind          InvitationKind `json:"kind"`
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// GuestUntil Only with `role: guest`, and in the future: from then on, the membership of the guest is
+	// deactivated. None without a value.
+	GuestUntil *time.Time     `json:"guestUntil,omitempty"`
+	Kind       InvitationKind `json:"kind"`
 
 	// MaxUses Only with `kind: link`; unlimited without a value.
 	MaxUses *int `json:"maxUses,omitempty"`
+
+	// Role `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+	// the same address again replaces role, channels and end date.
+	Role *InvitedRole `json:"role,omitempty"`
 }
 
 // InvitationKind defines model for InvitationKind.
@@ -2745,6 +3189,9 @@ type InvitationPreview struct {
 	AlreadyMember bool           `json:"alreadyMember"`
 	ExpiresAt     time.Time      `json:"expiresAt"`
 	Kind          InvitationKind `json:"kind"`
+
+	// Role The role an invitation gives.
+	Role InvitedRole `json:"role"`
 
 	// Space What someone sees of a Space they are invited to.
 	Space InvitedSpace `json:"space"`
@@ -2764,6 +3211,9 @@ type InvitationsChangedEvent struct {
 
 // InvitationsChangedEventType defines model for InvitationsChangedEvent.Type.
 type InvitationsChangedEventType string
+
+// InvitedRole The role an invitation gives.
+type InvitedRole string
 
 // InvitedSpace What someone sees of a Space they are invited to.
 type InvitedSpace struct {
@@ -2821,9 +3271,13 @@ type Member struct {
 	DisplayName string `json:"displayName"`
 
 	// Email Only set for owners and admins and in the member's own entry.
-	Email    *string            `json:"email"`
-	Id       openapi_types.UUID `json:"id"`
-	JoinedAt time.Time          `json:"joinedAt"`
+	Email *string `json:"email"`
+
+	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
+	// and admins and in the guest's own entry.
+	GuestUntil *time.Time         `json:"guestUntil"`
+	Id         openapi_types.UUID `json:"id"`
+	JoinedAt   time.Time          `json:"joinedAt"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
 	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
@@ -2844,7 +3298,10 @@ type Member struct {
 	// owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
 	// member. A number without names.
 	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
-	Role                        Role `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 
 	// SpaceAvatar Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
 	// `avatarUrl` names the avatar of their account.
@@ -2883,8 +3340,11 @@ type MemberReaction struct {
 // MemberRef A member as shown next to a message or in a list.
 type MemberRef struct {
 	// AvatarUrl As on `Member`.
-	AvatarUrl *string            `json:"avatarUrl"`
-	Id        openapi_types.UUID `json:"id"`
+	AvatarUrl *string `json:"avatarUrl"`
+
+	// Guest The member is a guest; everybody sees it next to their name.
+	Guest bool               `json:"guest"`
+	Id    openapi_types.UUID `json:"id"`
 
 	// Kind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
 	// through a token (`createBot`). Clients mark a bot as such wherever it appears.
@@ -2908,9 +3368,12 @@ type MemberUpdate struct {
 	Colors ColorsUpdate `json:"colors,omitempty"`
 
 	// DisplayName Empty resets it to the name of the account.
-	DisplayName *string             `json:"displayName,omitempty"`
-	Role        *Role               `json:"role,omitempty"`
-	Status      *MemberUpdateStatus `json:"status,omitempty"`
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role   *Role               `json:"role,omitempty"`
+	Status *MemberUpdateStatus `json:"status,omitempty"`
 }
 
 // MemberUpdateStatus defines model for MemberUpdate.Status.
@@ -2918,9 +3381,10 @@ type MemberUpdateStatus string
 
 // MemberUpdatedEvent The name or the picture of a member has changed: their display name or their picture in the Space,
 // or the name or the avatar of their account, which applies in every Space where they are an active
-// member and have none of their own. Goes to all members of the Space, once per Space of the account. A client that holds the
-// member anywhere loads it once (`getMember`), after a random delay of up to one second, and replaces
-// name and picture wherever it shows them; it reloads no list for it.
+// member and have none of their own. Goes to all members of the Space, once per Space of the account; to
+// a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
+// that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
+// and replaces name and picture wherever it shows them; it reloads no list for it.
 type MemberUpdatedEvent struct {
 	MemberId openapi_types.UUID     `json:"memberId"`
 	SpaceId  openapi_types.UUID     `json:"spaceId"`
@@ -2931,9 +3395,10 @@ type MemberUpdatedEvent struct {
 type MemberUpdatedEventType string
 
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there or changed its colors there; the client reloads its Spaces. Goes only to this account. If a deleted Space is
-// restored, every active member of it hears this, whoever restored it at once and the others shortly
-// after through a job.
+// itself away there or changed its colors there; the client reloads its Spaces, and in those it still
+// belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
+// Goes only to this account. If a deleted Space is restored, every active member of it hears this,
+// whoever restored it at once and the others shortly after through a job.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -3029,6 +3494,9 @@ type MessageCreate struct {
 // carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
 // the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
 // not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+// The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
+// `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
+// whoever loads the message gets every name they may see.
 type MessageEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	Message        Message            `json:"message"`
@@ -3363,7 +3831,8 @@ type ResyncEvent struct {
 // ResyncEventType defines model for ResyncEvent.Type.
 type ResyncEventType string
 
-// Role defines model for Role.
+// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+// guest becomes a member and back, and nothing else.
 type Role string
 
 // ScheduledChangedEvent One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
@@ -3530,6 +3999,10 @@ type Space struct {
 
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
+
+	// Usage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+	// separately from members.
+	Usage *SpaceUsage `json:"usage,omitempty"`
 }
 
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
@@ -3539,7 +4012,12 @@ type Space struct {
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
 // channels come and go as well, and direct messages show the names and status of their participants, and
 // the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
-// Goes to all members of the Space. Restoring a deleted Space reports no `space.changed`: nobody is
+// Goes to all members of the Space except its guests. A guest hears `space.changed`, and
+// `members.changed` only on their own devices and only when whom they see has changed: somebody who
+// shares a conversation with them joined or left the Space or one of these conversations, or changed
+// role or status, or they themselves were put into a conversation or taken out of one, a channel of
+// theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
+// reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
 // connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
 // name also comes as `member.updated`; from the next release on, only that way.
 type SpaceChangedEvent struct {
@@ -3621,11 +4099,17 @@ type SpaceMembership struct {
 	// pod of an earlier release; a client then takes it as `null`.
 	Colors   *ThemeColors       `json:"colors"`
 	MemberId openapi_types.UUID `json:"memberId"`
-	Role     Role               `json:"role"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else.
+	Role Role `json:"role"`
 }
 
 // SpaceSettings defines model for SpaceSettings.
 type SpaceSettings struct {
+	// GuestsMayMentionChannel Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
+	GuestsMayMentionChannel bool `json:"guestsMayMentionChannel"`
+
 	// InvitationLinksEnabled When switched off, invitation links can be neither created nor accepted.
 	InvitationLinksEnabled bool `json:"invitationLinksEnabled"`
 
@@ -3655,6 +4139,7 @@ type SpaceSettings struct {
 
 // SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
 type SpaceSettingsUpdate struct {
+	GuestsMayMentionChannel  *bool `json:"guestsMayMentionChannel,omitempty"`
 	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
 	LinkPreviews             *bool `json:"linkPreviews,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
@@ -3674,6 +4159,16 @@ type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
 	Name     *string              `json:"name,omitempty"`
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
+}
+
+// SpaceUsage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+// separately from members.
+type SpaceUsage struct {
+	// Guests Active guests.
+	Guests int `json:"guests"`
+
+	// Members Active members of every role except guest; a bot counts as neither.
+	Members int `json:"members"`
 }
 
 // ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so
@@ -4131,6 +4626,9 @@ type ConversationId = openapi_types.UUID
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// DeliveryId defines model for DeliveryId.
+type DeliveryId = openapi_types.UUID
+
 // Emoji defines model for Emoji.
 type Emoji = string
 
@@ -4176,6 +4674,9 @@ type Section = SidebarSectionName
 
 // SpaceId defines model for SpaceId.
 type SpaceId = openapi_types.UUID
+
+// SubscriptionId defines model for SubscriptionId.
+type SubscriptionId = openapi_types.UUID
 
 // TokenId defines model for TokenId.
 type TokenId = openapi_types.UUID
@@ -4297,6 +4798,13 @@ type ListBotsParams struct {
 
 // UpdateBotParams defines parameters for UpdateBot.
 type UpdateBotParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// UpdateEventSubscriptionParams defines parameters for UpdateEventSubscription.
+type UpdateEventSubscriptionParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
 	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
@@ -4457,6 +4965,9 @@ type ListMembersParams struct {
 	// Status Only members with this status.
 	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 
+	// Role Only members with this role.
+	Role *Role `form:"role,omitempty" json:"role,omitempty"`
+
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
 	// `not_found`, as with the conversation itself.
 	Outside *openapi_types.UUID `form:"outside,omitempty" json:"outside,omitempty"`
@@ -4584,6 +5095,12 @@ type CreateBotJSONRequestBody = BotCreate
 
 // UpdateBotJSONRequestBody defines body for UpdateBot for application/json ContentType.
 type UpdateBotJSONRequestBody = BotUpdate
+
+// CreateEventSubscriptionJSONRequestBody defines body for CreateEventSubscription for application/json ContentType.
+type CreateEventSubscriptionJSONRequestBody = EventSubscriptionCreate
+
+// UpdateEventSubscriptionJSONRequestBody defines body for UpdateEventSubscription for application/json ContentType.
+type UpdateEventSubscriptionJSONRequestBody = EventSubscriptionUpdate
 
 // CreateBotTokenJSONRequestBody defines body for CreateBotToken for application/json ContentType.
 type CreateBotTokenJSONRequestBody = BotTokenCreate
@@ -4900,6 +5417,36 @@ type ServerInterface interface {
 	// UpdateBot Change name and description of a bot
 	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId})
 	UpdateBot(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, params UpdateBotParams)
+	// ListEventSubscriptions The event subscriptions of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions)
+	ListEventSubscriptions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// CreateEventSubscription Subscribe a bot to events
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions)
+	CreateEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
+	// DeleteEventSubscription Remove an event subscription
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	DeleteEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
+	// GetEventSubscription An event subscription of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	GetEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
+	// UpdateEventSubscription Change an event subscription
+	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	UpdateEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId, params UpdateEventSubscriptionParams)
+	// PutEventSubscriptionActivation Enable a disabled event subscription again
+	// (PUT /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/activation)
+	PutEventSubscriptionActivation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
+	// ListEventDeliveries The last calls of an event subscription
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries)
+	ListEventDeliveries(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
+	// CreateEventDelivery Send a test event
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries)
+	CreateEventDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
+	// GetEventDelivery A call of an event subscription
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries/{deliveryId})
+	GetEventDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId, deliveryId DeliveryId)
+	// CreateEventSubscriptionSecret Give an event subscription a new secret
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/secrets)
+	CreateEventSubscriptionSecret(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId)
 	// DeleteBotPicture Remove the picture of a bot
 	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/picture)
 	DeleteBotPicture(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId)
@@ -6231,6 +6778,461 @@ func (siw *ServerInterfaceWrapper) UpdateBot(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateBot(w, r, spaceId, botId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEventSubscriptions operation middleware
+func (siw *ServerInterfaceWrapper) ListEventSubscriptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEventSubscriptions(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) CreateEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEventSubscription(w, r, spaceId, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteEventSubscription(w, r, spaceId, botId, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) GetEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEventSubscription(w, r, spaceId, botId, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEventSubscription operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEventSubscription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateEventSubscriptionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEventSubscription(w, r, spaceId, botId, subscriptionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutEventSubscriptionActivation operation middleware
+func (siw *ServerInterfaceWrapper) PutEventSubscriptionActivation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutEventSubscriptionActivation(w, r, spaceId, botId, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEventDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListEventDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEventDeliveries(w, r, spaceId, botId, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEventDelivery operation middleware
+func (siw *ServerInterfaceWrapper) CreateEventDelivery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEventDelivery(w, r, spaceId, botId, subscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEventDelivery operation middleware
+func (siw *ServerInterfaceWrapper) GetEventDelivery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "deliveryId" -------------
+	var deliveryId DeliveryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deliveryId", r.PathValue("deliveryId"), &deliveryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deliveryId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEventDelivery(w, r, spaceId, botId, subscriptionId, deliveryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEventSubscriptionSecret operation middleware
+func (siw *ServerInterfaceWrapper) CreateEventSubscriptionSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "botId" -------------
+	var botId BotId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "subscriptionId" -------------
+	var subscriptionId SubscriptionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "subscriptionId", r.PathValue("subscriptionId"), &subscriptionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subscriptionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEventSubscriptionSecret(w, r, spaceId, botId, subscriptionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9601,6 +10603,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "outside" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "outside", r.URL.Query(), &params.Outside, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
@@ -11483,6 +12498,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs", wrapper.ListWorkflowRuns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}", wrapper.GetWorkflowRun)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation", wrapper.PutWorkflowRunCancellation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions", wrapper.ListEventSubscriptions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions", wrapper.CreateEventSubscription)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}", wrapper.DeleteEventSubscription)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}", wrapper.GetEventSubscription)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}", wrapper.UpdateEventSubscription)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/activation", wrapper.PutEventSubscriptionActivation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/secrets", wrapper.CreateEventSubscriptionSecret)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries", wrapper.ListEventDeliveries)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries", wrapper.CreateEventDelivery)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries/{deliveryId}", wrapper.GetEventDelivery)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}", wrapper.GetInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}/icon", wrapper.GetInvitationIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
@@ -13015,6 +14040,468 @@ type UpdateBotdefaultJSONResponse struct {
 }
 
 func (response UpdateBotdefaultJSONResponse) VisitUpdateBotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventSubscriptionsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+}
+
+type ListEventSubscriptionsResponseObject interface {
+	VisitListEventSubscriptionsResponse(w http.ResponseWriter) error
+}
+
+type ListEventSubscriptions200JSONResponse EventSubscriptionList
+
+func (response ListEventSubscriptions200JSONResponse) VisitListEventSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventSubscriptionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListEventSubscriptionsdefaultJSONResponse) VisitListEventSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	BotId   BotId   `json:"botId"`
+	Body    *CreateEventSubscriptionJSONRequestBody
+}
+
+type CreateEventSubscriptionResponseObject interface {
+	VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type CreateEventSubscription201ResponseHeaders struct {
+	Location string
+}
+
+type CreateEventSubscription201JSONResponse struct {
+	Body    CreatedEventSubscription
+	Headers CreateEventSubscription201ResponseHeaders
+}
+
+func (response CreateEventSubscription201JSONResponse) VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEventSubscriptiondefaultJSONResponse) VisitCreateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEventSubscriptionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type DeleteEventSubscriptionResponseObject interface {
+	VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type DeleteEventSubscription204Response struct {
+}
+
+func (response DeleteEventSubscription204Response) VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteEventSubscriptiondefaultJSONResponse) VisitDeleteEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type GetEventSubscriptionResponseObject interface {
+	VisitGetEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type GetEventSubscription200ResponseHeaders struct {
+	ETag string
+}
+
+type GetEventSubscription200JSONResponse struct {
+	Body    EventSubscription
+	Headers GetEventSubscription200ResponseHeaders
+}
+
+func (response GetEventSubscription200JSONResponse) VisitGetEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetEventSubscriptiondefaultJSONResponse) VisitGetEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEventSubscriptionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	Params         UpdateEventSubscriptionParams
+	Body           *UpdateEventSubscriptionJSONRequestBody
+}
+
+type UpdateEventSubscriptionResponseObject interface {
+	VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error
+}
+
+type UpdateEventSubscription200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateEventSubscription200JSONResponse struct {
+	Body    EventSubscription
+	Headers UpdateEventSubscription200ResponseHeaders
+}
+
+func (response UpdateEventSubscription200JSONResponse) VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEventSubscriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateEventSubscriptiondefaultJSONResponse) VisitUpdateEventSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEventSubscriptionActivationRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type PutEventSubscriptionActivationResponseObject interface {
+	VisitPutEventSubscriptionActivationResponse(w http.ResponseWriter) error
+}
+
+type PutEventSubscriptionActivation200JSONResponse EventSubscription
+
+func (response PutEventSubscriptionActivation200JSONResponse) VisitPutEventSubscriptionActivationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEventSubscriptionActivationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutEventSubscriptionActivationdefaultJSONResponse) VisitPutEventSubscriptionActivationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventDeliveriesRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type ListEventDeliveriesResponseObject interface {
+	VisitListEventDeliveriesResponse(w http.ResponseWriter) error
+}
+
+type ListEventDeliveries200JSONResponse EventDeliveryList
+
+func (response ListEventDeliveries200JSONResponse) VisitListEventDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEventDeliveriesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListEventDeliveriesdefaultJSONResponse) VisitListEventDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventDeliveryRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type CreateEventDeliveryResponseObject interface {
+	VisitCreateEventDeliveryResponse(w http.ResponseWriter) error
+}
+
+type CreateEventDelivery201ResponseHeaders struct {
+	Location string
+}
+
+type CreateEventDelivery201JSONResponse struct {
+	Body    EventDelivery
+	Headers CreateEventDelivery201ResponseHeaders
+}
+
+func (response CreateEventDelivery201JSONResponse) VisitCreateEventDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventDeliverydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEventDeliverydefaultJSONResponse) VisitCreateEventDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventDeliveryRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+	DeliveryId     DeliveryId     `json:"deliveryId"`
+}
+
+type GetEventDeliveryResponseObject interface {
+	VisitGetEventDeliveryResponse(w http.ResponseWriter) error
+}
+
+type GetEventDelivery200JSONResponse EventDelivery
+
+func (response GetEventDelivery200JSONResponse) VisitGetEventDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEventDeliverydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetEventDeliverydefaultJSONResponse) VisitGetEventDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptionSecretRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	BotId          BotId          `json:"botId"`
+	SubscriptionId SubscriptionId `json:"subscriptionId"`
+}
+
+type CreateEventSubscriptionSecretResponseObject interface {
+	VisitCreateEventSubscriptionSecretResponse(w http.ResponseWriter) error
+}
+
+type CreateEventSubscriptionSecret200JSONResponse CreatedEventSubscription
+
+func (response CreateEventSubscriptionSecret200JSONResponse) VisitCreateEventSubscriptionSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEventSubscriptionSecretdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEventSubscriptionSecretdefaultJSONResponse) VisitCreateEventSubscriptionSecretResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -18332,6 +19819,36 @@ type StrictServerInterface interface {
 	// UpdateBot Change name and description of a bot
 	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId})
 	UpdateBot(ctx context.Context, request UpdateBotRequestObject) (UpdateBotResponseObject, error)
+	// ListEventSubscriptions The event subscriptions of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions)
+	ListEventSubscriptions(ctx context.Context, request ListEventSubscriptionsRequestObject) (ListEventSubscriptionsResponseObject, error)
+	// CreateEventSubscription Subscribe a bot to events
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions)
+	CreateEventSubscription(ctx context.Context, request CreateEventSubscriptionRequestObject) (CreateEventSubscriptionResponseObject, error)
+	// DeleteEventSubscription Remove an event subscription
+	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	DeleteEventSubscription(ctx context.Context, request DeleteEventSubscriptionRequestObject) (DeleteEventSubscriptionResponseObject, error)
+	// GetEventSubscription An event subscription of a bot
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	GetEventSubscription(ctx context.Context, request GetEventSubscriptionRequestObject) (GetEventSubscriptionResponseObject, error)
+	// UpdateEventSubscription Change an event subscription
+	// (PATCH /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId})
+	UpdateEventSubscription(ctx context.Context, request UpdateEventSubscriptionRequestObject) (UpdateEventSubscriptionResponseObject, error)
+	// PutEventSubscriptionActivation Enable a disabled event subscription again
+	// (PUT /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/activation)
+	PutEventSubscriptionActivation(ctx context.Context, request PutEventSubscriptionActivationRequestObject) (PutEventSubscriptionActivationResponseObject, error)
+	// ListEventDeliveries The last calls of an event subscription
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries)
+	ListEventDeliveries(ctx context.Context, request ListEventDeliveriesRequestObject) (ListEventDeliveriesResponseObject, error)
+	// CreateEventDelivery Send a test event
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries)
+	CreateEventDelivery(ctx context.Context, request CreateEventDeliveryRequestObject) (CreateEventDeliveryResponseObject, error)
+	// GetEventDelivery A call of an event subscription
+	// (GET /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/deliveries/{deliveryId})
+	GetEventDelivery(ctx context.Context, request GetEventDeliveryRequestObject) (GetEventDeliveryResponseObject, error)
+	// CreateEventSubscriptionSecret Give an event subscription a new secret
+	// (POST /api/v1/spaces/{spaceId}/bots/{botId}/event-subscriptions/{subscriptionId}/secrets)
+	CreateEventSubscriptionSecret(ctx context.Context, request CreateEventSubscriptionSecretRequestObject) (CreateEventSubscriptionSecretResponseObject, error)
 	// DeleteBotPicture Remove the picture of a bot
 	// (DELETE /api/v1/spaces/{spaceId}/bots/{botId}/picture)
 	DeleteBotPicture(ctx context.Context, request DeleteBotPictureRequestObject) (DeleteBotPictureResponseObject, error)
@@ -19559,6 +21076,300 @@ func (sh *strictHandler) UpdateBot(w http.ResponseWriter, r *http.Request, space
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateBotResponseObject); ok {
 		if err := validResponse.VisitUpdateBotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEventSubscriptions operation middleware
+func (sh *strictHandler) ListEventSubscriptions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request ListEventSubscriptionsRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEventSubscriptions(ctx, request.(ListEventSubscriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEventSubscriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEventSubscriptionsResponseObject); ok {
+		if err := validResponse.VisitListEventSubscriptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEventSubscription operation middleware
+func (sh *strictHandler) CreateEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId) {
+	var request CreateEventSubscriptionRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+
+	var body CreateEventSubscriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEventSubscription(ctx, request.(CreateEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitCreateEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteEventSubscription operation middleware
+func (sh *strictHandler) DeleteEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request DeleteEventSubscriptionRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteEventSubscription(ctx, request.(DeleteEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitDeleteEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEventSubscription operation middleware
+func (sh *strictHandler) GetEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request GetEventSubscriptionRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEventSubscription(ctx, request.(GetEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitGetEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateEventSubscription operation middleware
+func (sh *strictHandler) UpdateEventSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId, params UpdateEventSubscriptionParams) {
+	var request UpdateEventSubscriptionRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+	request.Params = params
+
+	var body UpdateEventSubscriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateEventSubscription(ctx, request.(UpdateEventSubscriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateEventSubscription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateEventSubscriptionResponseObject); ok {
+		if err := validResponse.VisitUpdateEventSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutEventSubscriptionActivation operation middleware
+func (sh *strictHandler) PutEventSubscriptionActivation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request PutEventSubscriptionActivationRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutEventSubscriptionActivation(ctx, request.(PutEventSubscriptionActivationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutEventSubscriptionActivation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutEventSubscriptionActivationResponseObject); ok {
+		if err := validResponse.VisitPutEventSubscriptionActivationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEventDeliveries operation middleware
+func (sh *strictHandler) ListEventDeliveries(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request ListEventDeliveriesRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEventDeliveries(ctx, request.(ListEventDeliveriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEventDeliveries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEventDeliveriesResponseObject); ok {
+		if err := validResponse.VisitListEventDeliveriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEventDelivery operation middleware
+func (sh *strictHandler) CreateEventDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request CreateEventDeliveryRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEventDelivery(ctx, request.(CreateEventDeliveryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEventDelivery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEventDeliveryResponseObject); ok {
+		if err := validResponse.VisitCreateEventDeliveryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEventDelivery operation middleware
+func (sh *strictHandler) GetEventDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId, deliveryId DeliveryId) {
+	var request GetEventDeliveryRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+	request.DeliveryId = deliveryId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEventDelivery(ctx, request.(GetEventDeliveryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEventDelivery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEventDeliveryResponseObject); ok {
+		if err := validResponse.VisitGetEventDeliveryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEventSubscriptionSecret operation middleware
+func (sh *strictHandler) CreateEventSubscriptionSecret(w http.ResponseWriter, r *http.Request, spaceId SpaceId, botId BotId, subscriptionId SubscriptionId) {
+	var request CreateEventSubscriptionSecretRequestObject
+
+	request.SpaceId = spaceId
+	request.BotId = botId
+	request.SubscriptionId = subscriptionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEventSubscriptionSecret(ctx, request.(CreateEventSubscriptionSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEventSubscriptionSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEventSubscriptionSecretResponseObject); ok {
+		if err := validResponse.VisitCreateEventSubscriptionSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -128,6 +128,7 @@ const (
 	conversationInfix = ".conv."
 	memberInfix       = ".member."
 	spaceSuffix       = ".space"
+	guestsSuffix      = ".guests"
 )
 
 // Audience is what the connections of an account listen to, and who the account is in each of its spaces.
@@ -139,12 +140,16 @@ type Audience struct {
 }
 
 // Member is an account in one of its spaces, as far as realtime tells others about it: the name next to
-// "is typing", and whether the member has set themselves away.
+// "is typing", and whether the member has set themselves away. For a guest it also says whose status the
+// connection may hear: Contacts, whoever shares a conversation with them (docs/specification.md 3.3).
 type Member struct {
 	SpaceID uuid.UUID
 	ID      uuid.UUID
 	Name    string
 	Away    bool
+	// Guest says that the member sees only Contacts of the space, and themselves.
+	Guest    bool
+	Contacts []uuid.UUID
 }
 
 // ToConversation reaches the members of a conversation: messages and what changes about it.
@@ -158,9 +163,17 @@ func ToMember(spaceID, memberID uuid.UUID) string {
 	return eventPrefix + spaceID.String() + memberInfix + memberID.String()
 }
 
-// ToSpace reaches every member of a space: its settings, its members, its public channels.
+// ToSpace reaches every member of a space except its guests: its settings, its members, its public
+// channels.
 func ToSpace(spaceID uuid.UUID) string {
 	return eventPrefix + spaceID.String() + spaceSuffix
+}
+
+// ToGuests reaches every guest of a space: what concerns the space as a whole and is theirs to know as
+// well, its name, icon, settings and deletion. Everything else a guest hears goes to their conversations
+// and to themselves (ToMember).
+func ToGuests(spaceID uuid.UUID) string {
+	return eventPrefix + spaceID.String() + guestsSuffix
 }
 
 // ToAccount reaches an account whatever space its tabs show: the spaces it belongs to have changed.
@@ -246,6 +259,11 @@ func (p *Publisher) report(ctx context.Context, subject string, err error) {
 // IsSpace reports whether subject is the one of a whole space (ToSpace).
 func IsSpace(subject string) bool {
 	return strings.HasPrefix(subject, eventPrefix) && strings.HasSuffix(subject, spaceSuffix)
+}
+
+// IsMember reports whether subject is the one of a single member of a space (ToMember).
+func IsMember(subject string) bool {
+	return strings.HasPrefix(subject, eventPrefix) && strings.Contains(subject, memberInfix)
 }
 
 // IsConversation reports whether subject is the one of a conversation (ToConversation): the busy ones,

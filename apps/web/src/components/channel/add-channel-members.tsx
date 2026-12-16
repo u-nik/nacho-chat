@@ -3,6 +3,7 @@ import { GroupPicker } from "@/components/groups/group-picker";
 import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
+import { canAddToChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Group, Member, Space } from "@/types";
 
@@ -34,6 +35,18 @@ export function AddChannelMembers({
 }: AddChannelMembersProps) {
   const messages = useMessages();
   const texts = messages.channel.members.adding;
+  const inChannel = conversation.membership !== null;
+  const isPublic = conversation.kind === "public";
+  // Only owners and admins add a guest: it widens what the guest sees. The main channel takes none, whoever asks.
+  const lockOf = (member: Member) => {
+    if (member.role !== "guest") {
+      return null;
+    }
+    if (conversation.isMain) {
+      return texts.guestMainLocked;
+    }
+    return canAddToChannel(space.membership.role, inChannel, isPublic, true) ? null : texts.guestLocked;
+  };
   const nothing = selected.length === 0 && selectedGroups.length === 0;
   return (
     <form
@@ -59,6 +72,7 @@ export function AddChannelMembers({
           disabled={busy}
           none={texts.none}
           noneTestId="add-channel-members-none"
+          lockOf={lockOf}
         />
       </div>
       <div className="flex flex-col gap-3" data-testid="add-channel-groups">

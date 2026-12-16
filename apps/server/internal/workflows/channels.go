@@ -217,10 +217,14 @@ func (s *Service) Deactivate(ctx context.Context, who tenant.Principal, spaceID,
 }
 
 // ListOfChannel returns the published workflows that are switched on in a channel, by name, for every person in
-// it, and whether each can be started by hand now. A direct message has none.
+// it, and whether each can be started by hand now. A direct message has none. A guest sees none of what the
+// space has built for itself, in their own channel either (docs/specification.md 3.3).
 func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelWorkflowList, error) {
 	list := openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		if !scope.Member.SeesWholeSpace() {
+			return apierror.Forbidden()
+		}
 		channel, open, err := chat.Readable(ctx, scope, conversationID)
 		if err != nil || !channel {
 			return err

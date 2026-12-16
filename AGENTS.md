@@ -132,7 +132,8 @@ findings:
   5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
   member. A member is locked with `for no key update`: whoever is writing references the member's row and must not wait
   for it. A job that cleans up across all Spaces locks no Space: it skips rows that someone holds (`for update skip
-  locked`) and checks its condition on the locked row. The search index jobs and the job that gives reactions their key
+  locked`) and checks its condition on the locked row. A job that changes members (`guest_expiry`) is no cleanup: it
+  locks the Space like anybody who does, in a transaction per member. The search index jobs and the job that gives reactions their key
   (`reaction_keys`) lock messages without their conversation, several at once in the order of their ID and with `for no
   key update`. This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
   for each other cannot arise this way. The link preview job likewise locks one message without its conversation, and
@@ -152,9 +153,15 @@ findings:
   the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
   or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
-  the step, which is the bot's own.
-- Whatever calls an address that a member wrote (the link of a message, a custom slash command, later an outgoing
-  webhook) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  the step, which is the bot's own. An event subscription (specification 3.26) comes after its bot: managing it locks
+  the Space, the bot, then the subscription with `for no key update`. The job of a call locks only the subscription
+  that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
+  of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
+  `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
+  same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
+  (`skip locked`) and queues the calls after all.
+- Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
+  subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
@@ -173,7 +180,10 @@ findings:
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
-  same transaction as the change.
+  same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
+  conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
+  `internal/tenant` hands that to the one hook that queues their calls (specification 3.26, 5.5). A new way to change
+  one of these notes it too, or bots hear nothing of it; 3.26 lists the few that deliberately do not.
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to
   (`typ.`, `pres.`). It is stored nowhere except in the NATS key-value store, which lives in memory and forgets after
@@ -233,6 +243,13 @@ findings:
   `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
   both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
+  `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
+  answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
+  queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
+  operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
+  own commands, workflows) is closed to guests. An event about a message is built for everybody in the conversation,
+  never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
   Keycloak appear only in the log under the `requestId`, never in a response.

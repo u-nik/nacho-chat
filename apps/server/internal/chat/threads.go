@@ -135,7 +135,9 @@ func (s *Service) threadMoved(ctx context.Context, scope *tenant.Scope, root dbg
 	if err != nil {
 		return err
 	}
-	emitMessage(scope, openapi.MessageUpdated, shown, messageChange{})
+	if err := s.emitMessage(ctx, scope, openapi.MessageUpdated, shown, messageChange{}); err != nil {
+		return err
+	}
 	followers, err := scope.Queries.ListThreadFollowers(ctx, dbgen.ListThreadFollowersParams{SpaceID: scope.Space.ID, RootID: root.ID})
 	if err != nil {
 		return fmt.Errorf("list followers of thread: %w", err)
