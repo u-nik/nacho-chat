@@ -1206,11 +1206,11 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if message.DeletedAt != nil {
 		return nil
 	}
-	reacted, err := s.copyReactions(ctx, scope, message, source, shadows)
+	reactionsChanged, err := s.copyReactions(ctx, scope, message, source, shadows)
 	if err != nil {
 		return err
 	}
-	if reacted && !emitted {
+	if reactionsChanged && !emitted {
 		touched, err := scope.Queries.TouchMessage(ctx, dbgen.TouchMessageParams{SpaceID: spaceID, ID: message.ID})
 		if err != nil {
 			return fmt.Errorf("count change of message: %w", err)
@@ -1798,6 +1798,8 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 					return err
 				}
 			}
+			// A bot that is written to is added (3.26), as when somebody here opens a direct message with it.
+			membersMoved(scope.Outbox, args.SpaceID, conversation.ID, standIn.id, tenant.MemberJoined, args.MemberID)
 			conversationsChanged(scope.Outbox, args.SpaceID, args.MemberID)
 		case err != nil:
 			return fmt.Errorf("look up direct conversation: %w", err)

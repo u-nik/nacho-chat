@@ -731,6 +731,10 @@ func TestAReplyUnderADeletedOlderRootArrivesWithThePlaceholder(t *testing.T) {
 	a.startWorker(t)
 	a.linked(t, s)
 	a.copiesWorked(t, root.Id)
+	scribe := a.bot(t, s.bob, s.globex, "Scribe")
+	a.addTo(t, s.bob, s.globex, s.copy.Id, scribe.Id)
+	receiver := a.eventReceiver(t)
+	subscription := a.subscribe(t, s.bob, s.globex, scribe.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
 
 	a.reply(t, s.mia, s.acme, s.launch.Id, root.Id, "a new answer")
 	placeholder := a.copied(t, s.tim, s.globex, s.copy.Id, "the root's placeholder in globex", func(message openapi.Message) bool {
@@ -738,6 +742,19 @@ func TestAReplyUnderADeletedOlderRootArrivesWithThePlaceholder(t *testing.T) {
 	})
 	if replies := a.replies(t, s.tim, s.globex, s.copy.Id, placeholder.Id, ""); len(replies) != 1 || replies[0].Body != "a new answer" {
 		t.Errorf("the placeholder holds %v, want the new answer", replies)
+	}
+	// The bot of globex hears of the reply, and of no placeholder of something nobody there could read.
+	eventually(t, "every call of globex's subscription made", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending'", subscription.Id) == 0
+	})
+	var bodies []string
+	for _, got := range receiver.of(openapi.CallMessageCreated) {
+		if got.call.Message != nil {
+			bodies = append(bodies, got.call.Message.Body)
+		}
+	}
+	if !slices.Equal(bodies, []string{"a new answer"}) {
+		t.Errorf("the bot of globex heard of %q, want only the new answer", bodies)
 	}
 	if n := a.count(t, "select count(*) from river.river_job where kind = $1 and args->>'messageId' = $2 and args ? 'root'",
 		chat.SharedMessageArgs{}.Kind(), root.Id.String()); n != 0 {
@@ -1001,7 +1018,7 @@ func TestABotHearsOfWhatTheOtherSpaceSaysInASharedChannel(t *testing.T) {
 	bot := a.bot(t, s.ada, s.acme, "Watcher")
 	a.addTo(t, s.ada, s.acme, s.launch.Id, bot.Id)
 	receiver := a.eventReceiver(t)
-	a.subscribe(t, s.ada, s.acme, bot.Id, object{"url": receiver.url, "eventTypes": allEventTypes})
+	subscription := a.subscribe(t, s.ada, s.acme, bot.Id, object{"url": receiver.url, "eventTypes": allEventTypes}).Subscription
 	var timThere, bobThere openapi.MemberRef
 	eventually(t, "globex's people in acme's channel", func() bool {
 		var ok1, ok2 bool
@@ -1043,6 +1060,39 @@ func TestABotHearsOfWhatTheOtherSpaceSaysInASharedChannel(t *testing.T) {
 	if !by(reacted, bobThere.Id) || reacted.Reaction == nil || reacted.Reaction.Emoji != "👍" {
 		t.Errorf("the reaction came as %+v by %v, want 👍 by bob's stand-in", reacted.Reaction, reacted.ActorId)
 	}
+	if got := a.call(t, s.bob, http.MethodDelete, messagePath(s.globex, s.copy.Id, said.Id)+"/reactions/%F0%9F%91%8D", nil); got.status >= 300 {
+		t.Fatalf("take back the reaction: status %d, body %q", got.status, got.body)
+	}
+	unreacted := heard(openapi.CallReactionRemoved, func(call openapi.EventCall) bool { return call.Message != nil && call.Message.Id == copyID })
+	if !by(unreacted, bobThere.Id) {
+		t.Errorf("the reaction went by %v, want bob's stand-in", unreacted.ActorId)
+	}
+
+	// A mention of the bot's stand-in in globex mentions the bot in acme.
+	var botThere openapi.MemberRef
+	eventually(t, "the bot in globex's copy", func() bool {
+		var ok bool
+		botThere, ok = a.standIn(t, s.tim, s.globex, s.copy.Id, "Watcher")
+		return ok
+	})
+	a.say(t, s.tim, s.globex, s.copy.Id, "ask <@"+botThere.Id.String()+">")
+	heard(openapi.CallBotMentioned, func(call openapi.EventCall) bool { return by(call, timThere.Id) })
+
+	// A file removed from a message changes its copy.
+	plan := a.upload(t, s.tim, s.globex, s.copy.Id, "plan.txt", []byte("the plan of globex"))
+	notes := a.upload(t, s.tim, s.globex, s.copy.Id, "notes.txt", []byte("notes of globex"))
+	withFiles := a.sayWith(t, s.tim, s.globex, s.copy.Id, "two files", plan.Id, notes.Id)
+	filesCopy := a.copied(t, s.ada, s.acme, s.launch.Id, "both files in acme", func(message openapi.Message) bool {
+		return message.Body == "two files" && len(message.Attachments) == 2
+	})
+	a.copiesWorked(t, withFiles.Id)
+	if got := a.call(t, s.tim, http.MethodDelete, filePath(s.globex, notes.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the file: status %d, body %q", got.status, got.body)
+	}
+	fileGone := heard(openapi.CallMessageChanged, func(call openapi.EventCall) bool { return call.Message != nil && call.Message.Id == filesCopy.Id })
+	if !by(fileGone, timThere.Id) {
+		t.Errorf("the removal of the file came by %v, want tim's stand-in", fileGone.ActorId)
+	}
 
 	if got := a.call(t, s.tim, http.MethodPatch, messagePath(s.globex, s.copy.Id, said.Id), object{"body": "hello again"}); got.status >= 300 {
 		t.Fatalf("edit: status %d, body %q", got.status, got.body)
@@ -1059,8 +1109,30 @@ func TestABotHearsOfWhatTheOtherSpaceSaysInASharedChannel(t *testing.T) {
 		t.Errorf("the deletion came by %v, want tim's stand-in", deleted.ActorId)
 	}
 
-	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
+	// Tim leaves globex's copy and bob takes him back in.
+	if got := a.call(t, s.tim, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.timMember.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("leave: status %d, body %q", got.status, got.body)
 	}
-	heard(openapi.CallMemberLeft, func(call openapi.EventCall) bool { return call.Member != nil && call.Member.Id == bobThere.Id })
+	heard(openapi.CallMemberLeft, func(call openapi.EventCall) bool { return call.Member != nil && call.Member.Id == timThere.Id })
+	a.addTo(t, s.bob, s.globex, s.copy.Id, s.timMember)
+	heard(openapi.CallMemberJoined, func(call openapi.EventCall) bool { return call.Member != nil && call.Member.Id == timThere.Id })
+
+	// Each was told once.
+	eventually(t, "every call of the subscription made", func() bool {
+		return a.count(t, "select count(*) from event_deliveries where subscription_id = $1 and state = 'pending'", subscription.Id) == 0
+	})
+	for kind, want := range map[openapi.EventCallType]int{
+		openapi.CallMessageCreated: 1, openapi.CallReactionAdded: 1, openapi.CallReactionRemoved: 1, openapi.CallMessageChanged: 1,
+		openapi.CallMessageDeleted: 1,
+	} {
+		n := 0
+		for _, got := range receiver.of(kind) {
+			if got.call.Message != nil && got.call.Message.Id == copyID {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("the bot heard %d calls of %s for the copy, want %d", n, kind, want)
+		}
+	}
 }

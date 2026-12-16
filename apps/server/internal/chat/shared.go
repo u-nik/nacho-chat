@@ -567,11 +567,11 @@ func (s *Service) endLink(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 			return fmt.Errorf("take the other space's people out of the channel: %w", err)
 		}
 		if len(removed) > 0 {
+			// The bots of the channel are not told of each of them, as nobody is told of everybody who joins a channel
+			// at once (3.26): a busy channel would pause their subscriptions.
 			if err := countMembers(ctx, queries, &conversation, -int32(len(removed))); err != nil {
 				return err
 			}
-			// The bots of the channel hear that the other space's people left it, by whoever ended the connection.
-			membersMoved(outbox, spaceID, conversation.ID, actor, tenant.MemberLeft, removed...)
 		}
 		if _, err := queries.RevokeOpenChannelInvitations(ctx, dbgen.RevokeOpenChannelInvitationsParams{SpaceID: spaceID, ConversationID: conversation.ID}); err != nil {
 			return fmt.Errorf("revoke open invitations of channel: %w", err)
