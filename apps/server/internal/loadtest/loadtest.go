@@ -45,6 +45,11 @@ type Config struct {
 	ReadRate float64
 	// MentionEvery is how often the owner sends a message to @channel during the same time; 0 never.
 	MentionEvery time.Duration
+	// Workflow switches a published workflow on in the channel that starts on a keyword (docs/specification.md
+	// 3.25): WorkflowQuiet with a keyword no message of the load contains, so that sending only asks and compares;
+	// WorkflowAnswer with one every message contains, so that each starts a run that replies in its thread. Empty
+	// for none.
+	Workflow string
 	// Concurrency bounds how many members are signed in, join and connect at once.
 	Concurrency int
 	Logf        func(format string, args ...any)
@@ -82,8 +87,16 @@ const drain = 10 * time.Second
 // mentionReach is how many members besides those it names one message notifies at most (3.14).
 const mentionReach = 10_000
 
+// The workflows a run can switch on in the channel (Config.Workflow).
+const (
+	WorkflowQuiet  = "quiet"
+	WorkflowAnswer = "answer"
+)
+
 func (c Config) validate() error {
 	switch {
+	case c.Workflow != "" && c.Workflow != WorkflowQuiet && c.Workflow != WorkflowAnswer:
+		return fmt.Errorf("workflow is %q or %q, or empty for none", WorkflowQuiet, WorkflowAnswer)
 	case c.Members < 2:
 		return errors.New("at least two members")
 	case c.Senders < 1 || c.Readers < 0 || c.Senders+c.Readers >= c.Members:
@@ -140,6 +153,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	cfg.Logf("%d people joining", cfg.Members-1)
 	if err := join(ctx, client, owner, people[1:], space.Id, cfg.Concurrency); err != nil {
 		return report, err
+	}
+	if cfg.Workflow != "" {
+		cfg.Logf("Switching on a workflow that starts on a keyword (%s)", cfg.Workflow)
+		if err := switchOnWorkflow(ctx, client, owner, space.Id, channel, cfg.Workflow); err != nil {
+			return report, err
+		}
 	}
 
 	cfg.Logf("Opening %d connections", cfg.Members)
@@ -318,6 +337,43 @@ func defaultChannel(ctx context.Context, client *api, owner *person, spaceID uui
 		}
 	}
 	return uuid.Nil, errors.New("the new space has no default channel")
+}
+
+// switchOnWorkflow creates a workflow that starts on a keyword, switches it on in the channel and publishes it. Every
+// message of the load begins with "Last ": the answer workflow starts on that, the quiet one on a word none contains.
+func switchOnWorkflow(ctx context.Context, client *api, owner *person, spaceID, channel uuid.UUID, kind string) error {
+	keyword := "never-in-a-load-message"
+	if kind == WorkflowAnswer {
+		keyword = "last"
+	}
+	var trigger openapi.WorkflowTrigger
+	if err := trigger.FromWorkflowTriggerMessagePosted(openapi.WorkflowTriggerMessagePosted{
+		Kind: openapi.MessagePosted, Keywords: []string{keyword},
+	}); err != nil {
+		return err
+	}
+	var step openapi.WorkflowStep
+	text := "Seen, {{trigger.member}}."
+	if err := step.FromWorkflowStepSendMessage(openapi.WorkflowStepSendMessage{
+		Id: uuid.New(), Type: openapi.SendMessage, Text: &text, To: &openapi.WorkflowDestination{Kind: openapi.WorkflowDestinationKindThread},
+	}); err != nil {
+		return err
+	}
+	base := "/api/v1/spaces/" + spaceID.String() + "/workflows"
+	var created openapi.Workflow
+	_, err := client.call(ctx, owner, http.MethodPost, base, openapi.WorkflowCreate{
+		Name: "Load", Bot: &openapi.BotCreate{Name: "Load"}, Trigger: trigger, Steps: &[]openapi.WorkflowStep{step},
+	}, &created)
+	if err != nil {
+		return fmt.Errorf("create workflow: %w", err)
+	}
+	if _, err := client.call(ctx, owner, http.MethodPut, base+"/"+created.Id.String()+"/channels/"+channel.String(), nil, nil); err != nil {
+		return fmt.Errorf("switch workflow on: %w", err)
+	}
+	if _, err := client.call(ctx, owner, http.MethodPut, base+"/"+created.Id.String()+"/publication", nil, nil); err != nil {
+		return fmt.Errorf("publish workflow: %w", err)
+	}
+	return nil
 }
 
 // join brings everybody but the owner into the space over a link, as people with an invitation would.
