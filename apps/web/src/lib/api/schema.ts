@@ -4093,8 +4093,14 @@ export interface components {
          * @enum {string}
          */
         WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived";
-        /** @description What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. */
-        WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"];
+        /**
+         * @description What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+         *     by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+         *     keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
+         *     workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
+         *     client that does not know a kind shows the workflow without changing its trigger.
+         */
+        WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"] | components["schemas"]["WorkflowTriggerMessagePosted"] | components["schemas"]["WorkflowTriggerReactionAdded"] | components["schemas"]["WorkflowTriggerMemberJoined"];
         /**
          * @description A person starts the workflow by hand in a channel it is switched on in (`createWorkflowRun`). It provides
          *     the variables `trigger.member` (who started the run, a member), `trigger.channel` (the channel of the run),
@@ -4106,6 +4112,61 @@ export interface components {
              * @enum {string}
              */
             kind: "manual";
+        };
+        /**
+         * @description A person writes a message in a channel the workflow is switched on in, and its text contains one of the
+         *     keywords, without regard to case and also inside a word. A message in the channel counts, a reply in one of
+         *     its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
+         *     message of a bot starts nothing, nor does an edit, also one that adds a keyword. It provides `trigger.member`
+         *     (who wrote it, a member), `trigger.message.text` (the text of the message as it stands when a step runs, a
+         *     text; empty once the message is deleted), `trigger.message.link` (its permalink, a text), `trigger.channel`,
+         *     `trigger.time` (when the run started) and `workflow.name`.
+         */
+        WorkflowTriggerMessagePosted: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "message_posted";
+            /**
+             * @description 1 to `triggerKeywords` keywords, each 1 to `triggerKeywordLength` characters on one line, without the
+             *     space around it. A draft may have none, and an empty entry.
+             */
+            keywords: string[];
+            /** @description Whether a reply in a thread of the channel counts as well. */
+            includeReplies: boolean;
+        };
+        /**
+         * @description A person reacts with the emoji to a message of a channel the workflow is switched on in, a reply included,
+         *     whoever wrote it. Reactions are compared by their key, and the skin tone does not count: every skin tone and
+         *     spelling of the emoji matches. The same person on the same message with the same emoji starts it once,
+         *     also after taking the reaction back and giving it again; a reaction of a bot starts nothing. It provides
+         *     `trigger.member` (who reacted, a member), `trigger.emoji` (the emoji as the message carries it, a text),
+         *     `trigger.message.author` (who wrote the message, a member), `trigger.message.text`, `trigger.message.link`,
+         *     `trigger.channel`, `trigger.time` (when the run started) and `workflow.name`.
+         */
+        WorkflowTriggerReactionAdded: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "reaction_added";
+            /** @description Exactly one emoji, as a reaction takes it; a draft may leave it empty. */
+            emoji: string;
+        };
+        /**
+         * @description A person joins a channel the workflow is switched on in, every way in: on their own, added by somebody,
+         *     with a user group, and into a default channel or the main channel when they join the Space or when the
+         *     channel takes in the members of the Space. Joining again after leaving counts again; a bot joining starts
+         *     nothing. It provides `trigger.member` (who joined, a member), `trigger.channel`, `trigger.time` (when the run
+         *     started) and `workflow.name`.
+         */
+        WorkflowTriggerMemberJoined: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "member_joined";
         };
         /**
          * @description One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
@@ -4141,13 +4202,15 @@ export interface components {
         };
         /**
          * @description Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-         *     (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
+         *     (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
          *     `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-         *     `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+         *     `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
+         *     triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
+         *     field that does not belong to the kind is `not_allowed`.
          */
         WorkflowDestination: {
             /** @enum {string} */
-            kind: "run_channel" | "channel" | "member" | "variable";
+            kind: "run_channel" | "channel" | "member" | "variable" | "thread";
             /** Format: uuid */
             conversationId?: string;
             /** Format: uuid */
@@ -4267,13 +4330,14 @@ export interface components {
          *     `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
          *     `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
          *     large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-         *     was no longer an active member. `invalid`: the step could not be executed as it stands, for example a text
+         *     was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
+         *     no reply any more. `invalid`: the step could not be executed as it stands, for example a text
          *     that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
          *     not execute the step for another reason, after several attempts. A client that does not know a value shows
          *     it like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "invalid" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "invalid" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -4311,6 +4375,12 @@ export interface components {
         WorkflowRunList: {
             items: components["schemas"]["WorkflowRun"][];
             nextCursor: string | null;
+            /**
+             * @description How many runs a trigger did not start in the last 24 hours, counted by the hour, because the workflow had
+             *     `unfinishedRunsPerWorkflow` or the Space `unfinishedRunsPerSpace` runs that had not ended. Absent from a
+             *     server that does not count them yet.
+             */
+            cappedCount?: number;
         };
         /** @description What one executed step of a run came to, without anything it sent. */
         WorkflowRunStep: {

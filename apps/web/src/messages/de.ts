@@ -2194,8 +2194,20 @@ export const de = {
     create: "Neuer Workflow",
     empty: "Dieser Space hat noch keine Workflows.",
     list: "Workflows dieses Space",
-    trigger: { manual: "Von Hand" },
+    trigger: {
+      manual: "Von Hand",
+      message_posted: "Nachricht mit Stichwort",
+      reaction_added: "Reaktion",
+      member_joined: "Jemand kommt dazu",
+    },
     triggerUnknown: "Anderer Auslöser",
+    // Was ihn startet, wie die Liste eines Channels es jedem darin sagt.
+    triggerDetail: {
+      message_posted: (keywords: string) => `Wenn eine Nachricht eines dieser Stichwörter enthält: ${keywords}`,
+      reaction_added: (emoji: string) => `Wenn jemand mit ${emoji} reagiert`,
+      member_joined: "Wenn jemand in den Channel kommt",
+    },
+    readsMessages: "Liest die Nachrichten dieses Channels.",
     channelCount: (count: number) =>
       count === 0
         ? "In keinem Channel eingeschaltet"
@@ -2252,8 +2264,33 @@ export const de = {
         label: "Was ihn startet",
         hint: {
           manual: "Wer in einem Channel ist, in dem er eingeschaltet ist, startet ihn am Eingabefeld mit dem Blitz.",
+          message_posted:
+            "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, eine Nachricht mit einem der Stichwörter schreibt. Groß- und Kleinschreibung zählen nicht, und ein Stichwort zählt auch mitten in einem Wort. Nachrichten von Bots und Bearbeitungen starten nichts.",
+          reaction_added:
+            "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, in jedem Hautton. Reaktionen von Bots starten nichts.",
+          member_joined:
+            "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Bots starten nichts.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
+        readsMessages: "Er liest die Nachrichten der Channels, in denen er eingeschaltet ist; das sieht jeder dort.",
+        keywords: "Stichwörter",
+        keywordsHint: (max: number, length: number) =>
+          `Bis zu ${max} Wörter oder Wendungen mit höchstens ${length} Zeichen.`,
+        keyword: (position: number) => `Stichwort ${position}`,
+        addKeyword: "Stichwort hinzufügen",
+        removeKeyword: (position: number) => `Stichwort ${position} entfernen`,
+        noKeywords: "Noch keine Stichwörter.",
+        keywordsRequired: "Füge mindestens ein Stichwort hinzu.",
+        keywordsFull: (max: number) => `Höchstens ${max} Stichwörter.`,
+        keywordTooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        includeReplies: "Antworten in Threads zählen auch",
+        includeRepliesHint: "Sonst zählen nur Nachrichten im Channel selbst.",
+        emoji: "Emoji",
+        emojiHint: "Jeder Hautton dieses Emojis zählt.",
+        chooseEmoji: "Emoji wählen",
+        changeEmoji: "Emoji ändern",
+        noEmoji: "Noch kein Emoji gewählt.",
+        emojiInvalid: "Bitte genau ein Emoji wählen.",
       },
       steps: {
         title: "Schritte",
@@ -2279,6 +2316,7 @@ export const de = {
         to: "Senden an",
         chooseDestination: "Wählen, wohin sie geht",
         runChannel: "Den Channel, in dem der Lauf startet",
+        thread: "In den Thread der Nachricht",
         channel: "Einen anderen Channel",
         member: "Ein Mitglied, als Direktnachricht",
         variable: (label: string) => `${label}, als Direktnachricht`,
@@ -2298,10 +2336,12 @@ export const de = {
           "Diesen Channel gibt es nicht mehr, er ist archiviert, oder du darfst den Bot nicht hinzufügen.",
         memberInvalid: "Dieses Mitglied ist nicht mehr aktiv.",
         variableInvalid: "Diese Variable enthält kein Mitglied.",
+        threadInvalid: "Dieser Auslöser hat keine Nachricht, in deren Thread eine Antwort gehen könnte.",
         tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       },
       summary: {
         runChannel: "Nachricht in den Channel des Laufs",
+        thread: "Antwort im Thread der Nachricht",
         channel: (name: string) => `Nachricht an #${name}`,
         someChannel: "Nachricht an einen anderen Channel",
         member: (name: string) => `Direktnachricht an ${name}`,
@@ -2314,12 +2354,31 @@ export const de = {
         "trigger.channel": "den Channel des Laufs",
         "trigger.time": "den Start des Laufs",
         "workflow.name": "den Namen des Workflows",
+        "trigger.message.author": "die Person, die die Nachricht geschrieben hat",
+        "trigger.message.text": "den Text der Nachricht",
+        "trigger.message.link": "den Link zur Nachricht",
+        "trigger.emoji": "das Emoji",
+      },
+      // Wer `trigger.member` bei jedem Auslöser ist.
+      triggerMember: {
+        message_posted: "die Person, die die Nachricht geschrieben hat",
+        reaction_added: "die Person, die reagiert hat",
+        member_joined: "die Person, die dazugekommen ist",
       },
       variableNames: {
         "trigger.member": "Wer den Lauf gestartet hat",
         "trigger.channel": "Channel des Laufs",
         "trigger.time": "Start des Laufs",
         "workflow.name": "Name des Workflows",
+        "trigger.message.author": "Wer die Nachricht geschrieben hat",
+        "trigger.message.text": "Text der Nachricht",
+        "trigger.message.link": "Link zur Nachricht",
+        "trigger.emoji": "Emoji der Reaktion",
+      },
+      triggerMemberNames: {
+        message_posted: "Wer die Nachricht geschrieben hat",
+        reaction_added: "Wer reagiert hat",
+        member_joined: "Wer dazugekommen ist",
       },
       save: "Speichern",
       saving: "Wird gespeichert …",
@@ -2390,6 +2449,10 @@ export const de = {
       refresh: "Aktualisieren",
       empty: "Noch keine Läufe.",
       emptyFiltered: "Keine Läufe in diesem Status.",
+      capped: (count: number) =>
+        count === 1
+          ? "In den letzten 24 Stunden ist 1 Lauf nicht gestartet, weil zu viele noch nicht beendet waren."
+          : `In den letzten 24 Stunden sind ${count} Läufe nicht gestartet, weil zu viele noch nicht beendet waren.`,
       state: {
         queued: "Wartet auf Start",
         running: "Läuft",
@@ -2401,7 +2464,7 @@ export const de = {
       hiddenChannel: "Ein privater Channel",
       unknownChannel: "Ein Channel",
       startedBy: (name: string) => `Gestartet von ${name}`,
-      startedByNobody: "Von niemandem gestartet",
+      startedByNobody: "Von selbst gestartet",
       startedByHidden: "Gestartet in einem Channel, dem du nicht angehörst",
       details: (time: string) => `Lauf vom ${time}`,
       steps: "Schritte des Laufs",
@@ -2414,6 +2477,7 @@ export const de = {
         archived: "Der Channel war archiviert.",
         mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
         recipient_gone: "Das Mitglied, für das die Direktnachricht war, war nicht mehr aktiv.",
+        thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
         invalid:
           "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
         error: "Der Server konnte den Schritt nicht ausführen.",

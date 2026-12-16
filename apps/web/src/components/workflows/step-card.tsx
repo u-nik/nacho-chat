@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
 import { cn } from "@/lib/utils";
-import { hasProblemUnder, stepSummary } from "@/lib/workflows";
+import { hasProblemUnder, stepSummary, variableLabels } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { SendMessageFields } from "./send-message-fields";
@@ -52,7 +52,14 @@ export function StepCard({
   const position = index + 1;
   const summary = stepSummary(
     step,
-    { sendMessage: messages.workflows.editor.summary, variables: messages.workflows.editor.variables },
+    {
+      sendMessage: messages.workflows.editor.summary,
+      variables: variableLabels(
+        context.trigger.kind,
+        messages.workflows.editor.variables,
+        messages.workflows.editor.triggerMember,
+      ),
+    },
     context.names,
   );
   const problem = hasProblemUnder(context.problems, path);

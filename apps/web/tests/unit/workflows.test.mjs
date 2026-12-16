@@ -12,12 +12,14 @@ import {
   destinationOf,
   draftProblems,
   EMPTY_WORKFLOW_CREATE,
+  hasMessage,
   hasProblemUnder,
   insertText,
   mergeProblems,
   moveItem,
   NEW_BOT,
   newStep,
+  newTrigger,
   placeholderFor,
   placeholders,
   problemAt,
@@ -32,6 +34,8 @@ import {
   stepTextField,
   storedStepText,
   timeZoneOptions,
+  triggerDetail,
+  variableLabels,
   variablesAt,
   withMentionChannel,
   workflowCreateBody,
@@ -235,6 +239,7 @@ test("another destination keeps nothing of the one before; by variable it propos
 const TEXTS = {
   sendMessage: {
     runChannel: "Nachricht in diesen Channel",
+    thread: "Antwort im Thread",
     channel: (name) => `Nachricht an #${name}`,
     someChannel: "Nachricht an einen Channel",
     member: (name) => `Direktnachricht an ${name}`,
@@ -253,6 +258,7 @@ test("a step's summary names its destination in one line, as far as the names ar
   const summary = (to) => stepSummary(send(STEP_A, to, "x"), TEXTS, NAMES);
   assert.equal(summary(undefined), "Nachricht senden");
   assert.equal(summary({ kind: "run_channel" }), "Nachricht in diesen Channel");
+  assert.equal(summary({ kind: "thread" }), "Antwort im Thread");
   assert.equal(summary({ kind: "channel", conversationId: CHANNEL }), "Nachricht an #general");
   assert.equal(summary({ kind: "channel", conversationId: MEMBER }), "Nachricht an einen Channel");
   assert.equal(summary({ kind: "channel" }), "Nachricht an einen Channel");
@@ -471,4 +477,107 @@ test("the composer keeps quiet only about the 404 of a pod that does not know th
   assert.equal(startListProblem(internal), internal);
   const offline = clientError("network", "offline");
   assert.equal(startListProblem(offline), offline);
+});
+
+const POSTED = { kind: "message_posted", keywords: ["outage"], includeReplies: false };
+const REACTED = { kind: "reaction_added", emoji: "🎫" };
+const JOINED = { kind: "member_joined" };
+
+test("each trigger provides its own variables, and only one with a message takes a reply in its thread", () => {
+  const names = (trigger) => variablesAt(trigger, [send(STEP_A)], STEP_A).map((variable) => variable.name);
+  assert.deepEqual(names(POSTED), [
+    "trigger.member",
+    "trigger.message.text",
+    "trigger.message.link",
+    "trigger.channel",
+    "trigger.time",
+    "workflow.name",
+  ]);
+  assert.deepEqual(names(REACTED), [
+    "trigger.member",
+    "trigger.emoji",
+    "trigger.message.author",
+    "trigger.message.text",
+    "trigger.message.link",
+    "trigger.channel",
+    "trigger.time",
+    "workflow.name",
+  ]);
+  assert.deepEqual(names(JOINED), ["trigger.member", "trigger.channel", "trigger.time", "workflow.name"]);
+  // Whoever wrote a message reacted to is a member, and so a direct message can go to them.
+  assert.ok(
+    variablesAt(REACTED, [], STEP_A).some(
+      (variable) => variable.name === "trigger.message.author" && variable.type === "member",
+    ),
+  );
+  assert.deepEqual(
+    [MANUAL, POSTED, REACTED, JOINED].map((trigger) => hasMessage(trigger.kind)),
+    [false, true, true, false],
+  );
+
+  const reply = (trigger) => draft([send(STEP_A, { kind: "thread" }, "Siehe Runbook")], { trigger });
+  assert.deepEqual(draftProblems(reply(POSTED), true), []);
+  assert.deepEqual(draftProblems(reply(REACTED), true), []);
+  assert.deepEqual(draftProblems(reply(JOINED), true), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  assert.deepEqual(draftProblems(reply(MANUAL), true), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  // A draft may keep it: the kind of the trigger changes only while it is one.
+  assert.deepEqual(draftProblems(reply(MANUAL), false), []);
+  const quote = draft([send(STEP_A, { kind: "run_channel" }, "{{trigger.message.text}}")], { trigger: JOINED });
+  assert.deepEqual(draftProblems(quote, true), [{ field: "steps[0].text", code: "invalid" }]);
+});
+
+test("a trigger takes its keywords or its emoji; a draft may leave them out, publishing asks for them", () => {
+  const step = [send(STEP_A, { kind: "run_channel" }, "Hallo")];
+  const problems = (trigger, complete) => draftProblems(draft(step, { trigger }), complete);
+  assert.deepEqual(problems(POSTED, true), []);
+  const none = { ...POSTED, keywords: [] };
+  assert.deepEqual(problems(none, false), []);
+  assert.deepEqual(problems(none, true), [{ field: "trigger.keywords", code: "required" }]);
+  const empty = { ...POSTED, keywords: ["outage", "  "] };
+  assert.deepEqual(problems(empty, false), []);
+  assert.deepEqual(problems(empty, true), [{ field: "trigger.keywords[1]", code: "required" }]);
+  // Counted in characters as the server counts them, without the space around a keyword.
+  const long = { ...POSTED, keywords: [` ${"ü".repeat(50)} `, "x".repeat(51)] };
+  assert.deepEqual(problems(long, false), [{ field: "trigger.keywords[1]", code: "too_long" }]);
+  const many = { ...POSTED, keywords: Array.from({ length: 11 }, (_, index) => `w${index}`) };
+  assert.deepEqual(problems(many, false), [{ field: "trigger.keywords", code: "too_long" }]);
+
+  assert.deepEqual(problems(REACTED, true), []);
+  assert.deepEqual(problems({ ...REACTED, emoji: "👍🏽" }, true), []);
+  assert.deepEqual(problems({ ...REACTED, emoji: "" }, false), []);
+  assert.deepEqual(problems({ ...REACTED, emoji: "" }, true), [{ field: "trigger.emoji", code: "required" }]);
+  assert.deepEqual(problems({ ...REACTED, emoji: "ticket" }, false), [{ field: "trigger.emoji", code: "invalid" }]);
+  assert.deepEqual(problems(JOINED, true), []);
+});
+
+test("another kind of trigger starts without what the one before took", () => {
+  assert.deepEqual(newTrigger("manual"), { kind: "manual" });
+  assert.deepEqual(newTrigger("message_posted"), { kind: "message_posted", keywords: [], includeReplies: false });
+  assert.deepEqual(newTrigger("reaction_added"), { kind: "reaction_added", emoji: "" });
+  assert.deepEqual(newTrigger("member_joined"), { kind: "member_joined" });
+});
+
+test("whoever `trigger.member` is depends on the trigger", () => {
+  const labels = { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel" };
+  const members = { reaction_added: "wer reagiert hat", member_joined: "wer dazukommt" };
+  assert.equal(variableLabels("manual", labels, members)["trigger.member"], "wer den Lauf startet");
+  assert.equal(variableLabels("reaction_added", labels, members)["trigger.member"], "wer reagiert hat");
+  assert.equal(variableLabels("member_joined", labels, members)["trigger.channel"], "der Channel");
+});
+
+test("a channel's list says what starts a workflow, with its keywords or its emoji", () => {
+  const texts = {
+    message_posted: (keywords) => `Stichwörter: ${keywords}`,
+    reaction_added: (emoji) => `Reaktion ${emoji}`,
+    member_joined: "Wer dazukommt",
+  };
+  assert.equal(
+    triggerDetail({ ...POSTED, keywords: ["outage", " ", " Störung "] }, texts),
+    "Stichwörter: outage, Störung",
+  );
+  assert.equal(triggerDetail(REACTED, texts), "Reaktion 🎫");
+  assert.equal(triggerDetail(JOINED, texts), "Wer dazukommt");
+  assert.equal(triggerDetail(MANUAL, texts), null);
+  // A kind a later server added says nothing; the list names it by its label or as another trigger.
+  assert.equal(triggerDetail({ kind: "schedule" }, texts), null);
 });

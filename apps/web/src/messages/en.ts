@@ -2099,8 +2099,19 @@ export const en: Messages = {
     create: "New workflow",
     empty: "This space has no workflows yet.",
     list: "Workflows of this space",
-    trigger: { manual: "By hand" },
+    trigger: {
+      manual: "By hand",
+      message_posted: "A message with a keyword",
+      reaction_added: "A reaction",
+      member_joined: "Somebody joins",
+    },
     triggerUnknown: "Another trigger",
+    triggerDetail: {
+      message_posted: (keywords) => `When a message contains one of these keywords: ${keywords}`,
+      reaction_added: (emoji) => `When somebody reacts with ${emoji}`,
+      member_joined: "When somebody joins the channel",
+    },
+    readsMessages: "Reads the messages of this channel.",
     channelCount: (count) =>
       count === 0
         ? "Not switched on in any channel"
@@ -2156,8 +2167,32 @@ export const en: Messages = {
         label: "What starts it",
         hint: {
           manual: "Everybody in a channel it is switched on in starts it from the composer, with the lightning button.",
+          message_posted:
+            "Starts when somebody writes a message with one of the keywords in a channel it is switched on in. Upper and lower case do not matter, and a keyword also counts inside a word. Messages of bots and edits start nothing.",
+          reaction_added:
+            "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji, in any skin tone. Reactions of bots start nothing.",
+          member_joined:
+            "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. Bots start nothing.",
         },
         locked: "The trigger changes only while the workflow is a draft.",
+        readsMessages: "It reads the messages of the channels it is switched on in; everybody there sees that.",
+        keywords: "Keywords",
+        keywordsHint: (max, length) => `Up to ${max} words or phrases of at most ${length} characters.`,
+        keyword: (position) => `Keyword ${position}`,
+        addKeyword: "Add keyword",
+        removeKeyword: (position) => `Remove keyword ${position}`,
+        noKeywords: "No keywords yet.",
+        keywordsRequired: "Add at least one keyword.",
+        keywordsFull: (max) => `At most ${max} keywords.`,
+        keywordTooLong: (max) => `At most ${max} characters.`,
+        includeReplies: "Replies in threads count too",
+        includeRepliesHint: "Otherwise only messages in the channel itself count.",
+        emoji: "Emoji",
+        emojiHint: "Every skin tone of this emoji counts.",
+        chooseEmoji: "Choose emoji",
+        changeEmoji: "Change emoji",
+        noEmoji: "No emoji chosen yet.",
+        emojiInvalid: "Please choose exactly one emoji.",
       },
       steps: {
         title: "Steps",
@@ -2183,6 +2218,7 @@ export const en: Messages = {
         to: "Send to",
         chooseDestination: "Choose where it goes",
         runChannel: "The channel the run starts in",
+        thread: "In the thread of the message",
         channel: "Another channel",
         member: "A member, as a direct message",
         variable: (label) => `${label}, as a direct message`,
@@ -2201,10 +2237,12 @@ export const en: Messages = {
         channelInvalid: "This channel no longer exists, is archived, or you may not add the bot to it.",
         memberInvalid: "This member is no longer active.",
         variableInvalid: "This variable holds no member.",
+        threadInvalid: "This trigger has no message whose thread a reply could go into.",
         tooLong: (max) => `At most ${max} characters.`,
       },
       summary: {
         runChannel: "Send a message to the channel of the run",
+        thread: "Reply in the thread of the message",
         channel: (name) => `Send a message to #${name}`,
         someChannel: "Send a message to another channel",
         member: (name) => `Send a direct message to ${name}`,
@@ -2217,12 +2255,30 @@ export const en: Messages = {
         "trigger.channel": "the channel of the run",
         "trigger.time": "when the run started",
         "workflow.name": "the name of the workflow",
+        "trigger.message.author": "whoever wrote the message",
+        "trigger.message.text": "the text of the message",
+        "trigger.message.link": "the link to the message",
+        "trigger.emoji": "the emoji",
+      },
+      triggerMember: {
+        message_posted: "whoever wrote the message",
+        reaction_added: "whoever reacted",
+        member_joined: "whoever joined",
       },
       variableNames: {
         "trigger.member": "Whoever started the run",
         "trigger.channel": "Channel of the run",
         "trigger.time": "Start of the run",
         "workflow.name": "Name of the workflow",
+        "trigger.message.author": "Whoever wrote the message",
+        "trigger.message.text": "Text of the message",
+        "trigger.message.link": "Link to the message",
+        "trigger.emoji": "Emoji of the reaction",
+      },
+      triggerMemberNames: {
+        message_posted: "Whoever wrote the message",
+        reaction_added: "Whoever reacted",
+        member_joined: "Whoever joined",
       },
       save: "Save",
       saving: "Saving …",
@@ -2293,6 +2349,10 @@ export const en: Messages = {
       refresh: "Refresh",
       empty: "No runs yet.",
       emptyFiltered: "No runs in this state.",
+      capped: (count) =>
+        plural.select(count) === "one"
+          ? `In the last 24 hours, ${count} run did not start because too many had not ended.`
+          : `In the last 24 hours, ${count} runs did not start because too many had not ended.`,
       state: {
         queued: "Queued",
         running: "Running",
@@ -2304,7 +2364,7 @@ export const en: Messages = {
       hiddenChannel: "A private channel",
       unknownChannel: "A channel",
       startedBy: (name) => `Started by ${name}`,
-      startedByNobody: "Started by nobody",
+      startedByNobody: "Started on its own",
       startedByHidden: "Started in a channel you do not belong to",
       details: (time) => `Run of ${time}`,
       steps: "Steps of the run",
@@ -2317,6 +2377,7 @@ export const en: Messages = {
         archived: "The channel was archived.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
         recipient_gone: "The member the direct message was for was no longer active.",
+        thread_gone: "The message whose thread the reply was for was gone.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
         error: "The server could not run the step.",

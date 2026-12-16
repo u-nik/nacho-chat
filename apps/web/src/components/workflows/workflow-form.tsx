@@ -21,10 +21,11 @@ import { TRIGGER_KINDS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
-import { allSteps, problemAt, timeZoneOptions, withMentionChannel } from "@/lib/workflows";
+import { allSteps, hasMessage, newTrigger, problemAt, timeZoneOptions, withMentionChannel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { StepList } from "./step-list";
+import { TriggerFields } from "./trigger-fields";
 import { useStepNames } from "./use-step-names";
 import type { WorkflowEditor } from "./use-workflow-editor";
 
@@ -192,7 +193,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
                   onChange={(event) => {
                     const kind = TRIGGER_KINDS.find((candidate) => candidate === event.target.value);
                     if (kind !== undefined) {
-                      form.setField("trigger", { kind });
+                      form.setField("trigger", newTrigger(kind));
                     }
                   }}
                   data-testid="workflow-trigger-kind"
@@ -206,6 +207,16 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
               </div>
             )}
           </FormField>
+          <TriggerFields
+            trigger={draft.trigger}
+            problems={problems}
+            onChange={(trigger) => form.setField("trigger", trigger)}
+          />
+          {hasMessage(draft.trigger.kind) && (
+            <Notice tone="info" testId="workflow-reads-messages">
+              {texts.trigger.readsMessages}
+            </Notice>
+          )}
         </Section>
         <Section
           title={texts.steps.title}

@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -29,6 +30,8 @@ export function WorkflowRuns({ space, workflow }: { space: Space; workflow: Work
   });
   const actions = useRunActions(space, workflow.id);
   const runs = list.data?.pages.flatMap((page) => page.items) ?? [];
+  // How many runs the caps kept a trigger from starting lately; a pod of the release before does not say (absent).
+  const capped = list.data?.pages[0]?.cappedCount ?? 0;
   const names = useChannelNames(
     space.id,
     runs.flatMap((run) => (run.conversationId === null ? [] : [run.conversationId])),
@@ -93,6 +96,11 @@ export function WorkflowRuns({ space, workflow }: { space: Space; workflow: Work
     <div className="flex flex-col gap-4" data-testid="workflow-runs">
       {controls}
       {list.isError && <ErrorNote error={list.error} testId="workflow-runs-error" />}
+      {capped > 0 && (
+        <Notice tone="warning" testId="workflow-runs-capped">
+          {texts.capped(capped)}
+        </Notice>
+      )}
       {runs.length === 0 ? (
         list.isPlaceholderData ? (
           <p role="status" className="text-muted" data-testid="workflow-runs-pending">
