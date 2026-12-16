@@ -67,7 +67,7 @@ func New(limits Limits, command string, args ...string) *Sandbox {
 // MakePreview makes the preview of a WebP in the child, as imaging.MakeWebPPreview does it. An image the
 // child could not read is imaging.ErrNotAnImage; one that took more memory or time than the limits allow
 // is imaging.ErrTooLarge. Neither is worth trying again. Any other error is the sandbox's own: the child
-// did not start, or the context ended.
+// did not start or confine itself, something outside ended it, or the context ended.
 func (s *Sandbox) MakePreview(ctx context.Context, data []byte, maxWidth, maxHeight int) (imaging.Preview, error) {
 	select {
 	case s.turn <- struct{}{}:
@@ -125,8 +125,9 @@ func failure(exit *exec.ExitError, stderr []byte) error {
 		line, _, _ := bytes.Cut(stderr, []byte("\n"))
 		return fmt.Errorf("the decoder did not start: %s", line)
 	case exit.ExitCode() < 0:
-		// Ended by a signal: by the kernel when the pod runs out of memory.
-		return fmt.Errorf("%w: the decoder was ended (%s)", imaging.ErrTooLarge, exit.ProcessState)
+		// Ended by a signal, not by its own limits: by the kernel when the pod runs short of memory. That
+		// says nothing about the image, so the job tries again.
+		return fmt.Errorf("the decoder was ended (%s)", exit.ProcessState)
 	}
 	return fmt.Errorf("%w: the decoder failed (%s)", imaging.ErrNotAnImage, exit.ProcessState)
 }

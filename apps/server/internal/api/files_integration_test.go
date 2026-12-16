@@ -314,7 +314,7 @@ func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	channel := a.mainChannel(t, ada, acme)
-	// 204 x 204 pixels, whose codes take 218 MB to decode; the file ends before the pixels.
+	// 204 x 204 pixels, whose codes take about 140 MB to decode; the file ends before the pixels.
 	crafted := imagingtest.ManyTables(false)
 	file := a.upload(t, ada, acme, channel.Id, "crafted.webp", crafted)
 	a.sayWith(t, ada, acme, channel.Id, "", file.Id)

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,6 +42,10 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		case "crash":
 			panic("the decoder broke")
+		case "killed":
+			_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+			time.Sleep(time.Minute)
+			os.Exit(0)
 		case "confined":
 			if err := confine(Memory); err != nil {
 				fmt.Fprint(os.Stderr, err)
@@ -222,8 +227,8 @@ func TestWhatTheChildDoesNotTurnIntoAPreviewIsNoImage(t *testing.T) {
 	}
 }
 
-// A child that does not start, or cannot limit itself, is a fault of the sandbox: the job fails and is
-// tried again rather than leaving the image without a preview for good.
+// A child that does not start, cannot limit itself or is ended from outside is no fault of the image: the
+// job fails and is tried again rather than leaving the image without a preview for good.
 func TestAChildThatCannotRunIsAnError(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -231,6 +236,7 @@ func TestAChildThatCannotRunIsAnError(t *testing.T) {
 	}{
 		{"without a memory limit to set", child(Limits{Time: TimeLimit}, "thumbnail")},
 		{"a command that does not exist", New(production, filepath.Join(t.TempDir(), "missing"), "thumbnail")},
+		{"ended by the kernel, as when the pod runs short of memory", child(production, "killed")},
 	} {
 		_, err := c.sandbox.MakePreview(t.Context(), testdata(t, "lossless.webp"), 720, 540)
 		if err == nil || errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
