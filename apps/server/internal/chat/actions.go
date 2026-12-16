@@ -582,7 +582,9 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 		// A snooze counts no attempt: the job comes back until the database answers.
 		return river.JobSnooze(actionsRetry)
 	}
-	return nil
+	// The run knows; the buttons were not marked, which an open page learns only on its next read. The job ends as
+	// discarded, so that the alert on discarded jobs says so.
+	return err
 }
 
 // actionsRetry is when the job that expires buttons comes back if even its last word could not be written, and
