@@ -2451,9 +2451,10 @@ type EventDelivery struct {
 	Id openapi_types.UUID `json:"id"`
 
 	// State `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-	// it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
-	// not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
-	// installation switched outbound integrations off before.
+	// it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+	// failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+	// conversation, the subscription was disabled or the installation switched outbound integrations off
+	// before, or the server failed at every attempt.
 	State EventDeliveryState `json:"state"`
 
 	// Status The status the address answered the last attempt with.
@@ -2475,9 +2476,10 @@ type EventDeliveryList struct {
 }
 
 // EventDeliveryState `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-// it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
-// not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
-// installation switched outbound integrations off before.
+// it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+// failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+// conversation, the subscription was disabled or the installation switched outbound integrations off
+// before, or the server failed at every attempt.
 type EventDeliveryState string
 
 // EventReaction The reaction a call of `reaction.added` or `reaction.removed` is about.

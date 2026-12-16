@@ -923,6 +923,8 @@ func TestACallIsGivenUpAtItsLastAttempt(t *testing.T) {
 	receiver.answer(http.StatusInternalServerError)
 	a.say(t, ada, acme, general.Id, "the last attempt")
 	a.sql(t, "update river.river_job set max_attempts = 1 where kind = 'event_delivery' and args->>'subscriptionId' = $1", subscription.Id.String())
+	// Its calls have failed for over a day: a call given up as failed would disable it.
+	a.sql(t, "update event_subscriptions set failing_since = now() - interval '25 hours' where id = $1", subscription.Id)
 	a.startWorker(t)
 	receiver.awaitOne(t, openapi.CallMessageCreated)
 	eventually(t, "the job discarded", func() bool {
@@ -1097,24 +1099,29 @@ func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 	receiver := a.eventReceiver(t)
 	byMia := a.subscribe(t, mia, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
 	bySam := a.subscribe(t, sam, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
-	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "guest"}); got.status != http.StatusOK {
-		t.Fatalf("make mia a guest: status %d, body %q", got.status, got.body)
-	}
-	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": false})
-
-	// Both are disabled as worker disables a subscription, with the job of the notice.
-	for _, subscription := range []uuid.UUID{byMia.Id, bySam.Id} {
+	a.startWorker(t)
+	// disable disables a subscription as worker does, with the job of the notice, and waits until the notice is out.
+	disable := func(subscription uuid.UUID, sent int) {
+		t.Helper()
 		a.sql(t, `with disabled as (
 				update event_subscriptions set disabled_at = now(), generation = generation + 1, version = version + 1
 				where id = $1 returning space_id, id, disabled_at)
 			insert into river.river_job (kind, args, max_attempts)
 			select 'event_subscription_notice', jsonb_build_object('spaceId', space_id, 'subscriptionId', id, 'disabledAt', disabled_at), 25
 			from disabled`, subscription)
+		eventually(t, "the notice sent", func() bool {
+			return a.count(t, "select count(*) from river.river_job where kind = 'event_subscription_notice' and state = 'completed'") == sent
+		})
 	}
-	a.startWorker(t)
-	eventually(t, "both notices sent", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'event_subscription_notice' and state = 'completed'") == 2
-	})
+
+	// Mia has become a guest, while members may still manage bots.
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember.Id), object{"role": "guest"}); got.status != http.StatusOK {
+		t.Fatalf("make mia a guest: status %d, body %q", got.status, got.body)
+	}
+	disable(byMia.Id, 1)
+	// Members may no longer manage bots, so Sam may not either.
+	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": false})
+	disable(bySam.Id, 2)
 	notices := func(who *person) int {
 		n := 0
 		for _, conversation := range a.conversations(t, who, acme) {

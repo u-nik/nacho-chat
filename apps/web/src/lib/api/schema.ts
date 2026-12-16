@@ -5266,9 +5266,10 @@ export interface components {
         };
         /**
          * @description `pending` while the call waits or is retried, `delivered` after a status from 200 to 299, `failed` when
-         *     it gave up after `eventDeliveryRetryHours` or its subscription was disabled meanwhile, `dropped` when it was
-         *     not made: the bot no longer belonged to the conversation, or the subscription was disabled or the
-         *     installation switched outbound integrations off before.
+         *     it gave up after `eventDeliveryRetryHours`, its subscription was disabled meanwhile or its last attempt
+         *     failed for a reason of the server's, `dropped` when it was not made: the bot no longer belonged to the
+         *     conversation, the subscription was disabled or the installation switched outbound integrations off
+         *     before, or the server failed at every attempt.
          * @enum {string}
          */
         EventDeliveryState: "pending" | "delivered" | "failed" | "dropped";

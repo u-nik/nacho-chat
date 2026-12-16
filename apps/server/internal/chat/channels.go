@@ -633,7 +633,8 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 				if err := countMembers(ctx, scope.Queries, &updated, int32(added)); err != nil {
 					return err
 				}
-				// Nobody asked to be put there: who did it is on record, as for a single member.
+				// Nobody asked to be put there: who did it is on record, as for a single member. The bots of the
+				// channel are not told of each, as everybody joins at once (docs/specification.md 3.26).
 				err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversationID, map[string]any{"all": true, "count": added})
 				if err != nil {
 					return err

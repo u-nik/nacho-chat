@@ -183,7 +183,7 @@ findings:
   same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
   conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
   `internal/tenant` hands that to the one hook that queues their calls (specification 3.26, 5.5). A new way to change
-  one of these notes it too, or bots hear nothing of it.
+  one of these notes it too, or bots hear nothing of it; 3.26 lists the few that deliberately do not.
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to
   (`typ.`, `pres.`). It is stored nowhere except in the NATS key-value store, which lives in memory and forgets after
