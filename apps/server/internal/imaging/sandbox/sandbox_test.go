@@ -40,6 +40,9 @@ func TestMain(m *testing.M) {
 		case "flood":
 			_, _ = os.Stdout.Write(make([]byte, 2*maxOutput))
 			os.Exit(0)
+		case "chatter":
+			_, _ = os.Stderr.WriteString(strings.Repeat("x", 4*maxDiagnosis))
+			os.Exit(exitUnusable)
 		case "crash":
 			panic("the decoder broke")
 		case "killed":
@@ -219,11 +222,26 @@ func TestWhatTheChildDoesNotTurnIntoAPreviewIsNoImage(t *testing.T) {
 		{"an image the child cannot read", "thumbnail", broken},
 		{"a child that crashes", "crash", testdata(t, "lossless.webp")},
 		{"a child that writes nothing", "hold", testdata(t, "lossless.webp")},
-		{"a child that writes too much", "flood", testdata(t, "lossless.webp")},
 	} {
 		if _, err := child(production, c.mode).MakePreview(t.Context(), c.data, 720, 540); !errors.Is(err, imaging.ErrNotAnImage) {
 			t.Errorf("%s: %v, want ErrNotAnImage", c.name, err)
 		}
+	}
+}
+
+// Worker keeps at most maxOutput bytes of what the child writes as the preview and maxDiagnosis of what it
+// writes on standard error, however much it writes: worker's memory does not depend on the child.
+func TestWhatTheChildWritesIsKeptOnlyUpToItsLimit(t *testing.T) {
+	out, err := child(production, "flood").run(t.Context(), nil, 720, 540)
+	if !errors.Is(err, imaging.ErrNotAnImage) || !strings.Contains(err.Error(), "wrote more than") || out != nil {
+		t.Errorf("a child that writes %d bytes: %d kept, %v; want none and ErrNotAnImage for too much", 2*maxOutput, len(out), err)
+	}
+	_, err = child(production, "chatter").run(t.Context(), nil, 720, 540)
+	if err == nil {
+		t.Fatal("a child that cannot start is no error")
+	}
+	if kept := strings.Count(err.Error(), "x"); kept == 0 || kept > maxDiagnosis {
+		t.Errorf("of %d bytes on standard error, %d kept; want at most %d", 4*maxDiagnosis, kept, maxDiagnosis)
 	}
 }
 

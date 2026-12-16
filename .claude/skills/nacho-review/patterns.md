@@ -22,6 +22,8 @@ PR in parentheses.
 - `openapi.yaml` not read: nullable parameter treated as required, error code missing from `x-error-codes`
 - Job without a timeout, a log line per tick, run data without a retention period
 - Long-running work done synchronously in the API pod instead of as a job with status
+- Writer with a size cap that embeds `bytes.Buffer`: `io.Copy` takes the promoted `ReadFrom` and never calls the
+  capped `Write` (#130)
 
 ## Frontend
 

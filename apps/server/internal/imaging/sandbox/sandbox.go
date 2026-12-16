@@ -136,23 +136,29 @@ func failure(exit *exec.ExitError, stderr []byte) error {
 var errTooMuch = errors.New("sandbox: the child wrote too much")
 
 // capped keeps what the child writes, up to limit bytes. Beyond that it notes over and refuses the rest,
-// or with drop takes it without keeping it.
+// or with drop takes it without keeping it. Write is its only way in: an embedded bytes.Buffer would bring
+// ReadFrom along, which io.Copy prefers to Write, and so past the limit.
 type capped struct {
-	bytes.Buffer
+	kept  bytes.Buffer
 	limit int
 	drop  bool
 	over  bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	room := c.limit - c.Len()
+	room := c.limit - c.kept.Len()
 	if len(p) <= room {
-		return c.Buffer.Write(p)
+		return c.kept.Write(p)
 	}
 	c.over = true
-	c.Buffer.Write(p[:max(room, 0)])
+	c.kept.Write(p[:max(room, 0)])
 	if c.drop {
 		return len(p), nil
 	}
 	return 0, errTooMuch
+}
+
+// Bytes is what capped kept.
+func (c *capped) Bytes() []byte {
+	return c.kept.Bytes()
 }
