@@ -96,7 +96,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Ser
 	}, []string{"trigger", "result"})
 	// Every series from the start: a rate over a counter that appears late misses its first increase.
 	for trigger := range triggerVariables {
-		for _, result := range []string{runSucceeded, runFailed, runCancelled} {
+		for _, result := range []string{runSucceeded, runFailed, runCancelled, runExpired} {
 			ended.WithLabelValues(trigger, result)
 		}
 	}
@@ -467,8 +467,9 @@ func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
 }
 
 // complete checks what only the database knows of a workflow that is to run, for the member who publishes or saves
-// it: its bot is still a member of the space, every member a step names is an active member and not the bot itself,
-// and every channel a step names is one the bot may post into (chat.AdmitBot), which lets the bot in. It locks those
+// it: its bot is still a member of the space, every member a step names (as the recipient of a direct message or as
+// somebody who may choose a button) is an active member and not the bot itself, and every channel a step names is one
+// the bot may post into (chat.AdmitBot), which lets the bot in. It locks those
 // channels in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
 func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
 	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
@@ -501,7 +502,12 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 		}
 	}
 	for i, one := range made.steps {
-		to := one.send.To
+		for k, memberID := range choosersNamed(one) {
+			if gone[memberID] {
+				fields.Add(fmt.Sprintf("steps[%d].choosers.memberIds[%d]", i, k), apierror.FieldInvalid)
+			}
+		}
+		to := one.destination()
 		if to == nil {
 			continue
 		}
@@ -736,8 +742,12 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err != nil {
 			return fmt.Errorf("cancel runs of removed workflow: %w", err)
 		}
-		for _, jobID := range jobs {
-			if err := s.dropJob(ctx, scope, jobID); err != nil {
+		for _, run := range jobs {
+			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
+				return err
+			}
+			// Buttons a run waited for take no choice any more.
+			if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
 				return err
 			}
 		}
@@ -752,6 +762,18 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		s.ended.WithLabelValues(trigger, runCancelled).Add(float64(cancelled))
 	}
 	return err
+}
+
+// closeButtons queues the job that closes the buttons a cancelled run waited for, if it waited for any. A job and not
+// the lock of the message here: the message comes before the run and the workflow, which the caller holds already.
+func (s *Service) closeButtons(ctx context.Context, scope *tenant.Scope, messageID *uuid.UUID) error {
+	if messageID == nil {
+		return nil
+	}
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, chat.ActionsCloseArgs{SpaceID: scope.Space.ID, MessageID: *messageID}, nil); err != nil {
+		return fmt.Errorf("queue closing of buttons: %w", err)
+	}
+	return nil
 }
 
 // dropJob deletes the job a run no longer needs. One that is running right now stays: it finds that it is no

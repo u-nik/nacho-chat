@@ -68,6 +68,15 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		pins[row.MessageID] = row
 		need(row.PinnedBy)
 	}
+	actions, err := actionsOf(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
+	for _, shown := range actions {
+		for _, id := range membersOfActions(shown) {
+			need(id)
+		}
+	}
 	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: memberIDs})
 	if err != nil {
 		return nil, fmt.Errorf("load members of messages: %w", err)
@@ -165,6 +174,12 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		// A deleted message has no pin; one a pod of the previous release left behind does not show.
 		if pin, ok := pins[message.ID]; ok && message.DeletedAt == nil {
 			view.Pinned = &openapi.MessagePin{By: members[pin.PinnedBy], At: pin.PinnedAt}
+		}
+		// Nor buttons: a pod of the previous release deletes the message and leaves them.
+		if shown, ok := actions[message.ID]; ok && message.DeletedAt == nil {
+			if view.Actions, err = actionsView(shown, members, s.now()); err != nil {
+				return nil, err
+			}
 		}
 		shown := []openapi.LinkPreview{}
 		if own := previews[message.ID]; own != nil {
@@ -320,6 +335,9 @@ type Post struct {
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
 	MentionChannel *bool
+	// Actions are the buttons the message carries, nil for none. Only a bot sends them; in this release only the bot
+	// of a workflow (docs/specification.md 3.7, 3.25).
+	Actions *Actions
 	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
 	scheduled *uuid.UUID
 }
@@ -502,6 +520,7 @@ func preparePost(post Post) (prepared, error) {
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
 	}
+	post.Actions = prepareActions(fields, post.Actions)
 	if err := fields.Err(); err != nil {
 		return prepared{}, err
 	}
@@ -646,6 +665,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	}
 	if err := attach(ctx, scope, message, post.Attachments, post.scheduled); err != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
+	}
+	if post.Actions != nil {
+		if err := s.attachActions(ctx, scope, message, post.Actions); err != nil {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
+		}
 	}
 	if err := s.notePreviews(ctx, scope, message, true); err != nil {
 		return openapi.Message{}, false, err
@@ -937,6 +961,10 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	}
 	if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("clear reactions: %w", err)
+	}
+	// And its buttons: whatever waited for a choice hears that none will come.
+	if err := s.eraseActions(ctx, scope, messageID); err != nil {
+		return deleted, nil, err
 	}
 	pin, err := unpinDeleted(ctx, scope, deleted)
 	if err != nil {

@@ -236,6 +236,12 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"unfinishedRunsPerWorkflow":      workflows.MaxUnfinishedRunsPerWorkflow,
 		"unfinishedRunsPerSpace":         workflows.MaxUnfinishedRunsPerSpace,
 		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
+		"buttonsPerMessage":              chat.MaxButtonsPerMessage,
+		"buttonLabelLength":              chat.MaxButtonLabelLength,
+		"choosersPerMessage":             chat.MaxChoosersPerMessage,
+		"buttonsDefaultHours":            chat.ButtonsDefaultHours,
+		"buttonsMinHours":                chat.ButtonsMinHours,
+		"buttonsMaxHours":                chat.ButtonsMaxHours,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

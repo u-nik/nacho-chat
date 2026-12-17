@@ -2,6 +2,8 @@ import type { Schema } from "./schema";
 
 export type Message = Schema<"Message">;
 export type MessageLabel = Schema<"MessageLabel">;
+export type MessageActions = Schema<"MessageActions">;
+export type MessageButton = Schema<"MessageButton">;
 export type LinkPreview = Schema<"LinkPreview">;
 export type MessageList = Schema<"MessageList">;
 export type MessagePin = Schema<"MessagePin">;

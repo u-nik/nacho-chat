@@ -26,6 +26,7 @@ function message(overrides = {}) {
     permalink: "https://app.example/s/space/c/c1/m/n1",
     label: null,
     pinned: null,
+    actions: null,
     ...overrides,
   };
 }
@@ -79,7 +80,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins, link previews and labels may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels and buttons may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -93,6 +94,7 @@ test("what came with threads, reactions, mentions, groups, files, pins, link pre
     revision,
     label,
     pinned,
+    actions,
     ...old
   } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
@@ -588,4 +590,41 @@ test("somebody of another space keeps their kind and the name of their space, wh
     }),
   })?.message.author;
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
+});
+
+test("a message carries its buttons with who may choose and the outcome; what cannot be read leaves it without", () => {
+  const ben = { id: "m2", kind: "person", name: "Ben", avatarUrl: null, status: "active", guest: false };
+  const open = {
+    state: "open",
+    buttons: [
+      { id: "b1", label: "Approve", style: "primary" },
+      { id: "b2", label: "Decline", style: "danger" },
+    ],
+    choosers: { everyone: false, members: [ben] },
+    choice: null,
+    expiresAt: "2030-03-12T12:00:00Z",
+  };
+  const shown = (actions) =>
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: message({ actions }) })?.message
+      .actions;
+  assert.deepEqual(shown(open), open);
+  const decided = { ...open, state: "decided", choice: { buttonId: "b1", member: ben, at: "2030-03-05T12:01:00Z" } };
+  assert.deepEqual(shown(decided), decided);
+  // A look this client does not know is shown plain; extra fields are dropped.
+  assert.deepEqual(shown({ ...open, buttons: [{ id: "b1", label: "Ok", style: "glow", color: "red" }] })?.buttons, [
+    { id: "b1", label: "Ok", style: "plain" },
+  ]);
+  // A state this client does not know, a decision without its choice, no buttons or a button without an ID: the message
+  // shows its text.
+  for (const odd of [
+    { ...open, state: "voting" },
+    { ...open, state: "decided" },
+    { ...open, buttons: [] },
+    { ...open, buttons: [{ label: "Ok" }] },
+    { ...open, choosers: null },
+    { ...open, expiresAt: 5 },
+    "buttons",
+  ]) {
+    assert.equal(shown(odd), null);
+  }
 });

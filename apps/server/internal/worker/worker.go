@@ -129,6 +129,9 @@ const (
 	// workflowWorkers is how many runs of workflows a pod executes at once (workflows.QueueRuns): a workflow
 	// that is slow holds up no other jobs.
 	workflowWorkers = 4
+	// buttonWorkers is how many jobs of buttons on messages a pod works at once (chat.QueueButtons): each is a short
+	// transaction.
+	buttonWorkers = 4
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
 	// waits at most five seconds for an address outside, and holds little memory.
 	webhookWorkers = 20
@@ -144,6 +147,7 @@ func queues() map[string]river.QueueConfig {
 		push.Queue:           {MaxWorkers: pushWorkers},
 		chat.QueuePreviews:   {MaxWorkers: previewWorkers},
 		workflows.QueueRuns:  {MaxWorkers: workflowWorkers},
+		chat.QueueButtons:    {MaxWorkers: buttonWorkers},
 		spaces.QueueWebhooks: {MaxWorkers: webhookWorkers},
 	}
 }
@@ -273,6 +277,13 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewReactionKeysWorker(chatService)); err != nil {
 		return nil, err
 	}
+	// Buttons on messages (docs/specification.md 3.7): they expire at their time, and close when nothing waits.
+	if err := river.AddWorkerSafely(workers, chat.NewActionsExpireWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewActionsCloseWorker(chatService)); err != nil {
+		return nil, err
+	}
 	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())
 	if err := river.AddWorkerSafely(workers, notify); err != nil {
 		return nil, err
@@ -299,6 +310,10 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	// What became of buttons a run waits for; internal/chat queues it and knows nothing of runs.
+	if err := river.AddWorkerSafely(workers, workflows.NewActionsSettledWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{

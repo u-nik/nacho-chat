@@ -82,7 +82,7 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
               <DropdownMenuItem
                 key={type}
                 onSelect={() => {
-                  const step = newStep(type, crypto.randomUUID());
+                  const step = newStep(type, crypto.randomUUID(), context.root);
                   setAdded(step.id);
                   onChange((list) => [...list, step]);
                 }}

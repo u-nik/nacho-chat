@@ -160,6 +160,24 @@ func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReact
 	return openapi.DeleteReaction204Response{}, nil
 }
 
+func (s *Server) CreateMessageChoice(ctx context.Context, request openapi.CreateMessageChoiceRequestObject) (openapi.CreateMessageChoiceResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	message, err := s.chat.Choose(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateMessageChoice201JSONResponse{
+		Body:    message,
+		Headers: openapi.CreateMessageChoice201ResponseHeaders{Location: messageRoute(request.SpaceId, request.ConversationId, request.MessageId)},
+	}, nil
+}
+
 func (s *Server) ListPins(ctx context.Context, request openapi.ListPinsRequestObject) (openapi.ListPinsResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

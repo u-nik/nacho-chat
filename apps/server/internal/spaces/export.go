@@ -220,7 +220,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		var page []openapi.ExportedMessage
 		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
 			var err error
-			page, err = exportMessages(ctx, scope, all, &author, after)
+			page, err = exportMessages(ctx, scope, all, &author, after, s.now())
 			return err
 		})
 		if err != nil {
@@ -355,6 +355,48 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterRun = page[len(page)-1].ID
 	}
 	w.End()
+	w.Array("choices")
+	choiceAt, choiceMessage := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ListOwnChoicesForExportRow
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnChoicesForExport(ctx, dbgen.ListOwnChoicesForExportParams{
+				SpaceID: space.ID, MemberID: &author, ConversationIds: all, AfterAt: choiceAt, AfterMessage: choiceMessage, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own choices: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, choice := range page {
+			exported := openapi.ExportedOwnChoice{MessageId: choice.MessageID, ConversationId: choice.ConversationID, ChosenAt: choice.ChosenAt}
+			if choice.ButtonID != nil {
+				exported.ButtonId = *choice.ButtonID
+			}
+			var buttons []openapi.MessageButton
+			if err := json.Unmarshal(choice.Buttons, &buttons); err != nil {
+				return fmt.Errorf("read buttons: %w", err)
+			}
+			for _, button := range buttons {
+				if button.Id == exported.ButtonId {
+					exported.Label = button.Label
+				}
+			}
+			w.Value("", exported)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		choiceAt, choiceMessage = page[len(page)-1].ChosenAt, page[len(page)-1].MessageID
+	}
+	w.End()
 	w.End()
 	return w.Err()
 }
@@ -417,7 +459,7 @@ func exportedFile(space dbgen.Space, row dbgen.File) openapi.ExportedFile {
 
 // exportMessages reads a page of the messages and replies in conversations of the scope's space, with
 // their reactions and files; with author only those of this member.
-func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID) ([]openapi.ExportedMessage, error) {
+func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID, now time.Time) ([]openapi.ExportedMessage, error) {
 	queries, spaceID := scope.Queries, scope.Space.ID
 	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
 		SpaceID: spaceID, ConversationIds: conversations, AuthorID: author, After: after, MaxRows: exportPage,
@@ -463,13 +505,17 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		}
 		files[*row.MessageID] = append(files[*row.MessageID], exportedFile(scope.Space, row))
 	}
+	actions, err := exportActions(ctx, scope, ids, now)
+	if err != nil {
+		return nil, err
+	}
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
 		page[i] = openapi.ExportedMessage{
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Seq: row.Seq,
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
-			Reactions: reactions[row.ID], Files: files[row.ID],
+			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID],
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}
@@ -479,6 +525,33 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		}
 	}
 	return page, nil
+}
+
+// exportActions reads the buttons of messages with who may choose and the outcome (docs/specification.md 3.7), by
+// message.
+func exportActions(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID, now time.Time) (map[uuid.UUID]*openapi.ExportedActions, error) {
+	rows, err := scope.Queries.ListActionsForExport(ctx, dbgen.ListActionsForExportParams{SpaceID: scope.Space.ID, MessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list buttons: %w", err)
+	}
+	found := make(map[uuid.UUID]*openapi.ExportedActions, len(rows))
+	for _, row := range rows {
+		exported := &openapi.ExportedActions{
+			State: chat.ShownState(row.State, row.ExpiresAt, now), Everyone: row.Choosers == nil, MemberIds: []uuid.UUID{},
+			ExpiresAt: row.ExpiresAt,
+		}
+		if err := json.Unmarshal(row.Buttons, &exported.Buttons); err != nil {
+			return nil, fmt.Errorf("read buttons: %w", err)
+		}
+		if row.Choosers != nil {
+			exported.MemberIds = row.Choosers
+		}
+		if row.ButtonID != nil && row.ChosenBy != nil && row.ChosenAt != nil {
+			exported.Choice = &openapi.ExportedChoice{At: *row.ChosenAt, ButtonId: *row.ButtonID, MemberId: *row.ChosenBy}
+		}
+		found[row.MessageID] = exported
+	}
+	return found, nil
 }
 
 // ExportSpace is everything in the space that the owner can read: settings, members, the public channels
@@ -676,7 +749,7 @@ func (s *Service) exportSpaceMessages(ctx context.Context, accountID, spaceID uu
 			if last != nil {
 				after = last.Id
 			}
-			return exportMessages(ctx, scope, ids, nil, after)
+			return exportMessages(ctx, scope, ids, nil, after, s.now())
 		},
 		func(message openapi.ExportedMessage) any { return message })
 }

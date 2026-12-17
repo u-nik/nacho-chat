@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
@@ -21,6 +22,7 @@ const STATE_BADGES = {
   succeeded: "accent",
   failed: "danger",
   cancelled: "muted",
+  expired: "muted",
 } as const;
 
 interface RunRowProps {
@@ -33,8 +35,9 @@ interface RunRowProps {
   busy: boolean;
 }
 
-// A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence. The row
-// opens to the steps the run executed, with their outcome. One that has not ended can be cancelled.
+// A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence, a waiting
+// one that it waits for a choice, with the way to its message where the person sees it. The row opens to the steps the
+// run executed, with their outcome. One that has not ended can be cancelled.
 export function RunRow({ space, workflow, run, channelName, onCancel, busy }: RunRowProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -98,8 +101,27 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
                 {reason}
               </span>
             )}
+            {run.state === "waiting" && (
+              <span className="text-caption" data-testid="workflow-run-waiting">
+                {texts.waiting}
+              </span>
+            )}
           </span>
         </button>
+        {run.state === "waiting" && run.waitingFor != null && (
+          <Link
+            to="/s/$slug/c/$conversationId/m/$messageId"
+            params={{
+              slug: space.slug,
+              conversationId: run.waitingFor.conversationId,
+              messageId: run.waitingFor.messageId,
+            }}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            data-testid="workflow-run-message"
+          >
+            {texts.waitingLink}
+          </Link>
+        )}
         {runOpen(run) && (
           <Button
             variant="secondary"
@@ -158,7 +180,9 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
   }
   const summaryTexts = {
     sendMessage: messages.workflows.editor.summary,
+    sendButtons: messages.workflows.editor.summaryButtons,
     variables: messages.workflows.editor.variables,
+    stepVariables: messages.workflows.editor.stepVariables,
   };
   return (
     <>
@@ -182,7 +206,9 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                     ? texts.stepRemoved
                     : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
                 </span>
-                <Badge variant={entry.outcome === "failed" ? "danger" : "neutral"}>
+                <Badge
+                  variant={entry.outcome === "failed" ? "danger" : entry.outcome === "expired" ? "muted" : "neutral"}
+                >
                   {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
                 </Badge>
               </p>

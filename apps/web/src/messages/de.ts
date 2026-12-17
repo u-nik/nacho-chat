@@ -173,6 +173,8 @@ export const de = {
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
     command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
+    action_closed:
+      "Diese Buttons nehmen keine Wahl mehr an: Jemand hat schon gewählt, oder sie sind abgelaufen oder geschlossen.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
@@ -795,6 +797,18 @@ export const de = {
           ? "Gibt es in mehreren Hautfarben: Ein Rechtsklick zeigt sie."
           : `Gibt es in mehreren Hautfarben: ${keys} oder ein Rechtsklick zeigt sie.`,
     },
+  },
+  messageButtons: {
+    label: "Buttons der Nachricht",
+    choose: (label: string) => `${label} wählen`,
+    chose: (name: string, label: string) => `${name} hat „${label}“ gewählt`,
+    choseGone: (name: string) => `${name} hat gewählt`,
+    expired: "Diese Buttons sind abgelaufen, ohne dass jemand gewählt hat.",
+    closed: "Diese Buttons sind nicht mehr offen.",
+    onlyChoosers: (names: string[]) =>
+      names.length === 1 ? `Nur ${list.format(names)} kann wählen.` : `Nur ${list.format(names)} können wählen.`,
+    onlyNamed: "Nur die genannten Mitglieder können wählen.",
+    chooseFailed: "Deine Wahl wurde nicht gespeichert",
   },
   reactions: {
     label: "Reaktionen",
@@ -2261,7 +2275,7 @@ export const de = {
         list: "Schritte",
         empty: "Noch keine Schritte. Füge den ersten hinzu.",
         add: "Schritt hinzufügen",
-        type: { send_message: "Nachricht senden" },
+        type: { send_message: "Nachricht senden", send_buttons: "Nachricht mit Buttons senden" },
         number: (position: number) => `Schritt ${position}`,
         actions: (position: number) => `Aktionen für Schritt ${position}`,
         moveUp: "Nach oben",
@@ -2300,6 +2314,55 @@ export const de = {
         variableInvalid: "Diese Variable enthält kein Mitglied.",
         tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       },
+      sendButtons: {
+        key: "Schlüssel",
+        keyHint: (button: string, member: string) =>
+          `Benennt die Variablen des Schritts für die Schritte danach: ${button} und ${member}.`,
+        keyInvalid:
+          "Kleinbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben; jeder Schlüssel nur einmal im Workflow.",
+        buttons: "Buttons",
+        buttonsHint: (max: number) => `Höchstens ${max}, in dieser Reihenfolge. Die erste Wahl entscheidet.`,
+        buttonsList: "Buttons des Schritts",
+        buttonLabel: (position: number) => `Beschriftung von Button ${position}`,
+        buttonStyle: (position: number) => `Aussehen von Button ${position}`,
+        buttonActions: (position: number) => `Aktionen für Button ${position}`,
+        styles: { plain: "Schlicht", primary: "Hervorgehoben", danger: "Warnend" },
+        add: "Button hinzufügen",
+        moveUp: "Nach oben",
+        moveDown: "Nach unten",
+        remove: "Entfernen",
+        full: (max: number) => `Ein Schritt hat höchstens ${max} Buttons.`,
+        buttonsRequired: "Mindestens ein Button.",
+        labelInvalid: "Jede Beschriftung nur einmal.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        choosers: "Wer wählen darf",
+        chooserKinds: {
+          everyone: "Alle in der Unterhaltung",
+          starter: "Wer den Lauf gestartet hat",
+          members: "Bestimmte Mitglieder",
+        },
+        chooserDirect: "In einer Direktnachricht wählt die Person, an die sie geht.",
+        chooserMembers: "Mitglieder",
+        chooserVariables: "Mitglieder aus Variablen",
+        noVariables: "An diesem Schritt ist keine Variable mit einem Mitglied verfügbar.",
+        choosersCount: (count: number, max: number) => `${count} von ${max} gewählt`,
+        choosersFull: (max: number) => `Höchstens ${max} Mitglieder und Variablen zusammen.`,
+        choosersRequired: "Wähle mindestens ein Mitglied oder eine Variable.",
+        choosersInvalid: "Ein Mitglied ist nicht mehr aktiv, oder eine Variable enthält kein Mitglied.",
+        starterInvalid: "Bei diesem Auslöser startet keine Person den Lauf.",
+        directInvalid: "In einer Direktnachricht wählt die Person, an die sie geht.",
+        expiry: "Offen für",
+        expiryHint: "Danach sind die Buttons abgelaufen, und der Lauf endet als abgelaufen.",
+        expiryInvalid: "Zwischen einer Stunde und 30 Tagen.",
+        hours: (hours: number) =>
+          hours % 24 !== 0
+            ? plural.select(hours) === "one"
+              ? `${hours} Stunde`
+              : `${hours} Stunden`
+            : plural.select(hours / 24) === "one"
+              ? `${hours / 24} Tag`
+              : `${hours / 24} Tage`,
+      },
       summary: {
         runChannel: "Nachricht in den Channel des Laufs",
         channel: (name: string) => `Nachricht an #${name}`,
@@ -2308,6 +2371,23 @@ export const de = {
         someMember: "Direktnachricht",
         variable: (label: string) => `Direktnachricht an ${label}`,
         nowhere: "Nachricht senden",
+      },
+      summaryButtons: {
+        runChannel: "Buttons in den Channel des Laufs",
+        channel: (name: string) => `Buttons an #${name}`,
+        someChannel: "Buttons an einen anderen Channel",
+        member: (name: string) => `Buttons als Direktnachricht an ${name}`,
+        someMember: "Buttons als Direktnachricht",
+        variable: (label: string) => `Buttons als Direktnachricht an ${label}`,
+        nowhere: "Nachricht mit Buttons senden",
+      },
+      stepVariables: {
+        button: (key: string) => `den in „${key}“ gewählten Button`,
+        member: (key: string) => `die Person, die in „${key}“ gewählt hat`,
+      },
+      stepVariableNames: {
+        button: (key: string) => `Gewählter Button (${key})`,
+        member: (key: string) => `Wer gewählt hat (${key})`,
       },
       variables: {
         "trigger.member": "die Person, die den Lauf gestartet hat",
@@ -2397,7 +2477,10 @@ export const de = {
         succeeded: "Erfolgreich",
         failed: "Fehlgeschlagen",
         cancelled: "Abgebrochen",
+        expired: "Abgelaufen",
       },
+      waiting: "Wartet auf eine Wahl",
+      waitingLink: "Zur Nachricht",
       hiddenChannel: "Ein privater Channel",
       unknownChannel: "Ein Channel",
       startedBy: (name: string) => `Gestartet von ${name}`,
@@ -2407,7 +2490,7 @@ export const de = {
       steps: "Schritte des Laufs",
       noSteps: "Noch ist kein Schritt gelaufen.",
       stepRemoved: "Ein Schritt, den der Workflow nicht mehr hat",
-      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen" },
+      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen", expired: "Abgelaufen" },
       failure: {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
         no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
