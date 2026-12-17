@@ -41,9 +41,17 @@ expect 1 "clamd's nodeSelector" "node.example.com/pool: scan" clamav.yaml
 expect 3 "every role keeps the tolerations for every pod" "key: node.example.com/dedicated" server.yaml
 expect 1 "api's own toleration" "key: node.example.com/api" server.yaml
 expect 1 "the backup store's own toleration" "key: node.example.com/backup" backup.yaml
+# Names from the values that look like numbers stay strings.
+numeric=$(render --set-string ingress.className=123 --set-string serviceAccount.name=456)
+for name in 'ingressClassName: "123"' 'serviceAccountName: "456"' 'name: "456"'; do
+  if ! grep -q -F "$name" <<<"$numeric"; then
+    echo "chart-extensions: a name that looks like a number: no '$name'" >&2
+    failed=1
+  fi
+done
 # priorityClassName: the component's replaces the one for every pod.
-expect 1 "api's priority class" "priorityClassName: api-critical" server.yaml
-expect 1 "Keycloak's priority class" "priorityClassName: auth-critical" keycloak.yaml
+expect 1 "api's priority class" 'priorityClassName: "api-critical"' server.yaml
+expect 1 "Keycloak's priority class" 'priorityClassName: "auth-critical"' keycloak.yaml
 # Labels: the chart's win over the component's, the component's over those for every pod.
 expect 0 "a label of the chart cannot be overridden" "app.kubernetes.io/component: overridden"
 expect 1 "api's own pod label" "example.com/tier: api" server.yaml
@@ -77,6 +85,10 @@ expect 1 "api's variables from a ConfigMap" "name: api-extra-env" server.yaml
 expect 2 "api's volume and its mount" "name: agent-socket" server.yaml
 expect 1 "api's variable in the pod of helm test" "name: HTTPS_PROXY" tests/probe.yaml
 expect 1 "api's variables from a ConfigMap in the pod of helm test" "name: api-extra-env" tests/probe.yaml
+# The pod of helm test has no container api: a reference to api's resources reads the probe's own there.
+expect 1 "api's reference to its own resources" "containerName: api" server.yaml
+expect 1 "api's resource reference in the pod of helm test" "resource: limits.memory" tests/probe.yaml
+expect 0 "no container api in the pod of helm test" "containerName: api" tests/probe.yaml
 expect 1 "Keycloak's init container" "image: registry.example.com/wait-for:1.0.0" keycloak.yaml
 expect 1 "Keycloak's sidecar" "image: registry.example.com/log-shipper:1.0.0" keycloak.yaml
 expect 1 "Keycloak's variable" "name: KC_LOG_LEVEL" keycloak.yaml

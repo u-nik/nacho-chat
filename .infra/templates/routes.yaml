@@ -97,12 +97,12 @@ metadata:
   {{- end }}
 spec:
   {{- with $.Values.ingress.className }}
-  ingressClassName: {{ . }}
+  ingressClassName: {{ . | quote }}
   {{- end }}
   tls:
     - hosts: [{{ $host | quote }}]
       {{- with $tls }}
-      secretName: {{ . }}
+      secretName: {{ . | quote }}
       {{- end }}
   rules:
     - host: {{ $host | quote }}

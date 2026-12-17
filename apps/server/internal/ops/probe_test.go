@@ -112,13 +112,15 @@ func TestProbeFailsWithoutAnAnswer(t *testing.T) {
 	defer redirect.Close()
 
 	cases := map[string][]string{
-		"nothing listening":  {closed.URL + "/readyz"},
-		"redirect to a 404":  {redirect.URL + "/start"},
-		"no address":         nil,
-		"not http":           {"ftp://files.nacho.example/"},
-		"no host":            {"http:///readyz"},
-		"not an address":     {"::"},
-		"credentials hidden": {"http://user:secret@" + strings.TrimPrefix(closed.URL, "http://") + "/"},
+		"nothing listening":                  {closed.URL + "/readyz"},
+		"redirect to a 404":                  {redirect.URL + "/start"},
+		"no address":                         nil,
+		"not http":                           {"ftp://files.nacho.example/"},
+		"no host":                            {"http:///readyz"},
+		"not an address":                     {"::"},
+		"credentials hidden":                 {"http://user:secret@" + strings.TrimPrefix(closed.URL, "http://") + "/"},
+		"credentials hidden, not http":       {"ftp://user:secret@files.nacho.example/"},
+		"credentials hidden, not an address": {"http://user:secret@nacho.example/%zz"},
 	}
 	for name, addresses := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -127,8 +129,10 @@ func TestProbeFailsWithoutAnAnswer(t *testing.T) {
 			if err == nil {
 				t.Fatal("probe passed")
 			}
-			if strings.Contains(err.Error(), "secret") || strings.Contains(out.String(), "secret") {
-				t.Errorf("error %q or output %q shows the password of the address", err, out.String())
+			for _, login := range []string{"user", "secret"} {
+				if strings.Contains(err.Error(), login) || strings.Contains(out.String(), login) {
+					t.Errorf("error %q or output %q shows the login of the address", err, out.String())
+				}
 			}
 		})
 	}

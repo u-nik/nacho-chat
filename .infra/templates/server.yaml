@@ -341,7 +341,7 @@ spec:
         {{- if $.Values.extraCA.configMap }}
         - name: extra-ca
           configMap:
-            name: {{ $.Values.extraCA.configMap }}
+            name: {{ $.Values.extraCA.configMap | quote }}
         {{- end }}
         {{- with $cfg.extraVolumes }}
         {{- toYaml . | nindent 8 }}

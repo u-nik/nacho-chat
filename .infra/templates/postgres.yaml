@@ -30,7 +30,7 @@ spec:
   storage:
     size: {{ .Values.postgres.storage.size }}
     {{- with .Values.postgres.storage.storageClass }}
-    storageClass: {{ . }}
+    storageClass: {{ . | quote }}
     {{- end }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}

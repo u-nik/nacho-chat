@@ -37,7 +37,18 @@ spec:
       {{- if .Values.extraCA.configMap }}
       {{- $env = append $env (dict "name" "SSL_CERT_DIR" "value" "/etc/ssl/certs:/etc/nacho/ca") }}
       {{- end }}
-      {{- with concat $env (.Values.api.extraEnv | default list) }}
+      {{- /* resourceFieldRef may name one of api's containers, which this pod lacks: without containerName it reads
+      the probe's own. */}}
+      {{- range .Values.api.extraEnv }}
+      {{- $entry := deepCopy . }}
+      {{- with $entry.valueFrom }}
+      {{- with .resourceFieldRef }}
+      {{- $_ := unset . "containerName" }}
+      {{- end }}
+      {{- end }}
+      {{- $env = append $env $entry }}
+      {{- end }}
+      {{- with $env }}
       env:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -60,5 +71,5 @@ spec:
   volumes:
     - name: extra-ca
       configMap:
-        name: {{ .Values.extraCA.configMap }}
+        name: {{ .Values.extraCA.configMap | quote }}
   {{- end }}

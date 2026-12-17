@@ -32,27 +32,33 @@ func probe(ctx context.Context, client *http.Client, addresses []string, out io.
 		return errors.New("probe: no address")
 	}
 	deadline := time.Now().Add(patience)
-	for _, address := range addresses {
+	for i, address := range addresses {
+		// The address may carry a login: output and errors name it without, or by its position if it cannot be read.
 		target, err := url.Parse(address)
-		if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
-			return fmt.Errorf("probe: %q is not an http or https address", address)
+		if err != nil {
+			return fmt.Errorf("probe: address %d is not an address", i+1)
+		}
+		shown := *target
+		shown.User = nil
+		if (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
+			return fmt.Errorf("probe: %s is not an http or https address", shown.String())
 		}
 		status, err := probeOne(ctx, client, target)
 		for err != nil && time.Now().Add(pause).Before(deadline) {
-			if _, werr := fmt.Fprintf(out, "waiting for %s: %v\n", target.Redacted(), err); werr != nil {
+			if _, werr := fmt.Fprintf(out, "waiting for %s: %v\n", shown.String(), err); werr != nil {
 				return fmt.Errorf("probe: %w", werr)
 			}
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("probe: %s: %w", target.Redacted(), ctx.Err())
+				return fmt.Errorf("probe: %s: %w", shown.String(), ctx.Err())
 			case <-time.After(pause):
 			}
 			status, err = probeOne(ctx, client, target)
 		}
 		if err != nil {
-			return fmt.Errorf("probe: %s: %w", target.Redacted(), err)
+			return fmt.Errorf("probe: %s: %w", shown.String(), err)
 		}
-		if _, err := fmt.Fprintf(out, "ok %s %d\n", target.Redacted(), status); err != nil {
+		if _, err := fmt.Fprintf(out, "ok %s %d\n", shown.String(), status); err != nil {
 			return fmt.Errorf("probe: %w", err)
 		}
 	}
@@ -68,6 +74,11 @@ func probeOne(ctx context.Context, client *http.Client, target *url.URL) (int, e
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		// The caller names the address; *url.Error would repeat it, with the user name of a login.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return 0, urlErr.Err
+		}
 		return 0, err
 	}
 	defer func() { _ = response.Body.Close() }()

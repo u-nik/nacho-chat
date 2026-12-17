@@ -39,6 +39,8 @@ api:
   podLabels: { example.com/tier: api, app.kubernetes.io/component: overridden }
   extraEnv:
     - { name: HTTPS_PROXY, value: http://proxy.example:3128 }
+    - name: API_MEMORY
+      valueFrom: { resourceFieldRef: { containerName: api, resource: limits.memory } }
   extraEnvFrom:
     - configMapRef: { name: api-extra-env }
   extraVolumes:

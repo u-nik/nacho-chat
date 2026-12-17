@@ -89,14 +89,14 @@ Jobs pass no values and get only what applies to every pod.
 {{- define "nacho.podSpec" -}}
 {{- $root := .root -}}
 {{- $own := .values | default dict -}}
-serviceAccountName: {{ .serviceAccount | default (include "nacho.serviceAccountName" $root) }}
+serviceAccountName: {{ .serviceAccount | default (include "nacho.serviceAccountName" $root) | quote }}
 automountServiceAccountToken: {{ .token | default false }}
 {{- with $root.Values.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- with $own.priorityClassName | default $root.Values.priorityClassName }}
-priorityClassName: {{ . }}
+priorityClassName: {{ . | quote }}
 {{- end }}
 {{- with merge (deepCopy ($own.nodeSelector | default dict)) ($root.Values.nodeSelector | default dict) }}
 nodeSelector:
@@ -450,7 +450,7 @@ spec:
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .values.storage.storageClass }}
-        storageClassName: {{ . }}
+        storageClassName: {{ . | quote }}
         {{- end }}
         resources:
           requests:
@@ -592,7 +592,7 @@ imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- with $own.priorityClassName | default $root.Values.priorityClassName }}
-priorityClassName: {{ . }}
+priorityClassName: {{ . | quote }}
 {{- end }}
 {{- $affinity := deepCopy ($own.affinity | default dict) }}
 {{- with merge (deepCopy ($own.nodeSelector | default dict)) ($root.Values.nodeSelector | default dict) }}
