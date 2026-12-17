@@ -436,6 +436,15 @@ func TestEmojiWithoutSkinTone(t *testing.T) {
 		// Every person of a joined sequence loses the tone, the joiners and the rest stay.
 		"🕵🏽‍♂️":   "🕵‍♂",
 		"🧑🏻‍🤝‍🧑🏿": "🧑‍🤝‍🧑",
+		// Two people in two tones are joined; without a tone they are one character.
+		"\U0001FAF1\U0001F3FB\u200D\U0001FAF2\U0001F3FF":                                   "\U0001F91D",
+		"\U0001F91D\U0001F3FD":                                                             "\U0001F91D",
+		"\U0001F469\U0001F3FB\u200D\U0001F91D\u200D\U0001F468\U0001F3FF":                   "\U0001F46B",
+		"\U0001F46B\U0001F3FC":                                                             "\U0001F46B",
+		"\U0001F468\U0001F3FB\u200D\U0001F91D\u200D\U0001F468\U0001F3FF":                   "\U0001F46C",
+		"\U0001F469\U0001F3FB\u200D\U0001F91D\u200D\U0001F469\U0001F3FF":                   "\U0001F46D",
+		"\U0001F9D1\U0001F3FB\u200D\u2764\uFE0F\u200D\U0001F48B\u200D\U0001F9D1\U0001F3FF": "\U0001F48F",
+		"\U0001F9D1\U0001F3FB\u200D\u2764\uFE0F\u200D\U0001F9D1\U0001F3FF":                 "\U0001F491",
 		// A tone on its own is an emoji of its own.
 		"🏽":  "🏽",
 		"🇩🇪": "🇩🇪",

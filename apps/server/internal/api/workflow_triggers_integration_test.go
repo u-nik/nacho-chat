@@ -536,6 +536,128 @@ func TestATriggerStartsOnlyWhereTheWorkflowRuns(t *testing.T) {
 	if a.runsOf(t, theirs.Id) != 1 {
 		t.Errorf("runs of the unpublished workflow %d, want still 1", a.runsOf(t, theirs.Id))
 	}
+
+	// Published again, but its bot is out of the channel: what is said then starts nothing, also once the bot is back
+	// before the job would run.
+	a.publish(t, ada, globex, theirs.Id)
+	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(globex, globexGeneral.Id, theirs.Bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take the bot out: status %d, body %q", got.status, got.body)
+	}
+	before := a.count(t, "select count(*) from river.river_job where kind = 'conversation_event'")
+	a.say(t, ada, globex, globexGeneral.Id, "deploy while the bot is out")
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'conversation_event'") - before; n != 0 {
+		t.Errorf("%d jobs queued while the bot was out of the channel", n)
+	}
+	a.addTo(t, ada, globex, globexGeneral.Id, theirs.Bot.Id)
+	a.workflowsDone(t)
+	if a.runsOf(t, theirs.Id) != 1 {
+		t.Errorf("runs after the bot came back %d, want still 1", a.runsOf(t, theirs.Id))
+	}
+}
+
+// An attempt that finds the quoted message gone, after one before it sent the step's message, goes on with what was
+// sent instead of failing the step; a step that never sent fails as invalid.
+func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	quote := a.running(t, ada, acme, general.Id, "Quote", object{
+		"trigger": keywords(false, "never"),
+		"steps":   []object{sendStep("{{trigger.message.text}}", nil), sendStep("Next step", nil)},
+	})
+	stored := a.getWorkflow(t, ada, acme, quote.Id)
+	steps, err := json.Marshal(stored.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trigger, err := json.Marshal(stored.Trigger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := uuid.MustParse(stepID(t, stored.Steps[0]))
+	token := a.token(t, ada, acme, quote.Bot.Id, "messages:write")
+	inserter, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// plantAt stores a run at its first step about a message that is deleted by now, and lets its job go.
+	plantAt := func(sentBefore bool) openapi.WorkflowRunDetail {
+		t.Helper()
+		gone := a.say(t, mia, acme, general.Id, "a message that goes")
+		runID := uuid.Must(uuid.NewV7())
+		if sentBefore {
+			// What the attempt before sent, under the client ID of the run and the step.
+			sent := a.asBot(t, token.Secret, http.MethodPost, conversationPath(acme, general.Id, "/messages"), object{
+				"clientId": uuid.NewSHA1(runID, first[:]).String(), "body": gone.Body,
+			})
+			if sent.status != http.StatusCreated {
+				t.Fatalf("the bot sends: status %d, body %q", sent.status, sent.body)
+			}
+		}
+		if got := a.call(t, mia, http.MethodDelete, messagePath(acme, general.Id, gone.Id), nil); got.status != http.StatusNoContent {
+			t.Fatalf("delete: status %d, body %q", got.status, got.body)
+		}
+		message := gone.Id.String()
+		variables, err := json.Marshal(map[string]map[string]string{
+			"trigger.member":       {"type": "member", "value": member.Id.String()},
+			"trigger.channel":      {"type": "channel", "value": general.Id.String()},
+			"trigger.time":         {"type": "time", "value": time.Now().UTC().Format(time.RFC3339Nano)},
+			"workflow.name":        {"type": "text", "value": "Quote"},
+			"trigger.message":      {"type": "message", "value": message},
+			"trigger.message.text": {"type": "message_text", "value": message},
+			"trigger.message.link": {"type": "message_link", "value": message},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.sql(t, `insert into workflow_runs (space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, position, variables, trigger_key)
+			values ($1, $2, $3, 1, $4, $5, $6, $7, $8, gen_random_uuid())`, acme.Id, runID, quote.Id, general.Id, trigger, steps, first, variables)
+		queued, err := inserter.Insert(context.Background(), workflows.RunArgs{SpaceID: acme.Id, RunID: runID}, &river.InsertOpts{ScheduledAt: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.sql(t, "update workflow_runs set job_id = $1 where id = $2", queued.Job.ID, runID)
+		a.sql(t, "update river.river_job set scheduled_at = now(), state = 'available' where id = $1", queued.Job.ID)
+		return a.ended(t, ada, acme, openapi.WorkflowRun{Id: runID, WorkflowId: quote.Id})
+	}
+	if detail := plantAt(true); detail.State != "succeeded" || len(detail.Steps) != 2 || detail.Steps[0].Outcome != "succeeded" {
+		t.Errorf("run after a send of the attempt before = %+v, want it to go on and succeed", detail)
+	}
+	if detail := plantAt(false); detail.State != "failed" || detail.Failure == nil || *detail.Failure != openapi.WorkflowRunFailureInvalid {
+		t.Errorf("run without a send before = %+v, want it to fail as invalid", detail)
+	}
+}
+
+// {{trigger.emoji}} is the emoji as the message carries it when the run starts, also where the reaction was taken
+// back and given again under another spelling before the job ran.
+func TestTheEmojiOfARunIsTheSpellingTheMessageCarries(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	heart := a.running(t, ada, acme, general.Id, "Heart", object{
+		"trigger": object{"kind": "reaction_added", "emoji": "\u2764"},
+		"steps":   []object{sendStep("Got [{{trigger.emoji}}]", nil)},
+	})
+	said := a.say(t, ada, acme, general.Id, "love it")
+	// Without the worker, both jobs wait: the reaction under one spelling, taken back, and given again under another.
+	for _, step := range []struct{ method, emoji string }{
+		{http.MethodPut, "\u2764\ufe0f"}, {http.MethodDelete, "\u2764\ufe0f"}, {http.MethodPut, "\u2764"},
+	} {
+		if got := a.call(t, mia, step.method, reactionPath(acme, general.Id, said.Id, step.emoji), nil); got.status >= 300 {
+			t.Fatalf("%s %q: status %d, body %q", step.method, step.emoji, got.status, got.body)
+		}
+	}
+	a.startWorker(t)
+	a.workflowsDone(t)
+	sent := a.byBot(t, ada, acme, general.Id, heart.Bot.Id)
+	if len(sent) != 1 || sent[0].Body != "Got [\u2764]" {
+		t.Errorf("the bot sent %+v, want one run with the spelling the message carries now", sent)
+	}
 }
 
 // What the people of another space do in a shared channel starts no workflow here: their stand-ins never act, and

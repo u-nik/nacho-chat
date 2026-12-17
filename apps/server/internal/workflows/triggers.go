@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
@@ -120,6 +121,25 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	if len(rows) == 0 {
 		return nil
 	}
+	// Each trigger read once, by the conversation and the kind it listens to, in the order of the workflows: one
+	// change can let somebody into every default channel of the space.
+	type place struct {
+		conversationID uuid.UUID
+		kind           string
+	}
+	type listener struct {
+		id      uuid.UUID
+		trigger trigger
+		at      time.Time
+	}
+	listening := map[place][]listener{}
+	for _, row := range rows {
+		// A trigger a later release wrote is left to its pods; this one does not know what it matches.
+		if t, ok := storedTrigger(row.Trigger); ok {
+			at := place{row.ConversationID, t.kind}
+			listening[at] = append(listening[at], listener{id: row.WorkflowID, trigger: t, at: row.At})
+		}
+	}
 	var jobs []river.InsertManyParams
 	joined := map[uuid.UUID]bool{}
 	for _, o := range occurred {
@@ -127,18 +147,7 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		if kind == "" || (kind == triggerMemberJoined && joined[o.ConversationID]) {
 			continue
 		}
-		type listener struct {
-			id      uuid.UUID
-			trigger trigger
-			at      time.Time
-		}
-		var listeners []listener
-		for _, row := range rows {
-			// A trigger a later release wrote is left to its pods; this one does not know what it matches.
-			if t, ok := storedTrigger(row.Trigger); ok && row.ConversationID == o.ConversationID && t.kind == kind {
-				listeners = append(listeners, listener{id: row.WorkflowID, trigger: t, at: row.At})
-			}
-		}
+		listeners := listening[place{o.ConversationID, kind}]
 		if len(listeners) == 0 {
 			continue
 		}
@@ -216,7 +225,12 @@ func (w *EventWorker) Timeout(*river.Job[EventArgs]) time.Duration {
 }
 
 func (w *EventWorker) Work(ctx context.Context, job *river.Job[EventArgs]) error {
-	capped, err := w.service.startTriggered(ctx, job.Args)
+	capped, err := w.service.startTriggered(ctx, job.Args, func(ctx context.Context, tx pgx.Tx) error {
+		// What the job came to and that it is done commit together: a job worked again after its commit, when its
+		// pod died before the queue noted it, counts no run kept from starting twice.
+		_, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, tx, job)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -283,16 +297,17 @@ func readHappening(ctx context.Context, scope *tenant.Scope, args EventArgs) (*h
 		if args.MemberID == nil {
 			return nil, nil
 		}
-		byPerson, err := scope.Queries.GetTriggerReaction(ctx, dbgen.GetTriggerReactionParams{
+		reaction, err := scope.Queries.GetTriggerReaction(ctx, dbgen.GetTriggerReactionParams{
 			SpaceID: spaceID, MessageID: message.ID, MemberID: *args.MemberID, EmojiKey: validate.EmojiKey(args.Emoji),
 		})
-		if isNoRows(err) || (err == nil && !byPerson) {
+		if isNoRows(err) || (err == nil && !reaction.ByPerson) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read reaction of trigger: %w", err)
 		}
-		found.reactor, found.emoji = *args.MemberID, args.Emoji
+		// The spelling the message carries it under now: one given again under another spelling meanwhile.
+		found.reactor, found.emoji = *args.MemberID, reaction.Emoji
 	default:
 		return nil, nil
 	}
@@ -437,7 +452,7 @@ type pendingRun struct {
 // notifications do, and then the workflows it starts shared, in the order of their ID, so that removing, unpublishing
 // or switching one off waits for it. What happened is read again under these locks: a message deleted in the meantime
 // starts nothing.
-func (s *Service) startTriggered(ctx context.Context, args EventArgs) (int, error) {
+func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(context.Context, pgx.Tx) error) (int, error) {
 	capped := 0
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		capped = 0
@@ -534,7 +549,14 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs) (int, erro
 			}
 			startedInSpace += len(wanted)
 		}
-		return s.store(ctx, scope, pending)
+		if err := s.store(ctx, scope, pending); err != nil {
+			return err
+		}
+		if capped == 0 {
+			// Runs carry their keys: a job worked again starts none twice.
+			return nil
+		}
+		return done(ctx, scope.Tx)
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return 0, nil

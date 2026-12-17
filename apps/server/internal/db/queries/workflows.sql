@@ -457,12 +457,18 @@ where space_id = @space_id
 
 -- name: ListListeningWorkflows :many
 -- The published workflows with one of the triggers @kinds that are switched on in one of the conversations
--- @conversation_ids, in the order of their ID, with their trigger and the moment of the transaction, which is when its
--- members joined. The hook asks this in the transaction of every change that can start a workflow: one read by the
--- index of the activations of a conversation, which finds nothing in a channel without workflows.
+-- @conversation_ids and run there now: their bot an active member and in the channel, the channel neither archived nor
+-- deleted. In the order of their ID, with their trigger and the moment of the transaction, which is when its members
+-- joined. The hook asks this in the transaction of every change that can start a workflow: one read by the index of the
+-- activations of a conversation, which finds nothing in a channel without workflows.
 select wc.conversation_id, w.id as workflow_id, w.trigger, now()::timestamptz as at
 from workflow_channels wc
 join workflows w on w.space_id = wc.space_id and w.id = wc.workflow_id
+join memberships m on m.space_id = w.space_id and m.id = w.member_id and m.status = 'active'
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+                    and c.archived_at is null and c.deleted_at is null
+join conversation_members cm on cm.space_id = wc.space_id and cm.conversation_id = wc.conversation_id
+                            and cm.member_id = w.member_id
 where wc.space_id = @space_id
   and wc.conversation_id = any (@conversation_ids::uuid[])
   and w.state = 'published'
@@ -504,8 +510,9 @@ where msg.space_id = @space_id
   and msg.deleted_at is null;
 
 -- name: GetTriggerReaction :one
--- Whether the reaction of a trigger is still there, and whether it is a person's.
-select (m.kind = 'person')::boolean as by_person
+-- Whether the reaction of a trigger is still there, whether it is a person's, and the spelling the message carries
+-- it under now.
+select (m.kind = 'person')::boolean as by_person, r.emoji
 from reactions r
 join memberships m on m.space_id = r.space_id and m.id = r.member_id
 where r.space_id = @space_id

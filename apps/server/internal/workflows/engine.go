@@ -294,7 +294,9 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 	}
 	text, ok := render(*body, values, next.zone)
 	if !ok || text == "" || utf8.RuneCountInString(text) > chat.MaxMessageLength {
-		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+		// An attempt before this one may have sent it, with the text the quoted message had then: what is sent
+		// stays sent, and the run goes on with it.
+		return s.sentBefore(ctx, spaceID, next, *to)
 	}
 	var actions *chat.Actions
 	if next.step.kind == stepSendButtons {
@@ -312,7 +314,7 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 	}
 	message, _, err := s.channels.Send(ctx, tenant.Bot(next.botID), spaceID, conversationID, chat.Post{
 		// From the run and the step: an attempt that comes again finds the message of the one before.
-		ClientID: uuid.NewSHA1(next.runID, next.step.id[:]), Body: text, ThreadRootID: thread, Label: &next.label,
+		ClientID: clientIDOf(next), Body: text, ThreadRootID: thread, Label: &next.label,
 		MentionChannel: &next.mentionChannel, Actions: actions,
 	})
 	if failure, err = failureOf(err); err != nil || failure != "" {
@@ -322,6 +324,46 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 		return acted{}, nil
 	}
 	return acted{waitFor: message.Id}, nil
+}
+
+// clientIDOf is the client ID of the message a step sends: from the run and the step, so that an attempt that comes
+// again finds the message of the one before.
+func clientIDOf(next due) uuid.UUID {
+	return uuid.NewSHA1(next.runID, next.step.id[:])
+}
+
+// sentBefore is what a step that can no longer write its text came to: what an attempt before this one sent, if one
+// did, and otherwise invalid. It looks without opening a direct message.
+func (s *Service) sentBefore(ctx context.Context, spaceID uuid.UUID, next due, to openapi.WorkflowDestination) (acted, error) {
+	invalid := acted{failure: openapi.WorkflowRunFailureInvalid}
+	conversationID, recipient := uuid.Nil, uuid.Nil
+	switch to.Kind {
+	case openapi.WorkflowDestinationKindRunChannel, openapi.WorkflowDestinationKindThread:
+		conversationID = next.conversationID
+	case openapi.WorkflowDestinationKindChannel:
+		if to.ConversationId == nil {
+			return invalid, nil
+		}
+		conversationID = *to.ConversationId
+	default:
+		member, ok := recipientOf(to, next.values)
+		if !ok {
+			return invalid, nil
+		}
+		recipient = member
+	}
+	messageID, sent, err := s.channels.SentBefore(ctx, tenant.Bot(next.botID), spaceID, conversationID, recipient, clientIDOf(next))
+	if failure, err := failureOf(err); err != nil || failure != "" {
+		return acted{failure: failure}, err
+	}
+	switch {
+	case !sent:
+		return invalid, nil
+	case next.step.kind == stepSendButtons:
+		return acted{waitFor: messageID}, nil
+	default:
+		return acted{}, nil
+	}
 }
 
 // destination returns the conversation a step sends into: the run's channel, the channel the step names, the run's
