@@ -719,8 +719,9 @@ func TestPublishingChecksWhoMayChoose(t *testing.T) {
 	}
 }
 
-// Buttons are a part of the message, a reply included: a bot posts them in a thread, a person chooses there. No step
-// sends into a thread yet, so the test posts through the entry point of sending; a person sends no buttons.
+// Buttons are a part of the message, a reply included: a bot posts them in a thread, a person chooses there. The test
+// posts through the entry point of sending (a step's reply in a thread is in workflow_triggers_integration_test.go);
+// a person sends no buttons.
 func TestButtonsAsAReplyInAThread(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

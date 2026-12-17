@@ -22,3 +22,15 @@ func TestEveryReaderGoesThroughAllCalls(t *testing.T) {
 		}
 	}
 }
+
+// A run switches on a workflow that matches no message or every one, or none at all.
+func TestAWorkflowOfTheLoadIsQuietOrAnswers(t *testing.T) {
+	base := Config{Members: 10, Senders: 2, Readers: 2, Rate: 1, Duration: 1, Concurrency: 1}
+	for workflow, valid := range map[string]bool{"": true, WorkflowQuiet: true, WorkflowAnswer: true, "loud": false} {
+		cfg := base
+		cfg.Workflow = workflow
+		if err := cfg.validate(); (err == nil) != valid {
+			t.Errorf("workflow %q: validate = %v", workflow, err)
+		}
+	}
+}

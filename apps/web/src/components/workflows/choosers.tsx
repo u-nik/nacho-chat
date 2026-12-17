@@ -9,9 +9,17 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
 import { CHOOSER_KINDS } from "@/constants/workflows";
 import { memberQueries } from "@/lib/queries/members";
-import { choosersOf, problemAt, problemUnder, sendsDirect, variableLabel, variablesAt } from "@/lib/workflows";
+import {
+  choosersOf,
+  problemAt,
+  problemUnder,
+  sendsDirect,
+  variableLabel,
+  variableLabels,
+  variablesAt,
+} from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { Member, WorkflowChoosers, WorkflowStep } from "@/types";
+import type { Member, WorkflowChoosers, WorkflowStep, WorkflowTrigger } from "@/types";
 import type { AnsweredStep, StepContext } from "./step-context";
 
 interface ChoosersProps {
@@ -54,7 +62,11 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
   const variablesError = problemUnder(problems, `${path}.choosers.variables`);
   const listError = membersError ?? variablesError ?? problemAt(problems, `${path}.choosers`);
   const set = (next: WorkflowChoosers) => onChange({ ...step, choosers: next });
-  const names = messages.workflows.editor.variableNames;
+  const triggerMembers: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> =
+    messages.workflows.editor.triggerMemberNames;
+  // `trigger.member`, whoever started the run, is named by who it is for the trigger: whoever reacted, joined, ….
+  const names = variableLabels(context.trigger.kind, messages.workflows.editor.variableNames, triggerMembers);
+  const starter = triggerMembers[context.trigger.kind] ?? texts.chooserKinds.starter;
   const stepNames = messages.workflows.editor.stepVariableNames;
 
   if (sendsDirect(step.to, available)) {
@@ -119,7 +131,7 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
             >
               {CHOOSER_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
-                  {texts.chooserKinds[kind]}
+                  {kind === "starter" ? starter : texts.chooserKinds[kind]}
                 </option>
               ))}
             </NativeSelect>

@@ -306,7 +306,8 @@ type runCursor struct {
 	ID uuid.UUID  `json:"i"`
 }
 
-// ListRuns returns a page of the runs of a workflow, newest first; with state only those in that state.
+// ListRuns returns a page of the runs of a workflow, newest first; with state only those in that state. Each page
+// says how many runs the caps kept a trigger from starting in the last 24 hours.
 func (s *Service) ListRuns(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID, state, after *string, limit *int) (openapi.WorkflowRunList, error) {
 	list := openapi.WorkflowRunList{Items: []openapi.WorkflowRun{}}
 	size, err := page.Limit(limit)
@@ -345,6 +346,12 @@ func (s *Service) ListRuns(ctx context.Context, who tenant.Principal, spaceID, w
 		if list.Items, err = runViews(ctx, scope, found); err != nil {
 			return err
 		}
+		capped, err := scope.Queries.CountRecentCappedStarts(ctx, dbgen.CountRecentCappedStartsParams{SpaceID: spaceID, WorkflowID: workflowID})
+		if err != nil {
+			return fmt.Errorf("count runs kept from starting: %w", err)
+		}
+		cappedCount := int(capped)
+		list.CappedCount = &cappedCount
 		if more {
 			last := rows[len(rows)-1].WorkflowRun
 			if list.NextCursor, err = page.Encode(runCursor{At: &last.StartedAt, ID: last.ID}); err != nil {

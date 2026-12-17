@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
-import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
+import { labelFor, runFailure, runOpen, runState, stepSummary, variableLabels } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowRun } from "@/types";
 import { useStepNames } from "./use-step-names";
@@ -184,7 +184,11 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
     form: messages.workflows.editor.summaryForm,
     formStart: messages.workflows.editor.summaryFormStart,
     formStartUntitled: messages.workflows.editor.summaryFormStartUntitled,
-    variables: messages.workflows.editor.variables,
+    variables: variableLabels(
+      workflow.trigger.kind,
+      messages.workflows.editor.variables,
+      messages.workflows.editor.triggerMember,
+    ),
     stepVariables: messages.workflows.editor.stepVariables,
   };
   return (

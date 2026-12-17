@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
 import { cn } from "@/lib/utils";
-import { hasProblemUnder, stepSummary } from "@/lib/workflows";
+import { hasProblemUnder, stepSummary, variableLabels } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { FormStepFields } from "./form-step-fields";
@@ -60,7 +60,11 @@ export function StepCard({
       form: messages.workflows.editor.summaryForm,
       formStart: messages.workflows.editor.summaryFormStart,
       formStartUntitled: messages.workflows.editor.summaryFormStartUntitled,
-      variables: messages.workflows.editor.variables,
+      variables: variableLabels(
+        context.trigger.kind,
+        messages.workflows.editor.variables,
+        messages.workflows.editor.triggerMember,
+      ),
       stepVariables: messages.workflows.editor.stepVariables,
     },
     context.names,

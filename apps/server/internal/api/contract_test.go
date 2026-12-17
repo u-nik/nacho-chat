@@ -252,6 +252,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"formOptionsMax":                 chat.MaxFormOptions,
 		"formTextLength":                 chat.MaxFormTextLength,
 		"formLongTextLength":             chat.MaxFormLongTextLength,
+		"triggerKeywords":                workflows.MaxTriggerKeywords,
+		"triggerKeywordLength":           workflows.MaxTriggerKeywordLength,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

@@ -20,12 +20,14 @@ import { conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import {
   destinationOf,
+  hasMessage,
   insertText,
   placeholderFor,
   problemAt,
   stepTextField,
   storedStepText,
   variableLabel,
+  variableLabels,
   variablesAt,
   withDestination,
 } from "@/lib/workflows";
@@ -62,16 +64,22 @@ function choiceOf(to: WorkflowDestination | undefined): string {
   return to.kind === "variable" ? `${VARIABLE}${to.variable ?? ""}` : to.kind;
 }
 
-// "Send a message": where it goes (the run's channel, another channel, whoever started the run, a member, a member or a
-// channel a variable holds) and its text, Markdown with placeholders as text. "Insert variable" writes the placeholder
-// of one that is available here at the cursor. A step with buttons has these fields as well, a form the destination.
+// "Send a message": where it goes (the run's channel, the thread of the message that started it, another channel,
+// whoever started the run, a member, a member or a channel a variable holds) and its text, Markdown with placeholders
+// as text. "Insert variable" writes the placeholder of one that is available here at the cursor. A step with buttons
+// has these fields as well, a form the destination.
 export function SendMessageFields({ step, path, context, onChange, withText = true }: SendMessageFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
-  const names = messages.workflows.editor.variableNames;
   const stepNames = messages.workflows.editor.stepVariableNames;
   const fieldTypes = messages.workflows.editor.formStep.types;
   const { space, problems } = context;
+  const names = variableLabels(
+    context.trigger.kind,
+    messages.workflows.editor.variableNames,
+    messages.workflows.editor.triggerMemberNames,
+  );
+  const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
   const text = stepTextField(step.type === "form" ? "" : (step.text ?? ""));
@@ -109,7 +117,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
       setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
       return;
     }
-    const kind = (["run_channel", "channel", "member"] as const).find((candidate) => candidate === value);
+    const kind = (["run_channel", "thread", "channel", "member"] as const).find((candidate) => candidate === value);
     if (kind !== undefined) {
       setTo(destinationOf(kind, to));
     }
@@ -130,7 +138,8 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
 
   const choice = choiceOf(to);
   const variableKnown = destinationVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
-  const toError = problemAt(problems, `${path}.to`) ?? problemAt(problems, `${path}.to.kind`);
+  const kindError = problemAt(problems, `${path}.to.kind`);
+  const toError = problemAt(problems, `${path}.to`) ?? kindError;
   const channelError = problemAt(problems, `${path}.to.conversationId`);
   const memberError = problemAt(problems, `${path}.to.memberId`);
   const variableError = problemAt(problems, `${path}.to.variable`);
@@ -143,7 +152,12 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
       <FormField
         label={texts.to}
         error={
-          toError === null && variableError === null ? null : message(toError ?? variableError, texts.variableInvalid)
+          toError === null && variableError === null
+            ? null
+            : message(
+                toError ?? variableError,
+                kindError !== null && to?.kind === "thread" ? texts.threadInvalid : texts.variableInvalid,
+              )
         }
         errorCode={toError ?? variableError}
         testId="step-destination"
@@ -158,6 +172,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
             >
               {to === undefined && <option value="">{texts.chooseDestination}</option>}
               <option value="run_channel">{texts.runChannel}</option>
+              {(withMessage || to?.kind === "thread") && <option value="thread">{texts.thread}</option>}
               <option value="channel">{texts.channel}</option>
               {destinationVariables.map((variable) => {
                 const label = variableLabel(variable.name, names, stepNames, context.root);

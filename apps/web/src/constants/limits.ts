@@ -84,6 +84,8 @@ export const LIMITS = {
   formOptionsMax: 50,
   formTextLength: 200,
   formLongTextLength: 3000,
+  triggerKeywords: 10,
+  triggerKeywordLength: 50,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -111,6 +113,7 @@ export const WORKFLOW_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.workflowDescriptionL
 export const BUTTON_LABEL_INPUT_MAX_LENGTH = LIMITS.buttonLabelLength * 2;
 // The key of a step that provides variables (specification 3.25).
 export const STEP_KEY_MAX_LENGTH = 32;
+export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

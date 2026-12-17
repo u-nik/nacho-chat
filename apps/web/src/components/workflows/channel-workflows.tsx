@@ -8,7 +8,7 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { channelEntry, channelWorkflowRights, labelFor } from "@/lib/workflows";
+import { channelEntry, channelWorkflowRights, hasMessage, labelFor, triggerDetail } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -84,12 +84,21 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     {workflow.description}
                   </p>
                 )}
-                <p className="text-caption text-muted">
-                  {[
-                    labelFor(messages.workflows.trigger, workflow.trigger.kind) ?? messages.workflows.triggerUnknown,
-                    workflow.startable ? texts.startable : texts.notStartable,
-                  ].join(" · ")}
+                <p className="text-caption text-muted" data-testid="channel-workflow-trigger">
+                  {workflow.trigger.kind === "manual"
+                    ? [
+                        labelFor(messages.workflows.trigger, "manual"),
+                        workflow.startable ? texts.startable : texts.notStartable,
+                      ].join(" · ")
+                    : (triggerDetail(workflow.trigger, messages.workflows.triggerDetail) ??
+                      labelFor(messages.workflows.trigger, workflow.trigger.kind) ??
+                      messages.workflows.triggerUnknown)}
                 </p>
+                {hasMessage(workflow.trigger.kind) && (
+                  <p className="text-caption text-muted" data-testid="channel-workflow-reads-messages">
+                    {messages.workflows.readsMessages}
+                  </p>
+                )}
               </div>
               {rights.manage && (
                 <div className="flex gap-2">

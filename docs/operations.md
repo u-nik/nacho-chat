@@ -542,6 +542,13 @@ observed for that. A pod of the release before still shows messages without thei
 them; let the rollout of `api` finish before a workflow with a step "Send a message with buttons" is published, or a run
 whose message such a pod deletes waits until its buttons expire (specification, section 9).
 
+The release that brings workflows starting on a message with a keyword, a reaction or a person joining (its release
+notes say "workflow triggers"; specification 3.25) runs the job that starts them in a queue of its own, `triggers`, which
+a `worker` of the release before does not work: what happens in a channel during the rollout waits there for a new
+`worker` and starts its workflows then. A change that an `api` pod of the release before takes starts no workflow, and a
+run that such a `worker` takes up is put off for five minutes; let the rollout finish before such a workflow is published
+(specification, section 9).
+
 The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs the same precaution, once.
 A pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
 one, and answers the routes of a form with `404 not_found`. It shows the button of a form as an ordinary button, and a
