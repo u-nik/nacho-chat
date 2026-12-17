@@ -41,6 +41,9 @@ vars:
   PROFILE: .infra/values-production.yaml
   # Values files layered over the profile and dev/values.local.yaml (deploy), for the installations of test:install.
   VALUES: ""
+  # What deploy applies from dev/manifests before the chart: everything, the development Secrets included; only the
+  # mailbox for test:install:minimal, where the chart's job generates the Secrets (secrets.generate).
+  MANIFESTS: dev/manifests
   # What runs where, for test:network: bundled, external or existing-keycloak.
   INSTALLATION: bundled
   # Where the browser tests reach Keycloak (test:e2e); an existing one has a path prefix.
@@ -81,7 +84,7 @@ tasks:
       - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}} nacho/keycloak:{{.KEYCLOAK_BUILD}}
       - task: chart:deps
       # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
-      - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename dev/manifests"
+      - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename {{.MANIFESTS}}"
       - >-
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
         {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml {{.VALUES}}
@@ -297,6 +300,8 @@ tasks:
         --api-versions postgresql.cnpg.io/v1/Cluster > /dev/null
       # How the extension points combine with what the chart sets itself (specification 7.6).
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
+      # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
+      - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
       - dev/scripts/keycloak-version.sh check
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
@@ -444,12 +449,12 @@ tasks:
         cmd: kind delete cluster --name {{.ITEM}}
 
   test:install:minimal:
-    desc: The chart's minimal defaults with only what the local cluster needs (dev/values.local.yaml) and helm test, in the cluster nacho-minimal (needs Docker)
+    desc: The chart's minimal defaults with only what the local cluster needs (dev/values.local.yaml) and helm test, with the Secrets from the chart's job, in the cluster nacho-minimal (needs Docker)
     vars:
       CLUSTER: nacho-minimal
     cmds:
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
-      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} PROFILE= deploy test:chart"
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} PROFILE= MANIFESTS=dev/manifests/mailpit.yaml deploy test:chart"
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   test:install:oldest:

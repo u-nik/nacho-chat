@@ -77,7 +77,7 @@ expect 1 "PostgreSQL's nodeSelector" "node.example.com/pool: db" postgres.yaml
 expect 1 "PostgreSQL's spread selects its pods" "cnpg.io/cluster: nacho-postgres" postgres.yaml
 # Containers, variables and volumes of their own; the init container before the migration.
 expect 1 "api's init container comes first" "- image: registry.example.com/db-proxy:2.0.0" server.yaml
-if ! render --show-only templates/server.yaml | grep -A 1 -F "initContainers:" | grep -q -F "db-proxy"; then
+if ! grep -q -F "db-proxy" <<<"$(render --show-only templates/server.yaml | grep -A 1 -F "initContainers:")"; then
   echo "chart-extensions: api's own init container does not come before the migration" >&2
   failed=1
 fi
@@ -111,7 +111,9 @@ expect 0 "no Traefik middleware without signInRateLimit" "router.middlewares"
 # Labels on every resource of the chart (NATS' own carry its chart), digests, further manifests through tpl.
 chart_labels=$(grep -c -F "helm.sh/chart: nacho-" <<<"$all" || true)
 expect "$chart_labels" "commonLabels on every resource of the chart" "example.com/team: chat"
-expect 7 "the server image with its digest (three roles, their migrations, helm test)" "@sha256:1111111111"
+expect 1 "commonLabels on the Secrets the job generates" '\"example.com/team\":\"chat\"' secrets.yaml
+expect 8 "the server image with its digest (three roles, their migrations, the Secrets job, helm test)" \
+  "@sha256:1111111111"
 expect 1 "a manifest of extraObjects with the chart's names" "name: 'nacho-app-tls'"
 expect 1 "a manifest of extraObjects as a string" "EXAMPLE: \"1\""
 

@@ -23,8 +23,9 @@ PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
 
 The defaults are a minimal setup for a single node, whose pods request about 1 CPU and 2.5 GiB of memory (the
 cluster's own pods, the ingress controller and CloudNativePG come on top): one pod per component, one PostgreSQL
-instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit per IP address before sign-in. The
-notes after installing name what is off.
+instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit per IP address before sign-in. Of
+the Secrets, they need only the SMTP login; the chart generates the others. The notes after installing name what is
+off.
 
 `values-production.yaml`, which comes with the chart, switches on what production needs: two pods per role and for
 Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sign-in through Traefik and
@@ -41,9 +42,12 @@ Traefik for the limit before sign-in, a network plugin that enforces NetworkPoli
 is always external. Before it installs anything, the
 chart checks that the cluster offers the APIs it needs and names what is missing.
 
-The Secrets with credentials and keys exist before the installation and are referenced by name (`secrets`); the
-chart generates none. They can come from External Secrets (`externalSecrets`). The operations guide lists every
-field.
+The Secrets with credentials and keys are referenced by name (`secrets`). Those that need nothing but random values,
+such as the session keys and the passwords of the bundled PostgreSQL, Keycloak and storage, a job of the chart creates
+before every installation and upgrade if they are missing (`secrets.generate`); it never changes one that exists. The
+others exist before the installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of
+every external service. All of them can come from External Secrets instead (`externalSecrets`). The values exist only in
+the cluster: keep a copy of the generated Secrets outside it. The operations guide lists every field.
 
 ## Installing
 

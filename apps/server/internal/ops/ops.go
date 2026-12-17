@@ -1,6 +1,7 @@
 // Package ops serves what the cluster asks of every role on an internal port: liveness, readiness and
 // metrics. The port is not routed through the ingress. It also keeps the logs of a role readable while
-// something it depends on is down (Seldom), and asks an installation for an answer for helm test (Probe).
+// something it depends on is down (Seldom), asks an installation for an answer for helm test (Probe), and creates
+// the missing Secrets for the chart's job before installing (EnsureSecrets).
 package ops
 
 import (

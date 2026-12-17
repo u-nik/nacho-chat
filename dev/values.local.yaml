@@ -1,7 +1,8 @@
 # Values for the local kind cluster (`task up`), layered over the chart's production profile
 # (.infra/values-production.yaml), so that every local installation and CI rehearse it, on one node. Over the minimal
 # defaults alone, they make up task test:install:minimal. The Secrets and the local mailbox come from dev/manifests,
-# which `task deploy` applies before the chart.
+# which `task deploy` applies before the chart; for test:install:minimal only the mailbox, and the chart's job
+# generates the Secrets.
 hosts:
   app: app.nacho.localhost
   auth: auth.nacho.localhost

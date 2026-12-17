@@ -50,11 +50,12 @@ helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --n
   --values nacho/values-production.yaml --values values.yaml
 ```
 
-After the installation, Helm names the addresses and what the values switch off that an installation would otherwise
-expect (routing, NetworkPolicies and whom they let in, backup, virus scan, the limit before sign-in). Once every pod is
-ready, `helm test` checks the installation from inside the cluster: `api` reports ready through its Service, and
-Keycloak answers for the realm under the issuer, through the routing and with the certificate authorities of
-`extraCA`. An address that does not answer yet is asked again, up to 30 seconds after the test started.
+After the installation, Helm names the addresses, that the chart generates the missing Secrets (Secrets), and what the
+values switch off that an installation would otherwise expect (routing, NetworkPolicies and whom they let in, backup,
+virus scan, the limit before sign-in). Once every pod is ready, `helm test` checks the installation from inside the
+cluster: `api` reports ready through its Service, and Keycloak answers for the realm under the issuer, through the
+routing and with the certificate authorities of `extraCA`. An address that does not answer yet is asked again, up to 30
+seconds after the test started.
 
 ```sh
 helm test nacho --namespace nacho --logs
@@ -82,8 +83,8 @@ Read the release notes of every release between the installed one and the target
 
 The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand.
 The minimal defaults need only a StorageClass, an Ingress controller with a default IngressClass, CloudNativePG
-without the plugin and an SMTP server; the rows marked "production profile" apply with it, the others where the
-environment's values switch them on.
+without the plugin, an SMTP server and the Secret with its login (Secrets: the chart generates the others); the rows
+marked "production profile" apply with it, the others where the environment's values switch them on.
 
 | Component | What for | Locally with |
 |---|---|---|
@@ -93,7 +94,7 @@ environment's values switch them on.
 | An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the three hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
-| External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (below); otherwise they are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
+| External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (Secrets); otherwise the chart's job generates those that need only random values, and the others are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
 | metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
 | Tempo or an OpenTelemetry Collector with OTLP over HTTP | `observability.traces` (4.4) | nothing |
@@ -166,7 +167,7 @@ a commit on which one of them failed.
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
 | Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
-| The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile) | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
+| The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
 
@@ -249,7 +250,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
 - A `digest` per image (`image.server.digest` and so on; `image.postgres` takes `@sha256:…` in its reference): the
   runtime pulls exactly the image whose signature was verified.
 - `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
-  not mounted. The restore check keeps its own, with the right to create its copy.
+  not mounted. The restore check keeps its own, with the right to create its copy, and so does the job that generates
+  Secrets, with the right to create them (`secrets.generate`, Secrets).
 - `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
   NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
@@ -534,12 +536,52 @@ to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with promethe
 (above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
 10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
-## Secrets in OpenBao
+## Secrets
 
-With `externalSecrets.enabled`, the chart creates one ExternalSecret per Secret. It takes all fields of the entry
-`<externalSecrets.prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default `nacho/nacho-app` and so
-on from the ClusterSecretStore `openbao`. How the store reaches OpenBao and authenticates there is up to the cluster;
-the chart knows only its name. Only the Secrets that the other switches need are created.
+The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default),
+a job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
+`pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are
+missing: `nacho-app`, and with the bundled data stores and Keycloak `nacho-db-app`, `nacho-db-migrate`,
+`nacho-db-keycloak`, `nacho-keycloak-admin` (user `admin`), `nacho-object-store` and `nacho-backup-store`, as well as
+`nacho-push` and `nacho-captcha`. It never reads or changes a Secret that exists: whoever wants values of their own
+creates the Secret before the installation, and a later change stays. The others are always created before the
+installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of an external service or
+of an existing Keycloak. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
+without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
+
+The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
+they open may still be there. Their values exist only in the cluster. Copy them to a place outside it after the first
+installation, for example into a password vault, and recreate them from there before reinstalling after the cluster is
+lost (Restore). Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the
+secrets of custom commands and event subscriptions; without `nacho-keycloak-admin`, keycloak-config-cli cannot sign in
+to a restored Keycloak.
+
+Four cases need care:
+
+- Secrets that arrive with the chart itself, in `extraObjects`, as Sealed Secrets or as ExternalSecrets of one's own,
+  come after the job, which has already created random ones: depending on the tool, theirs are refused or replace
+  values the installation already uses. Switch the job off for them (`secrets.generate: false`).
+- Moving to OpenBao later: put the values in use there (`kubectl get secret … -o yaml`), not new ones. New values would
+  replace those the data still needs: the session keys and the Keycloak admin would no longer fit.
+- Rotating: change a generated Secret in place (Rotating keys); never delete it, or the job creates a new value, with
+  the same consequence.
+- Several names under `secrets` may point to one Secret, for example one for every random key: the job creates it once
+  with the fields of all of them, and the chart refuses two that need different values in one field or different
+  types. Once it exists, the job adds nothing to it: a switch turned on later (for example the backup, captcha or Web
+  Push) needs its fields added by hand.
+
+To list them, without their values (the names carry the prefix of their installation):
+
+```sh
+kubectl get secrets --selector app.kubernetes.io/component=generated-secret
+```
+
+### In OpenBao
+
+With `externalSecrets.enabled`, the chart creates one ExternalSecret per Secret, and no job generates any. It takes all
+fields of the entry `<externalSecrets.prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default
+`nacho/nacho-app` and so on from the ClusterSecretStore `openbao`. How the store reaches OpenBao and authenticates there
+is up to the cluster; the chart knows only its name. Only the Secrets that the other switches need are created.
 
 | Entry | Fields | Source |
 |---|---|---|
@@ -585,7 +627,8 @@ kubectl get externalsecrets
 
 ## First installation
 
-1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way.
+1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way. Without External
+   Secrets, the chart's job generates those that need only random values; create only the others (Secrets).
 2. Put the values of the environment in its repository and create the Application in ArgoCD with the chart from the
    registry and `values-production.yaml` under `valueFiles`, before the environment's values (Getting a release).
    Without ArgoCD, `helm install` as shown there.
@@ -717,8 +760,9 @@ second, with one request per thousand files.
 
 ## Rotating keys
 
-A new value in OpenBao reaches the Secret at the next sync (`externalSecrets.refreshInterval`, one hour) or immediately
-with
+A generated Secret is changed in place (`kubectl edit secret`, or a new one applied over it); the job never touches it
+again. A new value in OpenBao reaches the Secret at the next sync (`externalSecrets.refreshInterval`, one hour) or
+immediately with
 
 ```sh
 kubectl annotate externalsecret nacho-app force-sync="$(date +%s)" --overwrite
@@ -877,7 +921,8 @@ it like that. The procedure, proposed and not rehearsed:
    that over, and only the object lock still keeps the old states, as earlier versions. In that case copy with
    `--s3-version-at "<point in time before the damage>"`; rclone then reads the versions that were current at that
    point in time.
-2. Set up a new cluster as during the first installation, with the same entries in OpenBao. The backup initially points
+2. Set up a new cluster as during the first installation, with the same entries in OpenBao, or with the copies of the
+   generated Secrets created before the installation (Secrets). The backup initially points
    to the storage from step 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`, its credentials in
    `nacho/nacho-backup-store`), and the database cluster is created from it as above from step 3 on, without
    `targetTime`: CloudNativePG replays all the WAL that the copy has. At most the last hour is missing.
