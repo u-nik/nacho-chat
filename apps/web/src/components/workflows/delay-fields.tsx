@@ -18,8 +18,7 @@ interface DelayFieldsProps {
 }
 
 // "Wait": a number and a unit, from a minute to 30 days (specification 3.25). The run waits that long before the next
-// step, which checks what it needs when it runs. A draft without a unit (one saved through the API) shows none chosen,
-// as publishing will say.
+// step, which checks what it needs when it runs.
 export function DelayFields({ step, path, context, onChange }: DelayFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.delay;

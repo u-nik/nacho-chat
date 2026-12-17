@@ -420,7 +420,10 @@ func TestAWorkflowAddsSomebodyToAChannel(t *testing.T) {
 	bens := a.join(t, ada, acme, ben, "member")
 	cys := a.join(t, ada, acme, cy, "member")
 	desk := a.channel(t, ada, acme, "desk", nil)
-	requests := a.channel(t, ada, acme, "requests", object{"kind": "private"})
+	requests := a.channel(t, ada, acme, "requests", object{"private": true})
+	if requests.Kind != openapi.Private {
+		t.Fatalf("the channel to add to is %s, want private", requests.Kind)
+	}
 	bring := a.running(t, ada, acme, desk.Id, "Bring", object{"steps": []object{
 		addStep(object{"kind": "variable", "variable": "trigger.member"}, object{"kind": "channel", "conversationId": requests.Id}),
 		addStep(object{"kind": "member", "memberId": bens.Id}, object{"kind": "run_channel"}),
@@ -588,17 +591,62 @@ func TestAWorkflowAddsNoGuestAndNotItsOwnBot(t *testing.T) {
 	if said.Author.Id != welcome.Bot.Id {
 		t.Fatalf("the last message is by %v, want the bot", said.Author.Id)
 	}
-	a.sql(t, "delete from conversation_members where conversation_id = $1 and member_id = $2", requests.Id, welcome.Bot.Id)
 	if got := a.call(t, ada, http.MethodPut, reactionPath(acme, desk.Id, said.Id, "🎫"), nil); got.status >= 300 {
 		t.Fatalf("react: status %d, body %q", got.status, got.body)
 	}
 	eventually(t, "the run that would add the bot to end", func() bool {
 		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and ended_at is not null", echo.Id) == 1
 	})
+	// The bot is in #requests since publishing: without the refusal the run would succeed, adding nothing.
 	if got := a.text(t, "select state || '/' || coalesce(failure, '') from workflow_runs where workflow_id = $1", echo.Id); got != "failed/invalid" {
 		t.Errorf("the run that adds the bot itself ended %s, want failed/invalid", got)
 	}
-	if a.inChannel(t, requests.Id, welcome.Bot.Id) {
-		t.Error("the bot added itself to a channel it had been taken out of")
+}
+
+// What the issue is done with: a workflow marks a request with a reaction, brings its author into a second channel and
+// goes on only if a certain person sent it (#106, docs/specification.md 3.25).
+func TestARequestIsMarkedItsAuthorBroughtInAndOnlyTheLeadGoesOn(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	lead := a.mainMember(t, ada, acme)
+	mias := a.mainMember(t, mia, acme)
+	general := a.mainChannel(t, ada, acme)
+	requests := a.channel(t, ada, acme, "requests", object{"private": true})
+	triage := a.running(t, ada, acme, general.Id, "Triage", object{
+		"trigger": keywords(false, "request"),
+		"steps": []object{
+			reactStep("👀"),
+			addStep(object{"kind": "variable", "variable": "trigger.member"}, object{"kind": "channel", "conversationId": requests.Id}),
+			conditionStep(object{"variable": "trigger.member", "operator": "is", "memberId": lead}),
+			sendStep("the lead asked, on it", object{"kind": "thread"}),
+		},
+	})
+
+	asked := a.say(t, mia, acme, general.Id, "a request: a new laptop")
+	eventually(t, "the run of the request to end", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and ended_at is not null", triage.Id) == 1
+	})
+	if got := a.text(t, "select state from workflow_runs where workflow_id = $1", triage.Id); got != "stopped" {
+		t.Errorf("the run of somebody else's request ended %s, want stopped", got)
+	}
+	if n := a.count(t, "select count(*) from reactions where message_id = $1 and member_id = $2 and emoji = '👀'", asked.Id, triage.Bot.Id); n != 1 {
+		t.Error("the request is not marked with the bot's reaction")
+	}
+	if !a.inChannel(t, requests.Id, mias) {
+		t.Error("the author of the request was not brought into the second channel")
+	}
+	if n := a.count(t, "select count(*) from messages where body = 'the lead asked, on it'"); n != 0 {
+		t.Error("the run went on for somebody else's request")
+	}
+
+	a.say(t, ada, acme, general.Id, "another request, from the lead")
+	eventually(t, "the run of the lead's request to end", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and state = 'succeeded'", triage.Id) == 1
+	})
+	if n := a.count(t, "select count(*) from messages where body = 'the lead asked, on it'"); n != 1 {
+		t.Errorf("%d answers to the lead's request, want one", n)
 	}
 }
