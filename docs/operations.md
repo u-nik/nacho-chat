@@ -46,6 +46,16 @@ The chart installs from the registry directly, with Helm or as the source of an 
 helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml
 ```
 
+After the installation, Helm names the addresses and what the values switch off that an installation would otherwise
+expect (routing, backup, virus scan, the limit before sign-in, whom the NetworkPolicies let in). Once every pod is
+ready, `helm test` checks the installation from inside the cluster: `api` reports ready through its Service, and
+Keycloak answers for the realm under the issuer, through the routing and with the certificate authorities of
+`extraCA`. ArgoCD skips the test pod; run it from a shell with Helm there as well.
+
+```sh
+helm test nacho --namespace nacho --logs
+```
+
 Read the release notes of every release between the installed one and the target before an upgrade (Upgrades).
 
 ## What the cluster must provide
@@ -57,7 +67,7 @@ The chart creates only the application and its data stores (specification 7.1). 
 | At least four nodes | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in; with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in; with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
 | cert-manager | Certificates for the three hostnames; the Barman Cloud plugin needs it as well | v1.21.3 |
 | CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
 | External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (below); otherwise they are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
@@ -93,7 +103,8 @@ spec:
   issuerRef: { kind: ClusterIssuer, name: letsencrypt }
 ```
 
-Likewise `nacho-auth-tls` and `nacho-files-tls`. If the issuer validates via HTTP-01, cert-manager creates a solver for
+Likewise `nacho-auth-tls` and `nacho-files-tls`; `extraObjects` can carry the three in the values (Existing clusters).
+If the issuer validates via HTTP-01, cert-manager creates a solver for
 it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
 deny keeps everything else away. With Gateway API, the certificates belong to the listeners of the Gateway instead.
 
@@ -135,7 +146,9 @@ against each (specification 7.5); a version tag publishes nothing from a commit 
 | An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
 
 What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
-External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed. Locally,
+External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed; so are
+the extension points for existing clusters (`tests/chart/extensions.yaml`), and `task check` checks what they render to
+(`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally,
 with the local cluster stopped: `task test:install:oldest`, `task test:install:external` and
 `task test:install:keycloak -- minimum` (or `bundled`, or a version), each in a kind cluster of its own.
 
@@ -148,7 +161,66 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   prefixes: Grafana knows the dashboard by an ID derived from the prefix.
 - For every pod of the chart: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels` and
   `imagePullSecrets`. The PostgreSQL instances take them over; NATS takes its own under `nats.podTemplate` and
-  `nats.global.image.pullSecretNames`.
+  `nats.global.image.pullSecretNames`. `commonLabels` go on every resource of the chart, not under the prefixes
+  `app.kubernetes.io/` and `helm.sh/`.
+- Per component that runs all the time (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`,
+  `backup.store`, `postgres`), on top of those for every pod: `nodeSelector` (wins key by key), `tolerations` (in
+  addition), `priorityClassName` (replaces), `podAnnotations` and `podLabels` (win key by key; the chart's own labels
+  win over both), `affinity` and `topologySpreadConstraints`. A key of `affinity` (`nodeAffinity`, `podAffinity`,
+  `podAntiAffinity`) replaces only what the chart sets under the same key, such as the separation of the pods of a
+  distributed setup; for `postgres` it is CloudNativePG's affinity, for example `podAntiAffinityType: required` to keep
+  the instances on different nodes. `topologySpreadConstraints` replace the chart's spread across nodes; a constraint
+  without `labelSelector` selects the component's pods. Jobs get only the settings for every pod.
+
+  ```yaml
+  nodeSelector: { node.example.com/pool: apps }
+  clamav:
+    nodeSelector: { node.example.com/pool: large }   # clamd on the large nodes
+  postgres:
+    nodeSelector: { node.example.com/pool: db }
+    tolerations:
+      - { key: node.example.com/db, operator: Exists, effect: NoSchedule }
+    affinity: { podAntiAffinityType: required }
+  ```
+- `api`, `realtime`, `worker` and `keycloak` also take what their pods need in addition: `extraEnv` and
+  `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure),
+  `extraVolumes` and `extraVolumeMounts`, `extraContainers`, and `extraInitContainers`, which run before the chart's
+  own. A sidecar started as an init container with `restartPolicy: Always` therefore already runs when the roles
+  migrate the database, for example a proxy to a managed PostgreSQL:
+
+  ```yaml
+  api:
+    extraInitContainers:
+      - name: db-proxy
+        image: registry.example.com/db-proxy:2.0.0
+        restartPolicy: Always
+        args: ["--port=5432", "project:region:instance"]
+  ```
+
+  The same for `realtime` and `worker`, whose pods migrate as well, and for the bundled Keycloak, which keeps its
+  database there too; `postgres.external.host` and `keycloak.database.url` then name `127.0.0.1`, and
+  `postgres.sslmode` what the proxy expects.
+  `api`, `realtime` and Keycloak also take `serviceAnnotations`.
+- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.auth` and
+  `.files` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
+  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/` and the
+  pages of the bundled Keycloak, not what `api` and `worker` fetch from Keycloak themselves). With a controller other
+  than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+- `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
+  certificates above:
+
+  ```yaml
+  extraObjects:
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata: { name: '{{ include "nacho.fullname" . }}-app-tls' }
+      spec:
+        secretName: '{{ include "nacho.fullname" . }}-app-tls'
+        dnsNames: ['{{ .Values.hosts.app }}']
+        issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+  ```
+- A `digest` per image (`image.server.digest` and so on; `image.postgres` takes `@sha256:…` in its reference): the
+  runtime pulls exactly the image whose signature was verified.
 - `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
   not mounted. The restore check keeps its own, with the right to create its copy.
 - `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
@@ -480,6 +552,7 @@ kubectl get externalsecrets
 
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
+   helm test nacho --namespace nacho --logs
    ```
 4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
    file. The file must have been checked after a few

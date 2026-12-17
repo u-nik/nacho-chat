@@ -15,11 +15,13 @@ from it (the CronJob <prefix>-backup-offsite and its jobs) must stay within Kube
 {{- $name -}}
 {{- end }}
 
-{{- /* Labels every resource of the chart carries. */}}
+{{- /*
+Labels every resource of the chart carries: commonLabels and the chart's own, which win. The schema keeps
+commonLabels out of the chart's prefixes (app.kubernetes.io/, helm.sh/), so they never touch a selector.
+*/}}
 {{- define "nacho.commonLabels" -}}
-app.kubernetes.io/part-of: nacho
-app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+{{- $labels := dict "app.kubernetes.io/part-of" "nacho" "app.kubernetes.io/managed-by" .Release.Service "helm.sh/chart" (printf "%s-%s" .Chart.Name .Chart.Version) }}
+{{- toYaml (merge $labels (.Values.commonLabels | default dict)) }}
 {{- end }}
 
 {{- /* Labels of a resource that belongs to no single component. */}}
@@ -41,36 +43,89 @@ app.kubernetes.io/component: {{ .component }}
 {{ include "nacho.commonLabels" .root }}
 {{- end }}
 
-{{- /* Labels of a component's pods: those of the component and podLabels. (dict "root" . "component" "api") */}}
+{{- /*
+Labels of a component's pods: those of the component, which win, then the component's own podLabels, then the
+podLabels for every pod. (dict "root" . "component" "api" "values" .Values.api); without values only the latter.
+*/}}
 {{- define "nacho.podLabels" -}}
-{{ include "nacho.componentLabels" . }}
-{{- with .root.Values.podLabels }}
-{{ toYaml . }}
+{{- $own := dict }}
+{{- with .values }}
+{{- $own = .podLabels | default dict }}
+{{- end }}
+{{- $labels := include "nacho.componentLabels" . | fromYaml }}
+{{- toYaml (merge $labels $own (.root.Values.podLabels | default dict)) }}
+{{- end }}
+
+{{- /*
+Annotations of a component's pods: those the chart sets itself (extra), which win, then the component's own
+podAnnotations, then the podAnnotations for every pod. Empty if there are none. (dict "root" . "values"
+.Values.api "extra" (dict "checksum/config" …)); values and extra are optional.
+*/}}
+{{- define "nacho.podAnnotations" -}}
+{{- $own := dict }}
+{{- with .values }}
+{{- $own = .podAnnotations | default dict }}
+{{- end }}
+{{- with merge (deepCopy (.extra | default dict)) $own (.root.Values.podAnnotations | default dict) }}
+{{- toYaml . }}
 {{- end }}
 {{- end }}
 
 {{- /*
 What every pod of the chart gets from the values for existing clusters (docs/specification.md 7.6): its service
-account, pull secrets, priority class, node selection and tolerations. (dict "root" . "serviceAccount" <name>
-"token" <bool>): without serviceAccount the chart's own, and its token stays out of the pod unless token is true.
+account, pull secrets, priority class, node selection, tolerations, affinity and spread across nodes.
+(dict "root" . "component" "api" "values" .Values.api "affinity" <dict> "spread" <bool> "serviceAccount" <name>
+"token" <bool>):
+- values: the component's own settings (nodeSelector, tolerations, affinity, topologySpreadConstraints,
+  priorityClassName) on top of those for every pod. Its nodeSelector wins key by key over the one for every pod,
+  its tolerations come in addition, its priorityClassName replaces the one for every pod.
+- affinity: what the chart sets itself (pods of a distributed setup on different nodes); a key of the
+  component's affinity (nodeAffinity, podAffinity, podAntiAffinity) replaces the chart's under the same key.
+- spread: the chart spreads the pods across nodes where possible, unless the component brings its own
+  topologySpreadConstraints. A constraint without labelSelector selects the component's pods.
+- serviceAccount: without it the chart's own, and its token stays out of the pod unless token is true.
+Jobs pass no values and get only what applies to every pod.
 */}}
 {{- define "nacho.podSpec" -}}
 {{- $root := .root -}}
+{{- $own := .values | default dict -}}
 serviceAccountName: {{ .serviceAccount | default (include "nacho.serviceAccountName" $root) }}
 automountServiceAccountToken: {{ .token | default false }}
 {{- with $root.Values.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with $root.Values.priorityClassName }}
+{{- with $own.priorityClassName | default $root.Values.priorityClassName }}
 priorityClassName: {{ . }}
 {{- end }}
-{{- with $root.Values.nodeSelector }}
+{{- with merge (deepCopy ($own.nodeSelector | default dict)) ($root.Values.nodeSelector | default dict) }}
 nodeSelector:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with $root.Values.tolerations }}
+{{- with concat ($root.Values.tolerations | default list) ($own.tolerations | default list) }}
 tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with mergeOverwrite (deepCopy (.affinity | default dict)) (deepCopy ($own.affinity | default dict)) }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- $spread := list }}
+{{- if .component }}
+{{- $selector := dict "matchLabels" (include "nacho.selectorLabels" (dict "root" $root "component" .component) | fromYaml) }}
+{{- range $own.topologySpreadConstraints }}
+{{- $constraint := deepCopy . }}
+{{- if not (hasKey $constraint "labelSelector") }}
+{{- $_ := set $constraint "labelSelector" $selector }}
+{{- end }}
+{{- $spread = append $spread $constraint }}
+{{- end }}
+{{- if and .spread (not $spread) }}
+{{- $spread = list (dict "maxSkew" 1 "topologyKey" "kubernetes.io/hostname" "whenUnsatisfiable" "ScheduleAnyway" "labelSelector" $selector) }}
+{{- end }}
+{{- end }}
+{{- with $spread }}
+topologySpreadConstraints:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end }}
@@ -101,19 +156,24 @@ is localhost, as Docker reads it.
 {{- $ref -}}
 {{- end }}
 
-{{- /* An image from repository and tag under image: (dict "root" . "image" .Values.image.rclone) */}}
+{{- /*
+An image from repository, tag and digest under image: (dict "root" . "image" .Values.image.rclone "tag" <tag if the
+image's is empty>). With a digest, the runtime pulls exactly that image; the tag then only names it.
+*/}}
 {{- define "nacho.imageOf" -}}
-{{- include "nacho.image" (dict "root" .root "ref" (printf "%s:%s" .image.repository .image.tag)) -}}
+{{- $ref := printf "%s:%s" .image.repository (.image.tag | default .tag) -}}
+{{- with .image.digest -}}
+{{- $ref = printf "%s@%s" $ref . -}}
+{{- end -}}
+{{- include "nacho.image" (dict "root" .root "ref" $ref) -}}
 {{- end }}
 
 {{- define "nacho.serverImage" -}}
-{{- $tag := .Values.image.server.tag | default .Chart.AppVersion -}}
-{{- include "nacho.image" (dict "root" . "ref" (printf "%s:%s" .Values.image.server.repository $tag)) -}}
+{{- include "nacho.imageOf" (dict "root" . "image" .Values.image.server "tag" .Chart.AppVersion) -}}
 {{- end }}
 
 {{- define "nacho.keycloakImage" -}}
-{{- $tag := .Values.image.keycloak.tag | default .Chart.AppVersion -}}
-{{- include "nacho.image" (dict "root" . "ref" (printf "%s:%s" .Values.image.keycloak.repository $tag)) -}}
+{{- include "nacho.imageOf" (dict "root" . "image" .Values.image.keycloak "tag" .Chart.AppVersion) -}}
 {{- end }}
 
 {{- /*
@@ -263,18 +323,18 @@ capabilities:
 {{- end }}
 
 {{- /*
-The annotations of an Ingress with the limit per IP address: those from ingress.annotations and the limit's
-middleware. If ingress.annotations already names middlewares, the limit comes after them: a middleware before it
-that, for example, corrects the sender's address thus also takes effect for the limit.
+The annotations of an Ingress with the limit per IP address: the given ones (templates/routes.yaml) and the limit's
+middleware. If they already name middlewares, the limit comes after them: a middleware before it that, for example,
+corrects the sender's address thus also takes effect for the limit. (dict "root" . "annotations" <dict>)
 */}}
-{{- define "nacho.signInAnnotations" -}}
-{{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
+{{- define "nacho.signInLimitAnnotations" -}}
+{{- $annotations := deepCopy (.annotations | default dict) }}
 {{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
 {{- $middlewares := list }}
 {{- with get $annotations $key }}
 {{- $middlewares = append $middlewares . }}
 {{- end }}
-{{- $middlewares = append $middlewares (printf "%s-%s@kubernetescrd" .Release.Namespace (include "nacho.signInLimitName" .)) }}
+{{- $middlewares = append $middlewares (printf "%s-%s@kubernetescrd" .root.Release.Namespace (include "nacho.signInLimitName" .root)) }}
 {{- $_ := set $annotations $key (join "," $middlewares) }}
 {{- toYaml $annotations }}
 {{- end }}
@@ -286,7 +346,7 @@ erasure coding (docs/specification.md 10, question 2); they find each other thro
 and podManagementPolicy cannot be changed on a StatefulSet, and a single drive does not become a distributed setup:
 a single pod therefore keeps the shape it had before the distributed setup.
 (dict "root" . "component" "object-store" "secret" <Secret with accessKey and secretKey> "values" <storage,
-resources and replicas> "affinity" <affinity of the pod or nothing>)
+resources, replicas and the pod settings of nacho.podSpec> "affinity" <affinity of the pod or nothing>)
 */}}
 {{- define "nacho.rustfs" -}}
 {{- $root := .root }}
@@ -316,17 +376,13 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.podLabels" (dict "root" $root "component" .component) | nindent 8 }}
-      {{- with $root.Values.podAnnotations }}
+        {{- include "nacho.podLabels" (dict "root" $root "component" .component "values" .values) | nindent 8 }}
+      {{- with include "nacho.podAnnotations" (dict "root" $root "values" .values) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
     spec:
-      {{- include "nacho.podSpec" (dict "root" $root) | nindent 6 }}
-      {{- with .affinity }}
-      affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "nacho.podSpec" (dict "root" $root "component" .component "values" .values "affinity" .affinity) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" $root | nindent 8 }}
         # The image's user; the volume belongs to its group.
@@ -519,35 +575,53 @@ list (templates/keycloak-realm.yaml).
 {{- end }}
 
 {{- /*
-What CloudNativePG passes on to the pods of a cluster from the values for existing clusters: priority class, node
-selection, tolerations, pod labels and annotations (inheritedMetadata reaches every object it creates for the cluster).
+What CloudNativePG passes on to the pods of a cluster from the values for existing clusters, those for every pod
+and those under postgres, as nacho.podSpec combines them: priority class, node selection, tolerations, CloudNativePG's
+affinity, spread, pod labels and annotations (inheritedMetadata reaches every object it creates for the cluster).
+(dict "root" . "cluster" <name of the Cluster>): a constraint of the spread without labelSelector selects its pods.
 */}}
 {{- define "nacho.postgresPodSettings" -}}
-{{- with .Values.imagePullSecrets }}
+{{- $root := .root }}
+{{- $own := $root.Values.postgres }}
+{{- with $root.Values.imagePullSecrets }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .Values.priorityClassName }}
+{{- with $own.priorityClassName | default $root.Values.priorityClassName }}
 priorityClassName: {{ . }}
 {{- end }}
-{{- if or .Values.nodeSelector .Values.tolerations }}
-affinity:
-  {{- with .Values.nodeSelector }}
-  nodeSelector:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  {{- with .Values.tolerations }}
-  tolerations:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+{{- $affinity := deepCopy ($own.affinity | default dict) }}
+{{- with merge (deepCopy ($own.nodeSelector | default dict)) ($root.Values.nodeSelector | default dict) }}
+{{- $_ := set $affinity "nodeSelector" . }}
 {{- end }}
-{{- if or .Values.podLabels .Values.podAnnotations }}
+{{- with concat ($root.Values.tolerations | default list) ($own.tolerations | default list) }}
+{{- $_ := set $affinity "tolerations" . }}
+{{- end }}
+{{- with $affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- $spread := list }}
+{{- range $own.topologySpreadConstraints }}
+{{- $constraint := deepCopy . }}
+{{- if not (hasKey $constraint "labelSelector") }}
+{{- $_ := set $constraint "labelSelector" (dict "matchLabels" (dict "cnpg.io/cluster" $.cluster)) }}
+{{- end }}
+{{- $spread = append $spread $constraint }}
+{{- end }}
+{{- with $spread }}
+topologySpreadConstraints:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- $labels := merge (deepCopy ($own.podLabels | default dict)) ($root.Values.podLabels | default dict) }}
+{{- $annotations := merge (deepCopy ($own.podAnnotations | default dict)) ($root.Values.podAnnotations | default dict) }}
+{{- if or $labels $annotations }}
 inheritedMetadata:
-  {{- with .Values.podLabels }}
+  {{- with $labels }}
   labels:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- with .Values.podAnnotations }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}

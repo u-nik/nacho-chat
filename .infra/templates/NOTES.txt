@@ -1,0 +1,39 @@
+{{- $fullname := include "nacho.fullname" . }}
+{{- $routed := or .Values.ingress.enabled .Values.gateway.enabled }}
+Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
+
+  Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
+  Sign-in      {{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}
+
+Once every pod is ready, check the installation from inside the cluster:
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- if not $routed }}
+
+No routing: ingress and gateway are both off. Route {{ .Values.hosts.app }} to the Service {{ $fullname }}-api
+(the path /ws to {{ $fullname }}-realtime){{ if .Values.keycloak.enabled }}, {{ .Values.hosts.auth }} to {{ $fullname }}-keycloak{{ end }}{{ if .Values.objectStore.enabled }} and {{ .Values.hosts.files }} to
+{{ $fullname }}-object-store{{ end }} yourself.
+{{- end }}
+{{- if .Values.networkPolicies.enabled }}
+
+NetworkPolicies are on: from outside the namespace, only the ingress controller in the namespaces that match
+networkPolicies.ingressController.namespaceSelector reaches the application:
+  {{ toJson .Values.networkPolicies.ingressController.namespaceSelector }}
+If browsers get no answer, the selector does not match where the controller runs.
+{{- end }}
+{{- if and .Values.postgres.enabled (not .Values.backup.enabled) }}
+
+No backup (backup.enabled): database and files are not backed up. A lost volume is lost data.
+{{- end }}
+{{- if and (not .Values.clamav.enabled) (not .Values.clamav.external.address) }}
+
+No virus scan (clamav): uploaded files are cleared without a scan and shown as "not scanned".
+{{- else if and .Values.clamav.enabled (eq .Values.clamav.signatures "test") }}
+
+clamav.signatures is test: the scan finds only the EICAR test file. Never for real files.
+{{- end }}
+{{- if and $routed (not .Values.signInRateLimit.enabled) (or .Values.gateway.enabled (empty .Values.ingress.signInAnnotations)) }}
+
+No limit per IP address before sign-in (signInRateLimit): Keycloak still locks an account after repeated failed
+passwords. Set up a limit at the ingress controller, with Ingresses for example through ingress.signInAnnotations.
+{{- end }}

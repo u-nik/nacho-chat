@@ -1,0 +1,13 @@
+{{- /*
+Whatever else an installation wants to deploy along with the chart (extraObjects), for example the certificates
+of cert-manager for the three host names or a SecretStore. Each entry is a manifest, as a map or as a string; both
+pass through tpl, so they can use the values and the chart's names, such as {{ include "nacho.fullname" . }}.
+*/}}
+{{- range .Values.extraObjects }}
+---
+{{- if kindIs "string" . }}
+{{ tpl . $ }}
+{{- else }}
+{{ tpl (toYaml .) $ }}
+{{- end }}
+{{- end }}

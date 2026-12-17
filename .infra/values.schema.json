@@ -4,6 +4,134 @@
   "description": "Checks the values before anything is installed (docs/specification.md 7.6). Every setting is described in values.yaml.",
   "type": "object",
   "additionalProperties": false,
+  "definitions": {
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "nodeSelector": {
+      "type": "object",
+      "description": "Node labels the pods require; wins key by key over the nodeSelector for every pod.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "description": "Kubernetes tolerations, in addition to those for every pod.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "affinity": {
+      "type": "object",
+      "description": "Kubernetes affinity; a key replaces what the chart sets under it."
+    },
+    "topologySpreadConstraints": {
+      "type": "array",
+      "description": "Kubernetes topology spread constraints; replace the chart's spread across nodes. Without labelSelector, one selects the component's pods.",
+      "items": {
+        "type": "object",
+        "required": [
+          "maxSkew",
+          "topologyKey",
+          "whenUnsatisfiable"
+        ]
+      }
+    },
+    "priorityClassName": {
+      "type": "string",
+      "description": "Replaces the priorityClassName for every pod."
+    },
+    "podAnnotations": {
+      "type": "object",
+      "description": "Win key by key over the podAnnotations for every pod.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podLabels": {
+      "type": "object",
+      "description": "Win key by key over the podLabels for every pod; the chart's own labels win over both.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "extraEnv": {
+      "type": "array",
+      "description": "Further variables of the main container (Kubernetes EnvVar).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "extraEnvFrom": {
+      "type": "array",
+      "description": "Further sources of variables of the main container (Kubernetes EnvFromSource).",
+      "items": {
+        "type": "object"
+      }
+    },
+    "extraVolumes": {
+      "type": "array",
+      "description": "Further volumes of the pod (Kubernetes Volume).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "extraVolumeMounts": {
+      "type": "array",
+      "description": "Further volume mounts of the main container (Kubernetes VolumeMount).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "mountPath"
+        ]
+      }
+    },
+    "extraContainers": {
+      "type": "array",
+      "description": "Further containers of the pod (Kubernetes Container).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "image"
+        ]
+      }
+    },
+    "extraInitContainers": {
+      "type": "array",
+      "description": "Init containers before the chart's own (Kubernetes Container).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "image"
+        ]
+      }
+    },
+    "serviceAnnotations": {
+      "type": "object",
+      "description": "Annotations on the component's Service.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "digest": {
+      "type": "string",
+      "description": "Digest of the image (sha256:…); the runtime then pulls exactly that image.",
+      "pattern": "^(sha256:[a-f0-9]{64})?$"
+    }
+  },
   "properties": {
     "global": {
       "type": "object"
@@ -63,6 +191,9 @@
             "tag": {
               "type": "string"
             },
+            "digest": {
+              "$ref": "#/definitions/digest"
+            },
             "pullPolicy": {
               "enum": [
                 "Always",
@@ -85,6 +216,9 @@
             },
             "tag": {
               "type": "string"
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             },
             "pullPolicy": {
               "enum": [
@@ -109,6 +243,9 @@
             "tag": {
               "type": "string",
               "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             }
           },
           "additionalProperties": false,
@@ -131,6 +268,9 @@
             "tag": {
               "type": "string",
               "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             }
           },
           "additionalProperties": false,
@@ -149,6 +289,9 @@
             "tag": {
               "type": "string",
               "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             }
           },
           "additionalProperties": false,
@@ -167,6 +310,9 @@
             "tag": {
               "type": "string",
               "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             }
           },
           "additionalProperties": false,
@@ -185,6 +331,9 @@
             "tag": {
               "type": "string",
               "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
             }
           },
           "additionalProperties": false,
@@ -270,6 +419,18 @@
         "type": "string"
       }
     },
+    "commonLabels": {
+      "type": "object",
+      "description": "Labels on every resource of the chart; not under the chart's prefixes.",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "not": {
+          "pattern": "^(app\\.kubernetes\\.io/|helm\\.sh/)"
+        }
+      }
+    },
     "logLevel": {
       "enum": [
         "debug",
@@ -293,6 +454,48 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        },
+        "extraEnv": {
+          "$ref": "#/definitions/extraEnv"
+        },
+        "extraEnvFrom": {
+          "$ref": "#/definitions/extraEnvFrom"
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        },
+        "extraContainers": {
+          "$ref": "#/definitions/extraContainers"
+        },
+        "extraInitContainers": {
+          "$ref": "#/definitions/extraInitContainers"
+        },
+        "serviceAnnotations": {
+          "$ref": "#/definitions/serviceAnnotations"
         }
       },
       "additionalProperties": false,
@@ -315,6 +518,48 @@
         "maxConnections": {
           "type": "integer",
           "minimum": 0
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        },
+        "extraEnv": {
+          "$ref": "#/definitions/extraEnv"
+        },
+        "extraEnvFrom": {
+          "$ref": "#/definitions/extraEnvFrom"
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        },
+        "extraContainers": {
+          "$ref": "#/definitions/extraContainers"
+        },
+        "extraInitContainers": {
+          "$ref": "#/definitions/extraInitContainers"
+        },
+        "serviceAnnotations": {
+          "$ref": "#/definitions/serviceAnnotations"
         }
       },
       "additionalProperties": false,
@@ -333,6 +578,45 @@
         "resources": {
           "type": "object",
           "description": "Kubernetes resources: requests and limits."
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        },
+        "extraEnv": {
+          "$ref": "#/definitions/extraEnv"
+        },
+        "extraEnvFrom": {
+          "$ref": "#/definitions/extraEnvFrom"
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        },
+        "extraContainers": {
+          "$ref": "#/definitions/extraContainers"
+        },
+        "extraInitContainers": {
+          "$ref": "#/definitions/extraInitContainers"
         }
       },
       "additionalProperties": false,
@@ -478,6 +762,29 @@
         },
         "annotations": {
           "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "hostAnnotations": {
+          "type": "object",
+          "description": "Annotations in addition on the Ingresses of one host name.",
+          "properties": {
+            "app": {
+              "$ref": "#/definitions/stringMap"
+            },
+            "auth": {
+              "$ref": "#/definitions/stringMap"
+            },
+            "files": {
+              "$ref": "#/definitions/stringMap"
+            }
+          },
+          "additionalProperties": false
+        },
+        "signInAnnotations": {
+          "type": "object",
+          "description": "Annotations in addition on the Ingresses of what is reachable before sign-in.",
           "additionalProperties": {
             "type": "string"
           }
@@ -648,6 +955,36 @@
             }
           },
           "additionalProperties": false
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "type": "object",
+          "description": "CloudNativePG's affinity of the instances (AffinityConfiguration); nodeSelector and tolerations come from their own keys.",
+          "propertyNames": {
+            "not": {
+              "enum": [
+                "nodeSelector",
+                "tolerations"
+              ]
+            }
+          }
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
         }
       },
       "additionalProperties": false,
@@ -794,6 +1131,48 @@
         "resources": {
           "type": "object",
           "description": "Kubernetes resources: requests and limits."
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        },
+        "extraEnv": {
+          "$ref": "#/definitions/extraEnv"
+        },
+        "extraEnvFrom": {
+          "$ref": "#/definitions/extraEnvFrom"
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        },
+        "extraContainers": {
+          "$ref": "#/definitions/extraContainers"
+        },
+        "extraInitContainers": {
+          "$ref": "#/definitions/extraInitContainers"
+        },
+        "serviceAnnotations": {
+          "$ref": "#/definitions/serviceAnnotations"
         }
       },
       "additionalProperties": false,
@@ -1090,6 +1469,27 @@
             }
           },
           "additionalProperties": false
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
         }
       },
       "additionalProperties": false,
@@ -1163,6 +1563,27 @@
             }
           },
           "additionalProperties": false
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
         }
       },
       "additionalProperties": false,
@@ -1244,6 +1665,27 @@
                 }
               },
               "additionalProperties": false
+            },
+            "nodeSelector": {
+              "$ref": "#/definitions/nodeSelector"
+            },
+            "tolerations": {
+              "$ref": "#/definitions/tolerations"
+            },
+            "affinity": {
+              "$ref": "#/definitions/affinity"
+            },
+            "topologySpreadConstraints": {
+              "$ref": "#/definitions/topologySpreadConstraints"
+            },
+            "priorityClassName": {
+              "$ref": "#/definitions/priorityClassName"
+            },
+            "podAnnotations": {
+              "$ref": "#/definitions/podAnnotations"
+            },
+            "podLabels": {
+              "$ref": "#/definitions/podLabels"
             }
           },
           "additionalProperties": false,
@@ -1402,6 +1844,16 @@
         }
       },
       "additionalProperties": false
+    },
+    "extraObjects": {
+      "type": "array",
+      "description": "Further manifests, as maps or strings; both pass through tpl.",
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      }
     },
     "observability": {
       "type": "object",

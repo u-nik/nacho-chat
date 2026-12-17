@@ -11,24 +11,30 @@ application's /auth/ and the addresses of incoming webhooks and of the later ans
 per IP address (docs/specification.md 3.10, 3.23, 5.7); exempt is what api and worker fetch from Keycloak
 themselves. The chart's object storage has a third one: browsers upload and download files there, bypassing the
 application, and only with an address that api signed for exactly that file (docs/specification.md 5.10).
+
+What is reachable before sign-in gets routes of its own (signIn) whenever something applies only to them: Traefik's
+limit (signInRateLimit) or, with Ingresses, ingress.signInAnnotations, for example the limit of another controller.
+The annotations of an Ingress: ingress.annotations, those of its host name over them, those for sign-in over
+these, and Traefik's middleware after any middlewares they name.
 */}}
 {{- $fullname := include "nacho.fullname" . }}
 {{- $limit := .Values.signInRateLimit.enabled }}
+{{- $split := or $limit (and .Values.ingress.enabled (not (empty .Values.ingress.signInAnnotations))) }}
 {{- if and .Values.ingress.enabled .Values.gateway.enabled }}
 {{- fail "ingress.enabled and gateway.enabled: the routes are either Ingresses or HTTPRoutes" }}
 {{- end }}
 {{- $routes := list }}
-{{- $routes = append $routes (dict "name" "app" "host" .Values.hosts.app "tls" .Values.ingress.tlsSecrets.app "paths" (list
+{{- $routes = append $routes (dict "name" "app" "hostKey" "app" "paths" (list
   (dict "path" "/ws" "type" "Prefix" "service" "realtime" "port" 8080 "portName" "http")
   (dict "path" "/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
 ) ) }}
-{{- if $limit }}
+{{- if $split }}
 {{- /*
 Sign-in, registration and the way back from Keycloak, and the calls of incoming webhooks and the later answers of
 custom commands, whose address is the credential: the same target, but with the limit, before api checks a secret.
 The longer prefix wins.
 */}}
-{{- $routes = append $routes (dict "name" "app-sign-in" "host" .Values.hosts.app "tls" .Values.ingress.tlsSecrets.app "limit" true "paths" (list
+{{- $routes = append $routes (dict "name" "app-sign-in" "hostKey" "app" "signIn" true "paths" (list
   (dict "path" "/auth/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
   (dict "path" "/hooks/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
 ) ) }}
@@ -43,8 +49,8 @@ The longer prefix wins.
 {{- range $prefixes }}
 {{- $paths = append $paths (dict "path" . "type" "Prefix" "service" "keycloak" "port" 8080 "portName" "http") }}
 {{- end }}
-{{- $routes = append $routes (dict "name" "auth" "host" .Values.hosts.auth "tls" .Values.ingress.tlsSecrets.auth "limit" $limit "paths" $paths) }}
-{{- if $limit }}
+{{- $routes = append $routes (dict "name" "auth" "hostKey" "auth" "signIn" $split "paths" $paths) }}
+{{- if $split }}
 {{- /*
 What api and worker fetch from Keycloak themselves, without the limit per IP address: all their pods come from few
 addresses, every session renews its token every five minutes, and worker signs out ended sessions there. Nothing
@@ -55,17 +61,20 @@ can sign in with a password at the token endpoint (templates/keycloak-realm.yaml
 {{- range list "/.well-known/openid-configuration" "/protocol/openid-connect/token" "/protocol/openid-connect/certs" "/protocol/openid-connect/logout" }}
 {{- $paths = append $paths (dict "path" (printf "/realms/%s%s" $.Values.keycloak.realm .) "type" "Exact" "service" "keycloak" "port" 8080 "portName" "http") }}
 {{- end }}
-{{- $routes = append $routes (dict "name" "auth-backchannel" "host" .Values.hosts.auth "tls" .Values.ingress.tlsSecrets.auth "paths" $paths) }}
+{{- $routes = append $routes (dict "name" "auth-backchannel" "hostKey" "auth" "paths" $paths) }}
 {{- end }}
 {{- end }}
 {{- if .Values.objectStore.enabled }}
 {{- /* Only the application's bucket: whatever else the storage offers (list of buckets, administration) stays inside the cluster. */}}
-{{- $routes = append $routes (dict "name" "files" "host" .Values.hosts.files "tls" .Values.ingress.tlsSecrets.files "paths" (list
+{{- $routes = append $routes (dict "name" "files" "hostKey" "files" "paths" (list
   (dict "path" (printf "/%s/" (required "objectStore.bucket is missing" .Values.objectStore.bucket)) "type" "Prefix" "service" "object-store" "port" 9000 "portName" "s3")
 ) ) }}
 {{- end }}
 
 {{- range $route := $routes }}
+{{- $host := index $.Values.hosts $route.hostKey }}
+{{- $tls := index $.Values.ingress.tlsSecrets $route.hostKey }}
+{{- $limited := and $route.signIn $limit }}
 {{- if $.Values.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -74,9 +83,13 @@ metadata:
   name: {{ $fullname }}-{{ $route.name }}
   labels:
     {{- include "nacho.labels" $ | nindent 4 }}
-  {{- $annotations := $.Values.ingress.annotations }}
-  {{- if $route.limit }}
-  {{- $annotations = include "nacho.signInAnnotations" $ | fromYaml }}
+  {{- $annotations := deepCopy ($.Values.ingress.annotations | default dict) }}
+  {{- $annotations = mergeOverwrite $annotations (deepCopy (index ($.Values.ingress.hostAnnotations | default dict) $route.hostKey | default dict)) }}
+  {{- if $route.signIn }}
+  {{- $annotations = mergeOverwrite $annotations (deepCopy ($.Values.ingress.signInAnnotations | default dict)) }}
+  {{- end }}
+  {{- if $limited }}
+  {{- $annotations = include "nacho.signInLimitAnnotations" (dict "root" $ "annotations" $annotations) | fromYaml }}
   {{- end }}
   {{- with $annotations }}
   annotations:
@@ -87,12 +100,12 @@ spec:
   ingressClassName: {{ . }}
   {{- end }}
   tls:
-    - hosts: [{{ $route.host | quote }}]
-      {{- with $route.tls }}
+    - hosts: [{{ $host | quote }}]
+      {{- with $tls }}
       secretName: {{ . }}
       {{- end }}
   rules:
-    - host: {{ $route.host | quote }}
+    - host: {{ $host | quote }}
       http:
         paths:
           {{- range $route.paths }}
@@ -118,14 +131,14 @@ metadata:
 spec:
   parentRefs:
     {{- toYaml (required "gateway.parentRefs is missing (gateway.enabled)" $.Values.gateway.parentRefs) | nindent 4 }}
-  hostnames: [{{ $route.host | quote }}]
+  hostnames: [{{ $host | quote }}]
   rules:
     {{- range $route.paths }}
     - matches:
         - path:
             type: {{ ternary "PathPrefix" "Exact" (eq .type "Prefix") }}
             value: {{ .path }}
-      {{- if $route.limit }}
+      {{- if $limited }}
       # Traefik's middleware with the limit (below).
       filters:
         - type: ExtensionRef

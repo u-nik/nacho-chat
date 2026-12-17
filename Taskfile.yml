@@ -230,8 +230,9 @@ tasks:
       # Once with the defaults, once with the example of a production environment, once with the local values,
       # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
       # database from it, once with everything for the observability stack, once with every data store outside the
-      # chart, once with an existing Keycloak and Gateway API: switched off, as by default, the check would never see
-      # them. helm lint knows no cluster: checkAPIs is off here, chart:validate passes the APIs.
+      # chart, once with an existing Keycloak and Gateway API, once with every extension point for existing
+      # clusters: switched off, as by default, the check would never see them. helm lint knows no cluster: checkAPIs
+      # is off here, chart:validate passes the APIs.
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
       - >-
@@ -259,6 +260,8 @@ tasks:
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/external.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/existing-keycloak.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/extensions.yaml
       # The same two as test:install installs them in a kind cluster.
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
@@ -271,6 +274,8 @@ tasks:
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
         | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
+      # How the extension points combine with what the chart sets itself (specification 7.6).
+      - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
       - dev/scripts/keycloak-version.sh check
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
@@ -287,7 +292,8 @@ tasks:
           echo ".github/release-please-config.json does not update .infra/Chart.yaml at its markers (extra-files)" >&2
           exit 1
         fi
-      # kind's node images are those of the oldest and the newest version the chart is validated against.
+      # kind's node images are those of the oldest and the newest version the chart is validated against, and the
+      # chart requires the oldest.
       - |
         minor() { sed -E 's/.*kindest\/node:v([0-9]+\.[0-9]+)\..*/\1/'; }
         oldest=$(echo "{{.KIND_IMAGE_OLDEST}}" | minor)
@@ -296,6 +302,12 @@ tasks:
         want_newest=$(echo "{{.KUBERNETES_VERSIONS}}" | awk '{ print $NF }' | cut -d . -f 1,2)
         if [ "$oldest" != "$want_oldest" ] || [ "$newest" != "$want_newest" ]; then
           echo "kind runs $oldest (KIND_IMAGE_OLDEST) and $newest (dev/kind-config.yaml), KUBERNETES_VERSIONS names $want_oldest and $want_newest" >&2
+          exit 1
+        fi
+        # The chart refuses an older Kubernetes than the oldest it is validated against.
+        chart=$(sed -n -E 's/^kubeVersion: ">=([0-9]+\.[0-9]+)\.0-0"$/\1/p' .infra/Chart.yaml)
+        if [ "$chart" != "$want_oldest" ]; then
+          echo ".infra/Chart.yaml requires Kubernetes '>=$chart' (kubeVersion), KUBERNETES_VERSIONS starts at $want_oldest" >&2
           exit 1
         fi
       - task: chart:validate
@@ -341,6 +353,11 @@ tasks:
     desc: Checks the NetworkPolicies in the running local cluster with short-lived pods per role
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.INSTALLATION}}
+
+  test:chart:
+    desc: Runs the chart's own test (helm test) against the running local cluster
+    cmds:
+      - "{{.HELM}} test nacho --namespace {{.NAMESPACE}} --logs --timeout 3m"
 
   test:load:
     desc: "Load test against the running local cluster, with Docker Desktop; options after --, for example -- -members 5000 (see nacho-load -h)"
@@ -408,7 +425,7 @@ tasks:
   test:install:oldest:
     desc: The bundled installation on the oldest supported Kubernetes, with the network check and every browser test, in the cluster nacho-oldest (needs Docker, about half an hour)
     cmds:
-      - "{{.TASK_EXE}} CLUSTER=nacho-oldest KIND_IMAGE={{.KIND_IMAGE_OLDEST}} down up test:network test:e2e"
+      - "{{.TASK_EXE}} CLUSTER=nacho-oldest KIND_IMAGE={{.KIND_IMAGE_OLDEST}} down up test:network test:chart test:e2e"
       - "{{.TASK_EXE}} CLUSTER=nacho-oldest down"
 
   test:install:external:
@@ -423,7 +440,7 @@ tasks:
       - >-
         {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=external
         VALUES="--values tests/chart/external.yaml --values tests/chart/install/external.yaml"
-        deploy test:network test:e2e -- --grep @stores
+        deploy test:network test:chart test:e2e -- --grep @stores
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   test:install:keycloak:
@@ -438,7 +455,7 @@ tasks:
       - >-
         {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=existing-keycloak AUTH_ORIGIN=https://auth.nacho.localhost:8443/auth
         VALUES="--values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml"
-        deploy test:network test:e2e -- --grep @keycloak
+        deploy test:network test:chart test:e2e -- --grep @keycloak
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   e2e:install:
