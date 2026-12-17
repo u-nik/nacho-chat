@@ -533,6 +533,34 @@ func TestAFormStepIsChecked(t *testing.T) {
 	}
 }
 
+// A form first in a workflow that starts by itself sends its message like any later one, also as a reply in the thread
+// of the trigger's message, which only a trigger with a message has.
+func TestAFormFollowsItsTrigger(t *testing.T) {
+	form := `,"key":"trip","title":"Trip","fields":[{"key":"where","label":"Where","type":"text"}]`
+	thread := fill(1, form+`,"to":{"kind":"thread"}`)
+	hello := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
+	for name, test := range map[string]struct {
+		trigger string
+		steps   []string
+		want    []string
+	}{
+		"in the thread of a message":       {posted, []string{thread}, nil},
+		"in the thread of a reaction":      {reacted, []string{thread}, nil},
+		"no thread when somebody joins":    {joined, []string{thread}, []string{"steps[0].to.kind: invalid"}},
+		"no thread by hand":                {manual, []string{hello, fill(2, form+`,"to":{"kind":"thread"}`)}, []string{"steps[1].to.kind: invalid"}},
+		"first on a message needs a place": {posted, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"filled in by whoever reacted":     {reacted, []string{fill(1, form+`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)}, nil},
+	} {
+		made, got := read(t, true, test.trigger, test.steps...)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+		if test.trigger != manual && len(made.steps) > 0 && made.steps[0].start {
+			t.Errorf("%s: a form first in a workflow that starts by itself opens at a start", name)
+		}
+	}
+}
+
 // The steps after a form, and only those, read its answers, each with the type of its field, and who filled it in
 // as a member. A message goes to a member or into a channel an answer names; a text names neither.
 func TestTheVariablesOfAFormComeAfterIt(t *testing.T) {

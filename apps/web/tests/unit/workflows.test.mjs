@@ -17,6 +17,7 @@ import {
   hasMessage,
   hasProblemUnder,
   insertText,
+  isStartForm,
   mergeProblems,
   moveItem,
   NEW_BOT,
@@ -858,6 +859,20 @@ test("a form that opens at the start needs no destination and no choosers; anywh
     { field: "steps[1].to", code: "required" },
     { field: "steps[1].choosers.memberIds", code: "required" },
   ]);
+});
+
+test("a form first in a workflow that starts by itself is a message, also in the thread of the trigger's message", () => {
+  const problems = (trigger, steps) => draftProblems(draft(steps, { trigger }), true);
+  const thread = ask(STEP_A, { to: { kind: "thread" } });
+  assert.deepEqual(problems(POSTED, [thread]), []);
+  assert.deepEqual(problems(REACTED, [thread]), []);
+  assert.deepEqual(problems(JOINED, [thread]), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  assert.deepEqual(problems(MANUAL, [send(STEP_B, { kind: "run_channel" }, "x"), thread]), [
+    { field: "steps[1].to.kind", code: "invalid" },
+  ]);
+  assert.deepEqual(problems(POSTED, [ask(STEP_A, { to: undefined })]), [{ field: "steps[0].to", code: "required" }]);
+  assert.equal(isStartForm(POSTED, [thread], thread), false);
+  assert.deepEqual(problems(REACTED, [ask(STEP_A, { to: { kind: "thread" }, choosers: { kind: "starter" } })]), []);
 });
 
 test("a form is checked by its key, title, fields and the label of its button", () => {
