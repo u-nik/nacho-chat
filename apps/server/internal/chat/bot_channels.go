@@ -52,7 +52,7 @@ func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uui
 }
 
 // ErrNoSuchChannel means that a step of a workflow names no channel its bot could post into for whoever saves it
-// (AdmitBot).
+// (AdmitBot), or no channel a condition could compare with (CheckChannel).
 var ErrNoSuchChannel = errors.New("chat: no such channel")
 
 // AdmitBot makes sure the bot of a workflow belongs to a channel one of its steps names, and locks the channel. A

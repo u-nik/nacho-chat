@@ -1110,8 +1110,9 @@ export interface paths {
         get?: never;
         /**
          * Cancel a run
-         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has sent
-         *     stays. A run that has ended comes back unchanged.
+         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has done
+         *     stays, and a step under way still acts, also one that adds somebody to a channel. A run that has ended comes
+         *     back unchanged.
          */
         put: operations["putWorkflowRunCancellation"];
         post?: never;

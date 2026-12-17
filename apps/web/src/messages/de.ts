@@ -2684,7 +2684,7 @@ export const de = {
       cancel: "Abbrechen",
       cancelConfirm: {
         title: "Diesen Lauf abbrechen?",
-        text: "Er beginnt keinen weiteren Schritt. Was er schon gesendet hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden.",
+        text: "Er beginnt keinen weiteren Schritt. Was er schon getan hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden, reagieren oder jemanden hinzufügen.",
         confirm: "Lauf abbrechen",
         cancel: "Weiterlaufen lassen",
       },

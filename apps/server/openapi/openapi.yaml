@@ -2194,8 +2194,9 @@ paths:
       tags: [workflows]
       summary: Cancel a run
       description: |
-        For those who may manage bots. A run that has not ended executes no further step; what a step has sent
-        stays. A run that has ended comes back unchanged.
+        For those who may manage bots. A run that has not ended executes no further step; what a step has done
+        stays, and a step under way still acts, also one that adds somebody to a channel. A run that has ended comes
+        back unchanged.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:

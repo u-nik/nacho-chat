@@ -2580,7 +2580,7 @@ export const en: Messages = {
       cancel: "Cancel",
       cancelConfirm: {
         title: "Cancel this run?",
-        text: "It starts no further step. What it has sent stays, and a step under way can still send.",
+        text: "It starts no further step. What it has done stays, and a step under way can still send, react or add somebody.",
         confirm: "Cancel run",
         cancel: "Keep it running",
       },

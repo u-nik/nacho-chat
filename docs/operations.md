@@ -553,11 +553,12 @@ The release that brings the workflow steps that wait, continue only if, react an
 say "workflow steps that wait"; specification 3.25) needs a precaution as well. A `worker` of the release before works
 the queue `triggers` too, and for a workflow that has one of these steps it starts no run: what happened in the channel
 is done for it, and nothing starts that run later, also not a run that joining by such a step would have started. Let
-the rollout of `api` and `worker` finish (`kubectl rollout status deployment/<name>`) before a workflow that starts on
-a message, a reaction or a person joining gets one of these steps, by publishing it or by saving it while it is
-published. A rollback to the release before has the same effect for as long as it lasts. A run with one of these steps
-that such a `worker` takes up is put off for five minutes, also at the end of a wait, and goes on with a new `worker`
-(specification, section 9).
+the rollout of `api` and `worker` finish (`kubectl rollout status deployment/<name>`) before a workflow that starts on a
+message, a reaction or a person joining gets one of these steps, by publishing it or by saving it while it is published.
+A rollback to the release before has the same effect for as long as it lasts. Starting such a workflow by hand through
+an `api` pod of the release before fails with `500 internal`; starting it again may reach a new pod. A run with one of
+these steps that such a `worker` takes up is put off for five minutes, also at the end of a wait, and goes on with a new
+`worker` (specification, section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
