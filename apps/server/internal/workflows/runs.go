@@ -411,8 +411,8 @@ func (s *Service) GetRun(ctx context.Context, who tenant.Principal, spaceID, wor
 	return detail, err
 }
 
-// CancelRun ends a run that has not ended: it executes no further step, and what a step has sent stays. A run that
-// has ended comes back unchanged.
+// CancelRun ends a run that has not ended: it executes no further step, what a step has done stays, and a step under
+// way still acts. A run that has ended comes back unchanged.
 func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID) (openapi.WorkflowRunDetail, error) {
 	var detail openapi.WorkflowRunDetail
 	var err error
