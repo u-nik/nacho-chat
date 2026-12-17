@@ -496,8 +496,8 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 	// A condition only compares with a channel: the bot joins none of them, and they need no lock.
 	unseen := map[uuid.UUID]bool{}
 	for _, conversationID := range channelsCompared(made.steps) {
-		err := chat.CheckVisible(ctx, scope, conversationID)
-		if isNotFound(err) {
+		err := chat.CheckChannel(ctx, scope, conversationID)
+		if errors.Is(err, chat.ErrNoSuchChannel) {
 			unseen[conversationID] = true
 			continue
 		}

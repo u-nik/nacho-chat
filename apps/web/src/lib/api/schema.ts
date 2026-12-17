@@ -4422,7 +4422,8 @@ export interface components {
             memberId?: string;
             /**
              * Format: uuid
-             * @description For a channel.
+             * @description For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+             *     direct message of their own (`invalid`).
              */
             conversationId?: string;
         };

@@ -4987,7 +4987,8 @@ type WorkflowChoosersKind string
 // as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,
 // a comparison the type of the variable does not have `invalid` at `operator`.
 type WorkflowComparison struct {
-	// ConversationId For a channel.
+	// ConversationId For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+	// direct message of their own (`invalid`).
 	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 
 	// MemberId For a member.

@@ -466,7 +466,7 @@ func TestPublishingAStepThatAddsChecksTheChannel(t *testing.T) {
 	a := newApp(t)
 	ada, mia, uma := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "uma")
 	acme := a.space(t, ada, "acme")
-	a.join(t, ada, acme, mia, "member")
+	mias := a.join(t, ada, acme, mia, "member")
 	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": true})
 	general := a.mainChannel(t, ada, acme)
 	news := a.channel(t, ada, acme, "news", nil)
@@ -496,6 +496,16 @@ func TestPublishingAStepThatAddsChecksTheChannel(t *testing.T) {
 	want := []string{"steps[0].member.memberId: invalid", "steps[0].channel.conversationId: invalid", "steps[1].conditions[0].memberId: invalid", "steps[1].conditions[1].conversationId: invalid"}
 	if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), want) {
 		t.Errorf("publishing with a channel and a member of another Space: status %d, body %q", got.status, got.body)
+	}
+	// A direct message is no channel to compare with, also one whoever publishes belongs to.
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{mias.Id}}), http.StatusCreated)
+	private := a.workflow(t, ada, acme, "Private", object{"steps": []object{
+		conditionStep(object{"variable": "trigger.channel", "operator": "is", "conversationId": direct.Id}),
+	}})
+	got = a.call(t, ada, http.MethodPut, workflowPath(acme, private.Id, "/publication"), nil)
+	if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"steps[0].conditions[0].conversationId: invalid"}) {
+		t.Errorf("publishing a comparison with a direct message: status %d, body %q", got.status, got.body)
 	}
 	// A condition only compares with a channel: the bot joins none it names.
 	compare := a.running(t, ada, acme, general.Id, "Compare", object{"steps": []object{

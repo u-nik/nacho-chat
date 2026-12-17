@@ -93,6 +93,23 @@ func (s *Service) AdmitBot(ctx context.Context, scope *tenant.Scope, conversatio
 	return s.LetBotIn(ctx, scope, channel, botID)
 }
 
+// CheckChannel makes sure a channel a condition of a workflow compares with is a channel the acting member sees.
+// ErrNoSuchChannel is one that does not exist, one they do not see, and a direct message, also one of their own: a
+// run's channel is never one (docs/specification.md 3.25). It locks nothing, and the bot joins nothing.
+func CheckChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) error {
+	conversation, _, err := find(ctx, scope, conversationID)
+	if isNotFound(err) {
+		return ErrNoSuchChannel
+	}
+	if err != nil {
+		return err
+	}
+	if !isChannel(conversation) {
+		return ErrNoSuchChannel
+	}
+	return nil
+}
+
 // Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for
 // one they do not see, forbidden for a public channel they have not joined. channel says whether it is a channel
 // and no direct message, open whether it takes messages, which an archived channel does not.

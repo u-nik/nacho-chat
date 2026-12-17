@@ -7684,7 +7684,9 @@ components:
         conversationId:
           type: string
           format: uuid
-          description: For a channel.
+          description: |
+            For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+            direct message of their own (`invalid`).
     WorkflowStepAddReaction:
       type: object
       description: |
