@@ -98,6 +98,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeleteReaction":                 ratelimit.Reactions,
 	"PutPin":                         ratelimit.Reactions,
 	"DeletePin":                      ratelimit.Reactions,
+	"CreateMessageChoice":            ratelimit.Reactions,
 	"ListMembers":                    ratelimit.Members,
 	"ListAuditEvents":                ratelimit.Members,
 	"PutAccountAvatar":               ratelimit.Pictures,

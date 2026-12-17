@@ -31,6 +31,10 @@ import (
 // that keeps a repeated job from starting a run twice.
 
 const (
+	// QueueTriggers is the queue of conversation_event: a backlog of what happened in busy channels holds up no run
+	// that is under way, and a worker of a release before it, which does not work the queue, takes none of its jobs.
+	QueueTriggers = "triggers"
+
 	// eventAttempts is how often the job tries when the database fails it; a run it starts is never started twice.
 	eventAttempts = 10
 	// eventTimeout bounds an attempt: a user group that brings hundreds of people into a channel starts a run for
@@ -77,7 +81,7 @@ type EventArgs struct {
 func (EventArgs) Kind() string { return "conversation_event" }
 
 func (EventArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueRuns, MaxAttempts: eventAttempts}
+	return river.InsertOpts{Queue: QueueTriggers, MaxAttempts: eventAttempts}
 }
 
 // Enqueue queues the job that starts workflows for what a transaction let happen, in that transaction

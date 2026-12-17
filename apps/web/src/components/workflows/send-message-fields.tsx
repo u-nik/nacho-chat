@@ -29,6 +29,7 @@ import {
   variableLabel,
   variableLabels,
   variablesAt,
+  withDestination,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
@@ -63,10 +64,11 @@ function choiceOf(to: WorkflowDestination | undefined): string {
 
 // "Send a message": where it goes (the run's channel, the thread of the message that started it, another channel, a
 // member a variable holds, a member) and its text, Markdown with placeholders as text. "Insert variable" writes the
-// placeholder of one that is available here at the cursor.
+// placeholder of one that is available here at the cursor. A step with buttons has these fields as well.
 export function SendMessageFields({ step, path, context, onChange }: SendMessageFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
+  const stepNames = messages.workflows.editor.stepVariableNames;
   const { space, problems } = context;
   const names = variableLabels(
     context.trigger.kind,
@@ -101,7 +103,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     }
   }, [caret]);
 
-  const setTo = (next: WorkflowDestination) => onChange({ ...step, to: next });
+  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next));
   const choose = (value: string) => {
     if (value.startsWith(VARIABLE)) {
       setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
@@ -166,11 +168,11 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
               <option value="channel">{texts.channel}</option>
               {memberVariables.map((variable) => (
                 <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {texts.variable(variableLabel(variable.name, names))}
+                  {texts.variable(variableLabel(variable.name, names, stepNames))}
                 </option>
               ))}
               {to?.kind === "variable" && !variableKnown && (
-                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names))}</option>
+                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names, stepNames))}</option>
               )}
               <option value="member">{texts.member}</option>
             </NativeSelect>
@@ -296,7 +298,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
                 data-type={variable.type}
               >
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{variableLabel(variable.name, names)}</span>
+                  <span className="truncate">{variableLabel(variable.name, names, stepNames)}</span>
                   <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
                 </span>
                 <span className="text-caption text-muted">{texts.types[variable.type]}</span>

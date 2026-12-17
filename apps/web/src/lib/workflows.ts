@@ -1,5 +1,5 @@
-import { LIMITS } from "../constants/limits.ts";
-import { INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflows.ts";
+import { LIMITS, STEP_KEY_MAX_LENGTH } from "../constants/limits.ts";
+import { BUTTON_STYLES, CHOOSER_KINDS, INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
@@ -16,6 +16,8 @@ type Workflow = Schema<"Workflow">;
 type WorkflowStep = Schema<"WorkflowStep">;
 type WorkflowTrigger = Schema<"WorkflowTrigger">;
 type WorkflowDestination = Schema<"WorkflowDestination">;
+type WorkflowButton = Schema<"WorkflowButton">;
+type WorkflowChoosers = Schema<"WorkflowChoosers">;
 type InactiveReason = Schema<"WorkflowInactiveReason">;
 type RunFailure = Schema<"WorkflowRunFailure">;
 
@@ -97,8 +99,45 @@ export function variableLabels(
 export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[])[] {
   switch (step.type) {
     case "send_message":
+    case "send_buttons":
       return [];
   }
+}
+
+// How the server spells the key of a step that provides variables (3.25).
+const STEP_KEY = /^[a-z][a-z0-9_]*$/;
+
+export function isStepKey(key: string): boolean {
+  return key.length <= STEP_KEY_MAX_LENGTH && STEP_KEY.test(key);
+}
+
+// The key of a step, if it has one that names its variables.
+function keyOf(step: WorkflowStep): string | null {
+  switch (step.type) {
+    case "send_message":
+      return null;
+    case "send_buttons":
+      return step.key !== undefined && isStepKey(step.key) ? step.key : null;
+  }
+}
+
+// What a step that provides variables calls them: `steps.<key>.<name>`. Null for a name that is no such variable.
+export function stepVariable(name: string): { key: string; field: string } | null {
+  const match = /^steps\.([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(name);
+  return match === null ? null : { key: match[1] ?? "", field: match[2] ?? "" };
+}
+
+// The key a new step that provides variables proposes: `choice`, or with the next free number behind it.
+export function proposedKey(steps: readonly WorkflowStep[], base = "choice"): string {
+  const taken = new Set(allSteps(steps).flatMap((step) => (step.type === "send_buttons" ? [step.key ?? ""] : [])));
+  if (!taken.has(base)) {
+    return base;
+  }
+  let number = 2;
+  while (taken.has(`${base}_${number}`)) {
+    number += 1;
+  }
+  return `${base}_${number}`;
 }
 
 // Every step of the tree, a step before the steps it holds.
@@ -106,11 +145,20 @@ export function allSteps(steps: readonly WorkflowStep[]): WorkflowStep[] {
   return steps.flatMap((step) => [step, ...innerLists(step).flatMap((list) => allSteps(list))]);
 }
 
-// What a step provides to the steps that certainly run after it, as `steps.<key>.<name>`. No type does yet.
+// What a step provides to the steps that certainly run after it, as `steps.<key>.<name>`: the buttons, the label of the
+// chosen one and who chose.
 function providedBy(step: WorkflowStep): readonly Variable[] {
+  const key = keyOf(step);
   switch (step.type) {
     case "send_message":
       return [];
+    case "send_buttons":
+      return key === null
+        ? []
+        : [
+            { name: `steps.${key}.button`, type: "text" },
+            { name: `steps.${key}.member`, type: "member" },
+          ];
   }
 }
 
@@ -247,9 +295,18 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   if (complete && draft.steps.length === 0) {
     add("steps", "required");
   }
+  // A key names its variables once in the workflow: the first step that has it keeps it.
+  const keys = new Set<string>();
   for (const [index, step] of draft.steps.entries()) {
     const available = variablesAt(draft.trigger, draft.steps, step.id);
-    stepProblems(step, `steps[${index}]`, available, hasMessage(draft.trigger.kind), complete, add);
+    const path = `steps[${index}]`;
+    stepProblems(step, path, available, hasMessage(draft.trigger.kind), complete, add);
+    if (step.type === "send_buttons" && step.key !== undefined && step.key !== "") {
+      if (isStepKey(step.key) && keys.has(step.key)) {
+        add(`${path}.key`, "invalid");
+      }
+      keys.add(step.key);
+    }
   }
   return problems;
 }
@@ -305,17 +362,143 @@ function stepProblems(
   complete: boolean,
   add: (field: string, code: FieldErrorCode) => void,
 ): void {
+  textProblems(step.text, `${path}.text`, available, complete, add);
+  destinationProblems(step.to, `${path}.to`, available, withMessage, complete, add);
   switch (step.type) {
-    case "send_message": {
-      const text = storedText(step.text ?? "");
-      if (lengthOf(text) > LIMITS.messageLength) {
-        add(`${path}.text`, "too_long");
-      } else if (complete && text === "") {
-        add(`${path}.text`, "required");
-      } else if (complete && placeholders(text).some((name) => !available.some((known) => known.name === name))) {
-        add(`${path}.text`, "invalid");
+    case "send_message":
+      return;
+    case "send_buttons": {
+      const key = step.key ?? "";
+      if (key === "") {
+        if (complete) {
+          add(`${path}.key`, "required");
+        }
+      } else if (lengthOf(key) > STEP_KEY_MAX_LENGTH) {
+        add(`${path}.key`, "too_long");
+      } else if (!isStepKey(key)) {
+        add(`${path}.key`, "invalid");
       }
-      destinationProblems(step.to, `${path}.to`, available, withMessage, complete, add);
+      buttonProblems(step.buttons ?? [], `${path}.buttons`, complete, add);
+      chooserProblems(step.choosers, step.to, `${path}.choosers`, available, complete, add);
+      const hours = step.expiresInHours;
+      if (
+        hours !== undefined &&
+        (!Number.isInteger(hours) || hours < LIMITS.buttonsMinHours || hours > LIMITS.buttonsMaxHours)
+      ) {
+        add(`${path}.expiresInHours`, "invalid");
+      }
+    }
+  }
+}
+
+function textProblems(
+  value: string | undefined,
+  path: string,
+  available: readonly Variable[],
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  const text = storedText(value ?? "");
+  if (lengthOf(text) > LIMITS.messageLength) {
+    add(path, "too_long");
+  } else if (complete && text === "") {
+    add(path, "required");
+  } else if (complete && placeholders(text).some((name) => !available.some((known) => known.name === name))) {
+    add(path, "invalid");
+  }
+}
+
+// The buttons of a step: at most `buttonsPerMessage`, each label once and at most `buttonLabelLength` characters on one
+// line. Publishing wants at least one, each with its label.
+function buttonProblems(
+  buttons: readonly WorkflowButton[],
+  path: string,
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  if (buttons.length > LIMITS.buttonsPerMessage) {
+    add(path, "too_long");
+    return;
+  }
+  if (complete && buttons.length === 0) {
+    add(path, "required");
+  }
+  const labels = new Set<string>();
+  for (const [index, button] of buttons.entries()) {
+    const label = trimSpace(button.label);
+    if (lengthOf(label) > LIMITS.buttonLabelLength) {
+      add(`${path}[${index}].label`, "too_long");
+    } else if (label === "") {
+      if (complete) {
+        add(`${path}[${index}].label`, "required");
+      }
+    } else if (labels.has(label)) {
+      add(`${path}[${index}].label`, "invalid");
+    }
+    labels.add(label);
+    if (button.style !== undefined && !BUTTON_STYLES.includes(button.style)) {
+      add(`${path}[${index}].style`, "invalid");
+    }
+  }
+}
+
+// Whether a step sends a direct message: there the one person it goes to chooses.
+export function sendsDirect(to: WorkflowDestination | undefined): boolean {
+  return to?.kind === "member" || to?.kind === "variable";
+}
+
+// Who may choose: each kind takes only its own fields, and a direct message only `everyone`. Publishing wants a member
+// or a variable for `members`, every variable one of a member that is available at the step, and `trigger.member` for
+// `starter`.
+function chooserProblems(
+  choosers: WorkflowChoosers | undefined,
+  to: WorkflowDestination | undefined,
+  path: string,
+  available: readonly Variable[],
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  if (choosers === undefined) {
+    return;
+  }
+  if (!CHOOSER_KINDS.includes(choosers.kind)) {
+    add(`${path}.kind`, "invalid");
+    return;
+  }
+  if (sendsDirect(to) && choosers.kind !== "everyone") {
+    add(`${path}.kind`, "not_allowed");
+  }
+  const memberIds = choosers.memberIds ?? [];
+  const variables = choosers.variables ?? [];
+  if (choosers.kind !== "members") {
+    if (memberIds.length > 0) {
+      add(`${path}.memberIds`, "not_allowed");
+    }
+    if (variables.length > 0) {
+      add(`${path}.variables`, "not_allowed");
+    }
+    if (
+      complete &&
+      choosers.kind === "starter" &&
+      !available.some((known) => known.name === "trigger.member" && known.type === "member")
+    ) {
+      add(`${path}.kind`, "invalid");
+    }
+    return;
+  }
+  if (memberIds.length + variables.length > LIMITS.choosersPerMessage) {
+    add(`${path}.memberIds`, "too_long");
+    return;
+  }
+  if (complete && memberIds.length + variables.length === 0) {
+    add(`${path}.memberIds`, "required");
+  }
+  if (!complete) {
+    return;
+  }
+  for (const [index, name] of variables.entries()) {
+    if (!available.some((known) => known.name === name && known.type === "member")) {
+      add(`${path}.variables[${index}]`, "invalid");
     }
   }
 }
@@ -390,10 +573,18 @@ export function problemAt(problems: readonly FieldProblem[], field: string): Fie
 }
 
 // Whether something within this part of the record has a problem: the step `steps[2]` for `steps[2].to.memberId`.
-export function hasProblemUnder(problems: readonly FieldProblem[], path: string): boolean {
-  return problems.some(
-    (problem) => problem.field === path || problem.field.startsWith(`${path}.`) || problem.field.startsWith(`${path}[`),
+// The code of the first problem at a field or inside it (`path.x`, `path[0]`), null if there is none.
+export function problemUnder(problems: readonly FieldProblem[], path: string): FieldErrorCode | null {
+  return (
+    problems.find(
+      (problem) =>
+        problem.field === path || problem.field.startsWith(`${path}.`) || problem.field.startsWith(`${path}[`),
+    )?.code ?? null
   );
+}
+
+export function hasProblemUnder(problems: readonly FieldProblem[], path: string): boolean {
+  return problemUnder(problems, path) !== null;
 }
 
 // The problems of the person's input first, then those the server named for fields the input does not name itself.
@@ -402,12 +593,46 @@ export function mergeProblems(local: readonly FieldProblem[], server: readonly F
 }
 
 // A new step of this type, with the ID the client chooses for it. A message goes to the run's channel until the person
-// chooses another destination.
-export function newStep(type: WorkflowStep["type"], id: string): WorkflowStep {
+// chooses another destination. A step with buttons proposes a key that no other step of `steps` has, starts with one
+// button to name and lets everybody in the conversation choose, for as long as the server would unless set.
+export function newStep(type: WorkflowStep["type"], id: string, steps: readonly WorkflowStep[] = []): WorkflowStep {
   switch (type) {
     case "send_message":
       return { id, type, to: { kind: "run_channel" }, text: "" };
+    case "send_buttons":
+      return {
+        id,
+        type,
+        key: proposedKey(steps),
+        to: { kind: "run_channel" },
+        text: "",
+        buttons: [{ label: "", style: "plain" }],
+        choosers: { kind: "everyone" },
+        expiresInHours: LIMITS.buttonsDefaultHours,
+      };
   }
+}
+
+// Another destination for a step with buttons: a direct message goes to one person, who chooses, so who may choose goes
+// back to everybody there.
+export function withDestination(step: WorkflowStep, to: WorkflowDestination): WorkflowStep {
+  if (
+    step.type === "send_buttons" &&
+    sendsDirect(to) &&
+    step.choosers !== undefined &&
+    step.choosers.kind !== "everyone"
+  ) {
+    return { ...step, to, choosers: { kind: "everyone" } };
+  }
+  return { ...step, to };
+}
+
+// Another kind of who may choose keeps nothing of the one before: each kind takes only its own fields.
+export function choosersOf(kind: WorkflowChoosers["kind"], current: WorkflowChoosers | undefined): WorkflowChoosers {
+  if (current?.kind === kind) {
+    return current;
+  }
+  return kind === "members" ? { kind, memberIds: [], variables: [] } : { kind };
 }
 
 // Another destination keeps nothing of the one before: each kind takes only its own field.
@@ -461,19 +686,30 @@ export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailText
   return null;
 }
 
+// The words a summary of a step that sends is built from, by where it sends; the language catalogs hold them.
+export interface DestinationWords {
+  runChannel: string;
+  thread: string;
+  channel: (name: string) => string;
+  someChannel: string;
+  member: (name: string) => string;
+  someMember: string;
+  variable: (label: string) => string;
+  nowhere: string;
+}
+
+// How the variables of a step with a key are called: by the key of the step.
+export interface StepVariableLabels {
+  button: (key: string) => string;
+  member: (key: string) => string;
+}
+
 // The words a summary is built from; the language catalogs hold them.
 export interface SummaryTexts {
-  sendMessage: {
-    runChannel: string;
-    thread: string;
-    channel: (name: string) => string;
-    someChannel: string;
-    member: (name: string) => string;
-    someMember: string;
-    variable: (label: string) => string;
-    nowhere: string;
-  };
+  sendMessage: DestinationWords;
+  sendButtons: DestinationWords;
   variables: Readonly<Record<string, string>>;
+  stepVariables: StepVariableLabels;
 }
 
 // The names the summary shows for IDs; null while unknown or not visible to the person.
@@ -487,38 +723,51 @@ export function labelFor(labels: Readonly<Record<string, string>>, key: string):
   return Object.hasOwn(labels, key) ? (labels[key] ?? null) : null;
 }
 
-// A variable by what it means, where the catalog knows it; otherwise by its name.
-export function variableLabel(name: string, labels: Readonly<Record<string, string>>): string {
-  return labelFor(labels, name) ?? name;
+// A variable by what it means, where the catalog knows it; a step's by the step's key; otherwise by its name.
+export function variableLabel(
+  name: string,
+  labels: Readonly<Record<string, string>>,
+  steps?: StepVariableLabels,
+): string {
+  const known = labelFor(labels, name);
+  if (known !== null) {
+    return known;
+  }
+  const own = stepVariable(name);
+  if (own !== null && steps !== undefined) {
+    if (own.field === "button") {
+      return steps.button(own.key);
+    }
+    if (own.field === "member") {
+      return steps.member(own.key);
+    }
+  }
+  return name;
 }
 
 // A step in one line, as its card shows it closed: "Send a message to #general".
 export function stepSummary(step: WorkflowStep, texts: SummaryTexts, names: SummaryNames): string {
-  switch (step.type) {
-    case "send_message": {
-      const words = texts.sendMessage;
-      const to = step.to;
-      switch (to?.kind) {
-        case undefined:
-          return words.nowhere;
-        case "run_channel":
-          return words.runChannel;
-        case "thread":
-          return words.thread;
-        case "channel": {
-          const name = to.conversationId === undefined ? null : names.channel(to.conversationId);
-          return name === null ? words.someChannel : words.channel(name);
-        }
-        case "member": {
-          const name = to.memberId === undefined ? null : names.member(to.memberId);
-          return name === null ? words.someMember : words.member(name);
-        }
-        case "variable":
-          return to.variable === undefined || to.variable === ""
-            ? words.someMember
-            : words.variable(variableLabel(to.variable, texts.variables));
-      }
+  const words = step.type === "send_buttons" ? texts.sendButtons : texts.sendMessage;
+  const to = step.to;
+  switch (to?.kind) {
+    case undefined:
+      return words.nowhere;
+    case "run_channel":
+      return words.runChannel;
+    case "thread":
+      return words.thread;
+    case "channel": {
+      const name = to.conversationId === undefined ? null : names.channel(to.conversationId);
+      return name === null ? words.someChannel : words.channel(name);
     }
+    case "member": {
+      const name = to.memberId === undefined ? null : names.member(to.memberId);
+      return name === null ? words.someMember : words.member(name);
+    }
+    case "variable":
+      return to.variable === undefined || to.variable === ""
+        ? words.someMember
+        : words.variable(variableLabel(to.variable, texts.variables, texts.stepVariables));
   }
 }
 

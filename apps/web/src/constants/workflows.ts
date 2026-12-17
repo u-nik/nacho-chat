@@ -8,7 +8,7 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "reaction_added",
   "member_joined",
 ];
-export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message"];
+export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons"];
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
@@ -21,7 +21,7 @@ export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][]
 
 // The states of a run this client knows. The API carries the state as a string: later versions add states, and a state
 // that is not here shows by its code.
-export const RUN_STATES = ["queued", "running", "waiting", "succeeded", "failed", "cancelled"] as const;
+export const RUN_STATES = ["queued", "running", "waiting", "succeeded", "failed", "cancelled", "expired"] as const;
 
 // The reasons of a failed run this client knows; another one shows like `error`.
 export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
@@ -43,3 +43,13 @@ export const INACTIVE_REASONS: readonly Schema<"WorkflowInactiveReason">[] = [
   "no_access",
   "archived",
 ];
+
+// The looks of a button in a message, in the order the editor offers them.
+export const BUTTON_STYLES: readonly Schema<"ButtonStyle">[] = ["plain", "primary", "danger"];
+
+// Who may choose a button of a step, in the order the editor offers it.
+export const CHOOSER_KINDS: readonly Schema<"WorkflowChoosers">["kind"][] = ["everyone", "starter", "members"];
+
+// How long the buttons of a step stay open, in hours, as the editor offers it: an hour, a day, three days, a week (the
+// server's default), two weeks and 30 days.
+export const BUTTON_EXPIRY_HOURS: readonly number[] = [1, 24, 72, 168, 336, 720];

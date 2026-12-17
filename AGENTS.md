@@ -125,8 +125,9 @@ findings:
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
   member, invitation, group, or message. Sending, editing, and deleting a message lock only the conversation, so that a
   busy channel does not hold up the Space. A reaction locks only its message and reads membership and archive state
-  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Pinning and unpinning lock the
-  conversation, under which the limit of pins is counted, and then the message. Reactions are compared by their key
+  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Choosing a button of a message
+  does the same, and so do the jobs that expire and close buttons. Pinning and unpinning lock the conversation, under
+  which the limit of pins is counted, and then the message. Reactions are compared by their key
   (`validate.EmojiKey`, the emoji without variation selectors), never by the stored emoji, in every query that shows,
   counts or exports them, and a new one takes the spelling its message already carries for the key (specification 3.9,
   5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
@@ -153,8 +154,11 @@ findings:
   the transaction, hold the conversation (`for key share`), for a trigger with a message then the message the same way,
   and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
-  the step, which is the bot's own. An event subscription (specification 3.26) comes after its bot: managing it locks
-  the Space, the bot, then the subscription with `for no key update`. The job of a call locks only the subscription
+  the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
+  a choice waits until the run waits. Cancelling a waiting run locks the message of its buttons before the run.
+  Removing a workflow closes the buttons of its runs by a job (`chat.ActionsCloseArgs`). An event subscription
+  (specification 3.26) comes after its bot: managing it locks the Space, the bot, then the subscription with `for no
+  key update`. The job of a call locks only the subscription
   that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
   of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
   `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
@@ -168,9 +172,13 @@ findings:
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it. `internal/accounts` calls
-  `internal/chat` for one thing only: it queues the job that shows a new name or picture of an account in the copies of
-  shared channels (`chat.SharedMemberShownArgs`, specification 5.14).
+  into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
+  (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
+  wait, and closes them when their run is cancelled;
+  what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
+  queues the job that shows a new name or picture of an account in the copies of shared channels
+  (`chat.SharedMemberShownArgs`, specification 5.14).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a

@@ -598,3 +598,56 @@ test("on a phone, the workflows, their editor and the start menu fit the window 
   await expectNoSidewaysScroll(page);
   await expectTouchTargets(editor);
 });
+
+test("on a phone, the buttons of a message take a finger and choose by touch", async ({ page }) => {
+  const anna = newPerson();
+  await signUpOnPhone(page, anna);
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  const workflows = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: "Freigabe",
+    trigger: { kind: "manual" },
+    bot: { name: "Deploy-Bot" },
+    steps: [
+      {
+        id: randomUUID(),
+        type: "send_buttons",
+        key: "decision",
+        to: { kind: "run_channel" },
+        text: "Das Deployment ist bereit",
+        buttons: [
+          { label: "Release", style: "primary" },
+          { label: "Hold", style: "plain" },
+          { label: "Abbrechen und zurückrollen", style: "danger" },
+        ],
+      },
+    ],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+
+  const request = history(page).locator('[data-testid="message"]', { hasText: "Das Deployment ist bereit" });
+  const buttons = request.getByTestId("message-buttons");
+  await expect(buttons).toHaveAttribute("data-state", "open");
+  await expect(request.getByTestId("message-button")).toHaveCount(3);
+  // Each takes a finger: at least 44 px, also the long label, which wraps instead of leaving the window.
+  const boxes = await request
+    .getByTestId("message-button")
+    .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRectReadOnly));
+  for (const box of boxes) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
+  await expectTouchTargets(buttons);
+  await expectNoSidewaysScroll(page);
+
+  await request.getByTestId("message-button").filter({ hasText: "Release" }).tap();
+  const outcome = request.getByTestId("message-buttons-outcome");
+  await expect(outcome).toHaveAttribute("data-state", "decided");
+  await expect(outcome).toContainText("Release");
+});

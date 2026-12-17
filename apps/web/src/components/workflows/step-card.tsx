@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { hasProblemUnder, stepSummary, variableLabels } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
+import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
 
@@ -54,11 +55,13 @@ export function StepCard({
     step,
     {
       sendMessage: messages.workflows.editor.summary,
+      sendButtons: messages.workflows.editor.summaryButtons,
       variables: variableLabels(
         context.trigger.kind,
         messages.workflows.editor.variables,
         messages.workflows.editor.triggerMember,
       ),
+      stepVariables: messages.workflows.editor.stepVariables,
     },
     context.names,
   );
@@ -173,5 +176,7 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
   switch (step.type) {
     case "send_message":
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
+    case "send_buttons":
+      return <SendButtonsFields step={step} path={path} context={context} onChange={onChange} />;
   }
 }

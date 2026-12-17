@@ -280,6 +280,27 @@ func (e AuditObjectType) Valid() bool {
 	}
 }
 
+// Defines values for ButtonStyle.
+const (
+	ButtonDanger  ButtonStyle = "danger"
+	ButtonPlain   ButtonStyle = "plain"
+	ButtonPrimary ButtonStyle = "primary"
+)
+
+// Valid indicates whether the value is a known member of the ButtonStyle enum.
+func (e ButtonStyle) Valid() bool {
+	switch e {
+	case ButtonDanger:
+		return true
+	case ButtonPlain:
+		return true
+	case ButtonPrimary:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelGroupsChangedEventType.
 const (
 	ChannelGroupsChanged ChannelGroupsChangedEventType = "channel-groups.changed"
@@ -910,6 +931,30 @@ func (e MembershipsChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for MessageActionsState.
+const (
+	ActionsClosed  MessageActionsState = "closed"
+	ActionsDecided MessageActionsState = "decided"
+	ActionsExpired MessageActionsState = "expired"
+	ActionsOpen    MessageActionsState = "open"
+)
+
+// Valid indicates whether the value is a known member of the MessageActionsState enum.
+func (e MessageActionsState) Valid() bool {
+	switch e {
+	case ActionsClosed:
+		return true
+	case ActionsDecided:
+		return true
+	case ActionsExpired:
+		return true
+	case ActionsOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageEventType.
 const (
 	MessageCreated MessageEventType = "message.created"
@@ -1354,6 +1399,27 @@ func (e TypingSignalType) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowChoosersKind.
+const (
+	ChoosersEveryone WorkflowChoosersKind = "everyone"
+	ChoosersMembers  WorkflowChoosersKind = "members"
+	ChoosersStarter  WorkflowChoosersKind = "starter"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowChoosersKind enum.
+func (e WorkflowChoosersKind) Valid() bool {
+	switch e {
+	case ChoosersEveryone:
+		return true
+	case ChoosersMembers:
+		return true
+	case ChoosersStarter:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowDestinationKind.
 const (
 	WorkflowDestinationKindChannel    WorkflowDestinationKind = "channel"
@@ -1459,6 +1525,21 @@ func (e WorkflowState) Valid() bool {
 	case WorkflowStateDraft:
 		return true
 	case WorkflowStatePublished:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepSendButtonsType.
+const (
+	SendButtons WorkflowStepSendButtonsType = "send_buttons"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepSendButtonsType enum.
+func (e WorkflowStepSendButtonsType) Valid() bool {
+	switch e {
+	case SendButtons:
 		return true
 	default:
 		return false
@@ -1650,6 +1731,10 @@ type AccountExportVersion int
 
 // AccountExportSpace What the account is and wrote in a Space.
 type AccountExportSpace struct {
+	// Choices The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+	// file of a server that did not know buttons yet.
+	Choices *[]ExportedOwnChoice `json:"choices,omitempty"`
+
 	// Conversations The conversations the account belongs to.
 	Conversations []ExportedConversationMembership `json:"conversations"`
 
@@ -1900,6 +1985,9 @@ type BotUpdate struct {
 	Description *string `json:"description,omitempty"`
 	Name        *string `json:"name,omitempty"`
 }
+
+// ButtonStyle How a button looks; `plain` unless set.
+type ButtonStyle string
 
 // ChannelCreate defines model for ChannelCreate.
 type ChannelCreate struct {
@@ -2697,6 +2785,25 @@ type ExportedAccount struct {
 	Notifications NotificationChannels `json:"notifications"`
 }
 
+// ExportedActions defines model for ExportedActions.
+type ExportedActions struct {
+	Buttons []MessageButton `json:"buttons"`
+
+	// Choice Set once the buttons are `decided`.
+	Choice *ExportedChoice `json:"choice"`
+
+	// Everyone Whether everybody in the conversation may choose.
+	Everyone  bool      `json:"everyone"`
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// MemberIds The members who may choose, when not everybody may.
+	MemberIds []openapi_types.UUID `json:"memberIds"`
+
+	// State `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+	// `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+	State MessageActionsState `json:"state"`
+}
+
 // ExportedAuditEvent An entry of the audit log; it names members and objects only by their ID.
 type ExportedAuditEvent struct {
 	// Action For example `member.role_changed` or `space.exported`.
@@ -2711,6 +2818,13 @@ type ExportedAuditEvent struct {
 	Id         openapi_types.UUID  `json:"id"`
 	TargetId   *openapi_types.UUID `json:"targetId"`
 	TargetType string              `json:"targetType"`
+}
+
+// ExportedChoice Which button was chosen, by whom and when.
+type ExportedChoice struct {
+	At       time.Time          `json:"at"`
+	ButtonId openapi_types.UUID `json:"buttonId"`
+	MemberId openapi_types.UUID `json:"memberId"`
 }
 
 // ExportedConversation defines model for ExportedConversation.
@@ -2825,6 +2939,10 @@ type ExportedMembership struct {
 // ExportedMessage A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
 // (`Message`). `threadRootId` can name a deleted message that is missing from the file.
 type ExportedMessage struct {
+	// Actions The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
+	// file of a server that did not know buttons yet.
+	Actions *ExportedActions `json:"actions"`
+
 	// AuthorId Member ID of the author.
 	AuthorId       openapi_types.UUID `json:"authorId"`
 	Body           string             `json:"body"`
@@ -2843,6 +2961,17 @@ type ExportedMessage struct {
 
 	// ThreadRootId For a reply, the message the thread hangs on.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// ExportedOwnChoice defines model for ExportedOwnChoice.
+type ExportedOwnChoice struct {
+	ButtonId       openapi_types.UUID `json:"buttonId"`
+	ChosenAt       time.Time          `json:"chosenAt"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// Label The label of the chosen button.
+	Label     string             `json:"label"`
+	MessageId openapi_types.UUID `json:"messageId"`
 }
 
 // ExportedOwnPin defines model for ExportedOwnPin.
@@ -3547,6 +3676,11 @@ type MembershipsChangedEventType string
 
 // Message defines model for Message.
 type Message struct {
+	// Actions The buttons the message carries, with who may choose and the outcome; `null` for a message without
+	// buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
+	// answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+	Actions *MessageActions `json:"actions"`
+
 	// Attachments The files on the message in the order in which they were attached, at most 10; empty for a deleted
 	// message. If the state of a file changes (scan, thumbnail) or a file is removed (`deleteFile`),
 	// `revision` increases, and the conversation hears `message.updated`.
@@ -3602,7 +3736,8 @@ type Message struct {
 	// Reactions One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
 	Reactions []Reaction `json:"reactions"`
 
-	// Revision Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
+	// Revision Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
+	// state of its buttons.
 	// Of two versions of the same message, the one with the higher value applies.
 	Revision int `json:"revision"`
 
@@ -3615,6 +3750,71 @@ type Message struct {
 
 	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
+// (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+// Choosing, expiring and closing count as a change of the message (`revision`).
+type MessageActions struct {
+	Buttons []MessageButton `json:"buttons"`
+
+	// Choice Set once the buttons are `decided`.
+	Choice *MessageChoice `json:"choice"`
+
+	// Choosers Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+	// `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+	// lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+	// it may be empty until one of them joins.
+	Choosers MessageChoosers `json:"choosers"`
+
+	// ExpiresAt When the buttons stop taking a choice, if nobody chose before.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// State `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+	// `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+	State MessageActionsState `json:"state"`
+}
+
+// MessageActionsState `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+// `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+type MessageActionsState string
+
+// MessageButton defines model for MessageButton.
+type MessageButton struct {
+	// Id Names the button for `createMessageChoice`.
+	Id openapi_types.UUID `json:"id"`
+
+	// Label 1 to `buttonLabelLength` characters on one line, as text.
+	Label string `json:"label"`
+
+	// Style How a button looks; `plain` unless set.
+	Style ButtonStyle `json:"style"`
+}
+
+// MessageChoice Which button was chosen, by whom and when.
+type MessageChoice struct {
+	At       time.Time          `json:"at"`
+	ButtonId openapi_types.UUID `json:"buttonId"`
+
+	// Member A member as shown next to a message or in a list.
+	Member MemberRef `json:"member"`
+}
+
+// MessageChoiceCreate defines model for MessageChoiceCreate.
+type MessageChoiceCreate struct {
+	// ButtonId One of the buttons of the message.
+	ButtonId openapi_types.UUID `json:"buttonId"`
+}
+
+// MessageChoosers Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+// `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+// lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+// it may be empty until one of them joins.
+type MessageChoosers struct {
+	Everyone bool `json:"everyone"`
+
+	// Members Empty when `everyone` is true.
+	Members []MemberRef `json:"members"`
 }
 
 // MessageCreate defines model for MessageCreate.
@@ -3630,8 +3830,9 @@ type MessageCreate struct {
 }
 
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-// carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
-// the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+// carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+// its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
+// thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
 // not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
 // The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
 // `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
@@ -4564,6 +4765,15 @@ type Workflow struct {
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
+// WorkflowButton A button of a step; its label is text as it stands, without placeholders.
+type WorkflowButton struct {
+	// Label 1 to `buttonLabelLength` characters on one line; a draft may leave it empty.
+	Label string `json:"label"`
+
+	// Style How a button looks; `plain` unless set.
+	Style *ButtonStyle `json:"style,omitempty"`
+}
+
 // WorkflowChannel A workflow switched on in one channel.
 type WorkflowChannel struct {
 	ActivatedAt time.Time `json:"activatedAt"`
@@ -4585,6 +4795,20 @@ type WorkflowChannelList struct {
 	HiddenCount int               `json:"hiddenCount"`
 	Items       []WorkflowChannel `json:"items"`
 }
+
+// WorkflowChoosers Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+// started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+// (`memberIds`) and those variables of the type member name (`variables`), together at most
+// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
+type WorkflowChoosers struct {
+	Kind      WorkflowChoosersKind  `json:"kind"`
+	MemberIds *[]openapi_types.UUID `json:"memberIds,omitempty"`
+	Variables *[]string             `json:"variables,omitempty"`
+}
+
+// WorkflowChoosersKind defines model for WorkflowChoosers.Kind.
+type WorkflowChoosersKind string
 
 // WorkflowCreate Exactly one of `botId` and `bot`.
 type WorkflowCreate struct {
@@ -4657,10 +4881,16 @@ type WorkflowRun struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-	// enumeration, because later versions add states: a client shows one it does not know by its code.
-	State      string             `json:"state"`
-	WorkflowId openapi_types.UUID `json:"workflowId"`
+	// somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
+	// `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
+	// later versions add states: a client shows one it does not know by its code.
+	State string `json:"state"`
+
+	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+	// earlier release.
+	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
+	WorkflowId openapi_types.UUID  `json:"workflowId"`
 }
 
 // WorkflowRunDetail defines model for WorkflowRunDetail.
@@ -4682,13 +4912,19 @@ type WorkflowRunDetail struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-	// enumeration, because later versions add states: a client shows one it does not know by its code.
+	// somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
+	// `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
+	// later versions add states: a client shows one it does not know by its code.
 	State string `json:"state"`
 
 	// Steps The executed steps, in the order of execution.
-	Steps      []WorkflowRunStep  `json:"steps"`
-	WorkflowId openapi_types.UUID `json:"workflowId"`
+	Steps []WorkflowRunStep `json:"steps"`
+
+	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+	// earlier release.
+	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
+	WorkflowId openapi_types.UUID  `json:"workflowId"`
 }
 
 // WorkflowRunFailure Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
@@ -4724,8 +4960,9 @@ type WorkflowRunStep struct {
 	At      time.Time           `json:"at"`
 	Failure *WorkflowRunFailure `json:"failure"`
 
-	// Outcome `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
-	// shows one it does not know by its code.
+	// Outcome `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
+	// and no enumeration, because later versions add outcomes: a client shows one it does not know by its
+	// code.
 	Outcome string `json:"outcome"`
 
 	// StepId The `id` of the step in the workflow as it was when the run started.
@@ -4733,6 +4970,12 @@ type WorkflowRunStep struct {
 
 	// Type The `type` of the step, such as `send_message`.
 	Type string `json:"type"`
+}
+
+// WorkflowRunWaiting The message a waiting run waits for.
+type WorkflowRunWaiting struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
 }
 
 // WorkflowState `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
@@ -4746,6 +4989,50 @@ type WorkflowState string
 type WorkflowStep struct {
 	union json.RawMessage
 }
+
+// WorkflowStepSendButtons Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
+// chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
+// `steps.<key>.button` (the label of the chosen button, a text) and `steps.<key>.member` (who chose, a
+// member). If the buttons expire first, the run ends as `expired`; if the message is deleted first, it is
+// cancelled. A draft may leave out everything but `id` and `type`; publishing wants `key`, `to`, `text` and
+// at least one button with its label.
+type WorkflowStepSendButtons struct {
+	// Buttons 1 to `buttonsPerMessage` buttons, in the order the message shows them, each label once.
+	Buttons *[]WorkflowButton `json:"buttons,omitempty"`
+
+	// Choosers Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+	// started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+	// (`memberIds`) and those variables of the type member name (`variables`), together at most
+	// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
+	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
+
+	// ExpiresInHours How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
+	// `buttonsDefaultHours` unless set.
+	ExpiresInHours *int `json:"expiresInHours,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Key Names the variables of the step, `steps.<key>.<name>`: lower case letters, digits and underscores,
+	// starting with a letter, unique within the workflow.
+	Key *string `json:"key,omitempty"`
+
+	// Text As `WorkflowStepSendMessage.text`.
+	Text *string `json:"text,omitempty"`
+
+	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
+	// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
+	// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
+	// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
+	// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
+	// field that does not belong to the kind is `not_allowed`.
+	To   *WorkflowDestination        `json:"to,omitempty"`
+	Type WorkflowStepSendButtonsType `json:"type"`
+}
+
+// WorkflowStepSendButtonsType defines model for WorkflowStepSendButtons.Type.
+type WorkflowStepSendButtonsType string
 
 // WorkflowStepSendMessage Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
 // may leave `to` and `text` out; publishing wants both.
@@ -5387,6 +5674,9 @@ type CreateMessageJSONRequestBody = MessageCreate
 // UpdateMessageJSONRequestBody defines body for UpdateMessage for application/json ContentType.
 type UpdateMessageJSONRequestBody = MessageUpdate
 
+// CreateMessageChoiceJSONRequestBody defines body for CreateMessageChoice for application/json ContentType.
+type CreateMessageChoiceJSONRequestBody = MessageChoiceCreate
+
 // CreateReplyJSONRequestBody defines body for CreateReply for application/json ContentType.
 type CreateReplyJSONRequestBody = MessageCreate
 
@@ -5490,6 +5780,40 @@ func (t *WorkflowStep) MergeWorkflowStepSendMessage(v WorkflowStepSendMessage) e
 	return err
 }
 
+// AsWorkflowStepSendButtons returns the union data inside the WorkflowStep as a WorkflowStepSendButtons
+func (t WorkflowStep) AsWorkflowStepSendButtons() (WorkflowStepSendButtons, error) {
+	var body WorkflowStepSendButtons
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepSendButtons overwrites any union data inside the WorkflowStep as the provided WorkflowStepSendButtons
+func (t *WorkflowStep) FromWorkflowStepSendButtons(v WorkflowStepSendButtons) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"send_buttons"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepSendButtons performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepSendButtons
+func (t *WorkflowStep) MergeWorkflowStepSendButtons(v WorkflowStepSendButtons) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"send_buttons"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowStep) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -5504,6 +5828,8 @@ func (t WorkflowStep) ValueByDiscriminator() (any, error) {
 		return nil, err
 	}
 	switch discriminator {
+	case "send_buttons":
+		return t.AsWorkflowStepSendButtons()
 	case "send_message":
 		return t.AsWorkflowStepSendMessage()
 	default:
@@ -5909,6 +6235,9 @@ type ServerInterface interface {
 	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// CreateMessageChoice Choose a button of a message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
+	CreateMessageChoice(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition)
@@ -8873,6 +9202,50 @@ func (siw *ServerInterfaceWrapper) UpdateMessage(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMessage(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMessageChoice operation middleware
+func (siw *ServerInterfaceWrapper) CreateMessageChoice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMessageChoice(w, r, spaceId, conversationId, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13274,6 +13647,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions", wrapper.ListReactions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.DeleteReaction)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.PutReaction)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices", wrapper.CreateMessageChoice)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
@@ -16547,6 +16921,62 @@ type UpdateMessagedefaultJSONResponse struct {
 }
 
 func (response UpdateMessagedefaultJSONResponse) VisitUpdateMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMessageChoiceRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+	Body           *CreateMessageChoiceJSONRequestBody
+}
+
+type CreateMessageChoiceResponseObject interface {
+	VisitCreateMessageChoiceResponse(w http.ResponseWriter) error
+}
+
+type CreateMessageChoice201ResponseHeaders struct {
+	Location string
+}
+
+type CreateMessageChoice201JSONResponse struct {
+	Body    Message
+	Headers CreateMessageChoice201ResponseHeaders
+}
+
+func (response CreateMessageChoice201JSONResponse) VisitCreateMessageChoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMessageChoicedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateMessageChoicedefaultJSONResponse) VisitCreateMessageChoiceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21078,6 +21508,9 @@ type StrictServerInterface interface {
 	// UpdateMessage Edit one's own message
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId})
 	UpdateMessage(ctx context.Context, request UpdateMessageRequestObject) (UpdateMessageResponseObject, error)
+	// CreateMessageChoice Choose a button of a message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
+	CreateMessageChoice(ctx context.Context, request CreateMessageChoiceRequestObject) (CreateMessageChoiceResponseObject, error)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(ctx context.Context, request DeleteLinkPreviewRequestObject) (DeleteLinkPreviewResponseObject, error)
@@ -23413,6 +23846,41 @@ func (sh *strictHandler) UpdateMessage(w http.ResponseWriter, r *http.Request, s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMessageResponseObject); ok {
 		if err := validResponse.VisitUpdateMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMessageChoice operation middleware
+func (sh *strictHandler) CreateMessageChoice(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request CreateMessageChoiceRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	var body CreateMessageChoiceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMessageChoice(ctx, request.(CreateMessageChoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMessageChoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMessageChoiceResponseObject); ok {
+		if err := validResponse.VisitCreateMessageChoiceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
