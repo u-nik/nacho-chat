@@ -2184,7 +2184,7 @@ export const en: Messages = {
           reaction_added:
             "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
           member_joined:
-            "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. Bots start nothing.",
+            "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
         },
         locked: "The trigger changes only while the workflow is a draft.",
         readsMessages:

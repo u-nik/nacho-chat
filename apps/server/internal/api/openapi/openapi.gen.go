@@ -4800,7 +4800,9 @@ type WorkflowChannelList struct {
 // started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
 // (`memberIds`) and those variables of the type member name (`variables`), together at most
 // `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
-// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
+// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
+// chooses: a variable that holds a bot or the stand-in of another Space when the step runs, such as the
+// author of a message reacted to, fails the run with `invalid`.
 type WorkflowChoosers struct {
 	Kind      WorkflowChoosersKind  `json:"kind"`
 	MemberIds *[]openapi_types.UUID `json:"memberIds,omitempty"`
@@ -5004,7 +5006,9 @@ type WorkflowStepSendButtons struct {
 	// started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
 	// (`memberIds`) and those variables of the type member name (`variables`), together at most
 	// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
-	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`.
+	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
+	// chooses: a variable that holds a bot or the stand-in of another Space when the step runs, such as the
+	// author of a message reacted to, fails the run with `invalid`.
 	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
 
 	// ExpiresInHours How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,

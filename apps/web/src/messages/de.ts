@@ -2283,7 +2283,7 @@ export const de = {
           reaction_added:
             "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, solange der Lauf aufbewahrt wird, in jedem Hautton. Reaktionen von Bots starten nichts.",
           member_joined:
-            "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Bots starten nichts.",
+            "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Ein Bot, der dazukommt, startet nichts.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
         readsMessages:

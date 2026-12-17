@@ -628,6 +628,19 @@ test("a step with buttons provides the chosen button and who chose to the steps 
   assert.deepEqual(draftProblems(draft(steps), true), []);
 });
 
+test("a step with buttons asks in the thread of a trigger's message, and whom the trigger names chooses", () => {
+  const problems = (trigger, extra) => draftProblems(draft([buttons(STEP_A, extra)], { trigger }), true);
+  const thread = { to: { kind: "thread" } };
+  assert.deepEqual(problems(POSTED, thread), []);
+  assert.deepEqual(problems(REACTED, thread), []);
+  assert.deepEqual(problems(JOINED, thread), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  const author = { choosers: { kind: "members", memberIds: [], variables: ["trigger.message.author"] } };
+  assert.deepEqual(problems(REACTED, author), []);
+  assert.deepEqual(problems(POSTED, author), [{ field: "steps[0].choosers.variables[0]", code: "invalid" }]);
+  assert.deepEqual(problems(JOINED, { choosers: { kind: "starter" } }), []);
+  assert.deepEqual(problems(REACTED, { ...thread, choosers: { kind: "starter" } }), []);
+});
+
 test("a new step with buttons proposes a key no other step has, one button and everybody", () => {
   assert.deepEqual(newStep("send_buttons", STEP_A), {
     id: STEP_A,

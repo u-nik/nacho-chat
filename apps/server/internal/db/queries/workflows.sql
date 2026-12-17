@@ -520,6 +520,15 @@ where r.space_id = @space_id
   and r.member_id = @member_id
   and r.emoji_key = @emoji_key::text;
 
+-- name: CountPeopleIn :one
+-- How many of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another
+-- Space choose nothing, so buttons that only they may choose wait for nobody.
+select count(*)
+from memberships
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+  and kind = 'person';
+
 -- name: ListJoinedPeople :many
 -- The people who joined a channel at one moment, the moment of the transaction that let them in, and are still in
 -- it: whoever left since, or left and came back later, joined at another moment. In the order of their ID.

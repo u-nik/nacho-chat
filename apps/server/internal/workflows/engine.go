@@ -303,6 +303,9 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 		if actions, ok = buttonsOf(next.step.ask, next.values, direct(to)); !ok {
 			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 		}
+		if failure, err := s.choosePeople(ctx, spaceID, next.botID, actions.Choosers); err != nil || failure != "" {
+			return acted{failure: failure}, err
+		}
 	}
 	conversationID, failure, err := s.destination(ctx, spaceID, next, *to)
 	if err != nil || failure != "" {
@@ -393,6 +396,31 @@ func (s *Service) destination(ctx context.Context, spaceID uuid.UUID, next due, 
 		}
 		return s.direct(ctx, spaceID, next.botID, recipient)
 	}
+}
+
+// choosePeople refuses buttons as invalid that name somebody who is no person as one who may choose: a variable can
+// hold the author of a message, and a bot or the stand-in of another Space chooses nothing, so the run would wait
+// for nobody until the buttons expire. Who left the Space is still a person, as with the members a step names.
+func (s *Service) choosePeople(ctx context.Context, spaceID, botID uuid.UUID, choosers []uuid.UUID) (openapi.WorkflowRunFailure, error) {
+	if len(choosers) == 0 {
+		return "", nil
+	}
+	people := int64(0)
+	err := s.tenants.InSpace(ctx, tenant.Bot(botID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		var err error
+		people, err = scope.Queries.CountPeopleIn(ctx, dbgen.CountPeopleInParams{SpaceID: spaceID, Ids: choosers})
+		if err != nil {
+			return fmt.Errorf("check who may choose: %w", err)
+		}
+		return nil
+	})
+	if failure, err := failureOf(err); err != nil || failure != "" {
+		return failure, err
+	}
+	if people != int64(len(choosers)) {
+		return openapi.WorkflowRunFailureInvalid, nil
+	}
+	return "", nil
 }
 
 // buttonsOf returns the buttons a step sends, with who may choose as the run has them: everybody in the conversation,

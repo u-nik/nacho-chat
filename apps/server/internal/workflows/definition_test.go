@@ -270,6 +270,13 @@ func TestEachTriggerProvidesItsOwnVariables(t *testing.T) {
 	}
 	thread := to(`{"kind":"thread"}`)
 	author := to(`{"kind":"variable","variable":"trigger.message.author"}`)
+	// asking is a step with buttons: in the thread of the message, or with these choosers in the run's channel.
+	asking := func(rest string) string {
+		return ask(1, `,"key":"ok","text":"OK?","buttons":[{"label":"Yes"}]`+rest)
+	}
+	askThread := asking(`,"to":{"kind":"thread"}`)
+	authorChooses := asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"members","variables":["trigger.message.author"]}`)
+	starterChooses := asking(`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)
 	for name, test := range map[string]struct {
 		trigger string
 		step    string
@@ -294,6 +301,13 @@ func TestEachTriggerProvidesItsOwnVariables(t *testing.T) {
 		"a thread takes no field": {
 			posted, to(`{"kind":"thread","memberId":"` + id(9).String() + `"}`), []string{"steps[0].to.memberId: not_allowed"},
 		},
+		"buttons in the thread of a message":         {posted, askThread, nil},
+		"buttons in the thread of a reaction":        {reacted, askThread, nil},
+		"no buttons in a thread when somebody joins": {joined, askThread, []string{"steps[0].to.kind: invalid"}},
+		"the author of the message reacted to":       {reacted, authorChooses, nil},
+		"no author to choose on a message":           {posted, authorChooses, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"whoever reacted chooses in the thread":      {reacted, starterChooses, nil},
+		"whoever joined chooses":                     {joined, asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"starter"}`), nil},
 	} {
 		if _, got := read(t, true, test.trigger, test.step); !slices.Equal(got, test.want) {
 			t.Errorf("%s: fields %q, want %q", name, got, test.want)

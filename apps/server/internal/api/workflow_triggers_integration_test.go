@@ -15,6 +15,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
@@ -556,7 +558,8 @@ func TestATriggerStartsOnlyWhereTheWorkflowRuns(t *testing.T) {
 }
 
 // An attempt that finds the quoted message gone, after one before it sent the step's message, goes on with what was
-// sent instead of failing the step; a step that never sent fails as invalid.
+// sent instead of failing the step: past a message, or waiting for the buttons it carries. A step that never sent
+// fails as invalid.
 func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
@@ -568,34 +571,32 @@ func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
 		"trigger": keywords(false, "never"),
 		"steps":   []object{sendStep("{{trigger.message.text}}", nil), sendStep("Next step", nil)},
 	})
-	stored := a.getWorkflow(t, ada, acme, quote.Id)
-	steps, err := json.Marshal(stored.Steps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trigger, err := json.Marshal(stored.Trigger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := uuid.MustParse(stepID(t, stored.Steps[0]))
-	token := a.token(t, ada, acme, quote.Bot.Id, "messages:write")
+	ask := a.running(t, ada, acme, general.Id, "Ask", object{
+		"trigger": keywords(false, "never"),
+		"steps":   []object{askStep("choice", "{{trigger.message.text}}", nil, []string{"Yes"}, nil), sendStep("Chosen: {{steps.choice.button}}", nil)},
+	})
 	inserter, err := worker.NewInserter(a.database.Pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// plantAt stores a run at its first step about a message that is deleted by now, and lets its job go.
-	plantAt := func(sentBefore bool) openapi.WorkflowRunDetail {
+	// plant stores a run of the workflow at its first step about a message that is deleted by now, and lets its job
+	// go; send, if there is one, is what the attempt before sent under the client ID of the run and the step.
+	plant := func(flow openapi.Workflow, send func(clientID uuid.UUID, body string)) openapi.WorkflowRun {
 		t.Helper()
+		stored := a.getWorkflow(t, ada, acme, flow.Id)
+		steps, err := json.Marshal(stored.Steps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trigger, err := json.Marshal(stored.Trigger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := uuid.MustParse(stepID(t, stored.Steps[0]))
 		gone := a.say(t, mia, acme, general.Id, "a message that goes")
 		runID := uuid.Must(uuid.NewV7())
-		if sentBefore {
-			// What the attempt before sent, under the client ID of the run and the step.
-			sent := a.asBot(t, token.Secret, http.MethodPost, conversationPath(acme, general.Id, "/messages"), object{
-				"clientId": uuid.NewSHA1(runID, first[:]).String(), "body": gone.Body,
-			})
-			if sent.status != http.StatusCreated {
-				t.Fatalf("the bot sends: status %d, body %q", sent.status, sent.body)
-			}
+		if send != nil {
+			send(uuid.NewSHA1(runID, first[:]), gone.Body)
 		}
 		if got := a.call(t, mia, http.MethodDelete, messagePath(acme, general.Id, gone.Id), nil); got.status != http.StatusNoContent {
 			t.Fatalf("delete: status %d, body %q", got.status, got.body)
@@ -605,7 +606,7 @@ func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
 			"trigger.member":       {"type": "member", "value": member.Id.String()},
 			"trigger.channel":      {"type": "channel", "value": general.Id.String()},
 			"trigger.time":         {"type": "time", "value": time.Now().UTC().Format(time.RFC3339Nano)},
-			"workflow.name":        {"type": "text", "value": "Quote"},
+			"workflow.name":        {"type": "text", "value": flow.Name},
 			"trigger.message":      {"type": "message", "value": message},
 			"trigger.message.text": {"type": "message_text", "value": message},
 			"trigger.message.link": {"type": "message_link", "value": message},
@@ -614,21 +615,140 @@ func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.sql(t, `insert into workflow_runs (space_id, id, workflow_id, workflow_version, conversation_id, trigger, steps, position, variables, trigger_key)
-			values ($1, $2, $3, 1, $4, $5, $6, $7, $8, gen_random_uuid())`, acme.Id, runID, quote.Id, general.Id, trigger, steps, first, variables)
+			values ($1, $2, $3, 1, $4, $5, $6, $7, $8, gen_random_uuid())`, acme.Id, runID, flow.Id, general.Id, trigger, steps, first, variables)
 		queued, err := inserter.Insert(context.Background(), workflows.RunArgs{SpaceID: acme.Id, RunID: runID}, &river.InsertOpts{ScheduledAt: time.Now().Add(time.Hour)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		a.sql(t, "update workflow_runs set job_id = $1 where id = $2", queued.Job.ID, runID)
 		a.sql(t, "update river.river_job set scheduled_at = now(), state = 'available' where id = $1", queued.Job.ID)
-		return a.ended(t, ada, acme, openapi.WorkflowRun{Id: runID, WorkflowId: quote.Id})
+		return openapi.WorkflowRun{Id: runID, WorkflowId: flow.Id}
 	}
-	if detail := plantAt(true); detail.State != "succeeded" || len(detail.Steps) != 2 || detail.Steps[0].Outcome != "succeeded" {
+	token := a.token(t, ada, acme, quote.Bot.Id, "messages:write")
+	sent := plant(quote, func(clientID uuid.UUID, body string) {
+		got := a.asBot(t, token.Secret, http.MethodPost, conversationPath(acme, general.Id, "/messages"), object{"clientId": clientID.String(), "body": body})
+		if got.status != http.StatusCreated {
+			t.Fatalf("the bot sends: status %d, body %q", got.status, got.body)
+		}
+	})
+	if detail := a.ended(t, ada, acme, sent); detail.State != "succeeded" || len(detail.Steps) != 2 || detail.Steps[0].Outcome != "succeeded" {
 		t.Errorf("run after a send of the attempt before = %+v, want it to go on and succeed", detail)
 	}
-	if detail := plantAt(false); detail.State != "failed" || detail.Failure == nil || *detail.Failure != openapi.WorkflowRunFailureInvalid {
+	if detail := a.ended(t, ada, acme, plant(quote, nil)); detail.State != "failed" || detail.Failure == nil || *detail.Failure != openapi.WorkflowRunFailureInvalid {
 		t.Errorf("run without a send before = %+v, want it to fail as invalid", detail)
 	}
+
+	// The buttons the attempt before sent: the run waits for them and goes on with the choice.
+	asked := plant(ask, func(clientID uuid.UUID, body string) {
+		_, created, err := a.chat(t).Send(t.Context(), tenant.Bot(ask.Bot.Id), acme.Id, general.Id, chat.Post{
+			ClientID: clientID, Body: body,
+			Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes", Style: openapi.ButtonPrimary}}, Hours: chat.ButtonsDefaultHours},
+		})
+		if err != nil || !created {
+			t.Fatalf("the bot sends buttons: created %v, %v", created, err)
+		}
+	})
+	a.waiting(t, ada, acme, asked)
+	into[openapi.Message](t, a.choose(t, mia, acme, a.asked(t, mia, acme, general.Id), "Yes"), http.StatusCreated)
+	if detail := a.ended(t, ada, acme, asked); detail.State != "succeeded" || len(detail.Steps) != 2 {
+		t.Errorf("run after the buttons of the attempt before = %+v, want it to go on with the choice", detail)
+	}
+	if last := a.last(t, ada, acme, general.Id); last.Body != "Chosen: Yes" {
+		t.Errorf("last message %q, want the step after the choice", last.Body)
+	}
+}
+
+// A step with buttons in a run a trigger started asks in the thread of the message: the author of the message and
+// whoever reacted choose, each where the step names them, and the run goes on with both. The author of a bot's
+// message chooses nothing, so that step fails as invalid instead of waiting for nobody (docs/specification.md 3.25).
+func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	thread := object{"kind": "thread"}
+	approve := a.running(t, ada, acme, general.Id, "Approve", object{
+		"trigger": object{"kind": "reaction_added", "emoji": "✅"},
+		"steps": []object{
+			askStep("author", "{{trigger.member}} asks you to confirm", thread, []string{"Confirm"},
+				object{"choosers": object{"kind": "members", "variables": []string{"trigger.message.author"}}}),
+			askStep("reactor", "And you?", thread, []string{"Sure"}, object{"choosers": object{"kind": "starter"}}),
+			sendStep("{{steps.author.member}} and {{steps.reactor.member}} confirmed", thread),
+		},
+	})
+	said := a.say(t, bob, acme, general.Id, "Deploy on Friday?")
+	if got := a.call(t, mia, http.MethodPut, reactionPath(acme, general.Id, said.Id, "✅"), nil); got.status >= 300 {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	// askedIn waits for the reply with buttons the run sent as its nth message in the thread.
+	askedIn := func(n int) openapi.Message {
+		t.Helper()
+		var found openapi.Message
+		eventually(t, "the buttons in the thread", func() bool {
+			replies := a.byBotIn(t, bob, acme, general.Id, said.Id, approve.Bot.Id)
+			if len(replies) < n || replies[n-1].Actions == nil {
+				return false
+			}
+			found = replies[n-1]
+			return true
+		})
+		return found
+	}
+	onlyChooser := func(message openapi.Message, want uuid.UUID) {
+		t.Helper()
+		members := message.Actions.Choosers.Members
+		if message.Actions.Choosers.Everyone || len(members) != 1 || members[0].Id != want {
+			t.Fatalf("%q may be chosen by %+v, want only %s", message.Body, message.Actions.Choosers, want)
+		}
+	}
+	first := askedIn(1)
+	onlyChooser(first, bobMember.Id)
+	if got := a.choose(t, mia, acme, first, "Confirm"); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("whoever reacted chooses for the author: status %d, body %q", got.status, got.body)
+	}
+	into[openapi.Message](t, a.choose(t, bob, acme, first, "Confirm"), http.StatusCreated)
+	second := askedIn(2)
+	onlyChooser(second, miaMember.Id)
+	into[openapi.Message](t, a.choose(t, mia, acme, second, "Sure"), http.StatusCreated)
+	// The choice reaches the run by a job of its own, which ends it.
+	eventually(t, "the run to succeed", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and state = 'succeeded'", approve.Id) == 1
+	})
+	replies := a.byBotIn(t, bob, acme, general.Id, said.Id, approve.Bot.Id)
+	want := "<@" + bobMember.Id.String() + "> and <@" + miaMember.Id.String() + "> confirmed"
+	if len(replies) != 3 || replies[2].Body != want {
+		t.Fatalf("the thread holds %+v, want the two questions and %q", replies, want)
+	}
+
+	// A reaction to the bot's own message: its author may not be the one to choose.
+	token := a.token(t, ada, acme, approve.Bot.Id, "messages:write")
+	posted := a.asBot(t, token.Secret, http.MethodPost, conversationPath(acme, general.Id, "/messages"), object{"clientId": uuid.NewString(), "body": "Release 1.2 is out"})
+	botSaid := into[openapi.Message](t, posted, http.StatusCreated)
+	if got := a.call(t, mia, http.MethodPut, reactionPath(acme, general.Id, botSaid.Id, "✅"), nil); got.status >= 300 {
+		t.Fatalf("react to the bot: status %d, body %q", got.status, got.body)
+	}
+	a.workflowsDone(t)
+	if n := a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and state = 'failed' and failure = 'invalid'", approve.Id); n != 1 {
+		t.Errorf("%d runs failed as invalid, want the one about the bot's message", n)
+	}
+	if got := a.byBotIn(t, ada, acme, general.Id, botSaid.Id, approve.Bot.Id); len(got) != 0 {
+		t.Errorf("the bot's message got replies %+v, want none", got)
+	}
+}
+
+// byBotIn returns the replies of a thread the bot wrote, oldest first.
+func (a *app) byBotIn(t *testing.T, who *person, space openapi.Space, conversation, root, bot uuid.UUID) []openapi.Message {
+	t.Helper()
+	var found []openapi.Message
+	for _, message := range a.replies(t, who, space, conversation, root, "") {
+		if message.Author.Id == bot {
+			found = append(found, message)
+		}
+	}
+	return found
 }
 
 // {{trigger.emoji}} is the emoji as the message carries it when the run starts, also where the reaction was taken
