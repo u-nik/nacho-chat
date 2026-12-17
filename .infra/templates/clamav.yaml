@@ -44,29 +44,20 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.podLabels" (dict "root" . "component" "clamd") | nindent 8 }}
+        {{- include "nacho.podLabels" (dict "root" . "component" "clamd" "values" .Values.clamav) | nindent 8 }}
       annotations:
-        {{- with .Values.podAnnotations }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
-        # A new setting restarts the pods; clamd reads it only at startup.
-        checksum/config: {{ printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
+        {{- /* A new setting restarts the pods; clamd reads it only at startup. */}}
+        {{- $checksum := printf "%s%s%s" (.Files.Get "files/clamd.conf") (.Files.Get "files/freshclam.conf") (.Files.Get "files/clamav-test.hdb") | sha256sum }}
+        {{- include "nacho.podAnnotations" (dict "root" . "values" .Values.clamav "extra" (dict "checksum/config" $checksum)) | nindent 8 }}
     spec:
-      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
+      {{- /* Spread across nodes: every new pod loads signatures for half a minute; if all fail at once, every file waits. */}}
+      {{- include "nacho.podSpec" (dict "root" . "component" "clamd" "values" .Values.clamav "spread" true) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
         # The image's user.
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
-      # Every new pod loads signatures for half a minute: if all fail at once, every file waits.
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" . "component" "clamd") | nindent 14 }}
       {{- if $official }}
       initContainers:
         # The signatures from the image are the starting point, with their age: until freshclam has fetched newer

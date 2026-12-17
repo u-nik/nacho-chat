@@ -34,6 +34,7 @@ case "$installation" in
 . probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
 . probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
 . probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
+. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-keycloak:8080=closed nacho-postgres-rw:5432=closed
 EOF
     )
     ;;
@@ -50,6 +51,7 @@ EOF
 . probe-config $(role keycloak-config) nacho-keycloak:8080=open nacho-api:9090=closed
 . probe-backup-files $(role backup-files) object-store.stores:9000=open backup-store.stores:9000=open nacho-keycloak:8080=closed
 . probe-backup-offsite $(role backup-offsite) backup-store.stores:9000=open nacho-api:9090=closed
+. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-keycloak:8080=closed
 stores probe-store $stranger nacho-api.$namespace:9090=closed nacho-keycloak.$namespace:8080=closed nacho-mailpit.$namespace:1025=closed
 EOF
     )
@@ -67,6 +69,7 @@ EOF
 . probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
 . probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
 . probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
+. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-postgres-rw:5432=closed
 sso probe-sso $stranger nacho-api.$namespace:9090=open nacho-api.$namespace:8080=closed nacho-postgres-rw.$namespace:5432=closed nacho-nats.$namespace:4222=closed nacho-object-store.$namespace:9000=closed
 default probe-elsewhere $stranger nacho-api.$namespace:9090=closed nacho-postgres-rw.$namespace:5432=closed
 EOF

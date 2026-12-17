@@ -1,0 +1,75 @@
+{{- /*
+helm test <release>: a pod with the server image asks the installation for an answer (nacho probe,
+apps/server/internal/ops/probe.go). api reports ready through its Service, so it reaches its database; Keycloak's
+realm answers under the issuer, the address api and worker sign in with, through the routing and with the
+certificate authorities the server trusts (extraCA). The pod takes api's extraEnv and extraEnvFrom, such as a proxy
+for outgoing calls, so that it gets there the way api does. ArgoCD skips the pod: it would otherwise create it on
+every sync.
+*/}}
+{{- $fullname := include "nacho.fullname" . }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $fullname }}-test
+  labels:
+    {{- include "nacho.podLabels" (dict "root" . "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: Skip
+    {{- with include "nacho.podAnnotations" (dict "root" .) }}
+    {{- . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- include "nacho.podSpec" (dict "root" .) | nindent 2 }}
+  restartPolicy: Never
+  securityContext:
+    {{- include "nacho.podSecurityContext" . | nindent 4 }}
+  containers:
+    - name: probe
+      image: {{ include "nacho.serverImage" . | quote }}
+      imagePullPolicy: {{ .Values.image.server.pullPolicy }}
+      args:
+        - probe
+        - http://{{ $fullname }}-api.{{ .Release.Namespace }}.svc:9090/readyz
+        - {{ printf "%s/.well-known/openid-configuration" (include "nacho.issuer" .) | quote }}
+      {{- $env := list }}
+      {{- if .Values.extraCA.configMap }}
+      {{- $env = append $env (dict "name" "SSL_CERT_DIR" "value" "/etc/ssl/certs:/etc/nacho/ca") }}
+      {{- end }}
+      {{- /* resourceFieldRef may name one of api's containers, which this pod lacks: without containerName it reads
+      the probe's own. */}}
+      {{- range .Values.api.extraEnv }}
+      {{- $entry := deepCopy . }}
+      {{- with $entry.valueFrom }}
+      {{- with .resourceFieldRef }}
+      {{- $_ := unset . "containerName" }}
+      {{- end }}
+      {{- end }}
+      {{- $env = append $env $entry }}
+      {{- end }}
+      {{- with $env }}
+      env:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.extraEnvFrom }}
+      envFrom:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "nacho.containerSecurityContext" . | nindent 8 }}
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      {{- if .Values.extraCA.configMap }}
+      volumeMounts:
+        - name: extra-ca
+          mountPath: /etc/nacho/ca
+          readOnly: true
+      {{- end }}
+  {{- if .Values.extraCA.configMap }}
+  volumes:
+    - name: extra-ca
+      configMap:
+        name: {{ .Values.extraCA.configMap | quote }}
+  {{- end }}

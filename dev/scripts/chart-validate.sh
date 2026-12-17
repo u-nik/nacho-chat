@@ -29,13 +29,15 @@ api_args=()
 for api in "${apis[@]}"; do api_args+=(--api-versions "$api"); done
 
 # Release name and values per set: the defaults with everything bundled, the local cluster, the example of a
-# production environment, every data store external, and an existing Keycloak under a release without "nacho".
+# production environment, every data store external, an existing Keycloak under a release without "nacho", and every
+# extension point for existing clusters.
 sets=(
   "nacho --set smtp.host=smtp.mail.example"
   "nacho --values dev/values.local.yaml"
   "nacho --values docs/values.production.yaml"
   "nacho --values tests/chart/external.yaml"
   "chat --values tests/chart/existing-keycloak.yaml"
+  "nacho --values tests/chart/extensions.yaml"
 )
 
 failed=0

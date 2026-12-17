@@ -1,0 +1,124 @@
+# Value set for the chart checks (task chart:check): every extension point for existing clusters, with everything
+# bundled and routed through Ingresses of a controller other than Traefik: settings per component on top of those for
+# every pod, containers and volumes of their own, annotations per host name and before sign-in, labels on every
+# resource, image digests and further manifests. dev/scripts/chart-extensions.sh checks what they render to. Whatever
+# contains `example` is a placeholder.
+smtp:
+  host: smtp.mail.example
+commonLabels: { example.com/team: chat }
+nodeSelector: { node.example.com/pool: apps }
+tolerations:
+  - { key: node.example.com/dedicated, operator: Equal, value: apps, effect: NoSchedule }
+podAnnotations: { example.com/scrape: "false", example.com/owner: chat }
+podLabels: { example.com/tier: backend }
+image:
+  server:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+ingress:
+  className: nginx
+  annotations: { example.com/ingress: every }
+  hostAnnotations:
+    files: { example.com/body-size: 101m, example.com/ingress: files }
+  signInAnnotations: { example.com/limit-rps: "20" }
+signInRateLimit:
+  enabled: false
+api:
+  nodeSelector: { node.example.com/pool: api-pool, node.example.com/disk: ssd }
+  tolerations:
+    - { key: node.example.com/api, operator: Exists, effect: NoSchedule }
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 50
+          preference:
+            matchExpressions: [{ key: node.example.com/zone-class, operator: In, values: [fast] }]
+  topologySpreadConstraints:
+    - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule }
+  priorityClassName: api-critical
+  podAnnotations: { example.com/scrape: "true" }
+  podLabels: { example.com/tier: api, app.kubernetes.io/component: overridden }
+  extraEnv:
+    - { name: HTTPS_PROXY, value: http://proxy.example:3128 }
+    - name: API_MEMORY
+      valueFrom: { resourceFieldRef: { containerName: api, resource: limits.memory } }
+  extraEnvFrom:
+    - configMapRef: { name: api-extra-env }
+  extraVolumes:
+    - { name: agent-socket, emptyDir: {} }
+  extraVolumeMounts:
+    - { name: agent-socket, mountPath: /run/agent }
+  extraContainers:
+    - { name: agent, image: registry.example.com/agent:1.0.0 }
+  extraInitContainers:
+    - name: db-proxy
+      image: registry.example.com/db-proxy:2.0.0
+      restartPolicy: Always
+  serviceAnnotations: { example.com/service: api }
+realtime:
+  serviceAnnotations: { example.com/service: realtime }
+keycloak:
+  priorityClassName: auth-critical
+  extraEnv:
+    - { name: KC_LOG_LEVEL, value: INFO }
+  extraInitContainers:
+    - name: wait-for-database
+      image: registry.example.com/wait-for:1.0.0
+      args: [auth-db.example.com:5432]
+  extraVolumes:
+    - { name: audit-logs, emptyDir: {} }
+  extraVolumeMounts:
+    - { name: audit-logs, mountPath: /var/log/keycloak }
+  extraContainers:
+    - name: log-shipper
+      image: registry.example.com/log-shipper:1.0.0
+      volumeMounts: [{ name: audit-logs, mountPath: /var/log/keycloak, readOnly: true }]
+  serviceAnnotations: { example.com/service: keycloak }
+clamav:
+  nodeSelector: { node.example.com/pool: scan }
+objectStore:
+  replicas: 4
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions: [{ key: node.example.com/storage, operator: Exists }]
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 10
+          podAffinityTerm:
+            labelSelector: { matchLabels: { app.kubernetes.io/component: object-store } }
+            topologyKey: topology.kubernetes.io/zone
+backup:
+  store:
+    tolerations:
+      - { key: node.example.com/backup, operator: Exists, effect: NoSchedule }
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions: [{ key: node.example.com/archive, operator: Exists }]
+postgres:
+  nodeSelector: { node.example.com/pool: db }
+  affinity:
+    podAntiAffinityType: required
+  topologySpreadConstraints:
+    - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway }
+  podLabels: { example.com/tier: db }
+extraObjects:
+  - apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: '{{ include "nacho.fullname" . }}-app-tls'
+    spec:
+      secretName: '{{ include "nacho.fullname" . }}-app-tls'
+      dnsNames: ['{{ .Values.hosts.app }}']
+      issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: api-extra-env
+      labels:
+        {{- include "nacho.labels" . | nindent 4 }}
+    data:
+      EXAMPLE: "1"

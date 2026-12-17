@@ -26,11 +26,11 @@ metadata:
 spec:
   instances: {{ .Values.postgres.instances }}
   imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
-  {{- include "nacho.postgresPodSettings" . | nindent 2 }}
+  {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-postgres" $fullname)) | nindent 2 }}
   storage:
     size: {{ .Values.postgres.storage.size }}
     {{- with .Values.postgres.storage.storageClass }}
-    storageClass: {{ . }}
+    storageClass: {{ . | quote }}
     {{- end }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}

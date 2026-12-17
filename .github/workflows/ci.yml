@@ -113,6 +113,7 @@ jobs:
       - run: task down
       - run: task up
       - run: task test:network
+      - run: task test:chart
       - name: Install browser dependencies
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
