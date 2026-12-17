@@ -21,11 +21,11 @@ PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
 
 ## Prerequisites
 
-A Kubernetes minor version that is still maintained upstream; the chart refuses older ones (`kubeVersion` in
-`Chart.yaml`). The chart creates only the application and its data stores. Depending on what the values switch on, the
-cluster provides an Ingress controller or a Gateway, CloudNativePG (with its Barman Cloud plugin for the backup),
-cert-manager, and the Prometheus operator. SMTP is always external. Before it installs anything, the chart checks that
-the cluster offers the APIs it needs and names what is missing.
+A Kubernetes minor version that is still maintained upstream; the chart refuses versions older than the oldest one CI
+tests (`kubeVersion` in `Chart.yaml`). The chart creates only the application and its data stores. Depending on what the
+values switch on, the cluster provides an Ingress controller or a Gateway, CloudNativePG (with its Barman Cloud plugin
+for the backup), cert-manager, and the Prometheus operator. SMTP is always external. Before it installs anything, the
+chart checks that the cluster offers the APIs it needs and names what is missing.
 
 The Secrets with credentials and keys exist before the installation and are referenced by name (`secrets`); the
 chart generates none. They can come from External Secrets (`externalSecrets`). The operations guide lists every
@@ -42,7 +42,7 @@ helm test nacho --namespace nacho
 ```
 
 `helm test` asks `api` whether it is ready and Keycloak for the realm under the address the application signs in
-with, through the routing. ArgoCD skips the test pod.
+with, through the routing. ArgoCD skips the test pod; the operations guide shows how to start it by hand there.
 
 ## Values
 

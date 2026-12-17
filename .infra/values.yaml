@@ -106,7 +106,8 @@ commonLabels: {}
 # api, realtime, worker and keycloak also take what their pods need in addition, for example an agent of a secret
 # store, a proxy for outgoing calls or a log shipper:
 #   extraEnv, extraEnvFrom     variables of the main container, as in Kubernetes; not for what the chart sets
-#                              itself, which the values here configure. api's also go to the pod of helm test.
+#                              itself, which the values here configure. api's also go to the pod of helm test
+#                              (without api's volumes and containers).
 #   extraVolumes, extraVolumeMounts
 #   extraContainers            further containers of the pod.
 #   extraInitContainers        before the chart's own (api, realtime, worker: the migration), so that a sidecar with

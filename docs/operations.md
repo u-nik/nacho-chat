@@ -50,19 +50,23 @@ After the installation, Helm names the addresses and what the values switch off 
 expect (routing, backup, virus scan, the limit before sign-in, whom the NetworkPolicies let in). Once every pod is
 ready, `helm test` checks the installation from inside the cluster: `api` reports ready through its Service, and
 Keycloak answers for the realm under the issuer, through the routing and with the certificate authorities of
-`extraCA`. An address that does not answer yet is asked again for 30 seconds.
+`extraCA`. An address that does not answer yet is asked again, up to 30 seconds after the test started.
 
 ```sh
 helm test nacho --namespace nacho --logs
 ```
 
 ArgoCD skips the test pod and keeps no Helm release, so `helm test` finds nothing there. Render the pod from the
-chart version and values of the application, with its release name, and start it by hand (`checkAPIs=false`: without
-the cluster, Helm does not know which APIs it offers):
+chart version and values of the application, with its release name, and start it by hand. Without the cluster, Helm
+knows neither its version nor its APIs: `--kube-version` passes the version, `checkAPIs=false` skips the check of the
+APIs. A pod left over from an earlier run goes first; if the check fails, `wait` runs into its timeout and the log
+says why.
 
 ```sh
+kubectl --namespace nacho delete pod nacho-test --ignore-not-found
 helm template nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml \
-  --set checkAPIs=false --show-only templates/tests/probe.yaml | kubectl --namespace nacho apply --filename -
+  --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" --set checkAPIs=false \
+  --show-only templates/tests/probe.yaml | kubectl --namespace nacho apply --filename -
 kubectl --namespace nacho wait pod/nacho-test --for=jsonpath='{.status.phase}'=Succeeded --timeout=3m
 kubectl --namespace nacho logs nacho-test
 kubectl --namespace nacho delete pod nacho-test
@@ -197,7 +201,7 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   ```
 - `api`, `realtime`, `worker` and `keycloak` also take what their pods need in addition: `extraEnv` and
   `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure; `api`'s also
-  go to the pod of `helm test`),
+  go to the pod of `helm test`, without api's volumes and containers),
   `extraVolumes` and `extraVolumeMounts`, `extraContainers`, and `extraInitContainers`, which run before the chart's
   own. A sidecar started as an init container with `restartPolicy: Always` therefore already runs when the roles
   migrate the database, for example a proxy to a managed PostgreSQL:
