@@ -281,6 +281,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 	secret := a.channel(t, mia, acme, "geheim", object{"private": true})
 	invitation := a.invite(t, mia, acme, "neu@example.com")
 	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, miaMember.Id)+"/avatar", pngOf(t, 32, 32)), http.StatusOK)
+	into[openapi.ClientSetting](t, a.call(t, mia, http.MethodPut, "/api/v1/account/client-settings/hotkeys-other", object{"value": object{}}), http.StatusOK)
 	if n := a.count(t, "select count(*) from notifications where member_id = $1", miaMember.Id); n == 0 {
 		t.Fatal("Mia has no notification to lose")
 	}
@@ -316,6 +317,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 		"select count(*) from memberships where id = $1 and avatar_id is not null":                                                 a.count(t, "select count(*) from memberships where id = $1 and avatar_id is not null", miaMember.Id),
 		"select count(*) from member_avatars where member_id = $1":                                                                 a.count(t, "select count(*) from member_avatars where member_id = $1", miaMember.Id),
 		"select count(*) from accounts where id = $1":                                                                              a.count(t, "select count(*) from accounts where id = $1", mia.id),
+		"select count(*) from client_settings where account_id = $1":                                                               a.count(t, "select count(*) from client_settings where account_id = $1", mia.id),
 	}
 	for query, n := range checks {
 		if n != 0 {

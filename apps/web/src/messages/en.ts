@@ -1008,7 +1008,7 @@ export const en: Messages = {
   },
   hotkeys: {
     title: "Keyboard shortcuts",
-    description: "Every shortcut can be reassigned. Your assignments apply on this device.",
+    description: "Every shortcut can be reassigned, also to two keys one after the other.",
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
@@ -1034,11 +1034,27 @@ export const en: Messages = {
     reset: "Reset",
     resetFor: (name) => `Reset the shortcut for “${name}”`,
     cancel: "Cancel",
-    recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
+    recording:
+      "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
+    sequenceStep: "then",
     conflict: (name) => `Already in use: ${name}`,
     needsModifier:
-      "A shortcut needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+      "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+    operatesPage:
+      "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
+    outsideText: "Works only while no text field has focus.",
     rejected: "This key combination cannot be used.",
+    sync: {
+      label: "Use my shortcuts on all my devices",
+      hint: "Your assignments are kept with your account, separately for macOS and all other systems. Without this setting they apply only on this device.",
+      confirmTitle: "Use your account's assignments?",
+      confirmText: "Your account already keeps assignments of its own. They replace the ones you made on this device.",
+      confirm: "Use them",
+      saving: "Saving with your account …",
+      recording: "Stays as it is while a shortcut is being recorded.",
+      failed:
+        "Your shortcuts could not be saved with your account. They may have been changed on another device; try again.",
+    },
   },
   switcher: {
     title: "Quick switcher",
