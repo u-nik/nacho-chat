@@ -286,13 +286,23 @@ type FileThumbnailArgs struct {
 
 func (FileThumbnailArgs) Kind() string { return "file_thumbnail" }
 
+// Sandbox makes the preview of a WebP whose header does not bound what decoding takes, in a process with
+// limits of its own (sandbox.Sandbox). An image it cannot read is imaging.ErrNotAnImage, one beyond its
+// limits imaging.ErrTooLarge.
+type Sandbox interface {
+	MakePreview(ctx context.Context, data []byte, maxWidth, maxHeight int) (imaging.Preview, error)
+}
+
 type FileThumbnailWorker struct {
 	river.WorkerDefaults[FileThumbnailArgs]
 	service *Service
+	// sandbox decodes the images that worker does not decode itself (imaging.ErrUnbounded); without one,
+	// they stay without a preview.
+	sandbox Sandbox
 }
 
-func NewFileThumbnailWorker(service *Service) *FileThumbnailWorker {
-	return &FileThumbnailWorker{service: service}
+func NewFileThumbnailWorker(service *Service, sandbox Sandbox) *FileThumbnailWorker {
+	return &FileThumbnailWorker{service: service, sandbox: sandbox}
 }
 
 func (w *FileThumbnailWorker) Timeout(*river.Job[FileThumbnailArgs]) time.Duration {
@@ -341,6 +351,11 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 		return err
 	}
 	preview, err := imaging.MakePreview(file.MediaType, data, previewWidth, previewHeight, maxPreviewDecoded)
+	if errors.Is(err, imaging.ErrUnbounded) && w.sandbox != nil {
+		// What decoding it takes, only decoding tells: that happens in a process of its own, whose memory
+		// is not worker's (docs/specification.md 3.11).
+		preview, err = w.sandbox.MakePreview(ctx, data, previewWidth, previewHeight)
+	}
 	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
 		// The file stays what it is without a preview: something to download. Trying again would read the same.
 		slog.InfoContext(ctx, "no preview for image", "spaceId", args.SpaceID, "fileId", args.FileID, "reason", err.Error())

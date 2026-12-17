@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
 import { MessageBody } from "./message-body";
+import { MessageButtons } from "./message-buttons";
 import { MessageEditor } from "./message-editor";
 import { MessageLabel } from "./message-label";
 import { MessageLinkPreviews } from "./message-link-previews";
@@ -256,6 +257,10 @@ export const MessageRow = memo(function MessageRow({
         )}
         {/* While editing, the field lists the files. */}
         {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
+        {/* A server of the previous release sends no buttons: the message shows its text. */}
+        {message.actions != null && (
+          <MessageButtons message={message} actions={message.actions} space={space} archived={archived} />
+        )}
         <MessageLinkPreviews
           message={message}
           onRemove={

@@ -167,6 +167,8 @@ func (w world) bodies() map[string]struct {
 		"createWorkflow":    {body: object{"name": "Planted", "botId": w.bot.Id, "trigger": object{"kind": "manual"}}},
 		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
 		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
+		// The message of the world carries no buttons: the owner would choose one of a message that does.
+		"createMessageChoice": {body: object{"buttonId": uuid.NewString()}},
 
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
