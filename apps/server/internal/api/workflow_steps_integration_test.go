@@ -329,9 +329,8 @@ func TestAConditionReadsTheTextOfTheMessageWhenItRuns(t *testing.T) {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
 	a.timeIsUp(t, int64(a.count(t, "select job_id from workflow_runs where id = $1", run)))
-	eventually(t, "the runs to end", func() bool {
-		return a.count(t, "select count(*) from workflow_runs where ended_at is null") == 0
-	})
+	// Until every job is done: the events of the first two messages may still be starting their runs.
+	a.workflowsDone(t)
 	states := map[string]int{}
 	for _, state := range a.texts(t, "select state from workflow_runs where workflow_id = $1", urgent.Id) {
 		states[state]++
