@@ -71,9 +71,14 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
 
   const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     onSuccess: (saved) => {
+      // Another kind of trigger ends the addresses of its activations (to or from `webhook`): they say so.
+      const kindBefore = queryClient.getQueryData(detail.queryKey)?.trigger.kind;
       form.adopt(saved);
       setAttempt(null);
       adopt(saved);
+      if (kindBefore !== saved.trigger.kind) {
+        void queryClient.invalidateQueries({ queryKey: workflowQueries.channels(space.id, workflow.id).queryKey });
+      }
       toast.success(texts.saved, { testId: "toast-workflow-saved" });
     },
     onError: async (error) => {

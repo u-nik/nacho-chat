@@ -349,6 +349,11 @@ traces the route, never the path.
   switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
 - Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
   work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+- The address of a workflow that starts from a webhook, `https://<app>/hooks/workflows/<ID>/<secret>` (specification
+  3.25), lies under `/hooks/` too: what is said above about the limit and the access logs applies to it as well.
+  Whoever fears one got out gives it "New address" in the workflow's channels, or switches the workflow off there;
+  both work at once. `api` brakes each address at a burst of 10 calls and one a second (`workflow_hooks`), and counts
+  a call the caps refuse in `nacho_workflow_runs_total` as `capped`.
 
 ## Custom slash commands
 

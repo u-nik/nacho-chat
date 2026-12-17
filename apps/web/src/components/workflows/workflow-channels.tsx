@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -21,7 +21,8 @@ import { type ShownAddress, WorkflowAddress } from "./workflow-address";
 // The channels a workflow is switched on in, each with whether it runs there and why not, and switching it on in one
 // more. Those in private channels the person does not belong to are one line with their number. A workflow that starts
 // from a webhook has an address in each of them: shown once, above the list, after switching it on and after "New
-// address"; leaving the page asks first while it is neither copied nor confirmed.
+// address"; leaving the page asks first while it is neither copied nor confirmed, and "Done" hands the focus to that
+// channel's "New address".
 export function WorkflowChannels({ space, workflow }: { space: Space; workflow: Workflow }) {
   const messages = useMessages();
   const locale = useLocale();
@@ -35,6 +36,15 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
     setAddress(shown);
   });
   useUnsavedGuard(address !== null && !confirmed, messages.workflows.address.leave);
+  // Once the notice is gone and the buttons take input again, the focus goes back to the row it was about.
+  const readdressButtons = useRef(new Map<string, HTMLButtonElement>());
+  const returnFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (address === null && returnFocus.current !== null) {
+      readdressButtons.current.get(returnFocus.current)?.focus();
+      returnFocus.current = null;
+    }
+  }, [address]);
   // Another address before this one is dismissed would replace it unseen: switching on and "New address" wait.
   const busy = actions.busy || address !== null;
   const fromWebhook = workflow.trigger.kind === "webhook";
@@ -67,8 +77,11 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
       {address !== null && (
         <WorkflowAddress
           address={address}
+          memberId={space.membership.memberId}
+          unconfirmed={!confirmed}
           onCopied={() => setConfirmed(true)}
           onDone={() => {
+            returnFocus.current = address.conversationId;
             setConfirmed(true);
             setAddress(null);
           }}
@@ -115,7 +128,8 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                       {messages.workflows.reason[reason]}
                     </p>
                   )}
-                  {fromWebhook && !item.hasAddress && (
+                  {/* A pod of the previous release leaves `hasAddress` out: then nothing claims there is none. */}
+                  {fromWebhook && item.hasAddress === false && (
                     <p className="text-caption text-muted" data-testid="workflow-channel-no-address">
                       {texts.noAddress}
                     </p>
@@ -128,12 +142,19 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                       size="sm"
                       disabled={busy}
                       aria-label={texts.readdressLabel(`#${name}`)}
+                      ref={(element) => {
+                        if (element === null) {
+                          readdressButtons.current.delete(item.conversationId);
+                        } else {
+                          readdressButtons.current.set(item.conversationId, element);
+                        }
+                      }}
                       onClick={() =>
                         actions.readdress(
                           { workflowId: workflow.id, trigger: workflow.trigger },
                           item.conversationId,
                           name,
-                          !item.hasAddress,
+                          item.hasAddress === false,
                         )
                       }
                       data-testid="workflow-channel-readdress"

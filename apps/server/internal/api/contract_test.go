@@ -209,7 +209,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"connectionsPerToken":            realtime.MaxConnectionsPerToken,
 		"webhooksPerChannel":             spaces.MaxWebhooksPerChannel,
 		"webhookBurst":                   ratelimit.Defaults()[ratelimit.Webhooks].Burst,
-		"webhookIdempotencyKeyLength":    spaces.MaxIdempotencyKeyLength,
+		"webhookIdempotencyKeyLength":    validate.MaxIdempotencyKeyLength,
 		"customCommandsPerSpace":         spaces.MaxCustomCommandsPerSpace,
 		"customCommandNameLength":        spaces.MaxCommandNameLength,
 		"customCommandDescriptionLength": spaces.MaxCommandDescriptionLength,

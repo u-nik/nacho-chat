@@ -174,13 +174,14 @@ test("a service calls the address of a workflow, and the run posts what the call
   context,
   baseURL,
 }) => {
-  const { ben, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { anna, ben, bensPage, main } = await spaceWithTwo(page, newSession);
   await context.grantPermissions(
     ["clipboard-read", "clipboard-write"],
     baseURL === undefined ? {} : { origin: baseURL },
   );
 
   const editor = await newWorkflow(page, "Build", "Buildserver");
+  const workflowId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   await editor.getByTestId("workflow-trigger-kind").selectOption("webhook");
   await expect(editor.getByTestId("trigger-variables-empty")).toBeVisible();
   // Two variables: who broke the build, by email address and required, and what broke, as a text.
@@ -211,13 +212,15 @@ test("a service calls the address of a workflow, and the run posts what the call
   await text.fill("{{trigger.data.who}}, Build kaputt: {{trigger.data.what}}");
   await saveAndSwitchOn(page, editor, main);
 
-  // The address is shown once, with an example call that hands over both variables.
+  // The address is shown once, with the focus on it, and with an example call that hands over both variables: Anna's
+  // own address, so that it runs as it is.
   const notice = editor.getByTestId("workflow-address");
+  await expect(notice.getByTestId("workflow-address-url")).toBeFocused();
   const address = await notice.getByTestId("workflow-address-url").inputValue();
   expect(address).toMatch(new RegExp(`^${ORIGIN}/hooks/workflows/[0-9a-f-]{36}/[A-Za-z0-9_-]{43}$`));
   const example = notice.getByTestId("workflow-address-example");
   await expect(example).toContainText(address);
-  await expect(example).toContainText('"who"');
+  await expect(example).toContainText(`"who":"${anna.email}"`);
   await expect(example).toContainText('"what"');
   await notice.getByTestId("workflow-address-copy").click();
   await expect(page.getByTestId("toast-workflow-address-copied")).toBeVisible();
@@ -226,6 +229,8 @@ test("a service calls the address of a workflow, and the run posts what the call
   await expect(notice).toHaveCount(0);
   const row = editor.locator(`[data-testid="workflow-channel"][data-conversation-id="${main.id}"]`);
   await expect(row).toHaveAttribute("data-has-address", "true");
+  // The focus goes back to the channel the address belongs to.
+  await expect(row.getByTestId("workflow-channel-readdress")).toBeFocused();
 
   // A service calls it: no session, no token, no origin; Ben's address in capitals still finds Ben.
   const service = await playwrightRequest.newContext();
@@ -252,8 +257,36 @@ test("a service calls the address of a workflow, and the run posts what the call
   const replaced = await notice.getByTestId("workflow-address-url").inputValue();
   expect(replaced).not.toBe(address);
   await notice.getByTestId("workflow-address-done").click();
+  await expect(row.getByTestId("workflow-channel-readdress")).toBeFocused();
   expect((await call(address, { who: ben.email })).status()).toBe(404);
   expect((await call(replaced, { who: ben.email, what: "wieder grün" })).status()).toBe(202);
   await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: wieder grün" })).toBeVisible();
+
+  // In the channel's "Workflows" dialog, switching on shows the address in place of the list; closing asks first, and
+  // "Done" brings the list back with the focus on the workflow's "Edit".
+  await openConversation(page, main.name);
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-workflows").click();
+  const dialog = page.getByTestId("channel-workflows-dialog");
+  const listed = dialog.locator(`[data-testid="channel-workflow"][data-workflow-id="${workflowId}"]`);
+  await listed.getByTestId("channel-workflow-deactivate").click();
+  await expect(listed).toHaveCount(0);
+  await dialog.getByTestId("channel-workflow-choice").selectOption(workflowId);
+  await dialog.getByTestId("channel-workflow-activate").click();
+  await confirmAlert(page);
+  const inDialog = dialog.getByTestId("workflow-address");
+  await expect(inDialog.getByTestId("workflow-address-url")).toBeFocused();
+  await expect(dialog.getByTestId("channel-workflows")).toHaveCount(0);
+  const fromDialog = await inDialog.getByTestId("workflow-address-url").inputValue();
+  expect(fromDialog).not.toBe(replaced);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  await page.getByTestId("alert-cancel").click();
+  await expect(inDialog).toBeVisible();
+  await inDialog.getByTestId("workflow-address-done").click();
+  await expect(listed.getByTestId("channel-workflow-edit")).toBeFocused();
+  expect((await call(replaced, { who: ben.email })).status()).toBe(404);
+  expect((await call(fromDialog, { who: ben.email, what: "aus dem Dialog" })).status()).toBe(202);
+  await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: aus dem Dialog" })).toBeVisible();
   await service.dispose();
 });

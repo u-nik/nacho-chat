@@ -535,6 +535,15 @@ from workflow_channels
 where space_id = @space_id
   and id = @id;
 
+-- name: EndWorkflowAddresses :exec
+-- Ends the addresses of every activation of a workflow whose trigger is no longer webhook: switching back gives none
+-- of them its old address again. The caller holds the workflow locked.
+update workflow_channels
+set secret_hash = null
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and secret_hash is not null;
+
 -- name: SetWorkflowChannelAddress :exec
 -- A new address for the activation of a workflow in a channel; the previous one no longer starts it. The caller holds
 -- the workflow locked.

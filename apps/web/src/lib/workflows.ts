@@ -722,7 +722,8 @@ export function channelEntry(
   return { id, name, emoji, description, trigger, startable: trigger.kind === "manual" };
 }
 
-// The examples the call of an address hands over, by the type of the variable; the language catalogs hold them.
+// The examples the call of an address hands over, by the type of the variable: a text from the language catalogs, the
+// rest real values of the person and the channel (`WorkflowAddress`).
 export type HookSamples = Readonly<Record<TriggerVariableType, string>>;
 
 // The object a call of an address sends, with an example for each declared variable that has a key: what `curl` in the

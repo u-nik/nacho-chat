@@ -450,6 +450,26 @@ func (q *Queries) DeleteWorkflowChannels(ctx context.Context, arg DeleteWorkflow
 	return err
 }
 
+const endWorkflowAddresses = `-- name: EndWorkflowAddresses :exec
+update workflow_channels
+set secret_hash = null
+where space_id = $1
+  and workflow_id = $2
+  and secret_hash is not null
+`
+
+type EndWorkflowAddressesParams struct {
+	SpaceID    uuid.UUID
+	WorkflowID uuid.UUID
+}
+
+// Ends the addresses of every activation of a workflow whose trigger is no longer webhook: switching back gives none
+// of them its old address again. The caller holds the workflow locked.
+func (q *Queries) EndWorkflowAddresses(ctx context.Context, arg EndWorkflowAddressesParams) error {
+	_, err := q.db.Exec(ctx, endWorkflowAddresses, arg.SpaceID, arg.WorkflowID)
+	return err
+}
+
 const endWorkflowRun = `-- name: EndWorkflowRun :exec
 update workflow_runs
 set state       = $1,

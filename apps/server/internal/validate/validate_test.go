@@ -483,3 +483,23 @@ func TestColor(t *testing.T) {
 		}
 	}
 }
+
+func TestIdempotencyKey(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		want bool
+	}{
+		{"build-1", true},
+		{"!~", true},
+		{strings.Repeat("k", validate.MaxIdempotencyKeyLength), true},
+		{"", false},
+		{strings.Repeat("k", validate.MaxIdempotencyKeyLength+1), false},
+		{"build 1", false},
+		{"build\t1", false},
+		{"bäu", false},
+	} {
+		if got := validate.IdempotencyKey(tc.key); got != tc.want {
+			t.Errorf("IdempotencyKey(%q) = %v, want %v", tc.key, got, tc.want)
+		}
+	}
+}

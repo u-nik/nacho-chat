@@ -4621,7 +4621,8 @@ type WorkflowChannel struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
 	// HasAddress Whether the activation has an address for the trigger `webhook`. One switched on while the workflow had
-	// another trigger has none until it gets a new address (`createWorkflowChannelAddress`).
+	// another trigger has none, nor has one whose draft changed its trigger to or from `webhook` since, until
+	// it gets a new address (`createWorkflowChannelAddress`).
 	HasAddress bool `json:"hasAddress"`
 
 	// Id The ID of the activation itself.
@@ -4931,18 +4932,18 @@ type WorkflowTriggerVariable struct {
 	// Type What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
 	// step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
 	// address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
-	// after it; the run looks it up among the active members of the Space without regard to case and keeps the
-	// member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
-	// channel.
+	// after it; the server looks it up among the active members of the Space without regard to case when the call
+	// arrives, and the run keeps the member, not the address, so in a step it is a member as well. `channel`: the ID
+	// of a channel, in a step a channel.
 	Type WorkflowTriggerVariableType `json:"type"`
 }
 
 // WorkflowTriggerVariableType What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
 // step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
 // address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
-// after it; the run looks it up among the active members of the Space without regard to case and keeps the
-// member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
-// channel.
+// after it; the server looks it up among the active members of the Space without regard to case when the call
+// arrives, and the run keeps the member, not the address, so in a step it is a member as well. `channel`: the ID
+// of a channel, in a step a channel.
 type WorkflowTriggerVariableType string
 
 // WorkflowTriggerWebhook A system outside calls the address of the activation in a channel (`POST /hooks/workflows/{activationId}/

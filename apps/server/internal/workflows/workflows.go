@@ -617,6 +617,14 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err != nil {
 			return fmt.Errorf("update workflow: %w", err)
 		}
+		// A draft that no longer starts from a webhook keeps no address: one that got out would start it again once
+		// the trigger is set back. Switching back leaves its activations without one until "New address", and also
+		// ends what a pod of the previous release left behind when it changed the trigger without ending them.
+		if (before == triggerWebhook) != (made.trigger.kind == triggerWebhook) {
+			if err := scope.Queries.EndWorkflowAddresses(ctx, dbgen.EndWorkflowAddressesParams{SpaceID: spaceID, WorkflowID: workflowID}); err != nil {
+				return fmt.Errorf("end addresses of workflow: %w", err)
+			}
+		}
 		if err := record(ctx, scope, audit.WorkflowUpdated, workflowID, map[string]any{"changed": changed}); err != nil {
 			return err
 		}

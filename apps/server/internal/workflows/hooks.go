@@ -19,7 +19,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
-	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -105,7 +104,7 @@ type HookCall struct {
 // conversation with for key share and then the workflow shared, so that switching it off, a new address, removing or
 // unpublishing it waits for the run and then finds it.
 func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (openapi.WorkflowHookStarted, error) {
-	if call.IdempotencyKey != nil && !spaces.ValidIdempotencyKey(*call.IdempotencyKey) {
+	if call.IdempotencyKey != nil && !validate.IdempotencyKey(*call.IdempotencyKey) {
 		return openapi.WorkflowHookStarted{}, apierror.InvalidRequest("Idempotency-Key takes 1 to 255 visible ASCII characters")
 	}
 	runID, err := uuid.NewV7()

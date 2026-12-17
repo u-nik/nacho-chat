@@ -301,7 +301,8 @@ func TestTheCallChecksTheFormOfWhatItHandsOver(t *testing.T) {
 }
 
 // A wrong secret, an unknown or malformed address and an activation that does not run all answer the same 404. An
-// archived channel says so; a new address ends the old one, and switching off ends it.
+// archived channel says so; a new address ends the old one, and so do switching off and a trigger that is no longer
+// webhook.
 func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")
@@ -355,6 +356,22 @@ func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
 	}
 	a.save(t, ada, acme, a.getWorkflow(t, ada, acme, ping.Id), object{"trigger": fromHook()})
 	a.publish(t, ada, acme, ping.Id)
+	// Leaving the trigger webhook ended the address: setting it back gives nobody the old one again.
+	same("an address from before the trigger changed", address)
+	if listed := a.workflowChannels(t, ada, acme, ping.Id); len(listed.Items) != 1 || listed.Items[0].HasAddress {
+		t.Errorf("channels after the trigger changed back = %+v, want the activation without an address", listed.Items)
+	}
+	back := into[openapi.WorkflowChannel](t,
+		a.call(t, ada, http.MethodPost, workflowPath(acme, ping.Id, "/channels/", ops.Id.String(), "/addresses"), nil), http.StatusOK)
+	if back.Url == nil || *back.Url == address || !back.HasAddress {
+		t.Fatalf("address after the trigger changed back = %+v, want a new one", back)
+	}
+	address = *back.Url
+	a.callHook(t, address, object{})
+	// A save that keeps the kind keeps the address: renaming the published workflow cuts off no service.
+	if renamed := a.save(t, ada, acme, a.getWorkflow(t, ada, acme, ping.Id), object{"name": "Ping, renamed"}); renamed.Name != "Ping, renamed" {
+		t.Fatalf("renamed = %+v", renamed)
+	}
 	a.callHook(t, address, object{})
 
 	// The bot out of the channel: 404 until it is back.
@@ -386,8 +403,9 @@ func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
 	}
 	same("the old address after a new one", address)
 	a.callHook(t, *readdressed.Url, object{})
-	if n := a.audits(t, acme, "workflow.address_reissued"); n != 1 {
-		t.Errorf("%d entries workflow.address_reissued, want 1", n)
+	// One after the trigger changed back, one now.
+	if n := a.audits(t, acme, "workflow.address_reissued"); n != 2 {
+		t.Errorf("%d entries workflow.address_reissued, want 2", n)
 	}
 	newSecret := (*readdressed.Url)[strings.LastIndex(*readdressed.Url, "/")+1:]
 	if n := a.count(t, "select count(*) from audit_events where data::text like '%' || $1 || '%'", newSecret); n != 0 {
@@ -418,7 +436,13 @@ func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
 	if plain.Url != nil || plain.HasAddress {
 		t.Errorf("an activation of a workflow started by hand = %+v, want no address", plain)
 	}
+	// A hash a pod of the previous release left behind, when it took the draft away from the webhook without ending
+	// the address: setting the trigger to webhook ends it as well.
+	a.sql(t, "update workflow_channels set secret_hash = sha256('left over'::bytea) where id = $1", plain.Id)
 	a.save(t, ada, acme, a.getWorkflow(t, ada, acme, draft.Id), object{"trigger": fromHook()})
+	if listed := a.workflowChannels(t, ada, acme, draft.Id); len(listed.Items) != 1 || listed.Items[0].HasAddress {
+		t.Errorf("channels after the trigger became webhook = %+v, want the activation without an address", listed.Items)
+	}
 	a.publish(t, ada, acme, draft.Id)
 	first := into[openapi.WorkflowChannel](t,
 		a.call(t, ada, http.MethodPost, workflowPath(acme, draft.Id, "/channels/", general.Id.String(), "/addresses"), nil), http.StatusOK)

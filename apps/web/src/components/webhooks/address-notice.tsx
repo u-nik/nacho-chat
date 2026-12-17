@@ -1,5 +1,5 @@
 import { Copy } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { toast } from "sonner";
 import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
@@ -29,15 +29,35 @@ interface AddressNoticeProps {
   testId: string;
   // The toasts are `toast-<toastId>-copied` and `toast-<toastId>-copy-failed`.
   toastId: string;
+  // As long as the address is neither copied nor confirmed, the page does not reload by itself (`data-unsaved`).
+  unconfirmed?: boolean;
+  // The notice takes the place of what had the focus: then the focus moves to the address, ready to copy.
+  focusOnShow?: boolean;
   onCopied: () => void;
   onDone: () => void;
 }
 
 // An address whose secret is the credential, shown once right after it was created or replaced, with a call to try it:
 // that of an incoming webhook (3.23) and that of a workflow started from a webhook (3.25).
-export function AddressNotice({ url, example, texts, testId, toastId, onCopied, onDone }: AddressNoticeProps) {
+export function AddressNotice({
+  url,
+  example,
+  texts,
+  testId,
+  toastId,
+  unconfirmed = false,
+  focusOnShow = false,
+  onCopied,
+  onDone,
+}: AddressNoticeProps) {
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
+
+  useEffect(() => {
+    if (focusOnShow) {
+      input.current?.focus();
+    }
+  }, [focusOnShow]);
 
   const copy = async (value: string, copied: string) => {
     try {
@@ -63,7 +83,7 @@ export function AddressNotice({ url, example, texts, testId, toastId, onCopied, 
         </Button>
       }
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3" data-unsaved={unconfirmed ? "" : undefined}>
         <p>{texts.warning}</p>
         <Label htmlFor={id} className="sr-only">
           {texts.label}

@@ -435,3 +435,20 @@ func (f *Fields) Color(field, value string) string {
 func notHexDigit(r rune) bool {
 	return (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F')
 }
+
+// MaxIdempotencyKeyLength bounds the header Idempotency-Key of a call of an incoming webhook and of the address of a
+// workflow that starts from a webhook (docs/specification.md 3.23, 3.25).
+const MaxIdempotencyKeyLength = 255
+
+// IdempotencyKey checks the header Idempotency-Key: 1 to MaxIdempotencyKeyLength visible ASCII characters.
+func IdempotencyKey(key string) bool {
+	if key == "" || len(key) > MaxIdempotencyKeyLength {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < '!' || key[i] > '~' {
+			return false
+		}
+	}
+	return true
+}

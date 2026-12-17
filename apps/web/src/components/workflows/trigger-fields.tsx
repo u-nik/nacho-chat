@@ -103,8 +103,8 @@ function KeywordFields({
               const error = entryError(code);
               const errorId = `${legend}-${index}-error`;
               return (
-                // The entries have no identity of their own; their place is what the server names them by.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                // The entries have no identity of their own; their place is what the server names them by, so it is
+                // their key (biome.json, override for this file).
                 <li key={index} className="flex flex-col gap-1" data-testid="trigger-keyword">
                   <div className="flex max-w-sm items-center gap-2">
                     <Input
@@ -334,7 +334,7 @@ function VariableFields({
               const typeCode = problemAt(problems, `trigger.variables[${index}].type`);
               const errorId = `${legend}-${index}-error`;
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the place is what the server names a variable by
+                // As with the keywords, the place is what the server names a variable by, so it is the key.
                 <li key={index} className="flex flex-col gap-1" data-testid="trigger-variable">
                   <div className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_5rem_2.5rem]">
                     <Input

@@ -2476,7 +2476,8 @@ export const de = {
           `Sein Bot ${bot} kommt in den Channel, falls er noch nicht dort ist. Er bleibt dort, wenn der Workflow ausgeschaltet wird.`,
         confirm: "Einschalten",
       },
-      noAddress: "Noch ohne Adresse: Er wurde eingeschaltet, als er einen anderen Auslöser hatte.",
+      noAddress:
+        "Ohne Adresse: Er wurde mit einem anderen Auslöser eingeschaltet, oder der Auslöser hat sich seitdem geändert.",
       readdress: "Neue Adresse",
       readdressLabel: (channel: string) => `Neue Adresse für ${channel}`,
       readdressFailed: "Keine neue Adresse",
@@ -2498,13 +2499,9 @@ export const de = {
       copyFailed: "Kopieren war nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
       example: "Beispiel",
       exampleHint:
-        "Ein POST mit einem JSON-Objekt, dessen Werte Texte sind. Für Mitglieder und Channels gehören ihre IDs hinein, beim Typ E-Mail-Adresse die Adresse eines Mitglieds. Der Kopf Idempotency-Key verhindert, dass eine Wiederholung einen zweiten Lauf startet.",
-      samples: {
-        text: "Hallo",
-        member: "ID eines Mitglieds",
-        member_email: "name@example.com",
-        channel: "ID eines Channels",
-      } satisfies Record<WorkflowTriggerVariableType, string>,
+        "Ein POST mit einem JSON-Objekt, dessen Werte Texte sind. Für Mitglieder und Channels gehören ihre IDs hinein, beim Typ E-Mail-Adresse die Adresse eines Mitglieds. Das Beispiel nimmt dich und diesen Channel, es läuft also so, wie es ist. Der Kopf Idempotency-Key verhindert, dass eine Wiederholung einen zweiten Lauf startet.",
+      // Der Wert des Beispiels für eine Variable vom Typ Text; Mitglieder und Channels sind echte.
+      sampleText: "Hallo",
       copyExample: "Beispiel kopieren",
       exampleCopied: "Beispiel kopiert",
       done: "Fertig",

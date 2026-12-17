@@ -931,15 +931,16 @@ export interface paths {
         get: operations["getWorkflow"];
         /**
          * Save a workflow
-         * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a
-         *     workflow that is published or switched off must pass the checks of publishing (`putWorkflowPublication`),
-         *     and its bot joins every channel a step newly names. The kind of the trigger changes only while the workflow
-         *     is a draft (`invalid_request` on `trigger.kind`). Only whoever may use `<@channel>` themselves sets
-         *     `mentionChannel` (`forbidden`); leaving it set needs no permission. The channels a published workflow is
-         *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes. A run that is
-         *     under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
-         *     removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
-         *     was created with.
+         * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a workflow
+         *     that is published or switched off must pass the checks of publishing (`putWorkflowPublication`), and its bot
+         *     joins every channel a step newly names. The kind of the trigger changes only while the workflow is a draft
+         *     (`invalid_request` on `trigger.kind`); a change to or from `webhook` ends the addresses of its activations
+         *     (`WorkflowChannel.hasAddress`), each gets a new one with `createWorkflowChannelAddress`. Only whoever may
+         *     use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no permission. The
+         *     channels a published workflow is switched on in hear `workflows.changed` when its name, emoji, description
+         *     or trigger changes. A run that is under way keeps the steps it started with. A workflow that is published or
+         *     switched off and whose bot was removed from the Space is saved no more (`workflow_bot_gone`): it runs
+         *     nowhere, and its bot stays the one it was created with.
          */
         put: operations["updateWorkflow"];
         post?: never;
@@ -4236,9 +4237,9 @@ export interface components {
          * @description What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
          *     step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
          *     address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
-         *     after it; the run looks it up among the active members of the Space without regard to case and keeps the
-         *     member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
-         *     channel.
+         *     after it; the server looks it up among the active members of the Space without regard to case when the call
+         *     arrives, and the run keeps the member, not the address, so in a step it is a member as well. `channel`: the ID
+         *     of a channel, in a step a channel.
          * @enum {string}
          */
         WorkflowTriggerVariableType: "text" | "member" | "member_email" | "channel";
@@ -4395,7 +4396,8 @@ export interface components {
             inactiveReason: components["schemas"]["WorkflowInactiveReason"] | null;
             /**
              * @description Whether the activation has an address for the trigger `webhook`. One switched on while the workflow had
-             *     another trigger has none until it gets a new address (`createWorkflowChannelAddress`).
+             *     another trigger has none, nor has one whose draft changed its trigger to or from `webhook` since, until
+             *     it gets a new address (`createWorkflowChannelAddress`).
              */
             hasAddress: boolean;
             /**

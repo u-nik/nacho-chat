@@ -100,6 +100,17 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
     "/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses",
     {
       meta: { errorToast: texts.readdressFailed },
+      onSuccess: (activation, variables) => {
+        // The row says at once that it has an address; the address itself stays out of the list, as after switching on.
+        const { url: _address, ...entry } = activation;
+        queryClient.setQueryData(
+          workflowQueries.channels(space.id, variables.params.path.workflowId).queryKey,
+          (list) =>
+            list === undefined
+              ? list
+              : { ...list, items: list.items.map((item) => (item.id === entry.id ? entry : item)) },
+        );
+      },
       onSettled: (_, __, variables) => changed(variables.params.path.workflowId, variables.params.path.conversationId),
     },
   );
@@ -151,6 +162,8 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
         title: confirm.title(channelName),
         description: first ? confirm.textFirst : confirm.text,
         confirm: confirm.confirm,
+        // Replacing an address stops every service that calls the old one; giving the first one stops nothing.
+        tone: first ? "default" : "danger",
       });
       if (confirmed) {
         readdressing.mutate(
