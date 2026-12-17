@@ -358,9 +358,9 @@ func TestWhatAnAnswerComesTo(t *testing.T) {
 	}
 }
 
-// A system that does not answer within five seconds holds up only its own run: another workflow runs meanwhile. After
+// A system that does not answer within five seconds holds up no run without a call: another workflow runs meanwhile. After
 // the last attempt, the run fails with request_failed.
-func TestASlowSystemHoldsUpOnlyItsOwnRun(t *testing.T) {
+func TestASlowSystemHoldsUpNoRunWithoutACall(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits for two calls to time out")
 	}
@@ -463,6 +463,27 @@ func TestANewSecretEndsTheOldOne(t *testing.T) {
 	if detail := a.ended(t, ada, acme, a.start(t, ada, acme, general.Id, with.Id)); detail.State != "succeeded" {
 		t.Errorf("run with a new secret = %+v", detail)
 	}
+
+	// A call that is out while a new secret replaces the one it was signed with: the system, which knows the new one
+	// already, refuses it, and that does not fail the run; the next attempt signs with the new one.
+	receiver.answers(http.StatusUnauthorized, ``)
+	arrived, release := receiver.holds()
+	held := a.start(t, ada, acme, general.Id, with.Id)
+	select {
+	case <-arrived:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the call did not come")
+	}
+	fourth := into[openapi.WorkflowSecret](t, a.call(t, ada, http.MethodPost, path, nil), http.StatusOK)
+	release()
+	eventually(t, "the call to be tried again", func() bool { return a.requestJobs(t, "retryable") == 1 })
+	receiver.answers(http.StatusOK, `{}`)
+	a.moveOn(t)
+	if detail := a.ended(t, ada, acme, held); detail.State != "succeeded" {
+		t.Fatalf("run whose call a new secret overtook = %+v", detail)
+	}
+	calls := receiver.received()
+	signedCall(t, calls[len(calls)-1], fourth.Secret)
 }
 
 // The guard checks an address when the workflow is saved, a draft too, and again when the call goes out.
@@ -652,5 +673,35 @@ func TestATriggerStartsNoCallWhereIntegrationsAreOff(t *testing.T) {
 	}
 	if n := a.count(t, "select count(*) from river.river_job where kind = 'workflow_request'"); n != 0 {
 		t.Errorf("%d jobs of web request steps, want none", n)
+	}
+}
+
+// A call goes out in the name of the workflow's bot, as a message does: once the bot left the space, the next attempt
+// calls nobody and fails the run with bot_gone.
+func TestTheCallOfABotThatLeftFailsWithBotGone(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	receiver := a.requestReceiver(t)
+	created, _ := a.withSecret(t, ada, acme, "Calls", object{"steps": []object{requestStep(receiver.url, nil)}})
+	a.activate(t, ada, acme, created.Id, general.Id)
+	a.publish(t, ada, acme, created.Id)
+
+	receiver.answers(http.StatusServiceUnavailable, ``)
+	run := a.start(t, ada, acme, general.Id, created.Id)
+	eventually(t, "the call to be tried again", func() bool { return a.requestJobs(t, "retryable") == 1 })
+	if got := a.call(t, ada, http.MethodDelete, botPath(acme, created.Bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove the bot: status %d, body %q", got.status, got.body)
+	}
+	receiver.answers(http.StatusOK, `{}`)
+	a.moveOn(t)
+	detail := a.ended(t, ada, acme, run)
+	if detail.State != "failed" || detail.Failure == nil || *detail.Failure != openapi.WorkflowRunFailureBotGone {
+		t.Errorf("run = %+v, want failed with bot_gone", detail)
+	}
+	if n := len(receiver.received()); n != 1 {
+		t.Errorf("%d calls, want only the one before the bot left", n)
 	}
 }

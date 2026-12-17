@@ -102,7 +102,6 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
             {data.map((field, index) => (
               <DataRow
                 // The rows have no IDs of their own; a row that is removed shifts those after it.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above
                 key={index}
                 field={field}
                 position={index + 1}
@@ -150,7 +149,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
             {outputs.map((output, index) => {
               const error = problemAt(problems, `${path}.outputs[${index}]`);
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the outputs are names without IDs of their own.
+                // The outputs are names without IDs of their own.
                 <li key={index} className="flex items-end gap-2" data-testid="step-output" data-index={index}>
                   <div className="min-w-0 flex-1">
                     <FormField

@@ -8,7 +8,7 @@ export function useStepNames(space: Space, steps: readonly WorkflowStep[]): Summ
   const channels: string[] = [];
   const members: string[] = [];
   for (const step of allSteps(steps)) {
-    if (step.type !== "send_message") {
+    if (step.type === "web_request") {
       continue;
     }
     const to = step.to;

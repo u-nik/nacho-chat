@@ -686,11 +686,14 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err := record(ctx, scope, audit.WorkflowUpdated, workflowID, map[string]any{"changed": changed}); err != nil {
 			return err
 		}
-		// What the channels show of a published workflow: its name, emoji, description and trigger.
+		// What the channels show of a published workflow: its name, emoji, description and trigger, and of its steps
+		// the hosts they call and whether they send the text of a message there.
 		shows := func(field string) bool {
 			return slices.Contains([]string{"name", "emoji", "description", "trigger"}, field)
 		}
-		if row.State == statePublished && slices.ContainsFunc(changed, shows) {
+		was := requestsOf(row.Steps)
+		sends := !slices.Equal(hostsCalled(was), hostsCalled(made.steps)) || sendsMessageText(was) != sendsMessageText(made.steps)
+		if row.State == statePublished && (slices.ContainsFunc(changed, shows) || sends) {
 			if err := tellChannels(ctx, scope, workflowID); err != nil {
 				return err
 			}

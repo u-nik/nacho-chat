@@ -782,9 +782,13 @@ export function offeredStepTypes(
 // The host of an address in lower case, null if it has none.
 function hostOf(value: string): string | null {
   try {
-    const host = new URL(trimSpace(value)).hostname.toLowerCase();
-    // The brackets of an IPv6 address are not part of the host the server names.
-    return host === "" ? null : host.replace(/^\[(.*)\]$/, "$1");
+    // The browser gives a name outside ASCII in its ASCII form, as the server names it; neither the brackets of an
+    // IPv6 address nor a final dot are part of the host it names.
+    const host = new URL(trimSpace(value)).hostname
+      .toLowerCase()
+      .replace(/^\[(.*)\]$/, "$1")
+      .replace(/\.$/, "");
+    return host === "" ? null : host;
   } catch {
     return null;
   }

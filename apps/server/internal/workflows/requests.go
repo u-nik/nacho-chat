@@ -184,10 +184,12 @@ type preparedRequest struct {
 	address *url.URL
 	// call is the body of the call until compose fills its data; next is what that needs of the run, the message of
 	// its trigger among it.
-	call    openapi.WorkflowRequestCall
-	next    due
-	body    []byte
-	secret  []byte
+	call   openapi.WorkflowRequestCall
+	next   due
+	body   []byte
+	secret []byte
+	// sealed is the secret as the workflow held it when the call was prepared, to tell whether a new one came since.
+	sealed  []byte
 	failure openapi.WorkflowRunFailure
 }
 
@@ -209,6 +211,13 @@ func (s *Service) request(ctx context.Context, args RequestArgs, jobID int64, la
 	if came.failure == "" {
 		var retry bool
 		came, retry = s.call(ctx, args, prepared)
+		// A refusal of a call signed with a secret that "New secret" replaced while it was out says nothing about the
+		// new one, which the system may know already: the next attempt signs with that.
+		if !retry && came.failure != "" && came.status != nil {
+			if retry, err = s.secretReplaced(ctx, args, prepared); err != nil {
+				return err
+			}
+		}
 		if retry && !last {
 			status := 0
 			if came.status != nil {
@@ -271,6 +280,24 @@ func (s *Service) prepareRequest(ctx context.Context, args RequestArgs, jobID in
 	return nil, s.cancel(ctx, RunArgs{SpaceID: args.SpaceID, RunID: args.RunID}, jobID)
 }
 
+// secretReplaced reports whether the workflow of a prepared call has another secret now than the one the call was
+// signed with.
+func (s *Service) secretReplaced(ctx context.Context, args RequestArgs, prepared *preparedRequest) (bool, error) {
+	replaced := false
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		workflow, err := scope.Queries.ReadWorkflow(ctx, dbgen.ReadWorkflowParams{SpaceID: args.SpaceID, ID: prepared.call.Workflow.Id})
+		if err != nil {
+			return fmt.Errorf("read secret of workflow: %w", err)
+		}
+		replaced = !bytes.Equal(workflow.Secret, prepared.sealed)
+		return nil
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return false, nil
+	}
+	return replaced, err
+}
+
 // fill reads what the call of a prepared request needs and counts it against the minute of the space. It returns why
 // the step fails without a call, nothing if the call goes out.
 func (s *Service) fill(ctx context.Context, scope *tenant.Scope, prepared *preparedRequest, run dbgen.WorkflowRun, workflow dbgen.Workflow) (openapi.WorkflowRunFailure, error) {
@@ -281,6 +308,15 @@ func (s *Service) fill(ctx context.Context, scope *tenant.Scope, prepared *prepa
 	// Nothing goes out where the installation switched outbound integrations off.
 	if !s.requests.enabled {
 		return openapi.WorkflowRunFailureRequestFailed, nil
+	}
+	// The call goes out in the name of the bot, as a message does: a bot that is no active member of the space any
+	// more calls nobody.
+	current, err := scope.Queries.GetWorkflow(ctx, dbgen.GetWorkflowParams{SpaceID: workflow.SpaceID, ID: workflow.ID})
+	if err != nil {
+		return "", fmt.Errorf("read bot of workflow: %w", err)
+	}
+	if !current.BotActive {
+		return openapi.WorkflowRunFailureBotGone, nil
 	}
 	signing := s.signingKey(ctx, workflow)
 	if signing == nil {
@@ -300,7 +336,7 @@ func (s *Service) fill(ctx context.Context, scope *tenant.Scope, prepared *prepa
 		runID: run.ID, conversationID: run.ConversationID, step: prepared.step, values: values, botID: workflow.MemberID,
 		slug: scope.Space.Slug,
 	}
-	prepared.secret = signing
+	prepared.secret, prepared.sealed = signing, workflow.Secret
 	now := s.now()
 	budget, err := scope.Queries.SpendWorkflowRequestBudget(ctx, dbgen.SpendWorkflowRequestBudgetParams{
 		SpaceID: workflow.SpaceID, Now: now, MinuteAgo: now.Add(-time.Minute),

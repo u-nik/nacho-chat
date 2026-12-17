@@ -85,6 +85,7 @@ var doors = map[string][]string{
 		"internal/workflows/engine.go: read",
 		"internal/workflows/engine.go: settle",
 		"internal/workflows/requests.go: prepareRequest",
+		"internal/workflows/requests.go: secretReplaced",
 		"internal/workflows/triggers.go: startTriggered",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture

@@ -887,15 +887,18 @@ test("the address of a call is checked for its form only, and never more strictl
   }
 });
 
-test("the hosts a workflow calls, each once in lower case, and whether a call sends the text of a message", () => {
+test("the hosts a workflow calls, each once as the server names them, and whether a call sends the text of a message", () => {
   const steps = [
     call(STEP_A, { url: "https://Hooks.Example.com/a" }),
     send(STEP_B),
     call(STEP_C, { url: "https://hooks.example.com/b", data: [{ key: "m", text: "x \\{{trigger.message.text}}" }] }),
     call("00000000-0000-4000-8000-00000000000d", { url: "http://[::1]:8080/x" }),
     call("00000000-0000-4000-8000-00000000000e", { url: "not an address" }),
+    // As the server names them: a final dot is the same host, a name outside ASCII in its ASCII form.
+    call("00000000-0000-4000-8000-00000000000f", { url: "https://hooks.example.com./c" }),
+    call("00000000-0000-4000-8000-000000000010", { url: "https://Bücher.example/d" }),
   ];
-  assert.deepEqual(hostsCalled(steps), ["hooks.example.com", "::1"]);
+  assert.deepEqual(hostsCalled(steps), ["hooks.example.com", "::1", "xn--bcher-kva.example"]);
   assert.equal(sendsMessageText(steps), false);
   const said = [call(STEP_A, { data: [{ key: "m", text: "said {{ trigger.message.text }}" }] })];
   assert.equal(sendsMessageText(said), true);

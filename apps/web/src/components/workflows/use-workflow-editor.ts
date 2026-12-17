@@ -85,7 +85,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       form.adopt(saved);
       setAttempt(null);
       adopt(saved);
-      if (answer.secret !== null) {
+      // A pod of the previous release answers without the field: it made no secret.
+      if (answer.secret != null) {
         setSecret({ value: answer.secret, reissued: false });
       }
       toast.success(texts.saved, { testId: "toast-workflow-saved" });
@@ -128,6 +129,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       // The record now has a secret; its version stays.
       reload();
     },
+    // The server's state applies: the workflow removed meanwhile, the right to manage it gone.
+    onError: reload,
   });
   const removal = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     meta: { errorToast: texts.remove.failed },

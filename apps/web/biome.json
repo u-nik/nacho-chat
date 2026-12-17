@@ -89,7 +89,7 @@
       }
     },
     {
-      "includes": ["src/components/workflows/trigger-fields.tsx"],
+      "includes": ["src/components/workflows/trigger-fields.tsx", "src/components/workflows/web-request-fields.tsx"],
       "linter": {
         "rules": {
           "suspicious": {

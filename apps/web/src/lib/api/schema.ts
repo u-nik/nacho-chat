@@ -937,7 +937,8 @@ export interface paths {
          *     and its bot joins every channel a step newly names. The kind of the trigger changes only while the workflow
          *     is a draft (`invalid_request` on `trigger.kind`). Only whoever may use `<@channel>` themselves sets
          *     `mentionChannel` (`forbidden`); leaving it set needs no permission. The channels a published workflow is
-         *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes. A run that is
+         *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
+         *     web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
          *     under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
          *     removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
          *     was created with. Where the installation switched outbound integrations off, a workflow that is published or
@@ -4594,7 +4595,8 @@ export interface components {
             trigger: components["schemas"]["WorkflowTrigger"];
             /**
              * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-             *     its bot is in the channel, and the channel is not archived.
+             *     its bot is in the channel, the channel is not archived, and it has no web request step where the
+             *     installation switched outbound integrations off.
              */
             startable: boolean;
             /** @description The hosts its web request steps call, each once and in order; empty if it calls none. */

@@ -218,9 +218,10 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 </Badge>
               </p>
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
-              {entry.durationMs !== null && (
+              {/* Only a call has a duration; a pod of the previous release names none. */}
+              {entry.durationMs != null && (
                 <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>
-                  {entry.status === null
+                  {entry.status == null
                     ? texts.noAnswer(formatDuration(locale, entry.durationMs))
                     : texts.call(String(entry.status), formatDuration(locale, entry.durationMs))}
                 </p>

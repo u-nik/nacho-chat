@@ -1530,8 +1530,15 @@ func TestTheChannelHearsWhenItsWorkflowsChange(t *testing.T) {
 	published = a.save(t, ada, acme, published, object{"emoji": "📌"})
 	heard("the emoji of a published workflow", general.Id, side.Id)
 	// What the channels do not show changes nothing for them.
-	a.save(t, ada, acme, published, object{"steps": []object{sendStep("Other text", nil)}, "timeZone": "Asia/Tokyo"})
+	published = a.save(t, ada, acme, published, object{"steps": []object{sendStep("Other text", nil)}, "timeZone": "Asia/Tokyo"})
 	heard("the steps of a published workflow")
+	// The hosts its web request steps call they do show; the rest of an address they do not.
+	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://hooks.example.com/a", nil)}})
+	heard("a published workflow that calls a host", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://hooks.example.com/b", nil)}})
+	heard("another path of the same host")
+	a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://other.example.org/b", nil)}})
+	heard("another host", general.Id, side.Id)
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, draft.Id, "/channels/", side.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("switch off: status %d, body %q", got.status, got.body)
 	}

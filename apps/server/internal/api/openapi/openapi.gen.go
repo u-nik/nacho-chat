@@ -2134,7 +2134,8 @@ type ChannelWorkflow struct {
 	SendsMessageText bool `json:"sendsMessageText"`
 
 	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-	// its bot is in the channel, and the channel is not archived.
+	// its bot is in the channel, the channel is not archived, and it has no web request step where the
+	// installation switched outbound integrations off.
 	Startable bool `json:"startable"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start

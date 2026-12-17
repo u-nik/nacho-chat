@@ -181,9 +181,11 @@ func TestAWebRequestIsStoredAsItWasChecked(t *testing.T) {
 func TestWhatAWorkflowSendsOut(t *testing.T) {
 	stored := `[` + call(1, `,"url":"https://Hooks.Example.com/a"`) + `,{"id":"` + id(2).String() + `","type":"delay"},` +
 		call(3, `,"url":"https://hooks.example.com/b","data":[{"key":"m","text":"said: {{ trigger.message.text }}"}]`) + `,` +
-		call(4, `,"url":"http://other.example.org:8080/c"`) + `,` + call(5, `,"url":""`) + `]`
+		call(4, `,"url":"http://other.example.org:8080/c"`) + `,` + call(5, `,"url":""`) + `,` +
+		call(6, `,"url":"https://hooks.example.com./d"`) + `,` + call(7, `,"url":"https://Bücher.example/e"`) + `]`
 	found := requestsOf([]byte(stored))
-	if got := hostsCalled(found); !slices.Equal(got, []string{"hooks.example.com", "other.example.org"}) {
+	// As the guard connects: a final dot is the same host, and a name outside ASCII shows in its ASCII form.
+	if got := hostsCalled(found); !slices.Equal(got, []string{"hooks.example.com", "other.example.org", "xn--bcher-kva.example"}) {
 		t.Errorf("hosts = %q", got)
 	}
 	if !sendsMessageText(found) {

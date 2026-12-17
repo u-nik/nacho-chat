@@ -107,7 +107,8 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     {messages.workflows.readsMessages}
                   </p>
                 )}
-                {workflow.hosts.length > 0 && (
+                {/* A pod of the previous release names no hosts: its workflows call nobody. */}
+                {workflow.hosts != null && workflow.hosts.length > 0 && (
                   <p className="text-caption text-muted" data-testid="channel-workflow-calls">
                     {workflow.sendsMessageText
                       ? `${texts.calls(workflow.hosts)} · ${texts.messageText}`
