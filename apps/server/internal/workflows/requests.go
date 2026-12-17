@@ -25,7 +25,7 @@ import (
 )
 
 // The call of a web request step (docs/specification.md 3.25): the job workflow_request, in a queue of its own, so
-// that a system that is slow holds up other calls only, never the runs of other workflows. It reads what the call
+// that a system that is slow holds up other calls at most, never a run without a call. It reads what the call
 // needs in one transaction, calls the address outside of every transaction through the guard (internal/outbound),
 // and notes the answer and moves the run on in a transaction of its own (note). The call is signed like that of a
 // custom command, and its request ID is the same for every attempt of one step of one run: the receiver drops a
@@ -223,7 +223,7 @@ func (s *Service) request(ctx context.Context, args RequestArgs, jobID int64, la
 			if came.status != nil {
 				status = int(*came.status)
 			}
-			return &errRetry{host: prepared.address.Hostname(), status: status}
+			return &errRetry{host: hostOf(prepared.address), status: status}
 		}
 	}
 	if came.failure != "" {
@@ -497,12 +497,18 @@ func outputs(request webRequest, body []byte) map[string]value {
 	return values
 }
 
-// hostOf is the host of an address for a log line, which never names its path or its query.
+// hostOf is the host of an address as the guard connects to it (outbound): lower case, without a final dot, and a
+// name outside ASCII in its ASCII form, so that a look-alike letter shows as what it is. Empty if it has none. Lists,
+// the audit log and log lines name it, never the path or the query.
 func hostOf(address *url.URL) string {
 	if address == nil {
 		return ""
 	}
-	return address.Hostname()
+	host, ok := outbound.ASCIIHost(address.Hostname())
+	if !ok {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 // statusOf is the status of the answer of a call for a log line, 0 without one.

@@ -5351,7 +5351,8 @@ type WorkflowUpdate struct {
 
 // WorkflowsChangedEvent What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
 // is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
-// description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+// description or trigger changed, or the hosts its web request steps call or whether they send the text of a
+// message. The client reloads the workflows of the channel (`listChannelWorkflows`).
 // Carries no data. Goes to the members of the conversation.
 type WorkflowsChangedEvent struct {
 	ConversationId openapi_types.UUID        `json:"conversationId"`

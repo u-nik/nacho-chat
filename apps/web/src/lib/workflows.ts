@@ -928,6 +928,26 @@ export interface SummaryNames {
   member: (memberId: string) => string | null;
 }
 
+// The channels and members the steps send to, by ID, for the names of their summaries: every step with a destination,
+// through the whole tree. A web request has none.
+export function stepDestinations(steps: readonly WorkflowStep[]): { channels: string[]; members: string[] } {
+  const channels: string[] = [];
+  const members: string[] = [];
+  for (const step of allSteps(steps)) {
+    if (step.type === "web_request") {
+      continue;
+    }
+    const to = step.to;
+    if (to?.kind === "channel" && to.conversationId !== undefined) {
+      channels.push(to.conversationId);
+    }
+    if (to?.kind === "member" && to.memberId !== undefined) {
+      members.push(to.memberId);
+    }
+  }
+  return { channels, members };
+}
+
 // The text for a value the API carries as a string that a later version may extend: null for one the catalog lacks.
 export function labelFor(labels: Readonly<Record<string, string>>, key: string): string | null {
   return Object.hasOwn(labels, key) ? (labels[key] ?? null) : null;

@@ -17,7 +17,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
-	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -853,8 +852,7 @@ func requestsOf(steps []byte) []step {
 }
 
 // hostsCalled returns the hosts the web request steps call, each once and in the order of the steps, as the guard
-// connects to them: lower case, without a final dot, and a name outside ASCII in its ASCII form, so that a look-alike
-// letter shows as what it is.
+// connects to them (hostOf).
 func hostsCalled(steps []step) []string {
 	hosts := []string{}
 	for _, one := range webRequests(steps) {
@@ -862,9 +860,7 @@ func hostsCalled(steps []step) []string {
 		if err != nil {
 			continue
 		}
-		host, ok := outbound.ASCIIHost(address.Hostname())
-		host = strings.TrimSuffix(strings.ToLower(host), ".")
-		if ok && host != "" && !slices.Contains(hosts, host) {
+		if host := hostOf(address); host != "" && !slices.Contains(hosts, host) {
 			hosts = append(hosts, host)
 		}
 	}

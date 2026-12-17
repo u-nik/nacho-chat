@@ -139,8 +139,10 @@ const (
 	// waits at most five seconds for an address outside, and holds little memory.
 	webhookWorkers = 20
 	// requestWorkers is how many web request steps of workflows a pod calls at once (workflows.QueueRequests):
-	// each waits at most five seconds for an address outside, and a slow one holds up no run without a call.
-	requestWorkers = 2
+	// each waits at most five seconds for an address outside and holds little memory, as a call of an event
+	// subscription does. A space that keeps a system which never answers busy takes at most five of them (60 calls a
+	// minute), and a slow one holds up no run without a call.
+	requestWorkers = 20
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.

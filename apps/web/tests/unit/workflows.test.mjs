@@ -35,6 +35,7 @@ import {
   sendsMessageText,
   startableWorkflows,
   startListProblem,
+  stepDestinations,
   stepSummary,
   stepTextField,
   stepVariable,
@@ -775,6 +776,20 @@ function call(id, fields = {}) {
 }
 
 const STEP_C = "00000000-0000-4000-8000-00000000000c";
+
+test("the summaries look up where messages and buttons go; a web request goes to no channel or member", () => {
+  const other = "00000000-0000-4000-8000-0000000000c2";
+  const somebody = "00000000-0000-4000-8000-0000000000d2";
+  const steps = [
+    send(STEP_A, { kind: "channel", conversationId: CHANNEL }),
+    buttons(STEP_B, { to: { kind: "member", memberId: MEMBER } }),
+    call(STEP_C, { url: "https://example.com" }),
+    buttons("00000000-0000-4000-8000-00000000000d", { to: { kind: "channel", conversationId: other } }),
+    send("00000000-0000-4000-8000-00000000000e", { kind: "member", memberId: somebody }),
+    send("00000000-0000-4000-8000-00000000000f", { kind: "run_channel" }),
+  ];
+  assert.deepEqual(stepDestinations(steps), { channels: [CHANNEL, other], members: [MEMBER, somebody] });
+});
 
 test("a web request step provides its outputs as text to the steps after it, once it has a key", () => {
   const steps = [call(STEP_A, { key: "ticket", outputs: ["id", " ", "title"] }), send(STEP_B), call(STEP_C)];
