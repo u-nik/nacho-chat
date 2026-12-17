@@ -238,6 +238,11 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
 		"triggerKeywords":                workflows.MaxTriggerKeywords,
 		"triggerKeywordLength":           workflows.MaxTriggerKeywordLength,
+		"triggerVariables":               workflows.MaxTriggerVariables,
+		"triggerVariableKeyLength":       workflows.MaxTriggerVariableKeyLength,
+		"triggerTextLength":              workflows.MaxTriggerTextLength,
+		"triggerEmailLength":             workflows.MaxTriggerEmailLength,
+		"workflowHookBurst":              ratelimit.Defaults()[ratelimit.WorkflowHooks].Burst,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

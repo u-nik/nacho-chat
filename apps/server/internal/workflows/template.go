@@ -33,7 +33,8 @@ const (
 )
 
 // value is what a variable holds in a run, as the run stores it: the ID of a member, a channel or a message, a time
-// as RFC 3339, or a text.
+// as RFC 3339, or a text. A member or a channel a call of a webhook left out is empty, and a text shows nothing for
+// it.
 type value struct {
 	Type  varType `json:"type"`
 	Value string  `json:"value"`
@@ -111,18 +112,19 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		if !ok {
 			return "", false
 		}
-		switch held.Type {
-		case typeMember:
+		switch {
+		case (held.Type == typeMember || held.Type == typeChannel) && held.Value == "":
+		case held.Type == typeMember:
 			out.WriteString("<@" + held.Value + ">")
-		case typeChannel:
+		case held.Type == typeChannel:
 			out.WriteString("<#" + held.Value + ">")
-		case typeTime:
+		case held.Type == typeTime:
 			at, err := time.Parse(time.RFC3339Nano, held.Value)
 			if err != nil {
 				return "", false
 			}
 			out.WriteString(at.In(zone).Format(timeLayout))
-		case typeText:
+		case held.Type == typeText:
 			start := out.Len()
 			out.WriteString(held.Value)
 			foreign = append(foreign, [2]int{start, out.Len()})

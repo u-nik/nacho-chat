@@ -70,6 +70,11 @@ export const LIMITS = {
   workflowsPerChannel: 20,
   triggerKeywords: 10,
   triggerKeywordLength: 50,
+  triggerVariables: 20,
+  triggerVariableKeyLength: 32,
+  triggerTextLength: 2000,
+  triggerEmailLength: 255,
+  workflowHookBurst: 10,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -95,6 +100,8 @@ export const SUBSCRIPTION_URL_INPUT_MAX_LENGTH = LIMITS.eventSubscriptionUrlLeng
 export const WORKFLOW_NAME_INPUT_MAX_LENGTH = LIMITS.workflowNameLength * 2;
 export const WORKFLOW_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.workflowDescriptionLength * 2;
 export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
+// A key is ASCII only, one unit a character; a longer one the field takes and marks as too long.
+export const TRIGGER_VARIABLE_KEY_INPUT_MAX_LENGTH = LIMITS.triggerVariableKeyLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

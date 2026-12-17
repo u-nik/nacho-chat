@@ -38,6 +38,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -88,11 +89,13 @@ type Service struct {
 	jobs    Jobs
 	// channels sends what a step sends, as the bot of its workflow.
 	channels *chat.Service
-	now      func() time.Time
-	ended    *prometheus.CounterVec
+	// public builds the address of an activation of the trigger webhook.
+	public *urls.Public
+	now    func() time.Time
+	ended  *prometheus.CounterVec
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Service {
+func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, public *urls.Public) *Service {
 	ended := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_workflow_runs_total",
 		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended, and runs a cap kept from starting (capped).",
@@ -103,7 +106,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Ser
 			ended.WithLabelValues(trigger, result)
 		}
 	}
-	return &Service{tenants: tenants, jobs: jobs, channels: channels, now: time.Now, ended: ended}
+	return &Service{tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended}
 }
 
 func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }

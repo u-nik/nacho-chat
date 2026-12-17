@@ -121,6 +121,9 @@ type due struct {
 	// threadRoot is the thread a reply of the step goes into: the message of the trigger, or the message whose
 	// thread it stands in; nil where the message is gone.
 	threadRoot *uuid.UUID
+	// refused is why the run fails before the step acts: a member or a channel the call of a webhook handed over
+	// leads nowhere (checkInput). Empty otherwise.
+	refused openapi.WorkflowRunFailure
 }
 
 // execute executes the steps of a run that are due, one after the other, until the run has ended or the job is no
@@ -131,9 +134,11 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 		if err != nil || next == nil {
 			return err
 		}
-		failure, err := s.act(ctx, args.SpaceID, *next)
-		if err != nil {
-			return err
+		failure := next.refused
+		if failure == "" {
+			if failure, err = s.act(ctx, args.SpaceID, *next); err != nil {
+				return err
+			}
 		}
 		ended, err := s.note(ctx, args, jobID, &next.step, failure)
 		if err != nil || ended {
@@ -192,6 +197,12 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 		}
 		if to := current.send.To; to != nil && to.Kind == openapi.WorkflowDestinationKindThread {
 			if found.threadRoot, err = threadOf(ctx, scope, run.ConversationID, values); err != nil {
+				return err
+			}
+		}
+		// What a call of a webhook handed over is resolved before the first step (docs/specification.md 3.25).
+		if made.trigger.kind == triggerWebhook && current.id == made.steps[0].id {
+			if found.refused, err = checkInput(ctx, scope, values); err != nil {
 				return err
 			}
 		}
@@ -304,6 +315,9 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (openapi
 		}
 		conversationID = *send.To.ConversationId
 	default:
+		if left(*send.To, next.values) {
+			return openapi.WorkflowRunFailureInvalidInput, nil
+		}
 		recipient, ok := recipientOf(*send.To, next.values)
 		if !ok {
 			return openapi.WorkflowRunFailureInvalid, nil
@@ -320,6 +334,16 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (openapi
 		MentionChannel: &next.mentionChannel,
 	})
 	return failureOf(err)
+}
+
+// left reports whether a direct message goes to a member a call of a webhook left out: a variable that is not
+// required and that the call did not hand over is empty.
+func left(to openapi.WorkflowDestination, values map[string]value) bool {
+	if to.Kind != openapi.WorkflowDestinationKindVariable || to.Variable == nil {
+		return false
+	}
+	held, ok := values[*to.Variable]
+	return ok && held.Type == typeMember && held.Value == ""
 }
 
 // recipientOf returns the member a direct message of a step goes to: the one the step names, or the one a variable

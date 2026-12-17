@@ -69,9 +69,10 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const texts = messages.workflows.editor.sendMessage;
   const { space, problems } = context;
   const names = variableLabels(
-    context.trigger.kind,
+    context.trigger,
     messages.workflows.editor.variableNames,
     messages.workflows.editor.triggerMemberNames,
+    messages.workflows.editor.dataVariableName,
   );
   const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;

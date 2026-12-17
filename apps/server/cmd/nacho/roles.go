@@ -245,7 +245,7 @@ func runAPI(ctx context.Context) error {
 	registry.MustRegister(limits)
 	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
 	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
-	workflowService := workflows.NewService(tenants, jobs, chatService)
+	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
 	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)

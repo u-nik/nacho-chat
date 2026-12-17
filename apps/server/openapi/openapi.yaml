@@ -41,6 +41,24 @@ info:
     characters names the message: the same key again returns the message the first call posted, instead of posting
     it again.
 
+    A workflow with the trigger `webhook` (tag `workflows`) is started by a system outside with one call as well:
+    `POST /hooks/workflows/{activationId}/{secret}` with a JSON object as `WorkflowHookCall`, outside `/api/v1` like
+    an incoming webhook and with the same rules for cookies, CSRF, `Origin` and preflight. The address belongs to the
+    activation of the workflow in one channel and is shown once, when the workflow is switched on there or the
+    activation gets a new address (`WorkflowChannel.url`). The object's keys are the variables the trigger declares
+    and its values strings; keys it does not declare are ignored. It answers `202` with `WorkflowHookStarted`, or an
+    error in the uniform format: `not_found` alike for an unknown activation, a wrong secret, a malformed address and
+    an activation that does not run (the workflow a draft, switched off or no longer started from a webhook, its bot
+    out of the channel or removed, the channel deleted); `invalid_request` for a body that is no JSON object or is
+    larger than 64 KiB, and with `fields`, named by the keys, for a required variable that is missing or empty, a
+    value that is no string, too long or not of its type's form; `conversation_archived`; and `rate_limited` with
+    `Retry-After` beyond `workflowHookBurst` calls at once and one per second after that, per address, and beyond the
+    caps of unfinished runs (`unfinishedRunsPerWorkflow`, `unfinishedRunsPerSpace`). Whether a member or a channel
+    the call names exists, by ID or by email address, the call does not say: the run finds out before its first step
+    and fails with `invalid_input` where a value leads nowhere. A header `Idempotency-Key` of 1 to
+    `webhookIdempotencyKeyLength` visible ASCII characters names the run: the same key again at the same activation
+    returns the run the first call started, instead of starting another.
+
     A custom slash command of a Space (tag `commands`) calls the address it names: `POST` with a JSON body as
     `CustomCommandCall`, signed with the command's secret. The header `X-Nacho-Signature` is `v1=` and the hex
     HMAC-SHA256, keyed with the secret, of `v1:`, the value of the header `X-Nacho-Timestamp` (seconds since 1970),
@@ -200,6 +218,13 @@ x-limits:
   # The keywords of a workflow that starts on a message: how many, and how long each.
   triggerKeywords: 10
   triggerKeywordLength: 50
+  # The variables of a workflow that starts from a webhook: how many, how long a key, and how long a text and an email
+  # address the call may hand over. Each address takes `workflowHookBurst` calls at once and then one a second.
+  triggerVariables: 20
+  triggerVariableKeyLength: 32
+  triggerTextLength: 2000
+  triggerEmailLength: 255
+  workflowHookBurst: 10
   eventSubscriptionsPerBot: 5
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
@@ -2071,7 +2096,9 @@ paths:
         archived channel no new one (`conversation_archived`). A workflow is switched on in at most
         `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
         A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
-        on what is switched on changes nothing. The channel hears `workflows.changed`.
+        on what is switched on changes nothing. The channel hears `workflows.changed`. For a workflow with the
+        trigger `webhook` the activation gets an address, and the answer carries it in `url`: the only time it is
+        shown.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2106,6 +2133,34 @@ paths:
       responses:
         "204":
           description: The workflow is not switched on in the channel.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/WorkflowId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: createWorkflowChannelAddress
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: Give the activation of a workflow a new address
+      description: |
+        For those who may manage bots and see the channel: a new address with a new secret for the trigger `webhook`;
+        the previous address no longer starts the workflow. An activation switched on while the workflow had another
+        trigger gets its first address so. `not_found` if the workflow is not switched on in the channel, and
+        `invalid_request` if its trigger is not `webhook`. The answer is the only time the new address is shown.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      responses:
+        "200":
+          description: The activation with its new address in `url`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowChannel"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs:
@@ -6599,6 +6654,7 @@ components:
         - workflow.removed
         - workflow.activated
         - workflow.deactivated
+        - workflow.address_reissued
         - subscription.created
         - subscription.updated
         - subscription.enabled
@@ -7212,12 +7268,14 @@ components:
         by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
         keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
         workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-        client that does not know a kind shows the workflow without changing its trigger.
+        system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+        shows the workflow without changing its trigger.
       oneOf:
         - $ref: "#/components/schemas/WorkflowTriggerManual"
         - $ref: "#/components/schemas/WorkflowTriggerMessagePosted"
         - $ref: "#/components/schemas/WorkflowTriggerReactionAdded"
         - $ref: "#/components/schemas/WorkflowTriggerMemberJoined"
+        - $ref: "#/components/schemas/WorkflowTriggerWebhook"
       discriminator:
         propertyName: kind
         mapping:
@@ -7225,6 +7283,7 @@ components:
           message_posted: "#/components/schemas/WorkflowTriggerMessagePosted"
           reaction_added: "#/components/schemas/WorkflowTriggerReactionAdded"
           member_joined: "#/components/schemas/WorkflowTriggerMemberJoined"
+          webhook: "#/components/schemas/WorkflowTriggerWebhook"
     WorkflowTriggerManual:
       type: object
       description: |
@@ -7296,6 +7355,76 @@ components:
         kind:
           type: string
           enum: [member_joined]
+    WorkflowTriggerWebhook:
+      type: object
+      description: |
+        A system outside calls the address of the activation in a channel (`POST /hooks/workflows/{activationId}/
+        {secret}`, see the introduction) with a JSON object of the declared variables. The address is shown once, when
+        the workflow is switched on in the channel or the activation gets a new address. Each variable is
+        `trigger.data.<key>` in the steps: a text, or a member or a channel that the run resolves before its first step.
+        It also provides `trigger.channel`, `trigger.time` (when the call started the run) and `workflow.name`; there is
+        no `trigger.member`.
+      required: [kind, variables]
+      properties:
+        kind:
+          type: string
+          enum: [webhook]
+        variables:
+          type: array
+          maxItems: 20
+          description: At most `triggerVariables` variables, each key once.
+          items:
+            $ref: "#/components/schemas/WorkflowTriggerVariable"
+    WorkflowTriggerVariable:
+      type: object
+      description: A variable a call of the trigger `webhook` hands over, by its key in the call's object.
+      required: [key, type, required]
+      properties:
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            Lower case letters, digits and underscores, starting with a letter, at most `triggerVariableKeyLength`
+            characters (`[a-z][a-z0-9_]*`), unique within the trigger; a draft may leave it empty. It is the key in the
+            call's object and `trigger.data.<key>` in the steps.
+        type:
+          $ref: "#/components/schemas/WorkflowTriggerVariableType"
+        required:
+          type: boolean
+          description: |
+            Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
+            that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
+            direct message to such a member fails the run (`invalid_input`).
+    WorkflowTriggerVariableType:
+      type: string
+      x-enum-varnames: [VariableText, VariableMember, VariableMemberEmail, VariableChannel]
+      enum: [text, member, member_email, channel]
+      description: |
+        What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
+        step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
+        address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
+        after it; the run looks it up among the active members of the Space without regard to case and keeps the
+        member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
+        channel.
+    WorkflowHookCall:
+      type: object
+      description: |
+        The body of `POST /hooks/workflows/{activationId}/{secret}`, outside `/api/v1`: one JSON object whose keys are
+        the variables of the trigger `webhook` and whose values are strings. Keys the trigger does not declare are
+        ignored; a value that is no string, an object or an array, is refused for a declared key.
+      additionalProperties:
+        type: string
+    WorkflowHookStarted:
+      type: object
+      description: The answer of `POST /hooks/workflows/{activationId}/{secret}`, with `202`.
+      required: [runId]
+      properties:
+        runId:
+          type: string
+          format: uuid
+          description: |
+            The run the call started, or for a repeated `Idempotency-Key` the run the first call started. Whether it
+            goes through, the history of the workflow says.
     WorkflowStep:
       description: |
         One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
@@ -7511,7 +7640,7 @@ components:
     WorkflowChannel:
       type: object
       description: A workflow switched on in one channel.
-      required: [id, conversationId, activatedBy, activatedAt, inactiveReason]
+      required: [id, conversationId, activatedBy, activatedAt, inactiveReason, hasAddress]
       properties:
         id:
           type: string
@@ -7530,6 +7659,17 @@ components:
             - $ref: "#/components/schemas/WorkflowInactiveReason"
           nullable: true
           description: Why the workflow starts no run in this channel; `null` if it runs there.
+        hasAddress:
+          type: boolean
+          description: |
+            Whether the activation has an address for the trigger `webhook`. One switched on while the workflow had
+            another trigger has none until it gets a new address (`createWorkflowChannelAddress`).
+        url:
+          type: string
+          description: |
+            The address with its secret, `https://…/hooks/workflows/{activationId}/{secret}`. Only in the answer that
+            created it: switching on a workflow with the trigger `webhook`, and `createWorkflowChannelAddress`.
+            Whoever loses it gives the activation a new address.
     WorkflowChannelList:
       type: object
       required: [items, hiddenCount]
@@ -7574,14 +7714,17 @@ components:
             $ref: "#/components/schemas/ChannelWorkflow"
     WorkflowRunFailure:
       type: string
-      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, invalid, error]
+      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, invalid_input, invalid, error]
       description: |
         Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
         `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
         `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
         large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
         was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-        no reply any more. `invalid`: the step could not be executed as it stands, for example a text
+        no reply any more. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over leads
+        nowhere (no active member of the Space by that ID or email address, no channel of the Space by that ID), or a
+        direct message goes to a member the call left out; the run fails before its first step for the former.
+        `invalid`: the step could not be executed as it stands, for example a text
         that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
         not execute the step for another reason, after several attempts. A client that does not know a value shows
         it like `error`.

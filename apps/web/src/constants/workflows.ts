@@ -7,6 +7,15 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "message_posted",
   "reaction_added",
   "member_joined",
+  "webhook",
+];
+
+// The types of a variable that a call of the trigger `webhook` hands over, in the order the editor offers them.
+export const TRIGGER_VARIABLE_TYPES: readonly Schema<"WorkflowTriggerVariableType">[] = [
+  "text",
+  "member",
+  "member_email",
+  "channel",
 ];
 export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message"];
 
@@ -32,6 +41,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "recipient_gone",
   "thread_gone",
   "invalid",
+  "invalid_input",
   "error",
 ];
 

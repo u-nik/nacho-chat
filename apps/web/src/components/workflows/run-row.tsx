@@ -159,9 +159,10 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
   const summaryTexts = {
     sendMessage: messages.workflows.editor.summary,
     variables: variableLabels(
-      workflow.trigger.kind,
+      workflow.trigger,
       messages.workflows.editor.variables,
       messages.workflows.editor.triggerMember,
+      messages.workflows.editor.dataVariable,
     ),
   };
   return (

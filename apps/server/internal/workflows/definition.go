@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,14 +21,15 @@ import (
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by
-// hand and what happens in a channel (a message with a keyword, a reaction, a person joining); the step is
-// send_message. Every later part adds a kind here.
+// hand, what happens in a channel (a message with a keyword, a reaction, a person joining) and the call of a webhook;
+// the step is send_message. Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
 	triggerMessagePosted = string(openapi.MessagePosted)
 	triggerReactionAdded = string(openapi.ReactionAdded)
 	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
+	triggerWebhook       = string(openapi.Webhook)
 	stepSendMessage      = string(openapi.SendMessage)
 
 	// variableWorkflowName is the one variable every trigger provides.
@@ -42,6 +44,8 @@ const (
 	// variableMessage holds the message of a trigger that has one, for the reply into its thread. No placeholder
 	// names it: it is no variable a trigger provides.
 	variableMessage = "trigger.message"
+	// variableData is in front of the key of each variable a call of the trigger webhook hands over.
+	variableData = "trigger.data."
 
 	// maxVariableNameLength bounds the name of a variable a destination names.
 	maxVariableNameLength = 80
@@ -49,7 +53,18 @@ const (
 	// MaxTriggerKeywords and MaxTriggerKeywordLength bound the keywords of a trigger on messages.
 	MaxTriggerKeywords      = 10
 	MaxTriggerKeywordLength = 50
+
+	// MaxTriggerVariables and MaxTriggerVariableKeyLength bound the variables of the trigger webhook;
+	// MaxTriggerTextLength (characters) and MaxTriggerEmailLength (bytes) bound what a call hands over.
+	MaxTriggerVariables         = 20
+	MaxTriggerVariableKeyLength = 32
+	MaxTriggerTextLength        = 2000
+	MaxTriggerEmailLength       = 255
 )
+
+// variableKey is how the key of a variable of the trigger webhook is spelled: lower case letters, digits and
+// underscores, starting with a letter.
+var variableKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // variableName is how the name of a variable is spelled: parts of lower case letters, digits and underscores, each
 // starting with a letter, joined by dots (trigger.member, steps.<key>.<name>).
@@ -93,6 +108,12 @@ var triggerVariables = map[string]map[string]varType{
 		variableTime:         typeTime,
 		variableWorkflowName: typeText,
 	},
+	// And the variables the trigger declares, as trigger.data.<key> (trigger.available).
+	triggerWebhook: {
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
 }
 
 // hasMessage reports whether a trigger starts a run on a message, which a step can then reply to in its thread.
@@ -107,6 +128,33 @@ type trigger struct {
 	keywords       []string
 	includeReplies bool
 	emoji          string
+	// variables are those a call of the trigger webhook hands over.
+	variables []openapi.WorkflowTriggerVariable
+}
+
+// dataType is the type a variable of the trigger webhook has in a step: a member also for an email address, which the
+// call resolves to the member.
+func dataType(given openapi.WorkflowTriggerVariableType) varType {
+	switch given {
+	case openapi.VariableMember, openapi.VariableMemberEmail:
+		return typeMember
+	case openapi.VariableChannel:
+		return typeChannel
+	default:
+		return typeText
+	}
+}
+
+// available returns the variables the trigger provides to every step, with their types: those of its kind, and for
+// the trigger webhook each variable it declares, by its key. A variable without a key yet is none.
+func (t trigger) available() map[string]varType {
+	found := maps.Clone(triggerVariables[t.kind])
+	for _, one := range t.variables {
+		if one.Key != "" {
+			found[variableData+one.Key] = dataType(one.Type)
+		}
+	}
+	return found
 }
 
 // api returns the trigger as the API carries it and the database stores it.
@@ -126,6 +174,12 @@ func (t trigger) api() (openapi.WorkflowTrigger, error) {
 		err = kind.FromWorkflowTriggerReactionAdded(openapi.WorkflowTriggerReactionAdded{Kind: openapi.ReactionAdded, Emoji: t.emoji})
 	case triggerMemberJoined:
 		err = kind.FromWorkflowTriggerMemberJoined(openapi.WorkflowTriggerMemberJoined{Kind: openapi.WorkflowTriggerMemberJoinedKindMemberJoined})
+	case triggerWebhook:
+		variables := t.variables
+		if variables == nil {
+			variables = []openapi.WorkflowTriggerVariable{}
+		}
+		err = kind.FromWorkflowTriggerWebhook(openapi.WorkflowTriggerWebhook{Kind: openapi.Webhook, Variables: variables})
 	default:
 		err = kind.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual})
 	}
@@ -205,7 +259,7 @@ func triggerOf(trigger []byte) (string, error) {
 // step, a step neither a destination nor a text, and a trigger neither its keywords nor its emoji. With complete,
 // everything a published workflow needs is checked: the trigger with what its kind takes, at least one step, every
 // step with its destination and its text, and every placeholder the name of a variable that is available at its
-// step.
+// step. A draft may leave the key of a variable of the trigger webhook empty.
 func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
@@ -224,7 +278,7 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 	case len(steps) == 0 && complete:
 		fields.Add("steps", apierror.FieldRequired)
 	}
-	available := triggerVariables[found.trigger.kind]
+	available := found.trigger.available()
 	seen := map[uuid.UUID]bool{}
 	for i, raw := range steps {
 		path := "steps[" + strconv.Itoa(i) + "]"
@@ -256,7 +310,8 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 }
 
 // readTrigger checks what a trigger of a known kind takes: the keywords of message_posted, each on one line and
-// without the space around it, and the emoji of reaction_added. A draft may leave both out, and a keyword empty.
+// without the space around it, the emoji of reaction_added and the variables of webhook. A draft may leave the
+// keywords and the emoji out, and a keyword or the key of a variable empty.
 func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTrigger, complete bool) trigger {
 	found := trigger{kind: kind}
 	minLength := 0
@@ -295,6 +350,43 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 		case found.emoji != "" && !validate.IsEmoji(found.emoji):
 			fields.Add("trigger.emoji", apierror.FieldInvalid)
 		}
+	case triggerWebhook:
+		hook, err := given.AsWorkflowTriggerWebhook()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.variables = readVariables(fields, hook.Variables, complete)
+	}
+	return found
+}
+
+// readVariables checks the variables of the trigger webhook: at most MaxTriggerVariables, each with a key of its own
+// in the spelling of variableKey and a type this version knows. A draft may leave a key empty.
+func readVariables(fields *validate.Fields, given []openapi.WorkflowTriggerVariable, complete bool) []openapi.WorkflowTriggerVariable {
+	if len(given) > MaxTriggerVariables {
+		fields.Add("trigger.variables", apierror.FieldTooLong)
+		return nil
+	}
+	found := make([]openapi.WorkflowTriggerVariable, 0, len(given))
+	seen := map[string]bool{}
+	for i, one := range given {
+		path := "trigger.variables[" + strconv.Itoa(i) + "]"
+		switch {
+		case one.Key == "":
+			if complete {
+				fields.Add(path+".key", apierror.FieldRequired)
+			}
+		case utf8.RuneCountInString(one.Key) > MaxTriggerVariableKeyLength:
+			fields.Add(path+".key", apierror.FieldTooLong)
+		case !variableKey.MatchString(one.Key) || seen[one.Key]:
+			fields.Add(path+".key", apierror.FieldInvalid)
+		}
+		seen[one.Key] = true
+		if !one.Type.Valid() {
+			fields.Add(path+".type", apierror.FieldInvalid)
+		}
+		found = append(found, openapi.WorkflowTriggerVariable{Key: one.Key, Type: one.Type, Required: one.Required})
 	}
 	return found
 }

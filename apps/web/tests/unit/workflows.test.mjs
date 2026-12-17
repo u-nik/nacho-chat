@@ -9,17 +9,21 @@ import {
   channelWorkflowRights,
   createDraftChanged,
   createProblems,
+  DATA_VARIABLE,
+  dataVariableType,
   destinationOf,
   draftProblems,
   EMPTY_WORKFLOW_CREATE,
   hasMessage,
   hasProblemUnder,
+  hookCallExample,
   insertText,
   mergeProblems,
   moveItem,
   NEW_BOT,
   newStep,
   newTrigger,
+  newTriggerVariable,
   placeholderFor,
   placeholders,
   problemAt,
@@ -482,6 +486,15 @@ test("the composer keeps quiet only about the 404 of a pod that does not know th
 const POSTED = { kind: "message_posted", keywords: ["outage"], includeReplies: false };
 const REACTED = { kind: "reaction_added", emoji: "🎫" };
 const JOINED = { kind: "member_joined" };
+const HOOKED = {
+  kind: "webhook",
+  variables: [
+    { key: "who", type: "member_email", required: true },
+    { key: "boss", type: "member", required: false },
+    { key: "room", type: "channel", required: false },
+    { key: "note", type: "text", required: false },
+  ],
+};
 
 test("each trigger provides its own variables, and only one with a message takes a reply in its thread", () => {
   const names = (trigger) => variablesAt(trigger, [send(STEP_A)], STEP_A).map((variable) => variable.name);
@@ -555,14 +568,102 @@ test("another kind of trigger starts without what the one before took", () => {
   assert.deepEqual(newTrigger("message_posted"), { kind: "message_posted", keywords: [], includeReplies: false });
   assert.deepEqual(newTrigger("reaction_added"), { kind: "reaction_added", emoji: "" });
   assert.deepEqual(newTrigger("member_joined"), { kind: "member_joined" });
+  assert.deepEqual(newTrigger("webhook"), { kind: "webhook", variables: [] });
+  assert.deepEqual(newTriggerVariable(), { key: "", type: "text", required: false });
 });
 
 test("whoever `trigger.member` is depends on the trigger", () => {
   const labels = { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel" };
   const members = { reaction_added: "wer reagiert hat", member_joined: "wer dazukommt" };
-  assert.equal(variableLabels("manual", labels, members)["trigger.member"], "wer den Lauf startet");
-  assert.equal(variableLabels("reaction_added", labels, members)["trigger.member"], "wer reagiert hat");
-  assert.equal(variableLabels("member_joined", labels, members)["trigger.channel"], "der Channel");
+  const data = (key) => `„${key}“ aus dem Aufruf`;
+  assert.equal(variableLabels(MANUAL, labels, members, data)["trigger.member"], "wer den Lauf startet");
+  assert.equal(variableLabels(REACTED, labels, members, data)["trigger.member"], "wer reagiert hat");
+  assert.equal(variableLabels(JOINED, labels, members, data)["trigger.channel"], "der Channel");
+  // A variable a call hands over goes by its key.
+  const hooked = variableLabels(HOOKED, labels, members, data);
+  assert.equal(hooked["trigger.data.who"], "„who“ aus dem Aufruf");
+  assert.equal(hooked["trigger.data.room"], "„room“ aus dem Aufruf");
+  assert.equal(hooked["trigger.data.manual"], undefined);
+});
+
+test("a webhook provides the variables it declares, by their keys and as what they are in a step", () => {
+  const variables = variablesAt(HOOKED, [send(STEP_A)], STEP_A);
+  assert.deepEqual(variables, [
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+    { name: "trigger.data.who", type: "member" },
+    { name: "trigger.data.boss", type: "member" },
+    { name: "trigger.data.room", type: "channel" },
+    { name: "trigger.data.note", type: "text" },
+  ]);
+  assert.equal(DATA_VARIABLE, "trigger.data.");
+  assert.deepEqual(["text", "member", "member_email", "channel"].map(dataVariableType), [
+    "text",
+    "member",
+    "member",
+    "channel",
+  ]);
+  // Nobody starts a run by calling an address: no `trigger.member`, and no thread to reply in.
+  assert.equal(hasMessage("webhook"), false);
+  const step = (to, text) => draft([send(STEP_A, to, text)], { trigger: HOOKED });
+  assert.deepEqual(draftProblems(step({ kind: "run_channel" }, "{{trigger.member}}"), true), [
+    { field: "steps[0].text", code: "invalid" },
+  ]);
+  assert.deepEqual(
+    draftProblems(step({ kind: "variable", variable: "trigger.data.who" }, "{{trigger.data.note}}"), true),
+    [],
+  );
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.boss" }, "Hallo"), true), []);
+  // A channel or a text holds no member a direct message could go to.
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.room" }, "Hallo"), true), [
+    { field: "steps[0].to.variable", code: "invalid" },
+  ]);
+  // A variable without a key yet is none, and a key twice is one variable.
+  const unnamed = {
+    ...HOOKED,
+    variables: [{ key: "", type: "member", required: false }, ...HOOKED.variables.slice(0, 1), HOOKED.variables[0]],
+  };
+  assert.deepEqual(
+    variablesAt(unnamed, [], STEP_A).map((variable) => variable.name),
+    ["trigger.channel", "trigger.time", "workflow.name", "trigger.data.who"],
+  );
+});
+
+test("a webhook takes up to 20 variables, each with a key of its own; a draft may leave a key empty", () => {
+  const step = [send(STEP_A, { kind: "run_channel" }, "Hallo")];
+  const problems = (variables, complete) =>
+    draftProblems(draft(step, { trigger: { kind: "webhook", variables } }), complete);
+  const variable = (key, type = "text") => ({ key, type, required: false });
+  assert.deepEqual(problems([], true), []);
+  assert.deepEqual(problems(HOOKED.variables, true), []);
+  assert.deepEqual(problems([variable("")], false), []);
+  assert.deepEqual(problems([variable("")], true), [{ field: "trigger.variables[0].key", code: "required" }]);
+  assert.deepEqual(problems([variable("a".repeat(32)), variable("b".repeat(33))], false), [
+    { field: "trigger.variables[1].key", code: "too_long" },
+  ]);
+  for (const key of ["Who", "1st", "_who", "who-else", "wer ist", "ü"]) {
+    assert.deepEqual(problems([variable(key)], false), [{ field: "trigger.variables[0].key", code: "invalid" }], key);
+  }
+  assert.deepEqual(problems([variable("who"), variable("who", "member")], false), [
+    { field: "trigger.variables[1].key", code: "invalid" },
+  ]);
+  const many = Array.from({ length: 21 }, (_, index) => variable(`v${index}`));
+  assert.deepEqual(problems(many.slice(0, 20), true), []);
+  assert.deepEqual(problems(many, false), [{ field: "trigger.variables", code: "too_long" }]);
+});
+
+test("the example call hands over each declared variable with an example of its type", () => {
+  const samples = { text: "Hallo", member: "ID eines Mitglieds", member_email: "name@example.com", channel: "ID" };
+  assert.deepEqual(hookCallExample(HOOKED, samples), {
+    who: "name@example.com",
+    boss: "ID eines Mitglieds",
+    room: "ID",
+    note: "Hallo",
+  });
+  assert.deepEqual(hookCallExample({ kind: "webhook", variables: [] }, samples), {});
+  assert.deepEqual(hookCallExample({ kind: "webhook", variables: [newTriggerVariable()] }, samples), {});
+  assert.deepEqual(hookCallExample(MANUAL, samples), {});
 });
 
 test("a channel's list says what starts a workflow, with its keywords or its emoji", () => {
@@ -570,6 +671,7 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
     message_posted: (keywords) => `Stichwörter: ${keywords}`,
     reaction_added: (emoji) => `Reaktion ${emoji}`,
     member_joined: "Wer dazukommt",
+    webhook: "Wenn ein System die Adresse aufruft",
   };
   assert.equal(
     triggerDetail({ ...POSTED, keywords: ["outage", " ", " Störung "] }, texts),
@@ -577,6 +679,7 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
   );
   assert.equal(triggerDetail(REACTED, texts), "Reaktion 🎫");
   assert.equal(triggerDetail(JOINED, texts), "Wer dazukommt");
+  assert.equal(triggerDetail(HOOKED, texts), "Wenn ein System die Adresse aufruft");
   assert.equal(triggerDetail(MANUAL, texts), null);
   // A kind a later server added says nothing; the list names it by its label or as another trigger.
   assert.equal(triggerDetail({ kind: "schedule" }, texts), null);

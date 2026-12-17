@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
@@ -15,16 +16,28 @@ import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
 import { useChannelNames } from "./use-channel-names";
+import { type ShownAddress, WorkflowAddress } from "./workflow-address";
 
 // The channels a workflow is switched on in, each with whether it runs there and why not, and switching it on in one
-// more. Those in private channels the person does not belong to are one line with their number.
+// more. Those in private channels the person does not belong to are one line with their number. A workflow that starts
+// from a webhook has an address in each of them: shown once, above the list, after switching it on and after "New
+// address"; leaving the page asks first while it is neither copied nor confirmed.
 export function WorkflowChannels({ space, workflow }: { space: Space; workflow: Workflow }) {
   const messages = useMessages();
   const locale = useLocale();
   const texts = messages.workflows.channels;
   const query = useQuery(workflowQueries.channels(space.id, workflow.id));
   const { data: own } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
-  const actions = useActivationActions(space);
+  const [address, setAddress] = useState<ShownAddress | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const actions = useActivationActions(space, (shown) => {
+    setConfirmed(false);
+    setAddress(shown);
+  });
+  useUnsavedGuard(address !== null && !confirmed, messages.workflows.address.leave);
+  // Another address before this one is dismissed would replace it unseen: switching on and "New address" wait.
+  const busy = actions.busy || address !== null;
+  const fromWebhook = workflow.trigger.kind === "webhook";
   const [choice, setChoice] = useState("");
   const selectId = useId();
   const items = query.data?.items ?? [];
@@ -51,6 +64,16 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
 
   return (
     <div className="flex flex-col gap-4" data-testid="workflow-channels">
+      {address !== null && (
+        <WorkflowAddress
+          address={address}
+          onCopied={() => setConfirmed(true)}
+          onDone={() => {
+            setConfirmed(true);
+            setAddress(null);
+          }}
+        />
+      )}
       {query.isError && <ErrorNote error={query.error} testId="workflow-channels-error" />}
       {items.length === 0 && hidden === 0 ? (
         <p
@@ -62,7 +85,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
       ) : (
         <ul
           aria-label={texts.list}
-          aria-busy={actions.busy}
+          aria-busy={busy}
           className="flex flex-col divide-y divide-border rounded-surface border border-border"
           data-testid="workflow-channel-list"
         >
@@ -77,6 +100,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                 data-conversation-id={item.conversationId}
                 data-name={names(item.conversationId) ?? undefined}
                 data-active={reason === null}
+                data-has-address={fromWebhook ? item.hasAddress : undefined}
               >
                 <div className="flex min-w-40 flex-1 flex-col gap-1">
                   <p className="truncate text-label">#{name}</p>
@@ -91,17 +115,43 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                       {messages.workflows.reason[reason]}
                     </p>
                   )}
+                  {fromWebhook && !item.hasAddress && (
+                    <p className="text-caption text-muted" data-testid="workflow-channel-no-address">
+                      {texts.noAddress}
+                    </p>
+                  )}
                 </div>
-                <Button
-                  variant="dangerGhost"
-                  size="sm"
-                  disabled={actions.busy}
-                  aria-label={messages.workflows.channelDialog.deactivateLabel(`#${name}`)}
-                  onClick={() => actions.deactivate(workflow.id, item.conversationId)}
-                  data-testid="workflow-channel-deactivate"
-                >
-                  {texts.deactivate}
-                </Button>
+                <div className="flex gap-2">
+                  {fromWebhook && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      aria-label={texts.readdressLabel(`#${name}`)}
+                      onClick={() =>
+                        actions.readdress(
+                          { workflowId: workflow.id, trigger: workflow.trigger },
+                          item.conversationId,
+                          name,
+                          !item.hasAddress,
+                        )
+                      }
+                      data-testid="workflow-channel-readdress"
+                    >
+                      {texts.readdress}
+                    </Button>
+                  )}
+                  <Button
+                    variant="dangerGhost"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={messages.workflows.channelDialog.deactivateLabel(`#${name}`)}
+                    onClick={() => actions.deactivate(workflow.id, item.conversationId)}
+                    data-testid="workflow-channel-deactivate"
+                  >
+                    {texts.deactivate}
+                  </Button>
+                </div>
               </li>
             );
           })}
@@ -143,7 +193,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
             </NativeSelect>
           </div>
           <Button
-            disabled={selected === undefined || actions.busy}
+            disabled={selected === undefined || busy}
             onClick={() => {
               if (selected !== undefined) {
                 actions.activate(
@@ -151,6 +201,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                     workflowId: workflow.id,
                     botName: workflow.bot.name,
                     listed: workflow.state === "published" ? channelEntry(workflow) : null,
+                    trigger: workflow.trigger,
                   },
                   selected.id,
                   selected.name ?? "",

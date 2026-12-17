@@ -3,6 +3,8 @@ import type { Schema } from "./schema";
 export type Workflow = Schema<"Workflow">;
 export type WorkflowStep = Schema<"WorkflowStep">;
 export type WorkflowTrigger = Schema<"WorkflowTrigger">;
+export type WorkflowTriggerVariable = Schema<"WorkflowTriggerVariable">;
+export type WorkflowTriggerVariableType = Schema<"WorkflowTriggerVariableType">;
 export type WorkflowDestination = Schema<"WorkflowDestination">;
 export type WorkflowChannel = Schema<"WorkflowChannel">;
 export type WorkflowRun = Schema<"WorkflowRun">;

@@ -26,7 +26,8 @@ var doors = map[string][]string{
 	// Jobs, which act for the system. A call of an event subscription reads its subscription and notes how it went,
 	// or that it was given up, as the system; what it is about, it reads as the bot, through InSpace (prepareCall).
 	// The start of workflows on a change reads what happened and starts runs as the system; a step reads the text of
-	// the message as the bot, through InSpace (chat.Quote).
+	// the message as the bot, through InSpace (chat.Quote). So does the call of the address of a workflow, once its
+	// secret matched (VerifyHook): it starts the run of that one activation; every step then sends as the bot.
 	"InSpaceAsSystem": {
 		"internal/chat/file_jobs.go: FileScanWorker.Work",
 		"internal/chat/file_jobs.go: FileScanWorker.block",
@@ -77,6 +78,7 @@ var doors = map[string][]string{
 		"internal/workflows/engine.go: cancel",
 		"internal/workflows/engine.go: note",
 		"internal/workflows/engine.go: read",
+		"internal/workflows/hooks.go: StartFromHook",
 		"internal/workflows/triggers.go: startTriggered",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture
@@ -93,7 +95,8 @@ var doors = map[string][]string{
 	// (nacho_bot_of_token), and so does the address of an incoming webhook (nacho_incoming_webhook);
 	// everything the bot does then goes through InSpace as the bot. The answer address of a custom command
 	// names its space once it is found (nacho_command_response); its post then goes through InSpace as the
-	// person who ran the command.
+	// person who ran the command. The address of a workflow that starts from a webhook names its space once it is
+	// found (nacho_workflow_hook); its start then goes through InSpaceAsSystem.
 	"Unbound": {
 		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
@@ -112,6 +115,7 @@ var doors = map[string][]string{
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/webhooks.go: VerifyHook",
 		"internal/workflows/engine.go: RunCleanupWorker.Work",
+		"internal/workflows/hooks.go: VerifyHook",
 	},
 }
 

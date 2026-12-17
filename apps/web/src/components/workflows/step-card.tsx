@@ -55,9 +55,10 @@ export function StepCard({
     {
       sendMessage: messages.workflows.editor.summary,
       variables: variableLabels(
-        context.trigger.kind,
+        context.trigger,
         messages.workflows.editor.variables,
         messages.workflows.editor.triggerMember,
+        messages.workflows.editor.dataVariable,
       ),
     },
     context.names,

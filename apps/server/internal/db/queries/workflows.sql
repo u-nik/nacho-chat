@@ -132,12 +132,14 @@ where space_id = @space_id
   and conversation_id = @conversation_id;
 
 -- name: CreateWorkflowChannel :exec
-insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by)
-values (@space_id, @id, @workflow_id, @conversation_id, @activated_by);
+-- secret_hash is the hash of the address of a workflow that starts from a webhook, null for any other trigger.
+insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by, secret_hash)
+values (@space_id, @id, @workflow_id, @conversation_id, @activated_by, sqlc.narg(secret_hash));
 
 -- name: GetWorkflowChannel :one
 -- The activation of a workflow in a channel that is not deleted, whether the channel takes messages, which an
--- archived one does not, and whether the bot of the workflow is in it.
+-- archived one does not, whether the bot of the workflow is in it, and whether it has an address for the trigger
+-- webhook.
 select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
        (c.archived_at is null)::boolean as channel_open,
        exists (select 1
@@ -145,7 +147,8 @@ select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
                join conversation_members cm on cm.space_id = w.space_id and cm.member_id = w.member_id
                where w.space_id = wc.space_id
                  and w.id = wc.workflow_id
-                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel
+                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel,
+       (wc.secret_hash is not null)::boolean as has_address
 from workflow_channels wc
 join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
 where wc.space_id = @space_id
@@ -164,6 +167,7 @@ select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
                where w.space_id = wc.space_id
                  and w.id = wc.workflow_id
                  and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel,
+       (wc.secret_hash is not null)::boolean as has_address,
        (c.kind = 'public' or exists (select 1
                                      from conversation_members own
                                      where own.space_id = wc.space_id
@@ -516,3 +520,60 @@ from workflow_capped_starts
 where space_id = @space_id
   and workflow_id = @workflow_id
   and hour > now() - interval '24 hours';
+
+-- name: WorkflowHookOf :one
+-- The activation an address of the trigger webhook names, with the hash of its secret, before anybody knows its Space
+-- (nacho_workflow_hook); nothing for one without an address or whose channel or Space is deleted. Whether the workflow
+-- runs there the caller asks in the Space.
+select space_id, id, secret_hash
+from nacho_workflow_hook(@id::uuid);
+
+-- name: GetWorkflowHook :one
+-- An activation by its ID, with the hash of its address, for a call of the address in the Space it named.
+select workflow_id, conversation_id, secret_hash
+from workflow_channels
+where space_id = @space_id
+  and id = @id;
+
+-- name: SetWorkflowChannelAddress :exec
+-- A new address for the activation of a workflow in a channel; the previous one no longer starts it. The caller holds
+-- the workflow locked.
+update workflow_channels
+set secret_hash = @secret_hash,
+    reissued_at = now()
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and conversation_id = @conversation_id;
+
+-- name: GetWorkflowRunByTriggerKey :one
+-- The run of the workflow that carries the trigger key: the one a call with the same Idempotency-Key started. The
+-- caller holds LockWorkflowRunQuota.
+select id
+from workflow_runs
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and trigger_key = @trigger_key;
+
+-- name: FindActiveMemberByEmail :one
+-- The active member of the Space, a person, whose account has the address, compared without regard to case as
+-- everywhere (specification 5.6). Nothing for an address nobody has, one whose account is only in other Spaces and
+-- that of a member who is deactivated, removed or whose account is being deleted.
+select m.id
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.kind = 'person'
+  and m.status = 'active'
+  and a.deleted_at is null
+  and lower(a.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+order by m.id
+limit 1;
+
+-- name: CountLiveChannelsIn :one
+-- How many of the given conversations are channels of the Space that are not deleted.
+select count(*)
+from conversations
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+  and kind in ('public', 'private')
+  and deleted_at is null;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Locator, Page } from "@playwright/test";
+import { type Locator, type Page, request as playwrightRequest } from "@playwright/test";
 import { confirmAlert, openView, type SpaceSeed } from "./support/app.ts";
 import {
   type Conversation,
@@ -15,7 +15,9 @@ import { expect, test } from "./support/fixtures.ts";
 import { openThread, pickEmoji, replyAt, thread } from "./support/interaction.ts";
 
 // Workflows that start by themselves (docs/specification.md 3.25): built in the editor, they welcome whoever joins a
-// channel and answer a message with a keyword in its thread.
+// channel, answer a message with a keyword in its thread and post what a call of their address hands over.
+
+const ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
 
 /** Creates a workflow in the list's dialog, acting as a new bot, and returns its editor. */
 async function newWorkflow(page: Page, name: string, botName: string): Promise<Locator> {
@@ -164,4 +166,94 @@ test("the emoji of a reaction trigger comes from the emoji picker, and publishin
   await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("workflow-editor").getByTestId("trigger-emoji-value")).toHaveText("🎫");
+});
+
+test("a service calls the address of a workflow, and the run posts what the call handed over", async ({
+  page,
+  newSession,
+  context,
+  baseURL,
+}) => {
+  const { ben, bensPage, main } = await spaceWithTwo(page, newSession);
+  await context.grantPermissions(
+    ["clipboard-read", "clipboard-write"],
+    baseURL === undefined ? {} : { origin: baseURL },
+  );
+
+  const editor = await newWorkflow(page, "Build", "Buildserver");
+  await editor.getByTestId("workflow-trigger-kind").selectOption("webhook");
+  await expect(editor.getByTestId("trigger-variables-empty")).toBeVisible();
+  // Two variables: who broke the build, by email address and required, and what broke, as a text.
+  await editor.getByTestId("trigger-variable-add").click();
+  await expect(editor.getByTestId("trigger-variable-key").nth(0)).toBeFocused();
+  await page.keyboard.type("Wer");
+  await editor.getByTestId("workflow-save").click();
+  await expect(editor.getByTestId("trigger-variable-error")).toHaveAttribute("data-code", "invalid");
+  await editor.getByTestId("trigger-variable-key").nth(0).fill("who");
+  await editor.getByTestId("trigger-variable-type").nth(0).selectOption("member_email");
+  await editor.getByTestId("trigger-variable-required").nth(0).click();
+  await expect(editor.getByTestId("trigger-variable-required").nth(0)).toHaveAttribute("data-state", "checked");
+  await editor.getByTestId("trigger-variable-add").click();
+  await page.keyboard.type("what");
+
+  // "Insert variable" offers them with their types; nobody starts such a run, so there is no `trigger.member`.
+  const card = await addSendStep(page, editor);
+  const text = card.getByTestId("step-text");
+  await text.fill("Build kaputt: ");
+  await card.getByTestId("step-insert-variable").click();
+  await expect(page.locator('[data-testid="step-variable"][data-name="trigger.member"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="step-variable"][data-name="trigger.data.who"]')).toHaveAttribute(
+    "data-type",
+    "member",
+  );
+  await page.locator('[data-testid="step-variable"][data-name="trigger.data.what"]').click();
+  await expect(text).toHaveValue("Build kaputt: {{trigger.data.what}}");
+  await text.fill("{{trigger.data.who}}, Build kaputt: {{trigger.data.what}}");
+  await saveAndSwitchOn(page, editor, main);
+
+  // The address is shown once, with an example call that hands over both variables.
+  const notice = editor.getByTestId("workflow-address");
+  const address = await notice.getByTestId("workflow-address-url").inputValue();
+  expect(address).toMatch(new RegExp(`^${ORIGIN}/hooks/workflows/[0-9a-f-]{36}/[A-Za-z0-9_-]{43}$`));
+  const example = notice.getByTestId("workflow-address-example");
+  await expect(example).toContainText(address);
+  await expect(example).toContainText('"who"');
+  await expect(example).toContainText('"what"');
+  await notice.getByTestId("workflow-address-copy").click();
+  await expect(page.getByTestId("toast-workflow-address-copied")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  await notice.getByTestId("workflow-address-done").click();
+  await expect(notice).toHaveCount(0);
+  const row = editor.locator(`[data-testid="workflow-channel"][data-conversation-id="${main.id}"]`);
+  await expect(row).toHaveAttribute("data-has-address", "true");
+
+  // A service calls it: no session, no token, no origin; Ben's address in capitals still finds Ben.
+  const service = await playwrightRequest.newContext();
+  const call = (url: string, data: Record<string, string>, key?: string) =>
+    service.post(url, { data, headers: key === undefined ? {} : { "Idempotency-Key": key } });
+  const started = await call(address, { who: ben.email.toUpperCase(), what: "Tests rot" }, "build-1");
+  expect(started.status()).toBe(202);
+  expect(started.headers()["set-cookie"]).toBeUndefined();
+  const { runId } = await started.json();
+  const message = bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: Tests rot" });
+  await expect(message.getByTestId("message-author")).toHaveText("Buildserver");
+  await expect(message.getByTestId("mention")).toHaveAttribute("data-own", "true");
+  // The same key again returns the first run and starts nothing; a call without the required variable is refused.
+  const repeated = await call(address, { who: ben.email, what: "Tests rot" }, "build-1");
+  expect(repeated.status()).toBe(202);
+  expect((await repeated.json()).runId).toBe(runId);
+  expect((await call(address, { what: "Tests rot" })).status()).toBe(400);
+  await editor.getByTestId("workflow-runs-refresh").click();
+  await expect(editor.locator('[data-testid="workflow-run"][data-state="succeeded"]')).toHaveCount(1);
+
+  // "New address" asks first; the old one stops at once.
+  await row.getByTestId("workflow-channel-readdress").click();
+  await confirmAlert(page);
+  const replaced = await notice.getByTestId("workflow-address-url").inputValue();
+  expect(replaced).not.toBe(address);
+  await notice.getByTestId("workflow-address-done").click();
+  expect((await call(address, { who: ben.email })).status()).toBe(404);
+  expect((await call(replaced, { who: ben.email, what: "wieder grün" })).status()).toBe(202);
+  await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: wieder grün" })).toBeVisible();
+  await service.dispose();
 });

@@ -66,61 +66,62 @@ func (e ActivitySignalType) Valid() bool {
 
 // Defines values for AuditAction.
 const (
-	AuditActionBotCreated           AuditAction = "bot.created"
-	AuditActionBotRemoved           AuditAction = "bot.removed"
-	AuditActionBotUpdated           AuditAction = "bot.updated"
-	AuditActionChannelCreated       AuditAction = "channel.created"
-	AuditActionChannelDeleted       AuditAction = "channel.deleted"
-	AuditActionChannelMemberAdded   AuditAction = "channel.member_added"
-	AuditActionChannelMemberRemoved AuditAction = "channel.member_removed"
-	AuditActionChannelShareInvited  AuditAction = "channel.share_invited"
-	AuditActionChannelShareRevoked  AuditAction = "channel.share_revoked"
-	AuditActionChannelShared        AuditAction = "channel.shared"
-	AuditActionChannelUnshared      AuditAction = "channel.unshared"
-	AuditActionChannelUpdated       AuditAction = "channel.updated"
-	AuditActionCommandCreated       AuditAction = "command.created"
-	AuditActionCommandRemoved       AuditAction = "command.removed"
-	AuditActionCommandUpdated       AuditAction = "command.updated"
-	AuditActionFileBlocked          AuditAction = "file.blocked"
-	AuditActionGroupCreated         AuditAction = "group.created"
-	AuditActionGroupDeleted         AuditAction = "group.deleted"
-	AuditActionGroupMemberAdded     AuditAction = "group.member_added"
-	AuditActionGroupMemberRemoved   AuditAction = "group.member_removed"
-	AuditActionGroupUpdated         AuditAction = "group.updated"
-	AuditActionInvitationCreated    AuditAction = "invitation.created"
-	AuditActionInvitationRenewed    AuditAction = "invitation.renewed"
-	AuditActionInvitationRevoked    AuditAction = "invitation.revoked"
-	AuditActionMemberDeactivated    AuditAction = "member.deactivated"
-	AuditActionMemberJoined         AuditAction = "member.joined"
-	AuditActionMemberLeft           AuditAction = "member.left"
-	AuditActionMemberReactivated    AuditAction = "member.reactivated"
-	AuditActionMemberRemoved        AuditAction = "member.removed"
-	AuditActionMemberRoleChanged    AuditAction = "member.role_changed"
-	AuditActionMessageDeleted       AuditAction = "message.deleted"
-	AuditActionMessageFileRemoved   AuditAction = "message.file_removed"
-	AuditActionSpaceCreated         AuditAction = "space.created"
-	AuditActionSpaceDeleted         AuditAction = "space.deleted"
-	AuditActionSpaceExported        AuditAction = "space.exported"
-	AuditActionSpaceRestored        AuditAction = "space.restored"
-	AuditActionSpaceUpdated         AuditAction = "space.updated"
-	AuditActionSubscriptionCreated  AuditAction = "subscription.created"
-	AuditActionSubscriptionEnabled  AuditAction = "subscription.enabled"
-	AuditActionSubscriptionReissued AuditAction = "subscription.reissued"
-	AuditActionSubscriptionRemoved  AuditAction = "subscription.removed"
-	AuditActionSubscriptionUpdated  AuditAction = "subscription.updated"
-	AuditActionTokenCreated         AuditAction = "token.created"
-	AuditActionTokenRevoked         AuditAction = "token.revoked"
-	AuditActionWebhookCreated       AuditAction = "webhook.created"
-	AuditActionWebhookReissued      AuditAction = "webhook.reissued"
-	AuditActionWebhookRevoked       AuditAction = "webhook.revoked"
-	AuditActionWorkflowActivated    AuditAction = "workflow.activated"
-	AuditActionWorkflowCreated      AuditAction = "workflow.created"
-	AuditActionWorkflowDeactivated  AuditAction = "workflow.deactivated"
-	AuditActionWorkflowDisabled     AuditAction = "workflow.disabled"
-	AuditActionWorkflowPublished    AuditAction = "workflow.published"
-	AuditActionWorkflowRemoved      AuditAction = "workflow.removed"
-	AuditActionWorkflowUnpublished  AuditAction = "workflow.unpublished"
-	AuditActionWorkflowUpdated      AuditAction = "workflow.updated"
+	AuditActionBotCreated              AuditAction = "bot.created"
+	AuditActionBotRemoved              AuditAction = "bot.removed"
+	AuditActionBotUpdated              AuditAction = "bot.updated"
+	AuditActionChannelCreated          AuditAction = "channel.created"
+	AuditActionChannelDeleted          AuditAction = "channel.deleted"
+	AuditActionChannelMemberAdded      AuditAction = "channel.member_added"
+	AuditActionChannelMemberRemoved    AuditAction = "channel.member_removed"
+	AuditActionChannelShareInvited     AuditAction = "channel.share_invited"
+	AuditActionChannelShareRevoked     AuditAction = "channel.share_revoked"
+	AuditActionChannelShared           AuditAction = "channel.shared"
+	AuditActionChannelUnshared         AuditAction = "channel.unshared"
+	AuditActionChannelUpdated          AuditAction = "channel.updated"
+	AuditActionCommandCreated          AuditAction = "command.created"
+	AuditActionCommandRemoved          AuditAction = "command.removed"
+	AuditActionCommandUpdated          AuditAction = "command.updated"
+	AuditActionFileBlocked             AuditAction = "file.blocked"
+	AuditActionGroupCreated            AuditAction = "group.created"
+	AuditActionGroupDeleted            AuditAction = "group.deleted"
+	AuditActionGroupMemberAdded        AuditAction = "group.member_added"
+	AuditActionGroupMemberRemoved      AuditAction = "group.member_removed"
+	AuditActionGroupUpdated            AuditAction = "group.updated"
+	AuditActionInvitationCreated       AuditAction = "invitation.created"
+	AuditActionInvitationRenewed       AuditAction = "invitation.renewed"
+	AuditActionInvitationRevoked       AuditAction = "invitation.revoked"
+	AuditActionMemberDeactivated       AuditAction = "member.deactivated"
+	AuditActionMemberJoined            AuditAction = "member.joined"
+	AuditActionMemberLeft              AuditAction = "member.left"
+	AuditActionMemberReactivated       AuditAction = "member.reactivated"
+	AuditActionMemberRemoved           AuditAction = "member.removed"
+	AuditActionMemberRoleChanged       AuditAction = "member.role_changed"
+	AuditActionMessageDeleted          AuditAction = "message.deleted"
+	AuditActionMessageFileRemoved      AuditAction = "message.file_removed"
+	AuditActionSpaceCreated            AuditAction = "space.created"
+	AuditActionSpaceDeleted            AuditAction = "space.deleted"
+	AuditActionSpaceExported           AuditAction = "space.exported"
+	AuditActionSpaceRestored           AuditAction = "space.restored"
+	AuditActionSpaceUpdated            AuditAction = "space.updated"
+	AuditActionSubscriptionCreated     AuditAction = "subscription.created"
+	AuditActionSubscriptionEnabled     AuditAction = "subscription.enabled"
+	AuditActionSubscriptionReissued    AuditAction = "subscription.reissued"
+	AuditActionSubscriptionRemoved     AuditAction = "subscription.removed"
+	AuditActionSubscriptionUpdated     AuditAction = "subscription.updated"
+	AuditActionTokenCreated            AuditAction = "token.created"
+	AuditActionTokenRevoked            AuditAction = "token.revoked"
+	AuditActionWebhookCreated          AuditAction = "webhook.created"
+	AuditActionWebhookReissued         AuditAction = "webhook.reissued"
+	AuditActionWebhookRevoked          AuditAction = "webhook.revoked"
+	AuditActionWorkflowActivated       AuditAction = "workflow.activated"
+	AuditActionWorkflowAddressReissued AuditAction = "workflow.address_reissued"
+	AuditActionWorkflowCreated         AuditAction = "workflow.created"
+	AuditActionWorkflowDeactivated     AuditAction = "workflow.deactivated"
+	AuditActionWorkflowDisabled        AuditAction = "workflow.disabled"
+	AuditActionWorkflowPublished       AuditAction = "workflow.published"
+	AuditActionWorkflowRemoved         AuditAction = "workflow.removed"
+	AuditActionWorkflowUnpublished     AuditAction = "workflow.unpublished"
+	AuditActionWorkflowUpdated         AuditAction = "workflow.updated"
 )
 
 // Valid indicates whether the value is a known member of the AuditAction enum.
@@ -221,6 +222,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionWebhookRevoked:
 		return true
 	case AuditActionWorkflowActivated:
+		return true
+	case AuditActionWorkflowAddressReissued:
 		return true
 	case AuditActionWorkflowCreated:
 		return true
@@ -1414,6 +1417,7 @@ const (
 	WorkflowRunFailureBotGone           WorkflowRunFailure = "bot_gone"
 	WorkflowRunFailureError             WorkflowRunFailure = "error"
 	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
+	WorkflowRunFailureInvalidInput      WorkflowRunFailure = "invalid_input"
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
 	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
@@ -1430,6 +1434,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureError:
 		return true
 	case WorkflowRunFailureInvalid:
+		return true
+	case WorkflowRunFailureInvalidInput:
 		return true
 	case WorkflowRunFailureMentionNotAllowed:
 		return true
@@ -1534,6 +1540,45 @@ const (
 func (e WorkflowTriggerReactionAddedKind) Valid() bool {
 	switch e {
 	case ReactionAdded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerVariableType.
+const (
+	VariableChannel     WorkflowTriggerVariableType = "channel"
+	VariableMember      WorkflowTriggerVariableType = "member"
+	VariableMemberEmail WorkflowTriggerVariableType = "member_email"
+	VariableText        WorkflowTriggerVariableType = "text"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerVariableType enum.
+func (e WorkflowTriggerVariableType) Valid() bool {
+	switch e {
+	case VariableChannel:
+		return true
+	case VariableMember:
+		return true
+	case VariableMemberEmail:
+		return true
+	case VariableText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowTriggerWebhookKind.
+const (
+	Webhook WorkflowTriggerWebhookKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowTriggerWebhookKind enum.
+func (e WorkflowTriggerWebhookKind) Valid() bool {
+	switch e {
+	case Webhook:
 		return true
 	default:
 		return false
@@ -2017,7 +2062,8 @@ type ChannelWorkflow struct {
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+	// shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -2960,7 +3006,8 @@ type ExportedWorkflow struct {
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+	// shows the workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4559,7 +4606,8 @@ type Workflow struct {
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+	// shows the workflow without changing its trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4572,11 +4620,20 @@ type WorkflowChannel struct {
 	ActivatedBy    MemberRef          `json:"activatedBy"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
+	// HasAddress Whether the activation has an address for the trigger `webhook`. One switched on while the workflow had
+	// another trigger has none until it gets a new address (`createWorkflowChannelAddress`).
+	HasAddress bool `json:"hasAddress"`
+
 	// Id The ID of the activation itself.
 	Id openapi_types.UUID `json:"id"`
 
 	// InactiveReason Why the workflow starts no run in this channel; `null` if it runs there.
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+
+	// Url The address with its secret, `https://…/hooks/workflows/{activationId}/{secret}`. Only in the answer that
+	// created it: switching on a workflow with the trigger `webhook`, and `createWorkflowChannelAddress`.
+	// Whoever loses it gives the activation a new address.
+	Url *string `json:"url,omitempty"`
 }
 
 // WorkflowChannelList defines model for WorkflowChannelList.
@@ -4606,7 +4663,8 @@ type WorkflowCreate struct {
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+	// shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -4625,6 +4683,18 @@ type WorkflowDestination struct {
 
 // WorkflowDestinationKind defines model for WorkflowDestination.Kind.
 type WorkflowDestinationKind string
+
+// WorkflowHookCall The body of `POST /hooks/workflows/{activationId}/{secret}`, outside `/api/v1`: one JSON object whose keys are
+// the variables of the trigger `webhook` and whose values are strings. Keys the trigger does not declare are
+// ignored; a value that is no string, an object or an array, is refused for a declared key.
+type WorkflowHookCall map[string]string
+
+// WorkflowHookStarted The answer of `POST /hooks/workflows/{activationId}/{secret}`, with `202`.
+type WorkflowHookStarted struct {
+	// RunId The run the call started, or for a repeated `Idempotency-Key` the run the first call started. Whether it
+	// goes through, the history of the workflow says.
+	RunId openapi_types.UUID `json:"runId"`
+}
 
 // WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
 // (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
@@ -4696,7 +4766,10 @@ type WorkflowRunDetail struct {
 // `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
 // large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
 // was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-// no reply any more. `invalid`: the step could not be executed as it stands, for example a text
+// no reply any more. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over leads
+// nowhere (no active member of the Space by that ID or email address, no channel of the Space by that ID), or a
+// direct message goes to a member the call left out; the run fails before its first step for the former.
+// `invalid`: the step could not be executed as it stands, for example a text
 // that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
 // not execute the step for another reason, after several attempts. A client that does not know a value shows
 // it like `error`.
@@ -4778,7 +4851,8 @@ type WorkflowStepSendMessageType string
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 // keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 // workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-// client that does not know a kind shows the workflow without changing its trigger.
+// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+// shows the workflow without changing its trigger.
 type WorkflowTrigger struct {
 	union json.RawMessage
 }
@@ -4842,6 +4916,51 @@ type WorkflowTriggerReactionAdded struct {
 // WorkflowTriggerReactionAddedKind defines model for WorkflowTriggerReactionAdded.Kind.
 type WorkflowTriggerReactionAddedKind string
 
+// WorkflowTriggerVariable A variable a call of the trigger `webhook` hands over, by its key in the call's object.
+type WorkflowTriggerVariable struct {
+	// Key Lower case letters, digits and underscores, starting with a letter, at most `triggerVariableKeyLength`
+	// characters (`[a-z][a-z0-9_]*`), unique within the trigger; a draft may leave it empty. It is the key in the
+	// call's object and `trigger.data.<key>` in the steps.
+	Key string `json:"key"`
+
+	// Required Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
+	// that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
+	// direct message to such a member fails the run (`invalid_input`).
+	Required bool `json:"required"`
+
+	// Type What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
+	// step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
+	// address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
+	// after it; the run looks it up among the active members of the Space without regard to case and keeps the
+	// member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
+	// channel.
+	Type WorkflowTriggerVariableType `json:"type"`
+}
+
+// WorkflowTriggerVariableType What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
+// step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
+// address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
+// after it; the run looks it up among the active members of the Space without regard to case and keeps the
+// member, not the address, so in a step it is a member as well. `channel`: the ID of a channel, in a step a
+// channel.
+type WorkflowTriggerVariableType string
+
+// WorkflowTriggerWebhook A system outside calls the address of the activation in a channel (`POST /hooks/workflows/{activationId}/
+// {secret}`, see the introduction) with a JSON object of the declared variables. The address is shown once, when
+// the workflow is switched on in the channel or the activation gets a new address. Each variable is
+// `trigger.data.<key>` in the steps: a text, or a member or a channel that the run resolves before its first step.
+// It also provides `trigger.channel`, `trigger.time` (when the call started the run) and `workflow.name`; there is
+// no `trigger.member`.
+type WorkflowTriggerWebhook struct {
+	Kind WorkflowTriggerWebhookKind `json:"kind"`
+
+	// Variables At most `triggerVariables` variables, each key once.
+	Variables []WorkflowTriggerVariable `json:"variables"`
+}
+
+// WorkflowTriggerWebhookKind defines model for WorkflowTriggerWebhook.Kind.
+type WorkflowTriggerWebhookKind string
+
 // WorkflowUpdate The whole record of a workflow as its form saves it; the bot stays the one it was created with.
 type WorkflowUpdate struct {
 	Description    string         `json:"description"`
@@ -4855,7 +4974,8 @@ type WorkflowUpdate struct {
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
 	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
+	// shows the workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -5657,6 +5777,40 @@ func (t *WorkflowTrigger) MergeWorkflowTriggerMemberJoined(v WorkflowTriggerMemb
 	return err
 }
 
+// AsWorkflowTriggerWebhook returns the union data inside the WorkflowTrigger as a WorkflowTriggerWebhook
+func (t WorkflowTrigger) AsWorkflowTriggerWebhook() (WorkflowTriggerWebhook, error) {
+	var body WorkflowTriggerWebhook
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowTriggerWebhook overwrites any union data inside the WorkflowTrigger as the provided WorkflowTriggerWebhook
+func (t *WorkflowTrigger) FromWorkflowTriggerWebhook(v WorkflowTriggerWebhook) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowTriggerWebhook performs a merge with any union data inside the WorkflowTrigger, using the provided WorkflowTriggerWebhook
+func (t *WorkflowTrigger) MergeWorkflowTriggerWebhook(v WorkflowTriggerWebhook) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowTrigger) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -5679,6 +5833,8 @@ func (t WorkflowTrigger) ValueByDiscriminator() (any, error) {
 		return t.AsWorkflowTriggerMessagePosted()
 	case "reaction_added":
 		return t.AsWorkflowTriggerReactionAdded()
+	case "webhook":
+		return t.AsWorkflowTriggerWebhook()
 	default:
 		return nil, errors.New("unknown discriminator value: " + discriminator)
 	}
@@ -6179,6 +6335,9 @@ type ServerInterface interface {
 	// PutWorkflowChannel Switch a workflow on in a channel
 	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
 	PutWorkflowChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
+	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
+	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
+	CreateWorkflowChannelAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
@@ -12777,6 +12936,50 @@ func (siw *ServerInterfaceWrapper) PutWorkflowChannel(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// CreateWorkflowChannelAddress operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkflowChannelAddress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkflowChannelAddress(w, r, spaceId, workflowId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteWorkflowPublication operation middleware
 func (siw *ServerInterfaceWrapper) DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request) {
 
@@ -13211,6 +13414,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels", wrapper.ListWorkflowChannels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.DeleteWorkflowChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.PutWorkflowChannel)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses", wrapper.CreateWorkflowChannelAddress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs", wrapper.ListWorkflowRuns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}", wrapper.GetWorkflowRun)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation", wrapper.PutWorkflowRunCancellation)
@@ -20614,6 +20818,47 @@ func (response PutWorkflowChanneldefaultJSONResponse) VisitPutWorkflowChannelRes
 	return err
 }
 
+type CreateWorkflowChannelAddressRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	WorkflowId     WorkflowId     `json:"workflowId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type CreateWorkflowChannelAddressResponseObject interface {
+	VisitCreateWorkflowChannelAddressResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkflowChannelAddress200JSONResponse WorkflowChannel
+
+func (response CreateWorkflowChannelAddress200JSONResponse) VisitCreateWorkflowChannelAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowChannelAddressdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateWorkflowChannelAddressdefaultJSONResponse) VisitCreateWorkflowChannelAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteWorkflowPublicationRequestObject struct {
 	SpaceId    SpaceId    `json:"spaceId"`
 	WorkflowId WorkflowId `json:"workflowId"`
@@ -21348,6 +21593,9 @@ type StrictServerInterface interface {
 	// PutWorkflowChannel Switch a workflow on in a channel
 	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId})
 	PutWorkflowChannel(ctx context.Context, request PutWorkflowChannelRequestObject) (PutWorkflowChannelResponseObject, error)
+	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
+	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
+	CreateWorkflowChannelAddress(ctx context.Context, request CreateWorkflowChannelAddressRequestObject) (CreateWorkflowChannelAddressResponseObject, error)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(ctx context.Context, request DeleteWorkflowPublicationRequestObject) (DeleteWorkflowPublicationResponseObject, error)
@@ -26037,6 +26285,34 @@ func (sh *strictHandler) PutWorkflowChannel(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutWorkflowChannelResponseObject); ok {
 		if err := validResponse.VisitPutWorkflowChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkflowChannelAddress operation middleware
+func (sh *strictHandler) CreateWorkflowChannelAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId) {
+	var request CreateWorkflowChannelAddressRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkflowChannelAddress(ctx, request.(CreateWorkflowChannelAddressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkflowChannelAddress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkflowChannelAddressResponseObject); ok {
+		if err := validResponse.VisitCreateWorkflowChannelAddressResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -149,6 +149,18 @@ func (s *Server) DeleteWorkflowChannel(ctx context.Context, request openapi.Dele
 	return openapi.DeleteWorkflowChannel204Response{}, nil
 }
 
+func (s *Server) CreateWorkflowChannelAddress(ctx context.Context, request openapi.CreateWorkflowChannelAddressRequestObject) (openapi.CreateWorkflowChannelAddressResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	activation, err := s.workflows.Readdress(ctx, who.Principal(), request.SpaceId, request.WorkflowId, request.ConversationId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateWorkflowChannelAddress200JSONResponse(activation), nil
+}
+
 func (s *Server) ListWorkflowRuns(ctx context.Context, request openapi.ListWorkflowRunsRequestObject) (openapi.ListWorkflowRunsResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

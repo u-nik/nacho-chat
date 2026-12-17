@@ -28,6 +28,7 @@ import type {
   ScheduledFailure,
   SearchLanguage,
   ThemeColors,
+  WorkflowTriggerVariableType,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
@@ -1596,6 +1597,7 @@ export const de = {
         "workflow.removed": "Workflow entfernt",
         "workflow.activated": "Workflow in einem Channel eingeschaltet",
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+        "workflow.address_reissued": "Workflow-Adresse ersetzt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1777,10 +1779,14 @@ export const de = {
       "workflow.disabled": ({ target }) =>
         `Der Workflow ${target} wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen`,
       "workflow.removed": ({ actor, target }) => `${actor} hat den Workflow ${target} entfernt`,
-      "workflow.activated": ({ actor, target, workflow }) =>
-        `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
+      "workflow.activated": ({ actor, target, workflow, address }) =>
+        address
+          ? `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet, mit einer Adresse für Aufrufe`
+          : `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+      "workflow.address_reissued": ({ actor, target, workflow }) =>
+        `${actor} hat dem Workflow ${workflow} in ${target} eine neue Adresse gegeben`,
       "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2199,6 +2205,7 @@ export const de = {
       message_posted: "Nachricht mit Stichwort",
       reaction_added: "Reaktion",
       member_joined: "Jemand kommt dazu",
+      webhook: "Von einem Webhook",
     },
     triggerUnknown: "Anderer Auslöser",
     // Was ihn startet, wie die Liste eines Channels es jedem darin sagt.
@@ -2206,6 +2213,7 @@ export const de = {
       message_posted: (keywords: string) => `Wenn eine Nachricht eines dieser Stichwörter enthält: ${keywords}`,
       reaction_added: (emoji: string) => `Wenn jemand mit ${emoji} reagiert`,
       member_joined: "Wenn jemand in den Channel kommt",
+      webhook: "Wenn ein anderes System seine Adresse aufruft",
     },
     readsMessages: "Liest die Nachrichten dieses Channels.",
     channelCount: (count: number) =>
@@ -2270,6 +2278,8 @@ export const de = {
             "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, solange der Lauf aufbewahrt wird, in jedem Hautton. Reaktionen von Bots starten nichts.",
           member_joined:
             "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Bots starten nichts.",
+          webhook:
+            "Startet, wenn ein anderes System die Adresse aufruft, die er beim Einschalten in einem Channel bekommt, etwa ein Build-Server oder ein Formular. Der Aufruf übergibt die Variablen unten; Mitglieder und Channels prüft erst der Lauf.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
         readsMessages:
@@ -2292,6 +2302,29 @@ export const de = {
         changeEmoji: "Emoji ändern",
         noEmoji: "Noch kein Emoji gewählt.",
         emojiInvalid: "Bitte genau ein Emoji wählen.",
+        variables: "Variablen",
+        variablesHint: (max: number, length: number) =>
+          `Was ein Aufruf übergibt, als Objekt mit Texten als Werten. Bis zu ${max} Variablen; ein Schlüssel hat höchstens ${length} Zeichen: Kleinbuchstaben, Ziffern und Unterstriche, vorne ein Buchstabe. In den Schritten heißt eine Variable trigger.data.<Schlüssel>.`,
+        variable: (position: number) => `Variable ${position}`,
+        key: "Schlüssel",
+        keyOf: (position: number) => `Schlüssel der Variable ${position}`,
+        type: "Typ",
+        typeOf: (position: number) => `Typ der Variable ${position}`,
+        required: "Pflicht",
+        requiredOf: (position: number) => `Variable ${position} ist Pflicht`,
+        types: {
+          text: "Text",
+          member: "Mitglied (per ID)",
+          member_email: "Mitglied (per E-Mail-Adresse)",
+          channel: "Channel",
+        } satisfies Record<WorkflowTriggerVariableType, string>,
+        addVariable: "Variable hinzufügen",
+        removeVariable: (position: number) => `Variable ${position} entfernen`,
+        noVariables: "Noch keine Variablen. Ein Aufruf ohne startet den Workflow trotzdem.",
+        variablesFull: (max: number) => `Höchstens ${max} Variablen.`,
+        keyTooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        keyInvalid:
+          "Nur Kleinbuchstaben, Ziffern und Unterstriche, vorne ein Buchstabe, und jeder Schlüssel nur einmal.",
       },
       steps: {
         title: "Schritte",
@@ -2360,6 +2393,9 @@ export const de = {
         "trigger.message.link": "den Link zur Nachricht",
         "trigger.emoji": "das Emoji",
       },
+      // Eine Variable, die ein Aufruf übergibt (`trigger.data.<key>`), in den Zusammenfassungen und im Editor.
+      dataVariable: (key: string) => `„${key}“ aus dem Aufruf`,
+      dataVariableName: (key: string) => `„${key}“ aus dem Aufruf`,
       // Wer `trigger.member` bei jedem Auslöser ist.
       triggerMember: {
         message_posted: "die Person, die die Nachricht geschrieben hat",
@@ -2440,6 +2476,44 @@ export const de = {
           `Sein Bot ${bot} kommt in den Channel, falls er noch nicht dort ist. Er bleibt dort, wenn der Workflow ausgeschaltet wird.`,
         confirm: "Einschalten",
       },
+      noAddress: "Noch ohne Adresse: Er wurde eingeschaltet, als er einen anderen Auslöser hatte.",
+      readdress: "Neue Adresse",
+      readdressLabel: (channel: string) => `Neue Adresse für ${channel}`,
+      readdressFailed: "Keine neue Adresse",
+      readdressConfirm: {
+        title: (channel: string) => `Neue Adresse für #${channel}?`,
+        text: "Die bisherige Adresse hört sofort auf zu gehen. Wer sie verwendet, braucht die neue.",
+        textFirst: "Wer die Adresse kennt, startet den Workflow in diesem Channel.",
+        confirm: "Neue Adresse",
+      },
+    },
+    // Die Adresse eines Workflows mit dem Auslöser `webhook`, einmal gezeigt nach dem Einschalten und nach "Neue Adresse".
+    address: {
+      title: (channel: string) => `Die Adresse für #${channel}`,
+      warning:
+        "Kopiere die Adresse jetzt. Später lässt sie sich nicht mehr anzeigen. Wer sie kennt, startet den Workflow in diesem Channel.",
+      label: "Adresse",
+      copy: "Kopieren",
+      copied: "Adresse kopiert",
+      copyFailed: "Kopieren war nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
+      example: "Beispiel",
+      exampleHint:
+        "Ein POST mit einem JSON-Objekt, dessen Werte Texte sind. Für Mitglieder und Channels gehören ihre IDs hinein, beim Typ E-Mail-Adresse die Adresse eines Mitglieds. Der Kopf Idempotency-Key verhindert, dass eine Wiederholung einen zweiten Lauf startet.",
+      samples: {
+        text: "Hallo",
+        member: "ID eines Mitglieds",
+        member_email: "name@example.com",
+        channel: "ID eines Channels",
+      } satisfies Record<WorkflowTriggerVariableType, string>,
+      copyExample: "Beispiel kopieren",
+      exampleCopied: "Beispiel kopiert",
+      done: "Fertig",
+      leave: {
+        title: "Adresse noch nicht kopiert",
+        text: "Die Adresse lässt sich später nicht mehr anzeigen. Verlässt du diese Seite, ist sie weg, und nur eine neue Adresse hilft.",
+        confirm: "Verlassen",
+        cancel: "Bleiben",
+      },
     },
     runs: {
       title: "Läufe",
@@ -2481,6 +2555,8 @@ export const de = {
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
         invalid:
           "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+        invalid_input:
+          "Ein Mitglied oder ein Channel aus dem Aufruf führte ins Leere: Es gibt ihn hier nicht, er ist nicht aktiv oder fehlte.",
         error: "Der Server konnte den Schritt nicht ausführen.",
       },
       failedAt: (position: number, reason: string) => `Schritt ${position} ist fehlgeschlagen: ${reason}`,

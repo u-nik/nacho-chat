@@ -385,8 +385,9 @@ type HookPost struct {
 	IdempotencyKey *string
 }
 
-// idempotencyKey checks the header Idempotency-Key: 1 to MaxIdempotencyKeyLength visible ASCII characters.
-func idempotencyKey(key string) bool {
+// ValidIdempotencyKey checks the header Idempotency-Key: 1 to MaxIdempotencyKeyLength visible ASCII characters. The
+// address of a workflow that starts from a webhook takes the same (docs/specification.md 3.25).
+func ValidIdempotencyKey(key string) bool {
 	if key == "" || len(key) > MaxIdempotencyKeyLength {
 		return false
 	}
@@ -430,7 +431,7 @@ func (s *Service) PostThroughHook(ctx context.Context, hook Hook, post HookPost)
 	if err := fields.Err(); err != nil {
 		return openapi.IncomingWebhookPosted{}, err
 	}
-	if post.IdempotencyKey != nil && !idempotencyKey(*post.IdempotencyKey) {
+	if post.IdempotencyKey != nil && !ValidIdempotencyKey(*post.IdempotencyKey) {
 		return openapi.IncomingWebhookPosted{}, apierror.InvalidRequest("Idempotency-Key takes 1 to 255 visible ASCII characters")
 	}
 	clientID, err := hookClientID(hook.id, post.IdempotencyKey)

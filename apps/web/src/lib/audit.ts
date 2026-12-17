@@ -129,6 +129,8 @@ export interface AuditParts {
   command: string;
   // The workflow that was switched on or off in a channel.
   workflow: string;
+  // Switching it on there gave it an address for calls (trigger `webhook`).
+  address: boolean;
   // The other Space a channel is shared with (3.27), by its name; empty if the entry names none.
   space: string;
   // Which side ended the sharing of a channel: `here` or `there`.
@@ -229,6 +231,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
     command: event.action.startsWith("command.") ? text(data, "name") : "",
     workflow: workflow.object === undefined ? workflow.id : objectName(workflow.object, words),
+    address: data.address === true,
     space: text(data, "space"),
     by: text(data, "by"),
   };
