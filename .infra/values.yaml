@@ -3,9 +3,10 @@
 # no backup, no virus scan, no NetworkPolicies and no limit before sign-in. values-production.yaml next to this file
 # switches on what production needs (availability, backup, virus scan, NetworkPolicies, the limit before sign-in);
 # layer the values of the environment over it. Required and not part of the chart: an ingress controller or a
-# Gateway, an SMTP server, the Secrets under `secrets` and, for the bundled PostgreSQL, the CloudNativePG operator
-# (docs/specification.md 7.1). Locally, `task up` sets all of this up and layers values-production.yaml and
-# dev/values.local.yaml on top. values.schema.json checks the values before anything is installed.
+# Gateway, an SMTP server, the Secrets under `secrets` that the chart does not generate and, for the bundled
+# PostgreSQL, the CloudNativePG operator (docs/specification.md 7.1). Locally, `task up` sets all of this up and
+# layers values-production.yaml and dev/values.local.yaml on top. values.schema.json checks the values before
+# anything is installed.
 
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
 # characters.
@@ -81,7 +82,9 @@ imagePullSecrets: []
 # under nats.podTemplate.
 serviceAccount:
   # One service account for the pods of the chart, named like the prefix; its token stays out of the pods. Off: the
-  # one named here, or the namespace's `default`. The restore check has its own, with the right to create its copy.
+  # one named here, or the namespace's `default`. The restore check has its own, with the right to create its copy,
+  # and so has the job of secrets.generate, with the right to create Secrets (switch that off where the chart may
+  # create no service account).
   create: true
   name: ""
   annotations: {}
@@ -91,7 +94,8 @@ tolerations: []
 podAnnotations: {}
 podLabels: {}
 # Labels on every resource of the chart (not on those NATS and CloudNativePG create themselves), for example a team or
-# a cost center. Not under app.kubernetes.io/ or helm.sh/: those belong to the chart.
+# a cost center. Not under app.kubernetes.io/ or helm.sh/: those belong to the chart. Nor the label ArgoCD tracks its
+# applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
 commonLabels: {}
 
 # The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store and
@@ -715,27 +719,40 @@ backup:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }
 
-# Names of the Secrets that must exist before the installation (production: External Secrets with OpenBao).
-# Empty: <prefix>-<name>, for example nacho-app, nacho-db-app, nacho-identity-providers.
-#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
+# The Secrets of the installation, by name. Empty: <prefix>-<name>, for example nacho-app, nacho-db-app,
+# nacho-identity-providers. Those marked "generated" the job of secrets.generate creates when they are missing; all
+# others must exist before the installation (production: External Secrets with OpenBao, externalSecrets).
+#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET (generated)
 #   dbApp, dbMigrate, dbKeycloak: username, password (type kubernetes.io/basic-auth). `username` is always
 #                  nacho_app in dbApp; with CloudNativePG also nacho_migrate and keycloak, because the
 #                  chart creates the roles under these names. dbKeycloak only with the bundled Keycloak.
+#                  Generated with the bundled PostgreSQL.
 #   keycloakAdmin: username, password; with an existing Keycloak, an admin account of its realm master for
-#                  keycloak-config-cli
-#   objectStore:   accessKey, secretKey
-#   backupStore:   accessKey, secretKey (only with backup.enabled)
+#                  keycloak-config-cli. Generated with the bundled Keycloak, as the user admin.
+#   objectStore:   accessKey, secretKey (generated with the bundled storage)
+#   backupStore:   accessKey, secretKey (only with backup.enabled; generated with the bundled storage)
 #   backupOffsite: accessKey, secretKey of the offsite target and cryptPassword, cryptSalt, two long random
 #                  strings for rclone crypt (only with backup.offsite.enabled). Without both, the copies
 #                  outside cannot be read: they belong in a place outside the cluster as well.
 #   smtp:          username, password (only with smtp.auth)
-#   push:          vapidPrivateKey (only with push.enabled): the 32 bytes of a private key on P-256 in
-#                  base64url, for example from
+#   push:          vapidPrivateKey (only with push.enabled; generated): the 32 bytes of a private key on P-256
+#                  in base64url, for example from
 #                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
 #                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
-#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled)
+#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled; generated)
 #   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
 secrets:
+  # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
+  # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
+  # changes a Secret that exists, so under ArgoCD, which runs it on every sync, a value once in use stays. The
+  # Secrets do not belong to the release: helm uninstall leaves them. Off with externalSecrets.enabled. The job
+  # needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace. The values exist only
+  # in the cluster: keep a copy of the generated Secrets outside it, and never delete one to rotate it. Secrets
+  # that arrive with the chart itself (extraObjects, Sealed Secrets) come after the job: switch it off for them.
+  # Several names below may point to one Secret: the job creates it with the fields of all of them, but adds none
+  # to it later, when another switch needs one (docs/operations.md, Secrets). Not objectStore and backupStore: the
+  # application must not hold the backup storage's keys.
+  generate: true
   app: ""
   dbApp: ""
   dbMigrate: ""

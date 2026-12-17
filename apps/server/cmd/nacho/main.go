@@ -6,10 +6,12 @@
 //	nacho migrate   bring the database to the schema of this build
 //	nacho version   print the build
 //	nacho probe     ask addresses of the installation for an answer (helm test), then exit
+//	nacho secrets   create the Secrets of NACHO_SECRETS that are missing (the chart's job), then exit
 package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,7 +25,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
-const usage = "usage: nacho <api|realtime|worker|migrate|version> | nacho probe <address>..."
+const usage = "usage: nacho <api|realtime|worker|migrate|version|secrets> | nacho probe <address>..."
 
 func setupLogging(level slog.Level, role string) {
 	handler := tracing.LogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
@@ -38,6 +40,14 @@ func main() {
 	// The test of an installation (.infra/templates/tests/probe.yaml): no role, no configuration, only addresses.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		if err := ops.Probe(context.Background(), http.DefaultClient, os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// The chart's job before installing (.infra/templates/secrets.yaml): no role, only the plan and the cluster.
+	if len(os.Args) == 2 && os.Args[1] == "secrets" {
+		if err := runSecrets(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -73,4 +83,16 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("stopped")
+}
+
+func runSecrets() error {
+	plan, err := ops.ParseSecretPlan(os.Getenv("NACHO_SECRETS"))
+	if err != nil {
+		return err
+	}
+	cluster, err := ops.InCluster()
+	if err != nil {
+		return err
+	}
+	return ops.EnsureSecrets(context.Background(), cluster, plan, rand.Reader, os.Stdout)
 }

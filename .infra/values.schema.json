@@ -1747,6 +1747,10 @@
     "secrets": {
       "type": "object",
       "properties": {
+        "generate": {
+          "type": "boolean",
+          "description": "Creates the missing Secrets that need nothing but random values with a job before every installation and upgrade; off with externalSecrets.enabled."
+        },
         "app": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"

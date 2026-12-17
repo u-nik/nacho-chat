@@ -1,4 +1,5 @@
 {{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
 {{- $routed := or .Values.ingress.enabled .Values.gateway.enabled }}
 {{- /* What the production profile switches on and is missing: each gets a line below, and then the profile. */}}
 {{- $noBackup := and (or .Values.postgres.enabled .Values.objectStore.enabled) (not .Values.backup.enabled) }}
@@ -13,6 +14,12 @@ Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in th
 Once every pod is ready, check the installation from inside the cluster:
 
   helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- if and .Values.secrets.generate (not .Values.externalSecrets.enabled) }}
+
+Secrets: the job {{ $fullname }}-secrets created those that were missing and need nothing but random values
+(secrets.generate). They exist only in the cluster: keep a copy outside it. Without the session keys in
+{{ $secrets.app }}, a restored database cannot open what they sealed (docs/operations.md, Secrets).
+{{- end }}
 {{- if not $routed }}
 
 No routing: ingress and gateway are both off. Route {{ .Values.hosts.app }} to the Service {{ $fullname }}-api
