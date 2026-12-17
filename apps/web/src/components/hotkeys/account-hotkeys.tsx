@@ -1,28 +1,25 @@
-import { type CustomHotkeys, HotkeysProvider } from "@tanstack/react-hotkeys";
-import { type ReactNode, useState } from "react";
-import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { HOTKEYS } from "@/constants/hotkeys";
-import { readCustomHotkeys, writeCustomHotkeys } from "@/lib/hotkeys";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
+import { type ReactNode, useMemo } from "react";
+import { declaredFor } from "@/lib/hotkeys";
+import { HotkeySyncContext } from "./hotkey-sync";
+import { useAccountHotkeys } from "./use-account-hotkeys";
 
 // Whatever a library such as Radix has already handled and suppressed (arrow keys in a menu, Enter in a list) no longer
 // triggers a keyboard shortcut.
 const DEFAULTS = { hotkey: { ignoreDefaultPrevented: true } };
 
-// The application's keyboard shortcuts with the signed-in person's own bindings; those are stored on the device.
+// The application's keyboard shortcuts with the signed-in person's own bindings (useAccountHotkeys).
 export function AccountHotkeys({ children }: { children: ReactNode }) {
-  const account = useSignedInAccount();
-  const [custom, setCustom] = useState<CustomHotkeys>(() => readCustomHotkeys(account.id));
+  const { custom, change, sync } = useAccountHotkeys();
+  const declarations = useMemo(() => declaredFor(custom), [custom]);
   return (
     <HotkeysProvider
-      appHotkeys={HOTKEYS}
+      appHotkeys={declarations}
       customHotkeys={custom}
-      onCustomHotkeysChange={(next) => {
-        setCustom(next);
-        writeCustomHotkeys(account.id, next);
-      }}
+      onCustomHotkeysChange={change}
       defaultOptions={DEFAULTS}
     >
-      {children}
+      <HotkeySyncContext value={sync}>{children}</HotkeySyncContext>
     </HotkeysProvider>
   );
 }

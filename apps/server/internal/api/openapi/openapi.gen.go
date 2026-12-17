@@ -1873,7 +1873,10 @@ type AccountDeletionRequest struct {
 // new version comes as soon as something about the meaning changes. New fields can be added without a
 // new version.
 type AccountExport struct {
-	Account           ExportedAccount            `json:"account"`
+	Account ExportedAccount `json:"account"`
+
+	// ClientSettings What the web client keeps with the account (`putClientSetting`), by key.
+	ClientSettings    []ExportedClientSetting    `json:"clientSettings"`
 	ExportedAt        time.Time                  `json:"exportedAt"`
 	Format            AccountExportFormat        `json:"format"`
 	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
@@ -2275,6 +2278,34 @@ type ChannelWorkflow struct {
 // ChannelWorkflowList defines model for ChannelWorkflowList.
 type ChannelWorkflowList struct {
 	Items []ChannelWorkflow `json:"items"`
+}
+
+// ClientSetting A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
+// stores the value as it came, without spaces, and never reads it.
+type ClientSetting struct {
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag *ETag `json:"etag,omitempty"`
+
+	// Key The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+	// hyphens, for example `hotkeys-mac`.
+	Key ClientSettingKey `json:"key"`
+
+	// UpdatedAt When the value was last stored; missing while nothing is stored under the key.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+
+	// Value What the web client stored; `null` without `etag` while nothing is stored under the key.
+	Value json.RawMessage `json:"value"`
+}
+
+// ClientSettingKey The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+// hyphens, for example `hotkeys-mac`.
+type ClientSettingKey = string
+
+// ClientSettingUpdate defines model for ClientSettingUpdate.
+type ClientSettingUpdate struct {
+	// Value Any JSON value, at most `clientSettingBytes` bytes once written without spaces.
+	Value json.RawMessage `json:"value"`
 }
 
 // ColorScheme Light or dark; `system` follows the setting of the browser.
@@ -2988,6 +3019,17 @@ type ExportedChoice struct {
 	At       time.Time          `json:"at"`
 	ButtonId openapi_types.UUID `json:"buttonId"`
 	MemberId openapi_types.UUID `json:"memberId"`
+}
+
+// ExportedClientSetting A setting of the web client as the account keeps it (`ClientSetting`).
+type ExportedClientSetting struct {
+	// Key The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+	// hyphens, for example `hotkeys-mac`.
+	Key       ClientSettingKey `json:"key"`
+	UpdatedAt time.Time        `json:"updatedAt"`
+
+	// Value The value as the web client stored it.
+	Value json.RawMessage `json:"value"`
 }
 
 // ExportedConversation defines model for ExportedConversation.
@@ -5577,6 +5619,13 @@ type GetAccountAvatarParams struct {
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
+// PutClientSettingParams defines parameters for PutClientSetting.
+type PutClientSettingParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
 // ListAccountInvitationsParams defines parameters for ListAccountInvitations.
 type ListAccountInvitationsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -5947,6 +5996,9 @@ type ListWorkflowRunsParams struct {
 
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
 type UpdateAccountJSONRequestBody = AccountUpdate
+
+// PutClientSettingJSONRequestBody defines body for PutClientSetting for application/json ContentType.
+type PutClientSettingJSONRequestBody = ClientSettingUpdate
 
 // PutAccountDeletionJSONRequestBody defines body for PutAccountDeletion for application/json ContentType.
 type PutAccountDeletionJSONRequestBody = AccountDeletionRequest
@@ -6503,6 +6555,12 @@ type ServerInterface interface {
 	// PutAccountAvatar Set the account's picture
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(w http.ResponseWriter, r *http.Request)
+	// GetClientSetting A setting of the web client, kept with the account
+	// (GET /api/v1/account/client-settings/{key})
+	GetClientSetting(w http.ResponseWriter, r *http.Request, key ClientSettingKey)
+	// PutClientSetting Keep a setting of the web client with the account
+	// (PUT /api/v1/account/client-settings/{key})
+	PutClientSetting(w http.ResponseWriter, r *http.Request, key ClientSettingKey, params PutClientSettingParams)
 	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(w http.ResponseWriter, r *http.Request)
@@ -7110,6 +7168,82 @@ func (siw *ServerInterfaceWrapper) PutAccountAvatar(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutAccountAvatar(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetClientSetting operation middleware
+func (siw *ServerInterfaceWrapper) GetClientSetting(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key ClientSettingKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetClientSetting(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutClientSetting operation middleware
+func (siw *ServerInterfaceWrapper) PutClientSetting(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key ClientSettingKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutClientSettingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutClientSetting(w, r, key, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13994,6 +14128,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.DeleteAccountAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.GetAccountAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/avatar", wrapper.PutAccountAvatar)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/client-settings/{key}", wrapper.GetClientSetting)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/client-settings/{key}", wrapper.PutClientSetting)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations", wrapper.ListAccountInvitations)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/acceptance", wrapper.AcceptAccountInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/icon", wrapper.GetAccountInvitationIcon)
@@ -14400,6 +14536,100 @@ type PutAccountAvatardefaultJSONResponse struct {
 }
 
 func (response PutAccountAvatardefaultJSONResponse) VisitPutAccountAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClientSettingRequestObject struct {
+	Key ClientSettingKey `json:"key"`
+}
+
+type GetClientSettingResponseObject interface {
+	VisitGetClientSettingResponse(w http.ResponseWriter) error
+}
+
+type GetClientSetting200JSONResponse ClientSetting
+
+func (response GetClientSetting200JSONResponse) VisitGetClientSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClientSettingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetClientSettingdefaultJSONResponse) VisitGetClientSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClientSettingRequestObject struct {
+	Key    ClientSettingKey `json:"key"`
+	Params PutClientSettingParams
+	Body   *PutClientSettingJSONRequestBody
+}
+
+type PutClientSettingResponseObject interface {
+	VisitPutClientSettingResponse(w http.ResponseWriter) error
+}
+
+type PutClientSetting200ResponseHeaders struct {
+	ETag string
+}
+
+type PutClientSetting200JSONResponse struct {
+	Body    ClientSetting
+	Headers PutClientSetting200ResponseHeaders
+}
+
+func (response PutClientSetting200JSONResponse) VisitPutClientSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClientSettingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutClientSettingdefaultJSONResponse) VisitPutClientSettingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21776,6 +22006,12 @@ type StrictServerInterface interface {
 	// PutAccountAvatar Set the account's picture
 	// (PUT /api/v1/account/avatar)
 	PutAccountAvatar(ctx context.Context, request PutAccountAvatarRequestObject) (PutAccountAvatarResponseObject, error)
+	// GetClientSetting A setting of the web client, kept with the account
+	// (GET /api/v1/account/client-settings/{key})
+	GetClientSetting(ctx context.Context, request GetClientSettingRequestObject) (GetClientSettingResponseObject, error)
+	// PutClientSetting Keep a setting of the web client with the account
+	// (PUT /api/v1/account/client-settings/{key})
+	PutClientSetting(ctx context.Context, request PutClientSettingRequestObject) (PutClientSettingResponseObject, error)
 	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(ctx context.Context, request GetAccountDeletionRequestObject) (GetAccountDeletionResponseObject, error)
@@ -22435,6 +22671,66 @@ func (sh *strictHandler) PutAccountAvatar(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutAccountAvatarResponseObject); ok {
 		if err := validResponse.VisitPutAccountAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetClientSetting operation middleware
+func (sh *strictHandler) GetClientSetting(w http.ResponseWriter, r *http.Request, key ClientSettingKey) {
+	var request GetClientSettingRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetClientSetting(ctx, request.(GetClientSettingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetClientSetting")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetClientSettingResponseObject); ok {
+		if err := validResponse.VisitGetClientSettingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutClientSetting operation middleware
+func (sh *strictHandler) PutClientSetting(w http.ResponseWriter, r *http.Request, key ClientSettingKey, params PutClientSettingParams) {
+	var request PutClientSettingRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	var body PutClientSettingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutClientSetting(ctx, request.(PutClientSettingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutClientSetting")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutClientSettingResponseObject); ok {
+		if err := validResponse.VisitPutClientSettingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

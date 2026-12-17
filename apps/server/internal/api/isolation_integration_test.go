@@ -161,6 +161,8 @@ func (w world) bodies() map[string]struct {
 		"updateChannelGroup":     {body: object{"name": "Taken over"}},
 		"putChannelGroupChannel": {body: object{}},
 		"putSidebarSection":      {body: object{"collapsed": true}},
+		// A setting of the web client belongs to the account: the first value of a key needs no If-Match.
+		"putClientSetting": {body: object{"value": object{"planted": true}}},
 
 		"createWorkflow":    {body: object{"name": "Planted", "botId": w.bot.Id, "trigger": object{"kind": "manual"}}},
 		"updateWorkflow":    {body: saved(w.workflow, object{"name": "Taken over"}), header: ifMatch(w.workflow.Etag)},
@@ -199,6 +201,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{workflowId}", w.workflow.Id.String(),
 		"{runId}", w.run.String(),
 		"{position}", "0",
+		"{key}", "hotkeys-other",
 	).Replace(pattern)
 }
 
@@ -267,6 +270,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'channel group entry ' || t::text from channel_group_entries t
 			union all select 'sidebar section ' || t::text from sidebar_sections t
 			union all select 'push subscription ' || t::text from push_subscriptions t
+			union all select 'client setting ' || t::text from client_settings t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
