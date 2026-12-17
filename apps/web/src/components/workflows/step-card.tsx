@@ -16,6 +16,7 @@ import type { WorkflowStep } from "@/types";
 import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
+import { WebRequestFields } from "./web-request-fields";
 
 interface StepCardProps {
   step: WorkflowStep;
@@ -54,6 +55,7 @@ export function StepCard({
   const summary = stepSummary(
     step,
     {
+      webRequest: messages.workflows.editor.webRequestSummary,
       sendMessage: messages.workflows.editor.summary,
       sendButtons: messages.workflows.editor.summaryButtons,
       variables: variableLabels(
@@ -178,5 +180,7 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
     case "send_buttons":
       return <SendButtonsFields step={step} path={path} context={context} onChange={onChange} />;
+    case "web_request":
+      return <WebRequestFields step={step} path={path} context={context} onChange={onChange} />;
   }
 }

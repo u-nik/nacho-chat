@@ -25,6 +25,20 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
+// How long something took: below a second in milliseconds, from then on in seconds with one decimal.
+export function formatDuration(locale: string, ms: number): string {
+  if (ms < 1000) {
+    return new Intl.NumberFormat(locale, { style: "unit", unit: "millisecond", unitDisplay: "short" }).format(ms);
+  }
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: "second",
+    unitDisplay: "short",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(ms / 1000);
+}
+
 // When something last happened: today only the time, otherwise with the day before it; the year only if it is not the
 // current one.
 export function formatRecent(locale: string, iso: string, now: Date): string {

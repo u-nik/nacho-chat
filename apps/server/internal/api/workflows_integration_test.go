@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -41,7 +42,29 @@ func (a *app) workflow(t *testing.T, who *person, space openapi.Space, name stri
 	if request["botId"] == nil && request["bot"] == nil {
 		request["bot"] = object{"name": name + " bot"}
 	}
-	return into[openapi.Workflow](t, a.call(t, who, http.MethodPost, spacePath(space, "/workflows"), request), http.StatusCreated)
+	return savedWorkflow(t, a.call(t, who, http.MethodPost, spacePath(space, "/workflows"), request), http.StatusCreated)
+}
+
+// savedWorkflow reads the answer of a save without the secret it may carry (savedWithSecret).
+func savedWorkflow(t *testing.T, got answer, status int) openapi.Workflow {
+	t.Helper()
+	workflow, _ := savedWithSecret(t, got, status)
+	return workflow
+}
+
+// savedWithSecret reads the answer of a save: the workflow, and the secret if the save created one.
+func savedWithSecret(t *testing.T, got answer, status int) (openapi.Workflow, *string) {
+	t.Helper()
+	saved := into[openapi.SavedWorkflow](t, got, status)
+	raw, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow openapi.Workflow
+	if err := json.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	return workflow, saved.Secret
 }
 
 // publish publishes a workflow as who.
@@ -118,7 +141,7 @@ func TestAMemberStartsAWorkflowAndSeesTheMessageOfItsBot(t *testing.T) {
 		"bot": object{"name": "Greeter"}, "trigger": object{"kind": "manual"},
 		"steps": []object{sendStep("Welcome {{trigger.member}} to {{trigger.channel}}, says {{workflow.name}} at {{trigger.time}}", nil)},
 	})
-	welcome := into[openapi.Workflow](t, created, http.StatusCreated)
+	welcome := savedWorkflow(t, created, http.StatusCreated)
 	if location := created.header.Get("Location"); location != workflowPath(acme, welcome.Id) {
 		t.Errorf("Location = %q, want the route of the workflow", location)
 	}
@@ -214,7 +237,7 @@ func saved(workflow openapi.Workflow, changes object) object {
 func (a *app) save(t *testing.T, who *person, space openapi.Space, workflow openapi.Workflow, changes object) openapi.Workflow {
 	t.Helper()
 	got := a.call(t, who, http.MethodPut, workflowPath(space, workflow.Id), saved(workflow, changes), ifMatch(workflow.Etag))
-	return into[openapi.Workflow](t, got, http.StatusOK)
+	return savedWorkflow(t, got, http.StatusOK)
 }
 
 func (a *app) getWorkflow(t *testing.T, who *person, space openapi.Space, workflow uuid.UUID) openapi.Workflow {
@@ -647,7 +670,7 @@ func TestAWorkflowActsAsABotWithItsOwnPermissionToMentionEverybody(t *testing.T)
 	if n := a.count(t, "select count(*) from workflows"); n != 0 {
 		t.Fatalf("%d workflows after refused requests", n)
 	}
-	alarm := into[openapi.Workflow](t, a.call(t, mia, http.MethodPost, spacePath(acme, "/workflows"), body(nil)), http.StatusCreated)
+	alarm := savedWorkflow(t, a.call(t, mia, http.MethodPost, spacePath(acme, "/workflows"), body(nil)), http.StatusCreated)
 	if alarm.Bot.Id != deploy.Id || alarm.MentionChannel || alarm.CreatedBy.Id != member.Id {
 		t.Errorf("workflow = %+v", alarm)
 	}
@@ -1384,7 +1407,7 @@ func TestTheLimitsOfWorkflows(t *testing.T) {
 	all := make([]openapi.Workflow, workflows.MaxWorkflowsPerSpace)
 	for i := range all {
 		// Names that sort as numbers do, not as text does.
-		all[i] = into[openapi.Workflow](t, create("Workflow "+strconv.Itoa(i+1)), http.StatusCreated)
+		all[i] = savedWorkflow(t, create("Workflow "+strconv.Itoa(i+1)), http.StatusCreated)
 	}
 	if got := create("One too many"); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
 		t.Errorf("the 51st workflow: status %d, body %q", got.status, got.body)
@@ -1439,7 +1462,7 @@ func TestTheLimitsOfWorkflows(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, all[0].Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %q", got.status, got.body)
 	}
-	replacement := into[openapi.Workflow](t, create("Replacement"), http.StatusCreated)
+	replacement := savedWorkflow(t, create("Replacement"), http.StatusCreated)
 	a.activate(t, ada, acme, replacement.Id, general.Id)
 	// A workflow with a bot of its own counts toward the bots of the space as well.
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, replacement.Id), nil); got.status != http.StatusNoContent {

@@ -118,6 +118,7 @@ const (
 	AuditActionWorkflowDeactivated  AuditAction = "workflow.deactivated"
 	AuditActionWorkflowDisabled     AuditAction = "workflow.disabled"
 	AuditActionWorkflowPublished    AuditAction = "workflow.published"
+	AuditActionWorkflowReissued     AuditAction = "workflow.reissued"
 	AuditActionWorkflowRemoved      AuditAction = "workflow.removed"
 	AuditActionWorkflowUnpublished  AuditAction = "workflow.unpublished"
 	AuditActionWorkflowUpdated      AuditAction = "workflow.updated"
@@ -229,6 +230,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionWorkflowDisabled:
 		return true
 	case AuditActionWorkflowPublished:
+		return true
+	case AuditActionWorkflowReissued:
 		return true
 	case AuditActionWorkflowRemoved:
 		return true
@@ -1449,11 +1452,12 @@ func (e WorkflowDestinationKind) Valid() bool {
 
 // Defines values for WorkflowInactiveReason.
 const (
-	WorkflowInactiveReasonArchived WorkflowInactiveReason = "archived"
-	WorkflowInactiveReasonBotGone  WorkflowInactiveReason = "bot_gone"
-	WorkflowInactiveReasonDraft    WorkflowInactiveReason = "draft"
-	WorkflowInactiveReasonFailing  WorkflowInactiveReason = "failing"
-	WorkflowInactiveReasonNoAccess WorkflowInactiveReason = "no_access"
+	WorkflowInactiveReasonArchived        WorkflowInactiveReason = "archived"
+	WorkflowInactiveReasonBotGone         WorkflowInactiveReason = "bot_gone"
+	WorkflowInactiveReasonDraft           WorkflowInactiveReason = "draft"
+	WorkflowInactiveReasonFailing         WorkflowInactiveReason = "failing"
+	WorkflowInactiveReasonIntegrationsOff WorkflowInactiveReason = "integrations_off"
+	WorkflowInactiveReasonNoAccess        WorkflowInactiveReason = "no_access"
 )
 
 // Valid indicates whether the value is a known member of the WorkflowInactiveReason enum.
@@ -1466,6 +1470,8 @@ func (e WorkflowInactiveReason) Valid() bool {
 	case WorkflowInactiveReasonDraft:
 		return true
 	case WorkflowInactiveReasonFailing:
+		return true
+	case WorkflowInactiveReasonIntegrationsOff:
 		return true
 	case WorkflowInactiveReasonNoAccess:
 		return true
@@ -1483,6 +1489,7 @@ const (
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
 	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
+	WorkflowRunFailureRequestFailed     WorkflowRunFailure = "request_failed"
 	WorkflowRunFailureThreadGone        WorkflowRunFailure = "thread_gone"
 )
 
@@ -1502,6 +1509,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureNoAccess:
 		return true
 	case WorkflowRunFailureRecipientGone:
+		return true
+	case WorkflowRunFailureRequestFailed:
 		return true
 	case WorkflowRunFailureThreadGone:
 		return true
@@ -1555,6 +1564,21 @@ const (
 func (e WorkflowStepSendMessageType) Valid() bool {
 	switch e {
 	case SendMessage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepWebRequestType.
+const (
+	WebRequest WorkflowStepWebRequestType = "web_request"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepWebRequestType enum.
+func (e WorkflowStepWebRequestType) Valid() bool {
+	switch e {
+	case WebRequest:
 		return true
 	default:
 		return false
@@ -1871,6 +1895,12 @@ type AuditEvent struct {
 	//   `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
 	//   `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
 	//   new secret. No entry holds the address or the secret.
+	// - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
+	//   `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+	//   `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
+	//   steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
+	//   entry holds an address, a path, a query or the secret.
+	// - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -2092,10 +2122,16 @@ type ChannelInvitationPreview struct {
 
 // ChannelWorkflow A published workflow that is switched on in a channel, as every person in the channel sees it.
 type ChannelWorkflow struct {
-	Description string             `json:"description"`
-	Emoji       string             `json:"emoji"`
-	Id          openapi_types.UUID `json:"id"`
-	Name        string             `json:"name"`
+	Description string `json:"description"`
+	Emoji       string `json:"emoji"`
+
+	// Hosts The hosts its web request steps call, each once and in order; empty if it calls none.
+	Hosts []string           `json:"hosts"`
+	Id    openapi_types.UUID `json:"id"`
+	Name  string             `json:"name"`
+
+	// SendsMessageText Whether a web request step sends the text of a message (`trigger.message.text`) out.
+	SendsMessageText bool `json:"sendsMessageText"`
 
 	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
 	// its bot is in the channel, and the channel is not archived.
@@ -4177,6 +4213,69 @@ type ResyncEventType string
 // guest becomes a member and back, and nothing else.
 type Role string
 
+// SavedWorkflow A workflow as a save answers it.
+type SavedWorkflow struct {
+	// Bot The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone.
+	Bot MemberRef `json:"bot"`
+
+	// ChannelCount In how many channels the workflow is switched on, private channels the member does not see included.
+	ChannelCount int       `json:"channelCount"`
+	CreatedAt    time.Time `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy MemberRef `json:"createdBy"`
+
+	// Description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said.
+	Description string `json:"description"`
+
+	// Emoji Exactly one emoji, built like the icon of a Space, or empty.
+	Emoji string `json:"emoji"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// HasSecret Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+	// shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
+	HasSecret bool               `json:"hasSecret"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
+	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+
+	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
+	MentionChannel bool `json:"mentionChannel"`
+
+	// Name 1 to `workflowNameLength` characters on one line; the label of what a run sends.
+	Name string `json:"name"`
+
+	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+	// if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+	// again.
+	Secret *string `json:"secret"`
+
+	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+	// switches it on.
+	State WorkflowState `json:"state"`
+
+	// Steps At most `stepsPerWorkflow` steps, counted through the whole tree; a draft may have none.
+	Steps []WorkflowStep `json:"steps"`
+
+	// TimeZone The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set.
+	TimeZone string `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
+	Trigger   WorkflowTrigger `json:"trigger"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
 // ScheduledChangedEvent One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
 // deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
 // Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
@@ -4734,8 +4833,12 @@ type Workflow struct {
 
 	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
 	// the data it belongs to and returns it as `If-Match`.
-	Etag ETag               `json:"etag"`
-	Id   openapi_types.UUID `json:"id"`
+	Etag ETag `json:"etag"`
+
+	// HasSecret Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+	// shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
+	HasSecret bool               `json:"hasSecret"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
 	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
@@ -4858,8 +4961,9 @@ type WorkflowDestination struct {
 type WorkflowDestinationKind string
 
 // WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-// (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
-// one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
+// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+// In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
 // archived). A client that does not know a value shows the workflow as inactive.
 type WorkflowInactiveReason string
 
@@ -4867,6 +4971,45 @@ type WorkflowInactiveReason string
 type WorkflowList struct {
 	Items      []Workflow `json:"items"`
 	NextCursor *string    `json:"nextCursor"`
+}
+
+// WorkflowRequestCall The body of the call of a step `web_request`, `POST` to its address, signed as the introduction describes.
+// Fields may be added; a receiver ignores those it does not know.
+type WorkflowRequestCall struct {
+	// Conversation The channel of the run.
+	Conversation struct {
+		Id openapi_types.UUID `json:"id"`
+	} `json:"conversation"`
+
+	// Data The fields the step defines, with their placeholders filled.
+	Data map[string]string `json:"data"`
+	Run  struct {
+		Id        openapi_types.UUID `json:"id"`
+		StartedAt time.Time          `json:"startedAt"`
+	} `json:"run"`
+	Space struct {
+		Id openapi_types.UUID `json:"id"`
+	} `json:"space"`
+	Step struct {
+		Id openapi_types.UUID `json:"id"`
+	} `json:"step"`
+	Workflow struct {
+		Id openapi_types.UUID `json:"id"`
+
+		// Name The name of the workflow when the step runs.
+		Name string `json:"name"`
+	} `json:"workflow"`
+}
+
+// WorkflowRequestField One field of `data` in the call of a step `web_request`.
+type WorkflowRequestField struct {
+	// Key Up to `webRequestDataKeyLength` letters, digits, `_` and `-`, starting with a letter.
+	Key string `json:"key"`
+
+	// Text At most `webRequestTextLength` characters with placeholders, as in the text of `send_message`. A member
+	// and a channel are written as their ID, a time in RFC 3339, a text as it is. What goes beyond
+	// `webRequestTextLength` characters once the placeholders are filled is cut.
+	Text string `json:"text"`
 }
 
 // WorkflowRun One execution of a workflow in one channel.
@@ -4940,7 +5083,10 @@ type WorkflowRunDetail struct {
 // large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
 // was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
 // no reply any more. `invalid`: the step could not be executed as it stands, for example a text
-// that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
+// that is empty or longer than `messageLength` once its placeholders are filled. `request_failed`: the call of
+// a step `web_request` got no usable answer: a status other than 2xx, a refused address, or still a timeout,
+// a broken connection, `429` or a status from 500 on after its retries; also a secret that can no longer be
+// opened, until the workflow gets a new one. `error`: the server could
 // not execute the step for another reason, after several attempts. A client that does not know a value shows
 // it like `error`.
 type WorkflowRunFailure string
@@ -4964,13 +5110,19 @@ type WorkflowRunStart struct {
 
 // WorkflowRunStep What one executed step of a run came to, without anything it sent.
 type WorkflowRunStep struct {
-	At      time.Time           `json:"at"`
-	Failure *WorkflowRunFailure `json:"failure"`
+	At time.Time `json:"at"`
+
+	// DurationMs For a step `web_request`, how long its last call took; `null` for other steps.
+	DurationMs *int                `json:"durationMs"`
+	Failure    *WorkflowRunFailure `json:"failure"`
 
 	// Outcome `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
 	// and no enumeration, because later versions add outcomes: a client shows one it does not know by its
 	// code.
 	Outcome string `json:"outcome"`
+
+	// Status For a step `web_request`, the status of the last answer; `null` without one and for other steps.
+	Status *int `json:"status"`
 
 	// StepId The `id` of the step in the workflow as it was when the run started.
 	StepId openapi_types.UUID `json:"stepId"`
@@ -4983,6 +5135,12 @@ type WorkflowRunStep struct {
 type WorkflowRunWaiting struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	MessageId      openapi_types.UUID `json:"messageId"`
+}
+
+// WorkflowSecret defines model for WorkflowSecret.
+type WorkflowSecret struct {
+	// Secret The new secret, 32 random bytes in URL-safe Base64. It is never shown again.
+	Secret string `json:"secret"`
 }
 
 // WorkflowState `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
@@ -5070,6 +5228,38 @@ type WorkflowStepSendMessage struct {
 
 // WorkflowStepSendMessageType defines model for WorkflowStepSendMessage.Type.
 type WorkflowStepSendMessageType string
+
+// WorkflowStepWebRequest Sends the values of the run to a system outside and reads what it answers: `POST` with
+// `WorkflowRequestCall` to `url`, signed with the secret of the workflow as the introduction describes. A
+// workflow has at most `webRequestStepsPerWorkflow` of them. A draft may leave `url` out and the key empty;
+// publishing wants the address, and a key where there are outputs.
+type WorkflowStepWebRequest struct {
+	// Data The fields of `data` in the call, each key once.
+	Data *[]WorkflowRequestField `json:"data,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Key The name of the step's variables, `steps.<key>.<name>`: up to `stepKeyLength` lower case letters, digits
+	// and `_`, starting with a letter, unique within the workflow. Empty while the step has no outputs.
+	Key *string `json:"key,omitempty"`
+
+	// Outputs The keys read from the answer, each once: up to `webRequestOutputNameLength` lower case letters, digits
+	// and `_`, starting with a letter. If the answer is a JSON object, each that holds a string, a number or a
+	// boolean becomes the text variable `steps.<key>.<name>` of at most `webRequestTextLength` characters,
+	// available to the steps after this one; a key that is missing, and an answer that is no JSON object or
+	// larger than `webRequestAnswerKiB` KiB, leave it empty. Like every text value, it mentions nobody.
+	Outputs *[]string                  `json:"outputs,omitempty"`
+	Type    WorkflowStepWebRequestType `json:"type"`
+
+	// Url The address, `http` or `https`, at most `webRequestUrlLength` characters, without credentials or
+	// fragment. One the installation may not call is `not_allowed` already when saving, where that can be told
+	// from the address; where a name leads is checked when calling.
+	Url *string `json:"url,omitempty"`
+}
+
+// WorkflowStepWebRequestType defines model for WorkflowStepWebRequest.Type.
+type WorkflowStepWebRequestType string
 
 // WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -5826,6 +6016,40 @@ func (t *WorkflowStep) MergeWorkflowStepSendButtons(v WorkflowStepSendButtons) e
 	return err
 }
 
+// AsWorkflowStepWebRequest returns the union data inside the WorkflowStep as a WorkflowStepWebRequest
+func (t WorkflowStep) AsWorkflowStepWebRequest() (WorkflowStepWebRequest, error) {
+	var body WorkflowStepWebRequest
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepWebRequest overwrites any union data inside the WorkflowStep as the provided WorkflowStepWebRequest
+func (t *WorkflowStep) FromWorkflowStepWebRequest(v WorkflowStepWebRequest) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"web_request"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepWebRequest performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepWebRequest
+func (t *WorkflowStep) MergeWorkflowStepWebRequest(v WorkflowStepWebRequest) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"web_request"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowStep) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -5844,6 +6068,8 @@ func (t WorkflowStep) ValueByDiscriminator() (any, error) {
 		return t.AsWorkflowStepSendButtons()
 	case "send_message":
 		return t.AsWorkflowStepSendMessage()
+	case "web_request":
+		return t.AsWorkflowStepWebRequest()
 	default:
 		return nil, errors.New("unknown discriminator value: " + discriminator)
 	}
@@ -6535,6 +6761,9 @@ type ServerInterface interface {
 	// PutWorkflowRunCancellation Cancel a run
 	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation)
 	PutWorkflowRunCancellation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, runId RunId)
+	// CreateWorkflowSecret Give a workflow a new secret
+	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets)
+	CreateWorkflowSecret(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -13397,6 +13626,41 @@ func (siw *ServerInterfaceWrapper) PutWorkflowRunCancellation(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// CreateWorkflowSecret operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkflowSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkflowSecret(w, r, spaceId, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
 
@@ -13593,6 +13857,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.UpdateWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.DeleteWorkflowPublication)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.PutWorkflowPublication)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets", wrapper.CreateWorkflowSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels", wrapper.ListWorkflowChannels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.DeleteWorkflowChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}", wrapper.PutWorkflowChannel)
@@ -20749,7 +21014,7 @@ type CreateWorkflow201ResponseHeaders struct {
 }
 
 type CreateWorkflow201JSONResponse struct {
-	Body    Workflow
+	Body    SavedWorkflow
 	Headers CreateWorkflow201ResponseHeaders
 }
 
@@ -20900,7 +21165,7 @@ type UpdateWorkflow200ResponseHeaders struct {
 }
 
 type UpdateWorkflow200JSONResponse struct {
-	Body    Workflow
+	Body    SavedWorkflow
 	Headers UpdateWorkflow200ResponseHeaders
 }
 
@@ -21256,6 +21521,46 @@ type PutWorkflowRunCancellationdefaultJSONResponse struct {
 }
 
 func (response PutWorkflowRunCancellationdefaultJSONResponse) VisitPutWorkflowRunCancellationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowSecretRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type CreateWorkflowSecretResponseObject interface {
+	VisitCreateWorkflowSecretResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkflowSecret200JSONResponse WorkflowSecret
+
+func (response CreateWorkflowSecret200JSONResponse) VisitCreateWorkflowSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowSecretdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateWorkflowSecretdefaultJSONResponse) VisitCreateWorkflowSecretResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21808,6 +22113,9 @@ type StrictServerInterface interface {
 	// PutWorkflowRunCancellation Cancel a run
 	// (PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}/cancellation)
 	PutWorkflowRunCancellation(ctx context.Context, request PutWorkflowRunCancellationRequestObject) (PutWorkflowRunCancellationResponseObject, error)
+	// CreateWorkflowSecret Give a workflow a new secret
+	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets)
+	CreateWorkflowSecret(ctx context.Context, request CreateWorkflowSecretRequestObject) (CreateWorkflowSecretResponseObject, error)
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -26655,6 +26963,33 @@ func (sh *strictHandler) PutWorkflowRunCancellation(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutWorkflowRunCancellationResponseObject); ok {
 		if err := validResponse.VisitPutWorkflowRunCancellationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkflowSecret operation middleware
+func (sh *strictHandler) CreateWorkflowSecret(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request CreateWorkflowSecretRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkflowSecret(ctx, request.(CreateWorkflowSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkflowSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkflowSecretResponseObject); ok {
+		if err := validResponse.VisitCreateWorkflowSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

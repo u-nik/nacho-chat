@@ -401,6 +401,26 @@ challenge, when a subscription is created, gets a new address or is enabled agai
   without end.
 - The log names the host and the status of a call, never its path, its query or its body.
 
+## Web requests of workflows
+
+The step "Send a web request" of a workflow calls an address of the team's systems and reads what it answers
+(specification 3.25). `worker` makes these calls, in a queue of its own (`workflow_requests`, 2 at once per pod),
+through the same client, guard and `outbound` values as the event subscriptions above; `api` only checks an address
+with the guard when a workflow is saved. The chart needs nothing of its own: `worker` has the `outbound` values with
+`outboundIntegrations.enabled`.
+
+- `outboundIntegrations.enabled: false` switches these steps off with the commands and subscriptions: a workflow with
+  such a step runs nowhere and its list says why (`integrations_off`), nobody publishes it, and a call under way fails
+  its run with `request_failed`. The workflows stay and run again once the switch is on.
+- A call takes at most 5 seconds and reads at most 64 KiB; a timeout, a failed connection, `429` and a status from
+  500 on are tried three times more within about a minute, then the run fails. A Space makes at most 60 calls a
+  minute; what goes beyond waits for the next minute. None of that concerns the operators: the history of the workflow
+  says what the system answered.
+- `nacho_outbound_requests_total` counts the calls with the purpose `workflow`. A backlog in the queue
+  `workflow_requests` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
+  calls, usually because many systems answer slowly; more pods help.
+- The log names the host and the status of a call, never its path, its query, its data or its answer.
+
 ## Sizing
 
 The defaults of the chart request about 2.6 CPU and 9.6 GiB of memory, without autoscaling:
@@ -607,7 +627,9 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
   whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
-  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it.
+  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
+  of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the

@@ -8,6 +8,9 @@ export function useStepNames(space: Space, steps: readonly WorkflowStep[]): Summ
   const channels: string[] = [];
   const members: string[] = [];
   for (const step of allSteps(steps)) {
+    if (step.type !== "send_message") {
+      continue;
+    }
     const to = step.to;
     if (to?.kind === "channel" && to.conversationId !== undefined) {
       channels.push(to.conversationId);

@@ -1,17 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Braces } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { FormField } from "@/components/form/form-field";
 import { ErrorNote } from "@/components/layout/error-note";
 import { MemberPicker } from "@/components/members/member-picker";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS } from "@/constants/limits";
@@ -21,8 +12,6 @@ import { memberQueries } from "@/lib/queries/members";
 import {
   destinationOf,
   hasMessage,
-  insertText,
-  placeholderFor,
   problemAt,
   stepTextField,
   storedStepText,
@@ -33,10 +22,14 @@ import {
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
+import { InsertVariable } from "./insert-variable";
 import type { StepContext } from "./step-context";
 
+// A step that sends a message: one with buttons has these fields as well.
+type MessageStep = Exclude<WorkflowStep, { type: "web_request" }>;
+
 interface SendMessageFieldsProps {
-  step: WorkflowStep;
+  step: MessageStep;
   path: string;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
@@ -82,9 +75,6 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const store = (field: string) => onChange({ ...step, text: storedStepText(field, context.mentionChannel) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
-  // Where the caret goes once the placeholder is in the field and the menu has closed.
-  const inserted = useRef<number | null>(null);
-  const [caret, setCaret] = useState<number | null>(null);
   const variables = variablesAt(context.trigger, context.root, step.id);
   const memberVariables = variables.filter((variable) => variable.type === "member");
   const { data: channels } = useQuery({
@@ -94,14 +84,6 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   });
   const memberId = to?.kind === "member" ? to.memberId : undefined;
   const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
-
-  useEffect(() => {
-    if (caret !== null) {
-      textRef.current?.focus();
-      textRef.current?.setSelectionRange(caret, caret);
-      setCaret(null);
-    }
-  }, [caret]);
 
   const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next));
   const choose = (value: string) => {
@@ -113,17 +95,6 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     if (kind !== undefined) {
       setTo(destinationOf(kind, to));
     }
-  };
-  const insert = (name: string) => {
-    const field = textRef.current;
-    const at = insertText(
-      text,
-      field?.selectionStart ?? text.length,
-      field?.selectionEnd ?? text.length,
-      placeholderFor(name),
-    );
-    inserted.current = at.caret;
-    store(at.text);
   };
   const message = (code: FieldErrorCode | null, invalid: string) =>
     code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
@@ -268,44 +239,14 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
         )}
       </FormField>
       <div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="sm" data-testid="step-insert-variable">
-              <Braces aria-hidden="true" />
-              {texts.insert}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="max-w-xs"
-            onCloseAutoFocus={(event) => {
-              // The placeholder is in the field: writing goes on there, behind it.
-              if (inserted.current !== null) {
-                event.preventDefault();
-                setCaret(inserted.current);
-                inserted.current = null;
-              }
-            }}
-            data-testid="step-variables"
-          >
-            <DropdownMenuLabel>{texts.variables}</DropdownMenuLabel>
-            {variables.map((variable) => (
-              <DropdownMenuItem
-                key={variable.name}
-                onSelect={() => insert(variable.name)}
-                data-testid="step-variable"
-                data-name={variable.name}
-                data-type={variable.type}
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{variableLabel(variable.name, names, stepNames)}</span>
-                  <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
-                </span>
-                <span className="text-caption text-muted">{texts.types[variable.type]}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <InsertVariable
+          field={textRef}
+          text={text}
+          onChange={store}
+          variables={variables}
+          trigger={context.trigger.kind}
+          testId="step"
+        />
       </div>
     </div>
   );

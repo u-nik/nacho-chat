@@ -15,12 +15,14 @@ import {
   EMPTY_WORKFLOW_CREATE,
   hasMessage,
   hasProblemUnder,
+  hostsCalled,
   insertText,
   mergeProblems,
   moveItem,
   NEW_BOT,
   newStep,
   newTrigger,
+  offeredStepTypes,
   placeholderFor,
   placeholders,
   problemAt,
@@ -30,6 +32,7 @@ import {
   runFailure,
   runOpen,
   runState,
+  sendsMessageText,
   startableWorkflows,
   startListProblem,
   stepSummary,
@@ -41,8 +44,10 @@ import {
   variableLabel,
   variableLabels,
   variablesAt,
+  webRequestUrlProblem,
   withDestination,
   withMentionChannel,
+  withoutSecret,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -242,6 +247,7 @@ test("another destination keeps nothing of the one before; by variable it propos
 });
 
 const TEXTS = {
+  webRequest: { to: (host) => `Web-Request an ${host}`, nowhere: "Web-Request senden" },
   sendMessage: {
     runChannel: "Nachricht in diesen Channel",
     thread: "Antwort im Thread",
@@ -262,7 +268,11 @@ const TEXTS = {
     nowhere: "Buttons senden",
   },
   variables: { "trigger.member": "wer den Lauf startet" },
-  stepVariables: { button: (key) => `der Button aus ${key}`, member: (key) => `wer in ${key} wählte` },
+  stepVariables: {
+    button: (key) => `der Button aus ${key}`,
+    member: (key) => `wer in ${key} wählte`,
+    output: (key, name) => `Antwort ${name} aus ${key}`,
+  },
 };
 const NAMES = {
   channel: (id) => (id === CHANNEL ? "general" : null),
@@ -473,7 +483,10 @@ test("the tree of steps is walked in full, a step before the steps it holds", ()
 });
 
 test("a workflow switched on in a channel is listed there as it starts, until the channel's answer says more", () => {
-  const workflow = { id: "w", name: "Gruß", emoji: "👋", description: "", trigger: MANUAL, state: "published" };
+  const steps = [
+    call(STEP_A, { url: "https://Hooks.Example.com/a", data: [{ key: "m", text: "{{trigger.message.text}}" }] }),
+  ];
+  const workflow = { id: "w", name: "Gruß", emoji: "👋", description: "", trigger: MANUAL, state: "published", steps };
   assert.deepEqual(channelEntry(workflow), {
     id: "w",
     name: "Gruß",
@@ -481,7 +494,10 @@ test("a workflow switched on in a channel is listed there as it starts, until th
     description: "",
     trigger: MANUAL,
     startable: true,
+    hosts: ["hooks.example.com"],
+    sendsMessageText: true,
   });
+  assert.deepEqual(channelEntry({ ...workflow, steps: [] }).hosts, []);
 });
 
 test("the composer keeps quiet only about the 404 of a pod that does not know the routes yet", () => {
@@ -752,4 +768,184 @@ test("a step with buttons sums itself up by where it asks; its variables are nam
   assert.equal(variableLabel("steps.choice.button", {}, TEXTS.stepVariables), "der Button aus choice");
   assert.equal(variableLabel("steps.choice.other", {}, TEXTS.stepVariables), "steps.choice.other");
   assert.equal(variableLabel("steps.choice.button", {}), "steps.choice.button");
+});
+
+function call(id, fields = {}) {
+  return { id, type: "web_request", key: "", url: "", data: [], outputs: [], ...fields };
+}
+
+const STEP_C = "00000000-0000-4000-8000-00000000000c";
+
+test("a web request step provides its outputs as text to the steps after it, once it has a key", () => {
+  const steps = [call(STEP_A, { key: "ticket", outputs: ["id", " ", "title"] }), send(STEP_B), call(STEP_C)];
+  const names = (id) => variablesAt(MANUAL, steps, id).map((variable) => `${variable.name}:${variable.type}`);
+  assert.equal(names(STEP_A).includes("steps.ticket.id:text"), false);
+  assert.deepEqual(names(STEP_B).slice(-2), ["steps.ticket.id:text", "steps.ticket.title:text"]);
+  assert.deepEqual(names(STEP_C).slice(-2), ["steps.ticket.id:text", "steps.ticket.title:text"]);
+  const keyless = [call(STEP_A, { outputs: ["id"] }), send(STEP_B)];
+  assert.equal(variablesAt(MANUAL, keyless, STEP_B).length, 4);
+  assert.deepEqual(newStep("web_request", STEP_A), call(STEP_A, { key: "request" }));
+  const taken = [call(STEP_A, { key: "request" }), call(STEP_B, { key: "request_2" })];
+  assert.equal(newStep("web_request", STEP_C, taken).key, "request_3");
+  assert.equal(newStep("web_request", STEP_C, [call(STEP_A, { key: "request_2" })]).key, "request");
+});
+
+test("a draft web request may be incomplete; what it has is in shape, as the server checks it", () => {
+  const problems = (step, complete, more = []) =>
+    draftProblems(draft([step, ...more]), complete).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(problems(call(STEP_A), false), []);
+  assert.deepEqual(problems(call(STEP_A, { data: [{ key: "", text: "{{nobody}}" }], outputs: [""] }), false), []);
+  assert.deepEqual(problems(call(STEP_A, { url: "ftp://example.com" }), false), ["steps[0].url: invalid"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "Ticket" }), false), ["steps[0].key: invalid"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "a".repeat(33) }), false), ["steps[0].key: too_long"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "t" }), false, [call(STEP_B, { key: "t" })]), [
+    "steps[1].key: invalid",
+  ]);
+  assert.deepEqual(
+    problems(
+      call(STEP_A, {
+        data: [
+          { key: "a b", text: "" },
+          { key: "x", text: "" },
+          { key: "x", text: "a\u0007" },
+        ],
+      }),
+      false,
+    ),
+    ["steps[0].data[0].key: invalid", "steps[0].data[2].key: invalid"],
+  );
+  assert.deepEqual(problems(call(STEP_A, { data: [{ key: "a", text: "x".repeat(2001) }] }), false), [
+    "steps[0].data[0].text: too_long",
+  ]);
+  assert.deepEqual(problems(call(STEP_A, { key: "t", outputs: ["Id", "id", "id"] }), false), [
+    "steps[0].outputs[0]: invalid",
+    "steps[0].outputs[2]: invalid",
+  ]);
+  const many = (n, item) => Array.from({ length: n }, () => item);
+  assert.deepEqual(problems(call(STEP_A, { data: many(21, { key: "", text: "" }) }), false), [
+    "steps[0].data: too_long",
+  ]);
+  assert.deepEqual(problems(call(STEP_A, { outputs: many(11, "") }), false), ["steps[0].outputs: too_long"]);
+  const six = Array.from({ length: 6 }, (_, index) => call(`${STEP_A.slice(0, -1)}${index}`));
+  assert.deepEqual(draftProblems(draft(six), false), [{ field: "steps", code: "too_long" }]);
+});
+
+test("a web request that runs has its address, its keys and names, and only placeholders known before it", () => {
+  const address = "https://example.com/hook";
+  const problems = (steps) => draftProblems(draft(steps), true).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(problems([call(STEP_A, { url: address, data: [{ key: "who", text: "{{trigger.member}}" }] })]), []);
+  assert.deepEqual(problems([call(STEP_A)]), ["steps[0].url: required"]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, data: [{ key: " ", text: "a" }] })]), [
+    "steps[0].data[0].key: required",
+  ]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, outputs: ["id"] })]), ["steps[0].key: required"]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, key: "t", outputs: [" "] })]), [
+    "steps[0].outputs[0]: required",
+  ]);
+  assert.deepEqual(
+    problems([call(STEP_A, { url: address, key: "t", outputs: ["id"], data: [{ key: "a", text: "{{steps.t.id}}" }] })]),
+    ["steps[0].data[0].text: invalid"],
+  );
+  assert.deepEqual(
+    problems([
+      call(STEP_A, { url: address, key: "t", outputs: ["id"] }),
+      send(STEP_B, { kind: "run_channel" }, "Ticket {{steps.t.id}}"),
+    ]),
+    [],
+  );
+  // An output is text: no direct message goes to it.
+  assert.deepEqual(
+    problems([
+      call(STEP_A, { url: address, key: "t", outputs: ["who"] }),
+      send(STEP_B, { kind: "variable", variable: "steps.t.who" }, "Hi"),
+    ]),
+    ["steps[1].to.variable: invalid"],
+  );
+});
+
+test("the address of a call is checked for its form only, and never more strictly than the server", () => {
+  for (const good of [
+    "https://example.com/hook?x=1",
+    "http://hooks.example.com:8080",
+    "HTTPS://Example.com",
+    "https://example.com/#",
+    "http://[::1]/x",
+    "http://localhost:1/x",
+  ]) {
+    assert.equal(webRequestUrlProblem(good), null, good);
+  }
+  for (const bad of [
+    "",
+    "example.com",
+    "ftp://example.com",
+    "https://",
+    "https:///x",
+    "https://u:p@example.com",
+    "https://example.com/#a",
+  ]) {
+    assert.equal(webRequestUrlProblem(bad), "invalid", bad);
+  }
+});
+
+test("the hosts a workflow calls, each once in lower case, and whether a call sends the text of a message", () => {
+  const steps = [
+    call(STEP_A, { url: "https://Hooks.Example.com/a" }),
+    send(STEP_B),
+    call(STEP_C, { url: "https://hooks.example.com/b", data: [{ key: "m", text: "x \\{{trigger.message.text}}" }] }),
+    call("00000000-0000-4000-8000-00000000000d", { url: "http://[::1]:8080/x" }),
+    call("00000000-0000-4000-8000-00000000000e", { url: "not an address" }),
+  ];
+  assert.deepEqual(hostsCalled(steps), ["hooks.example.com", "::1"]);
+  assert.equal(sendsMessageText(steps), false);
+  const said = [call(STEP_A, { data: [{ key: "m", text: "said {{ trigger.message.text }}" }] })];
+  assert.equal(sendsMessageText(said), true);
+  // Publishing takes it only where a message starts the run.
+  const posted = (trigger) =>
+    draftProblems(
+      draft([call(STEP_A, { url: "https://example.com", data: [{ key: "m", text: "{{trigger.message.text}}" }] })], {
+        trigger,
+      }),
+      true,
+    ).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(posted(POSTED), []);
+  assert.deepEqual(posted(MANUAL), ["steps[0].data[0].text: invalid"]);
+});
+
+test("the step a web request is summed up by its host; a draft without an address by its kind", () => {
+  assert.equal(
+    stepSummary(call(STEP_A, { url: "https://Hooks.Example.com/x?token=1" }), TEXTS, NAMES),
+    "Web-Request an hooks.example.com",
+  );
+  assert.equal(stepSummary(call(STEP_A), TEXTS, NAMES), "Web-Request senden");
+});
+
+test("a web request is offered where the installation calls outside, until the workflow has five", () => {
+  const types = ["send_message", "web_request"];
+  assert.deepEqual(offeredStepTypes(types, [], true), [
+    { type: "send_message", full: false },
+    { type: "web_request", full: false },
+  ]);
+  assert.deepEqual(offeredStepTypes(types, [], false), [{ type: "send_message", full: false }]);
+  const five = Array.from({ length: 5 }, (_, index) => call(`${STEP_A.slice(0, -1)}${index}`));
+  assert.deepEqual(offeredStepTypes(types, five, true)[1], { type: "web_request", full: true });
+});
+
+test('switching "May address everybody" leaves web requests as they are, and a save\'s secret is never kept', () => {
+  const steps = [call(STEP_A, { data: [{ key: "a", text: "@channel" }] })];
+  assert.deepEqual(withMentionChannel(draft(steps), true).steps, steps);
+  const saved = { id: "w", name: "Gruß", hasSecret: true, secret: "s3cr3t" };
+  assert.deepEqual(withoutSecret(saved), { id: "w", name: "Gruß", hasSecret: true });
+});
+
+test("a step with buttons and a web request share the keys of a workflow, and an output is named as one", () => {
+  const steps = [buttons(STEP_A, { key: "ticket" }), call(STEP_B, { key: "ticket", url: "https://example.com" })];
+  assert.deepEqual(draftProblems(draft(steps), false), [{ field: "steps[1].key", code: "invalid" }]);
+  assert.equal(newStep("web_request", STEP_C, [buttons(STEP_A, { key: "request" })]).key, "request_2");
+  assert.equal(newStep("send_buttons", STEP_C, [call(STEP_A, { key: "choice" })]).key, "choice_2");
+  // An output called like a variable of a step with buttons is still an output.
+  const outputs = [call(STEP_A, { key: "t", outputs: ["member"] }), send(STEP_B)];
+  const [output] = variablesAt(MANUAL, outputs, STEP_B).slice(-1);
+  assert.deepEqual(output, { name: "steps.t.member", type: "text", output: true });
+  assert.equal(variableLabel(output.name, {}, TEXTS.stepVariables, output.output), "Antwort member aus t");
+  assert.equal(variableLabel("steps.t.member", {}, TEXTS.stepVariables), "wer in t wählte");
 });

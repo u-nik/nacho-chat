@@ -6,7 +6,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDuration } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
@@ -179,6 +179,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
     );
   }
   const summaryTexts = {
+    webRequest: messages.workflows.editor.webRequestSummary,
     sendMessage: messages.workflows.editor.summary,
     sendButtons: messages.workflows.editor.summaryButtons,
     variables: variableLabels(
@@ -217,6 +218,13 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 </Badge>
               </p>
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              {entry.durationMs !== null && (
+                <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>
+                  {entry.status === null
+                    ? texts.noAnswer(formatDuration(locale, entry.durationMs))
+                    : texts.call(String(entry.status), formatDuration(locale, entry.durationMs))}
+                </p>
+              )}
               {failure !== null && (
                 <p className="text-caption" data-testid="workflow-run-step-failure" data-failure={failure}>
                   {texts.failure[failure]}

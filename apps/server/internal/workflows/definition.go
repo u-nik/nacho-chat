@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,8 +22,8 @@ import (
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by hand
-// and what happens in a channel (a message with a keyword, a reaction, a person joining); the steps are send_message
-// and send_buttons. Every later part adds a kind here.
+// and what happens in a channel (a message with a keyword, a reaction, a person joining); the steps are send_message,
+// send_buttons and web_request, which calls a system outside. Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
@@ -31,13 +32,16 @@ const (
 	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
 	stepSendMessage      = string(openapi.SendMessage)
 	stepSendButtons      = string(openapi.SendButtons)
+	stepWebRequest       = string(openapi.WebRequest)
 
 	// variableWorkflowName is the one variable every trigger provides.
-	variableWorkflowName  = "workflow.name"
-	variableMember        = "trigger.member"
-	variableChannel       = "trigger.channel"
-	variableTime          = "trigger.time"
-	variableEmoji         = "trigger.emoji"
+	variableWorkflowName = "workflow.name"
+	variableMember       = "trigger.member"
+	variableChannel      = "trigger.channel"
+	variableTime         = "trigger.time"
+	variableEmoji        = "trigger.emoji"
+	// variableMessageText is the text of the message a trigger on messages starts a run with: a web request step that
+	// sends it out says so in the channel (sendsMessageText).
 	variableMessageText   = "trigger.message.text"
 	variableMessageLink   = "trigger.message.link"
 	variableMessageAuthor = "trigger.message.author"
@@ -47,8 +51,9 @@ const (
 
 	// maxVariableNameLength bounds the name of a variable a destination names.
 	maxVariableNameLength = 80
-	// maxStepKeyLength bounds the key of a step that provides variables.
-	maxStepKeyLength = 32
+	// MaxStepKeyLength bounds the key of a step that provides variables. Clients read it from x-limits of
+	// openapi/openapi.yaml.
+	MaxStepKeyLength = 32
 
 	// The variables a step of the type send_buttons provides, behind steps.<key>.: the label of the chosen button and
 	// who chose it.
@@ -60,20 +65,42 @@ const (
 	MaxTriggerKeywordLength = 50
 )
 
-// stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>.
+// stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>. The name of an
+// output of a web request step is spelled the same way.
 var stepKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // variableName is how the name of a variable is spelled: parts of lower case letters, digits and underscores, each
 // starting with a letter, joined by dots (trigger.member, steps.<key>.<name>).
 var variableName = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 
+// dataKey is how a field of the data of a call is named.
+var dataKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// Limits of web request steps. Clients read them from x-limits of openapi/openapi.yaml.
+const (
+	MaxWebRequestStepsPerWorkflow = 5
+	MaxWebRequestURLLength        = 2000
+	MaxWebRequestDataKeys         = 20
+	MaxWebRequestDataKeyLength    = 64
+	// MaxWebRequestTextLength bounds the text of a field of a call once its placeholders are filled, and an output.
+	MaxWebRequestTextLength    = 2000
+	MaxWebRequestOutputs       = 10
+	MaxWebRequestOutputNameLen = 32
+)
+
+// URLGuard checks an address before it is saved: the guard of calls to the outside (outbound.Client).
+type URLGuard interface {
+	Allowed(address *url.URL) error
+}
+
 // errUnknownDefinition means a stored trigger or step this version does not know: a later release wrote it. Whoever
 // meets it stops instead of skipping the step, and the job of a run tries again, until a pod of that release takes it.
 var errUnknownDefinition = errors.New("workflows: the workflow holds a trigger or a step this version does not know")
 
 // triggerVariables are the variables each kind of trigger provides, with their types as a text shows them. A step
-// that provides variables adds its own for the steps that certainly run after it (step.provides). The text and the
-// link of a message are texts: a run keeps the message, and a step reads them when it runs (resolve).
+// that provides variables adds its own for the steps that certainly run after it (step.provides): a step with
+// buttons the choice, a web request step its outputs. The text and the link of a message are texts: a run keeps the
+// message, and a step reads them when it runs (resolve).
 var triggerVariables = map[string]map[string]varType{
 	triggerManual: {
 		variableMember:       typeMember,
@@ -152,6 +179,8 @@ type step struct {
 	send openapi.WorkflowStepSendMessage
 	// ask is what a step of the type send_buttons sends and waits for.
 	ask openapi.WorkflowStepSendButtons
+	// request is what a step of the type web_request calls and reads.
+	request webRequest
 	// branches are the lists of steps a step holds itself. No type has any yet; whatever looks for a step or for
 	// the one that is due next follows them all the same, so that the stored format is a tree from the start.
 	branches [][]step
@@ -175,16 +204,58 @@ func (s step) text() *string {
 
 // provides returns the variables a step provides to the steps that certainly run after it, with their types.
 func (s step) provides() map[string]varType {
-	if s.kind != stepSendButtons || s.ask.Key == nil || !stepKey.MatchString(*s.ask.Key) {
-		return nil
+	switch s.kind {
+	case stepSendButtons:
+		if s.ask.Key == nil || !stepKey.MatchString(*s.ask.Key) {
+			return nil
+		}
+		prefix := "steps." + *s.ask.Key + "."
+		return map[string]varType{prefix + variableButton: typeText, prefix + variableChooser: typeMember}
+	case stepWebRequest:
+		if !stepKey.MatchString(s.request.key) {
+			return nil
+		}
+		provided := map[string]varType{}
+		for _, output := range s.request.outputs {
+			if stepKey.MatchString(output) {
+				provided[s.request.variable(output)] = typeText
+			}
+		}
+		return provided
 	}
-	prefix := "steps." + *s.ask.Key + "."
-	return map[string]varType{prefix + variableButton: typeText, prefix + variableChooser: typeMember}
+	return nil
 }
 
 // direct reports whether a destination is a direct message to one member.
 func direct(to *openapi.WorkflowDestination) bool {
 	return to != nil && (to.Kind == openapi.WorkflowDestinationKindMember || to.Kind == openapi.WorkflowDestinationKindVariable)
+}
+
+// webRequest is a step that calls a system outside: the address, the fields of the call and the outputs it reads from
+// the answer, which become the variables steps.<key>.<name>.
+type webRequest struct {
+	key     string
+	url     string
+	data    []openapi.WorkflowRequestField
+	outputs []string
+}
+
+// api returns the step as the API carries it and the database stores it.
+func (r webRequest) api(id uuid.UUID) openapi.WorkflowStepWebRequest {
+	data := slices.Clone(r.data)
+	if data == nil {
+		data = []openapi.WorkflowRequestField{}
+	}
+	outputs := slices.Clone(r.outputs)
+	if outputs == nil {
+		outputs = []string{}
+	}
+	return openapi.WorkflowStepWebRequest{Id: id, Type: openapi.WebRequest, Key: &r.key, Url: &r.url, Data: &data, Outputs: &outputs}
+}
+
+// variable is the name of the variable an output of the step is.
+func (r webRequest) variable(output string) string {
+	return "steps." + r.key + "." + output
 }
 
 // definition is the trigger and the steps of a workflow, read from a request or from the database.
@@ -202,9 +273,12 @@ func (d definition) stored() (trigger, steps []byte, err error) {
 	list := make([]openapi.WorkflowStep, len(d.steps))
 	for i, one := range d.steps {
 		var err error
-		if one.kind == stepSendButtons {
+		switch one.kind {
+		case stepSendButtons:
 			err = list[i].FromWorkflowStepSendButtons(one.ask)
-		} else {
+		case stepWebRequest:
+			err = list[i].FromWorkflowStepWebRequest(one.request.api(one.id))
+		default:
 			err = list[i].FromWorkflowStepSendMessage(one.send)
 		}
 		if err != nil {
@@ -230,7 +304,7 @@ func readStored(trigger, steps []byte) (definition, error) {
 		return definition{}, fmt.Errorf("read steps of workflow: %w", err)
 	}
 	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, false)
+	made := readDefinition(fields, kind, list, false, nil)
 	if fields.Err() != nil {
 		return definition{}, errUnknownDefinition
 	}
@@ -252,11 +326,13 @@ func triggerOf(trigger []byte) (string, error) {
 
 // readDefinition checks the trigger and the steps of a request as far as that goes without the database and
 // collects what is wrong in fields, each step by its path (steps[2].text). A draft may be incomplete: it needs no
-// step, a step neither a destination nor a text, and a trigger neither its keywords nor its emoji. With complete,
-// everything a published workflow needs is checked: the trigger with what its kind takes, at least one step, every
-// step with its destination and its text (and a step with buttons with its key and its buttons), and every
-// placeholder and every variable a step names available at its step.
-func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool) definition {
+// step, a step neither a destination, a text nor an address, and a trigger neither its keywords nor its emoji. With
+// complete, everything a published workflow needs is checked: the trigger with what its kind takes, at least one
+// step, every step with its destination and its text (a step with buttons with its key and its buttons, a web
+// request with its address, and its key where it has outputs), and every placeholder and every variable a step names
+// available at its step. guard checks the addresses of web request steps as the installation sees them now; nil
+// leaves that to the call, for what was checked when it was saved.
+func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool, guard URLGuard) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
 	switch {
@@ -282,6 +358,7 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 	}
 	seen := map[uuid.UUID]bool{}
 	keys := map[string]bool{}
+	requests := 0
 	for i, raw := range steps {
 		path := "steps[" + strconv.Itoa(i) + "]"
 		kind, err := raw.Discriminator()
@@ -289,19 +366,31 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 		case err != nil || kind == "":
 			fields.Add(path+".type", apierror.FieldRequired)
 			continue
-		case kind != stepSendMessage && kind != stepSendButtons:
+		case kind != stepSendMessage && kind != stepSendButtons && kind != stepWebRequest:
 			fields.Add(path+".type", apierror.FieldInvalid)
 			continue
 		}
 		made := step{kind: kind}
-		if kind == stepSendButtons {
+		switch kind {
+		case stepSendButtons:
 			ask, err := raw.AsWorkflowStepSendButtons()
 			if err != nil {
 				fields.Add(path, apierror.FieldInvalid)
 				continue
 			}
 			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, withMessage, complete)
-		} else {
+		case stepWebRequest:
+			request, err := raw.AsWorkflowStepWebRequest()
+			if err != nil {
+				fields.Add(path, apierror.FieldInvalid)
+				continue
+			}
+			requests++
+			if requests == MaxWebRequestStepsPerWorkflow+1 {
+				fields.Add("steps", apierror.FieldTooLong)
+			}
+			made.id, made.request = request.Id, readWebRequest(fields, path, request, available, keys, complete, guard)
+		default:
 			send, err := raw.AsWorkflowStepSendMessage()
 			if err != nil {
 				fields.Add(path, apierror.FieldInvalid)
@@ -318,6 +407,92 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 		seen[made.id] = true
 		found.steps = append(found.steps, made)
 		maps.Copy(available, made.provides())
+	}
+	return found
+}
+
+// readWebRequest checks a step that calls a system outside and returns it the way it is stored. keys are the keys of
+// the steps before it, which it adds its own to.
+func readWebRequest(fields *validate.Fields, path string, given openapi.WorkflowStepWebRequest, available map[string]varType, keys map[string]bool, complete bool, guard URLGuard) webRequest {
+	text := func(value *string) string {
+		if value == nil {
+			return ""
+		}
+		return *value
+	}
+	minLength := 0
+	if complete {
+		minLength = 1
+	}
+	found := webRequest{key: strings.TrimSpace(text(given.Key))}
+	switch {
+	case utf8.RuneCountInString(found.key) > MaxStepKeyLength:
+		fields.Add(path+".key", apierror.FieldTooLong)
+	case found.key != "" && !stepKey.MatchString(found.key):
+		fields.Add(path+".key", apierror.FieldInvalid)
+	case found.key != "" && keys[found.key]:
+		fields.Add(path+".key", apierror.FieldInvalid)
+	}
+	if found.key != "" {
+		keys[found.key] = true
+	}
+
+	found.url = fields.Line(path+".url", text(given.Url), minLength, MaxWebRequestURLLength)
+	if found.url != "" {
+		address, err := url.Parse(found.url)
+		switch {
+		case err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" || address.User != nil || address.Fragment != "":
+			fields.Add(path+".url", apierror.FieldInvalid)
+		case guard != nil && guard.Allowed(address) != nil:
+			fields.Add(path+".url", apierror.FieldNotAllowed)
+		}
+	}
+
+	if given.Data != nil {
+		if len(*given.Data) > MaxWebRequestDataKeys {
+			fields.Add(path+".data", apierror.FieldTooLong)
+		} else {
+			named := map[string]bool{}
+			for j, field := range *given.Data {
+				at := path + ".data[" + strconv.Itoa(j) + "]"
+				key := fields.Line(at+".key", field.Key, minLength, MaxWebRequestDataKeyLength)
+				switch {
+				case key == "":
+				case !dataKey.MatchString(key) || named[key]:
+					fields.Add(at+".key", apierror.FieldInvalid)
+				}
+				named[key] = key != ""
+				value := fields.Text(at+".text", field.Text, 0, MaxWebRequestTextLength)
+				if complete && slices.ContainsFunc(placeholders(value), func(name string) bool { return available[name] == "" }) {
+					fields.Add(at+".text", apierror.FieldInvalid)
+				}
+				found.data = append(found.data, openapi.WorkflowRequestField{Key: key, Text: value})
+			}
+		}
+	}
+
+	if given.Outputs != nil {
+		if len(*given.Outputs) > MaxWebRequestOutputs {
+			fields.Add(path+".outputs", apierror.FieldTooLong)
+		} else {
+			for j, output := range *given.Outputs {
+				at := path + ".outputs[" + strconv.Itoa(j) + "]"
+				name := strings.TrimSpace(output)
+				switch {
+				case name == "" && complete:
+					fields.Add(at, apierror.FieldRequired)
+				case utf8.RuneCountInString(name) > MaxWebRequestOutputNameLen:
+					fields.Add(at, apierror.FieldTooLong)
+				case name != "" && (!stepKey.MatchString(name) || slices.Contains(found.outputs, name)):
+					fields.Add(at, apierror.FieldInvalid)
+				}
+				found.outputs = append(found.outputs, name)
+			}
+		}
+	}
+	// The outputs are named steps.<key>.<name>: without a key, nothing names them.
+	if complete && found.key == "" && len(found.outputs) > 0 {
+		fields.Add(path+".key", apierror.FieldRequired)
 	}
 	return found
 }
@@ -380,7 +555,7 @@ func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowS
 	if ask.Key != nil && *ask.Key != "" {
 		key := *ask.Key
 		switch {
-		case utf8.RuneCountInString(key) > maxStepKeyLength:
+		case utf8.RuneCountInString(key) > MaxStepKeyLength:
 			fields.Add(path+".key", apierror.FieldTooLong)
 		case !stepKey.MatchString(key) || keys[key]:
 			fields.Add(path+".key", apierror.FieldInvalid)
@@ -635,6 +810,73 @@ func all(steps []step) []step {
 		}
 	}
 	return flat
+}
+
+// webRequests returns the web request steps of the tree.
+func webRequests(steps []step) []step {
+	var found []step
+	for _, one := range all(steps) {
+		if one.kind == stepWebRequest {
+			found = append(found, one)
+		}
+	}
+	return found
+}
+
+// requestsOf reads the web request steps of stored steps without checking them, also next to a step only a later
+// release knows: for what a list says about a workflow, which no unknown step should keep from showing.
+func requestsOf(steps []byte) []step {
+	list, err := storedSteps(steps)
+	if err != nil {
+		return nil
+	}
+	var found []step
+	for _, raw := range list {
+		if kind, err := raw.Discriminator(); err != nil || kind != stepWebRequest {
+			continue
+		}
+		given, err := raw.AsWorkflowStepWebRequest()
+		if err != nil {
+			continue
+		}
+		read := webRequest{}
+		if given.Url != nil {
+			read.url = *given.Url
+		}
+		if given.Data != nil {
+			read.data = *given.Data
+		}
+		found = append(found, step{id: given.Id, kind: stepWebRequest, request: read})
+	}
+	return found
+}
+
+// hostsCalled returns the hosts the web request steps call, each once and in the order of the steps, in lower case.
+func hostsCalled(steps []step) []string {
+	hosts := []string{}
+	for _, one := range webRequests(steps) {
+		address, err := url.Parse(one.request.url)
+		if err != nil || address.Hostname() == "" {
+			continue
+		}
+		if host := strings.ToLower(address.Hostname()); !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
+}
+
+// sendsMessageText reports whether a web request step sends the text of a message out: a field of its call names
+// the variable that holds it.
+func sendsMessageText(steps []step) bool {
+	for _, one := range webRequests(steps) {
+		for _, field := range one.request.data {
+			if slices.Contains(placeholders(field.Text), variableMessageText) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // channelsNamed returns the channels the steps name as a destination, each once and in the order of their ID, as

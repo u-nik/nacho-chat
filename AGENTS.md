@@ -165,7 +165,7 @@ findings:
   same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
   (`skip locked`) and queues the calls after all.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
-  subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions

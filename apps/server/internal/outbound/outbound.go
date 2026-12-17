@@ -1,5 +1,6 @@
 // Package outbound is the only way a role calls an address that comes from users: the links of messages, the
-// custom commands and the event subscriptions of a Space (docs/specification.md 3.10, 3.20, 3.26). Web Push keeps its own, stricter list of
+// custom commands, the event subscriptions and the web request steps of the workflows of a Space
+// (docs/specification.md 3.10, 3.20, 3.25, 3.26). Web Push keeps its own, stricter list of
 // push services (internal/push).
 //
 // What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
@@ -131,6 +132,7 @@ const (
 	PurposeLinkPreview       = "link_preview"
 	PurposeCustomCommand     = "custom_command"
 	PurposeEventSubscription = "event_subscription"
+	PurposeWorkflow          = "workflow"
 )
 
 // Headers of a signed call (SignedHeader).
@@ -142,7 +144,9 @@ const (
 
 // Sign returns the signature of a call to a system of a space: HMAC-SHA256 with the secret over "v1:", the time in
 // Unix seconds, ":" and the body, in hexadecimal, behind "v1=". The receiver computes it again and rejects a call
-// whose time is more than five minutes off (docs/specification.md 3.10, 3.26).
+// whose time is more than five minutes off. Custom commands, event subscriptions and the web request steps of
+// workflows sign alike, so that a receiver checks all of them with one piece of code (docs/specification.md 3.10,
+// 3.25, 3.26).
 func Sign(secret []byte, timestamp int64, body []byte) string {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(signatureScheme + ":" + strconv.FormatInt(timestamp, 10) + ":"))
@@ -175,7 +179,7 @@ func New(config Config) *Client {
 		},
 	}
 	// Every result from the start: a rate over a counter that appears late misses its first increase.
-	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand, PurposeEventSubscription} {
+	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand, PurposeEventSubscription, PurposeWorkflow} {
 		for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
 			c.calls.WithLabelValues(purpose, result)
 		}

@@ -15,6 +15,7 @@ import {
   mergeProblems,
   type WorkflowDraft,
   withMentionChannel,
+  withoutSecret,
   workflowDraft,
   workflowUpdate,
 } from "@/lib/workflows";
@@ -40,6 +41,12 @@ export interface WorkflowEditor {
   publishInvalid: boolean;
   remove: () => void;
   removing: boolean;
+  // The secret a save or "New secret" just created, shown once; null otherwise.
+  secret: { value: string; reissued: boolean } | null;
+  closeSecret: () => void;
+  // Asks first, then gives the workflow a new secret: the old one ends at once.
+  reissue: () => void;
+  reissuing: boolean;
 }
 
 // The editor of a workflow: the whole record as one form with If-Match, publishing, unpublishing and removing. Publishing
@@ -53,6 +60,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const form = useRecordForm(workflow, workflowDraft);
   // Which checks show: none before the first attempt, then those of the last one.
   const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
+  // Only in memory, and only until the person closes it: the server shows a secret once (3.25).
+  const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(null);
   useUnsavedGuard(form.dirty);
 
   // The record changed: the editor, the list and its count of channels show it.
@@ -70,10 +79,15 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   };
 
   const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
-    onSuccess: (saved) => {
+    onSuccess: (answer) => {
+      // The first web request step gave the workflow its secret: it is shown once and kept nowhere.
+      const saved = withoutSecret(answer);
       form.adopt(saved);
       setAttempt(null);
       adopt(saved);
+      if (answer.secret !== null) {
+        setSecret({ value: answer.secret, reissued: false });
+      }
       toast.success(texts.saved, { testId: "toast-workflow-saved" });
     },
     onError: async (error) => {
@@ -107,6 +121,14 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     },
     onError: reload,
   });
+  const reissue = $api.useMutation("post", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets", {
+    meta: { errorToast: texts.secret.failed },
+    onSuccess: (created) => {
+      setSecret({ value: created.secret, reissued: true });
+      // The record now has a secret; its version stays.
+      reload();
+    },
+  });
   const removal = $api.useMutation("delete", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     meta: { errorToast: texts.remove.failed },
     onSuccess: async () => {
@@ -129,7 +151,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const problems = mergeProblems(local, server);
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(save.error, "precondition_failed") && form.outdated;
-  const busy = save.isPending || publication.isPending || unpublication.isPending || removal.isPending;
+  const busy =
+    save.isPending || publication.isPending || unpublication.isPending || removal.isPending || reissue.isPending;
 
   const clearErrors = () => {
     if (save.isError) {
@@ -223,5 +246,22 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       }
     },
     removing: removal.isPending,
+    secret,
+    closeSecret: () => setSecret(null),
+    reissue: async () => {
+      if (busy) {
+        return;
+      }
+      const confirmed = await alert({
+        title: texts.secret.confirmTitle,
+        description: texts.secret.confirmText,
+        confirm: texts.secret.confirm,
+        tone: "danger",
+      });
+      if (confirmed) {
+        reissue.mutate(path);
+      }
+    },
+    reissuing: reissue.isPending,
   };
 }

@@ -57,6 +57,12 @@ func TestTheNextStepFollowsTheTree(t *testing.T) {
 
 func read(t *testing.T, complete bool, trigger string, steps ...string) (definition, []string) {
 	t.Helper()
+	return readWith(t, complete, nil, trigger, steps...)
+}
+
+// readWith reads a definition with a guard that checks the addresses of its calls.
+func readWith(t *testing.T, complete bool, guard URLGuard, trigger string, steps ...string) (definition, []string) {
+	t.Helper()
 	var kind openapi.WorkflowTrigger
 	if err := json.Unmarshal([]byte(trigger), &kind); err != nil {
 		t.Fatal(err)
@@ -68,7 +74,7 @@ func read(t *testing.T, complete bool, trigger string, steps ...string) (definit
 		}
 	}
 	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, complete)
+	made := readDefinition(fields, kind, list, complete, guard)
 	var found []string
 	if err := fields.Err(); err != nil {
 		for _, field := range fieldsOf(t, err) {

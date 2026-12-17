@@ -150,3 +150,42 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 	}
 	return filled, true
 }
+
+// renderData fills the placeholders of a field of the call of a web request step: a member and a channel as their
+// ID, a time in RFC 3339 and a text as it is. Nobody reads mentions in what goes out, so nothing is escaped. What goes
+// beyond MaxWebRequestTextLength characters is cut. It reports false like render.
+func renderData(text string, values map[string]value) (string, bool) {
+	var out strings.Builder
+	for _, piece := range parts(text) {
+		if !piece.placeholder {
+			out.WriteString(piece.text)
+			continue
+		}
+		held, ok := values[piece.text]
+		if !ok {
+			return "", false
+		}
+		switch held.Type {
+		case typeTime:
+			at, err := time.Parse(time.RFC3339Nano, held.Value)
+			if err != nil {
+				return "", false
+			}
+			out.WriteString(at.UTC().Format(time.RFC3339))
+		case typeMember, typeChannel, typeText:
+			out.WriteString(held.Value)
+		default:
+			// The message of a trigger that was not resolved: its ID is nothing to send.
+			return "", false
+		}
+	}
+	return cut(out.String(), MaxWebRequestTextLength), true
+}
+
+// cut returns at most limit characters of a text.
+func cut(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit])
+}

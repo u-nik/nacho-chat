@@ -80,9 +80,11 @@ var doors = map[string][]string{
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 		"internal/workflows/engine.go: cancel",
 		"internal/workflows/engine.go: failWaiting",
+		"internal/workflows/engine.go: handOff",
 		"internal/workflows/engine.go: note",
 		"internal/workflows/engine.go: read",
 		"internal/workflows/engine.go: settle",
+		"internal/workflows/requests.go: prepareRequest",
 		"internal/workflows/triggers.go: startTriggered",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture

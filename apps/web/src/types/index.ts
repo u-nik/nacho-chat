@@ -78,6 +78,8 @@ export type {
 } from "./space";
 export type {
   ChannelWorkflow,
+  SendMessageStep,
+  WebRequestStep,
   Workflow,
   WorkflowButton,
   WorkflowChannel,

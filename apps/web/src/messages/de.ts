@@ -1610,6 +1610,7 @@ export const de = {
         "workflow.removed": "Workflow entfernt",
         "workflow.activated": "Workflow in einem Channel eingeschaltet",
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+        "workflow.reissued": "Neues Secret eines Workflows",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1785,7 +1786,10 @@ export const de = {
         changed === ""
           ? `${actor} hat den Workflow ${target} geändert`
           : `${actor} hat den Workflow ${target} geändert: ${changed}`,
-      "workflow.published": ({ actor, target }) => `${actor} hat den Workflow ${target} veröffentlicht`,
+      "workflow.published": ({ actor, target, hosts }) =>
+        hosts === ""
+          ? `${actor} hat den Workflow ${target} veröffentlicht`
+          : `${actor} hat den Workflow ${target} veröffentlicht, der ${hosts} aufruft`,
       "workflow.unpublished": ({ actor, target }) =>
         `${actor} hat die Veröffentlichung des Workflows ${target} zurückgenommen`,
       "workflow.disabled": ({ target }) =>
@@ -1795,6 +1799,7 @@ export const de = {
         `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+      "workflow.reissued": ({ actor, target }) => `${actor} hat ein neues Secret für den Workflow ${target} erstellt`,
       "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2236,6 +2241,8 @@ export const de = {
       bot_gone: "Sein Bot wurde aus dem Space entfernt. Der Workflow läuft nirgends mehr; entferne ihn.",
       no_access: "Sein Bot ist nicht mehr in diesem Channel. Füge den Bot wieder hinzu, dann läuft er wieder.",
       archived: "Der Channel ist archiviert.",
+      integrations_off:
+        "Er sendet Web-Requests, und diese Installation hat ausgehende Integrationen abgeschaltet. Er läuft erst wieder, wenn sie eingeschaltet sind.",
       unknown: "Er läuft gerade nicht.",
     },
     form: {
@@ -2313,7 +2320,12 @@ export const de = {
         list: "Schritte",
         empty: "Noch keine Schritte. Füge den ersten hinzu.",
         add: "Schritt hinzufügen",
-        type: { send_message: "Nachricht senden", send_buttons: "Nachricht mit Buttons senden" },
+        type: {
+          send_message: "Nachricht senden",
+          send_buttons: "Nachricht mit Buttons senden",
+          web_request: "Web-Request senden",
+        },
+        requestsFull: (max: number) => `Ein Workflow sendet höchstens ${max} Web-Requests.`,
         number: (position: number) => `Schritt ${position}`,
         actions: (position: number) => `Aktionen für Schritt ${position}`,
         moveUp: "Nach oben",
@@ -2426,10 +2438,73 @@ export const de = {
       stepVariables: {
         button: (key: string) => `den in „${key}“ gewählten Button`,
         member: (key: string) => `die Person, die in „${key}“ gewählt hat`,
+        output: (key: string, name: string) => `die Antwort „${name}“ von „${key}“`,
       },
       stepVariableNames: {
         button: (key: string) => `Gewählter Button (${key})`,
         member: (key: string) => `Wer gewählt hat (${key})`,
+        output: (key: string, name: string) => `Antwort „${name}“ (${key})`,
+      },
+      webRequestSummary: {
+        to: (host: string) => `Web-Request an ${host}`,
+        nowhere: "Web-Request senden",
+      },
+      webRequest: {
+        url: "Adresse",
+        urlHint: (seconds: number) =>
+          `Nacho sendet einen signierten POST mit JSON und wartet höchstens ${seconds} Sekunden auf die Antwort. Jeder Status von 200 bis 299 zählt.`,
+        urlInvalid: "Bitte eine Adresse mit http:// oder https:// angeben, ohne Zugangsdaten und ohne #.",
+        urlNotAllowed: "Diese Adresse darf Nacho nicht aufrufen, etwa weil sie im internen Netz liegt.",
+        data: "Daten",
+        dataHint:
+          "Gehen unter data mit, jeder Wert als Text. {{name}} steht für eine Variable: ein Mitglied und ein Channel als ID, eine Zeit in UTC.",
+        dataEmpty: "Keine Daten. Der Aufruf nennt trotzdem Workflow, Lauf, Schritt, Space und Channel.",
+        dataKey: (position: number) => `Schlüssel ${position}`,
+        dataText: (position: number) => `Wert ${position}`,
+        dataKeyInvalid: "Buchstaben, Ziffern, _ und -, beginnend mit einem Buchstaben, und jeder Schlüssel nur einmal.",
+        dataTextInvalid: "Ein Platzhalter nennt keine Variable, die an diesem Schritt verfügbar ist.",
+        addData: "Feld hinzufügen",
+        removeData: (position: number) => `Feld ${position} entfernen`,
+        dataFull: (max: number) => `Höchstens ${max} Felder.`,
+        outputs: "Ausgaben",
+        outputsHint:
+          "Schlüssel, die Nacho aus einer Antwort als JSON-Objekt liest. Ein Text, eine Zahl oder ein Wahrheitswert wird zur Text-Variable der folgenden Schritte; fehlt der Schlüssel, bleibt sie leer.",
+        outputsEmpty: "Keine Ausgaben.",
+        output: (position: number) => `Ausgabe ${position}`,
+        outputInvalid: "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben, und jeder Name nur einmal.",
+        addOutput: "Ausgabe hinzufügen",
+        removeOutput: (position: number) => `Ausgabe ${position} entfernen`,
+        outputsFull: (max: number) => `Höchstens ${max} Ausgaben.`,
+        key: "Schlüssel des Schritts",
+        keyHint: (example: string) => `Benennt die Variablen seiner Ausgaben, etwa ${example}.`,
+        keyInvalid: "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben, und in jedem Workflow nur einmal.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      },
+      secret: {
+        title: "Secret",
+        text: "Jeder Web-Request des Workflows ist mit seinem Secret signiert. Ein neues ersetzt das alte sofort.",
+        none: "Er bekommt ein Secret, sobald du den ersten Web-Request speicherst.",
+        button: "Neues Secret",
+        confirmTitle: "Ein neues Secret erstellen?",
+        confirmText:
+          "Ab sofort signiert Nacho jeden Web-Request mit dem neuen Secret. Hinterlege es gleich bei den Systemen, die der Workflow aufruft.",
+        confirm: "Neues Secret",
+        failed: "Es wurde kein neues Secret erstellt",
+        dialogTitle: "Das Secret des Workflows",
+        dialogDescription: "Es wird nur jetzt angezeigt.",
+        createdTitle: "Das Secret des Workflows",
+        reissuedTitle: "Das neue Secret",
+        warning:
+          "Hinterlege das Secret jetzt bei den Systemen, die der Workflow aufruft. Es lässt sich später nicht mehr anzeigen; dann hilft nur ein neues.",
+        reissuedWarning:
+          "Hinterlege das neue Secret jetzt bei den Systemen, die der Workflow aufruft. Das alte gilt nicht mehr.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Request-Id und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Lehne Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht, und verwirf eine Request-ID, die schon kam: Ein Versuch, der wiederkommt, trägt dieselbe.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
       },
       variables: {
         "trigger.member": "die Person, die den Lauf gestartet hat",
@@ -2519,6 +2594,8 @@ export const de = {
         title: (channel: string) => `In #${channel} einschalten?`,
         text: (bot: string) =>
           `Sein Bot ${bot} kommt in den Channel, falls er noch nicht dort ist. Er bleibt dort, wenn der Workflow ausgeschaltet wird.`,
+        calls: (hosts: readonly string[]) => `Seine Läufe senden Daten an ${list.format(hosts)}.`,
+        messageText: "Dabei geht der Text von Nachrichten mit.",
         confirm: "Einschalten",
       },
     },
@@ -2565,8 +2642,12 @@ export const de = {
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
         invalid:
           "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+        request_failed:
+          "Der Web-Request kam nicht an oder wurde abgelehnt: kein Status von 200 bis 299, auch nach erneuten Versuchen, eine Adresse, die Nacho nicht aufrufen darf, oder ein Secret, das sich nicht mehr öffnen lässt.",
         error: "Der Server konnte den Schritt nicht ausführen.",
       },
+      call: (status: string, duration: string) => `Antwort ${status} nach ${duration}`,
+      noAnswer: (duration: string) => `Keine Antwort nach ${duration}`,
       failedAt: (position: number, reason: string) => `Schritt ${position} ist fehlgeschlagen: ${reason}`,
       failedStep: (reason: string) => `Ein Schritt ist fehlgeschlagen: ${reason}`,
       cancel: "Abbrechen",
@@ -2587,6 +2668,8 @@ export const de = {
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",
       startable: "Startet am Eingabefeld",
       notStartable: "Lässt sich gerade nicht starten",
+      calls: (hosts: readonly string[]) => `Sendet Daten an ${list.format(hosts)}`,
+      messageText: "Sendet dabei den Text von Nachrichten",
       edit: "Bearbeiten",
       editLabel: (name: string) => `${name} bearbeiten`,
       deactivate: "Ausschalten",

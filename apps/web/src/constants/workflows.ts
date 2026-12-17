@@ -8,7 +8,7 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "reaction_added",
   "member_joined",
 ];
-export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons"];
+export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons", "web_request"];
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
@@ -32,6 +32,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "recipient_gone",
   "thread_gone",
   "invalid",
+  "request_failed",
   "error",
 ];
 
@@ -40,6 +41,7 @@ export const INACTIVE_REASONS: readonly Schema<"WorkflowInactiveReason">[] = [
   "draft",
   "failing",
   "bot_gone",
+  "integrations_off",
   "no_access",
   "archived",
 ];

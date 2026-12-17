@@ -440,6 +440,12 @@ func candidates(ctx context.Context, scope *tenant.Scope, args EventArgs) ([]can
 	return found, nil
 }
 
+// starts reports whether a candidate starts a run now: it runs in the channel, and the installation does not keep it
+// from running, as it does a workflow with a web request step where outbound integrations are off.
+func (s *Service) starts(one candidate) bool {
+	return one.runs && (s.requests.enabled || len(webRequests(one.made.steps)) == 0)
+}
+
 // pendingRun is a run the job is about to store, with the job of the queue that executes it.
 type pendingRun struct {
 	params dbgen.CreateTriggeredWorkflowRunParams
@@ -471,7 +477,7 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(
 		}
 		var chosen []uuid.UUID
 		for _, one := range listed {
-			if one.runs && slices.Contains(args.WorkflowIDs, one.row.ID) {
+			if s.starts(one) && slices.Contains(args.WorkflowIDs, one.row.ID) {
 				chosen = append(chosen, one.row.ID)
 			}
 		}
@@ -517,7 +523,7 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(
 		var pending []pendingRun
 		startedInSpace := 0
 		for _, one := range listed {
-			if !shared[one.row.ID] || !one.runs || len(one.made.steps) == 0 {
+			if !shared[one.row.ID] || !s.starts(one) || len(one.made.steps) == 0 {
 				continue
 			}
 			wanted, err := s.notStarted(ctx, scope, one.row.ID, starts(args.ConversationID, args.Trigger, what))

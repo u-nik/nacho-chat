@@ -1542,6 +1542,7 @@ export const en: Messages = {
         "workflow.removed": "Workflow removed",
         "workflow.activated": "Workflow switched on in a channel",
         "workflow.deactivated": "Workflow switched off in a channel",
+        "workflow.reissued": "New secret of a workflow",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -1698,7 +1699,10 @@ export const en: Messages = {
         changed === ""
           ? `${actor} changed the workflow ${target}`
           : `${actor} changed the workflow ${target}: ${changed}`,
-      "workflow.published": ({ actor, target }) => `${actor} published the workflow ${target}`,
+      "workflow.published": ({ actor, target, hosts }) =>
+        hosts === ""
+          ? `${actor} published the workflow ${target}`
+          : `${actor} published the workflow ${target}, which calls ${hosts}`,
       "workflow.unpublished": ({ actor, target }) => `${actor} unpublished the workflow ${target}`,
       "workflow.disabled": ({ target }) => `The workflow ${target} was switched off because its runs kept failing`,
       "workflow.removed": ({ actor, target }) => `${actor} removed the workflow ${target}`,
@@ -1706,6 +1710,7 @@ export const en: Messages = {
         `${actor} switched the workflow ${workflow} on in ${target}`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} switched the workflow ${workflow} off in ${target}`,
+      "workflow.reissued": ({ actor, target }) => `${actor} created a new secret for the workflow ${target}`,
       "subscription.created": ({ actor, target }) => `${actor} added an event subscription for ${target}`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2137,6 +2142,8 @@ export const en: Messages = {
       bot_gone: "Its bot was removed from the space. The workflow runs nowhere any more; remove it.",
       no_access: "Its bot is no longer in this channel. Add the bot again, and it runs again.",
       archived: "The channel is archived.",
+      integrations_off:
+        "It sends web requests, and this installation has switched outbound integrations off. It runs again once they are on.",
       unknown: "It does not run at the moment.",
     },
     form: {
@@ -2213,7 +2220,12 @@ export const en: Messages = {
         list: "Steps",
         empty: "No steps yet. Add the first one.",
         add: "Add step",
-        type: { send_message: "Send a message", send_buttons: "Send a message with buttons" },
+        type: {
+          send_message: "Send a message",
+          send_buttons: "Send a message with buttons",
+          web_request: "Send a web request",
+        },
+        requestsFull: (max) => `A workflow sends at most ${max} web requests.`,
         number: (position) => `Step ${position}`,
         actions: (position) => `Actions for step ${position}`,
         moveUp: "Move up",
@@ -2324,10 +2336,72 @@ export const en: Messages = {
       stepVariables: {
         button: (key) => `the button chosen in “${key}”`,
         member: (key) => `whoever chose in “${key}”`,
+        output: (key, name) => `the answer “${name}” of “${key}”`,
       },
       stepVariableNames: {
         button: (key) => `Chosen button (${key})`,
         member: (key) => `Who chose (${key})`,
+        output: (key, name) => `Answer “${name}” (${key})`,
+      },
+      webRequestSummary: {
+        to: (host) => `Web request to ${host}`,
+        nowhere: "Send a web request",
+      },
+      webRequest: {
+        url: "Address",
+        urlHint: (seconds) =>
+          `Nacho sends a signed POST with JSON and waits at most ${seconds} seconds for the answer. Any status from 200 to 299 counts.`,
+        urlInvalid: "Please enter an address with http:// or https://, without credentials and without #.",
+        urlNotAllowed: "Nacho may not call this address, for example because it is in the internal network.",
+        data: "Data",
+        dataHint:
+          "Sent under data, each value as text. {{name}} stands for a variable: a member and a channel as their ID, a time in UTC.",
+        dataEmpty: "No data. The call still names the workflow, the run, the step, the space and the channel.",
+        dataKey: (position) => `Key ${position}`,
+        dataText: (position) => `Value ${position}`,
+        dataKeyInvalid: "Letters, digits, _ and -, starting with a letter, and each key only once.",
+        dataTextInvalid: "A placeholder names no variable that is available at this step.",
+        addData: "Add field",
+        removeData: (position) => `Remove field ${position}`,
+        dataFull: (max) => `At most ${max} fields.`,
+        outputs: "Outputs",
+        outputsHint:
+          "Keys Nacho reads from an answer that is a JSON object. A text, a number or a boolean becomes a text variable of the steps after it; a missing key leaves it empty.",
+        outputsEmpty: "No outputs.",
+        output: (position) => `Output ${position}`,
+        outputInvalid: "Lower case letters, digits and _, starting with a letter, and each name only once.",
+        addOutput: "Add output",
+        removeOutput: (position) => `Remove output ${position}`,
+        outputsFull: (max) => `At most ${max} outputs.`,
+        key: "Key of the step",
+        keyHint: (example) => `Names the variables of its outputs, such as ${example}.`,
+        keyInvalid: "Lower case letters, digits and _, starting with a letter, and only once in a workflow.",
+        tooLong: (max) => `At most ${max} characters.`,
+      },
+      secret: {
+        title: "Secret",
+        text: "Every web request of the workflow is signed with its secret. A new one replaces the old one at once.",
+        none: "It gets a secret as soon as you save its first web request.",
+        button: "New secret",
+        confirmTitle: "Create a new secret?",
+        confirmText:
+          "From now on, Nacho signs every web request with the new secret. Store it right away with the systems the workflow calls.",
+        confirm: "New secret",
+        failed: "No new secret was created",
+        dialogTitle: "The secret of the workflow",
+        dialogDescription: "It is shown only now.",
+        createdTitle: "The secret of the workflow",
+        reissuedTitle: "The new secret",
+        warning:
+          "Store the secret now with the systems the workflow calls. It cannot be shown again later; then only a new one helps.",
+        reissuedWarning: "Store the new secret now with the systems the workflow calls. The old one no longer counts.",
+        signature:
+          "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Request-Id and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off, and drop a request ID that came before: an attempt that comes again carries the same one.",
+        label: "Secret",
+        copy: "Copy",
+        copied: "Secret copied",
+        copyFailed: "Copying was not possible. Select the secret and copy it by hand.",
+        done: "Done",
       },
       variables: {
         "trigger.member": "whoever started the run",
@@ -2416,6 +2490,8 @@ export const en: Messages = {
         title: (channel) => `Switch it on in #${channel}?`,
         text: (bot) =>
           `Its bot ${bot} joins the channel if it is not there yet. It stays there when the workflow is switched off.`,
+        calls: (hosts) => `Its runs send data to ${list.format(hosts)}.`,
+        messageText: "The text of messages goes along.",
         confirm: "Switch on",
       },
     },
@@ -2462,8 +2538,12 @@ export const en: Messages = {
         thread_gone: "The message whose thread the reply was for was gone.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
+        request_failed:
+          "The web request did not arrive or was refused: no status from 200 to 299, also after trying again, an address Nacho may not call, or a secret that can no longer be opened.",
         error: "The server could not run the step.",
       },
+      call: (status, duration) => `Answer ${status} after ${duration}`,
+      noAnswer: (duration) => `No answer after ${duration}`,
       failedAt: (position, reason) => `Step ${position} failed: ${reason}`,
       failedStep: (reason) => `A step failed: ${reason}`,
       cancel: "Cancel",
@@ -2485,6 +2565,8 @@ export const en: Messages = {
       empty: "No workflow is switched on in this channel.",
       startable: "Starts from the composer",
       notStartable: "Cannot be started at the moment",
+      calls: (hosts) => `Sends data to ${list.format(hosts)}`,
+      messageText: "Sends the text of messages along",
       edit: "Edit",
       editLabel: (name) => `Edit ${name}`,
       deactivate: "Switch off",
