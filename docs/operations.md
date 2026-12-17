@@ -40,14 +40,18 @@ done
 ```
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
-`ghcr.io/u-nik/nacho-chat`, chart `nacho`):
+`ghcr.io/u-nik/nacho-chat`, chart `nacho`). Its defaults are a minimal setup for a single node; a production
+installation lays the production profile that comes with the chart under its own values (Values). ArgoCD names the
+profile under `valueFiles` (`values-production.yaml`); Helm needs it from the unpacked chart:
 
 ```sh
-helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml
+helm pull oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --untar
+helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho \
+  --values nacho/values-production.yaml --values values.yaml
 ```
 
 After the installation, Helm names the addresses and what the values switch off that an installation would otherwise
-expect (routing, backup, virus scan, the limit before sign-in, whom the NetworkPolicies let in). Once every pod is
+expect (routing, NetworkPolicies and whom they let in, backup, virus scan, the limit before sign-in). Once every pod is
 ready, `helm test` checks the installation from inside the cluster: `api` reports ready through its Service, and
 Keycloak answers for the realm under the issuer, through the routing and with the certificate authorities of
 `extraCA`. An address that does not answer yet is asked again, up to 30 seconds after the test started.
@@ -76,16 +80,19 @@ Read the release notes of every release between the installed one and the target
 
 ## What the cluster must provide
 
-The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand:
+The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand.
+The minimal defaults need only a StorageClass, an Ingress controller with a default IngressClass, CloudNativePG
+without the plugin and an SMTP server; the rows marked "production profile" apply with it, the others where the
+environment's values switch them on.
 
 | Component | What for | Locally with |
 |---|---|---|
-| At least four nodes | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
+| At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
-| Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in; with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
-| cert-manager | Certificates for the three hostnames; the Barman Cloud plugin needs it as well | v1.21.3 |
-| CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
+| Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
+| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the three hostnames, where the environment takes them from it | v1.21.3 |
+| CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
 | External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (below); otherwise they are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
 | metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
@@ -153,19 +160,21 @@ that are open at the same time.
 ## Tested combinations
 
 Before a release, CI installs the chart in kind clusters and runs the check of the NetworkPolicies and browser tests
-against each (specification 7.5); a version tag publishes nothing from a commit on which one of them failed.
+against each, except the minimal defaults, which have neither (specification 7.5); a version tag publishes nothing from
+a commit on which one of them failed.
 
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
-| Everything bundled | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
+| Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
+| The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile) | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
 
 What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
 External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed; so are
 the extension points for existing clusters (`tests/chart/extensions.yaml`), and `task check` checks what they render to
-(`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally,
-with the local cluster stopped: `task test:install:oldest`, `task test:install:external` and
+(`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally, with the
+local cluster stopped: `task test:install:minimal`, `task test:install:oldest`, `task test:install:external` and
 `task test:install:keycloak -- minimum` (or `bundled`, or a version), each in a kind cluster of its own.
 
 ## Existing clusters
@@ -282,8 +291,9 @@ backs it up there; the chart's backup covers only what it runs itself.
   ```
 
   The bundled Keycloak needs a database of its own there as well, with the login from `nacho-db-keycloak`, and its
-  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files
-  (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
+  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files (with
+  `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
+  the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
   by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
   allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
@@ -338,12 +348,23 @@ releases support; the release notes name the range.
 
 ## Values
 
-[`values.production.yaml`](values.production.yaml) is the starting point: hostnames, certificates, autoscaling, SMTP,
-the target of the copy outside the cluster, External Secrets and the observability stack. The real file lives in the
-repository of the environment from which ArgoCD rolls out (7.5), not here. `task chart:check` checks the chart with the
-example, so that the example matches the chart.
+The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are a minimal setup for a single node: one pod per
+component, one PostgreSQL instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit before
+sign-in. Every switch is described there. The production profile
+[`.infra/values-production.yaml`](../.infra/values-production.yaml) comes with the chart and switches on what
+production needs: two pods per role and for Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup,
+the limit before sign-in through Traefik and the NetworkPolicies, the backup storage on other nodes than the database
+and a file storage with one pod, and the pods of a distributed file storage on separate nodes (`separateNodes:
+required`). Each of it can be switched on in an installation that already runs. Of the cluster it assumes Traefik in
+the namespace `traefik`, Prometheus in `monitoring` and the CloudNativePG operator in `cnpg-system`; the environment's
+values change that where the cluster differs.
 
-The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are those of production; every switch is described there.
+The environment's own values go on top of the profile; [`values.example.yaml`](values.example.yaml) is the starting
+point: hostnames, certificates, autoscaling, SMTP, the target of the copy outside the cluster, sizes, the distributed
+setup of the file storage (decided at the first installation), External Secrets and the observability stack. The real
+file lives in the repository of the environment from which ArgoCD rolls out (7.5), not here. `task chart:check` checks
+the chart with the profile and the example, so that both match the chart.
+
 To be decided before the first installation:
 
 - `hosts`: the domain is open (specification 10, question 3).
@@ -493,17 +514,20 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 
 ## Sizing
 
-The defaults of the chart request about 2.6 CPU and 9.6 GiB of memory, without autoscaling:
+With the production profile and without autoscaling, the chart requests about 2.6 CPU and 9.6 GiB of memory, 0.3 CPU
+and 768 MiB more with the file storage as a distributed setup; the minimal defaults, with one pod each and without
+`clamd` and the backup storage, about 1 CPU and 2.5 GiB:
 
-| Component | Pods | Requested per pod | Memory limit per pod |
+| Component | Pods (profile / defaults) | Requested per pod | Memory limit per pod |
 |---|---|---|---|
-| `api`, `realtime` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
-| `worker` | 2 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
-| Keycloak | 2 | 250m, 768 MiB | 1.5 GiB |
-| PostgreSQL | 2 | 250m, 512 MiB | 2 GiB |
-| NATS | 3 | 110m, 400 MiB | 832 MiB |
-| `clamd` with `freshclam` | 2 | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
-| Object storage, backup storage | 1 each | 100m, 256 MiB | 1 GiB |
+| `api`, `realtime` | 2 / 1 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `worker` | 2 / 1 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
+| Keycloak | 2 / 1 | 250m, 768 MiB | 1.5 GiB |
+| PostgreSQL | 2 / 1 | 250m, 512 MiB | 2 GiB |
+| NATS | 3 / 1 | 110m, 400 MiB | 832 MiB |
+| `clamd` with `freshclam` | 2 / none | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
+| Object storage | 1 / 1, 4 to 16 as a distributed setup | 100m, 256 MiB | 1 GiB |
+| Backup storage | 1 / none | 100m, 256 MiB | 1 GiB |
 
 Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage and 100 GiB for the backup; `clamd` uses up
 to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with prometheus-adapter, by connections and backlog
@@ -563,7 +587,8 @@ kubectl get externalsecrets
 
 1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way.
 2. Put the values of the environment in its repository and create the Application in ArgoCD with the chart from the
-   registry (Getting a release). Without ArgoCD, `helm install` as shown there.
+   registry and `values-production.yaml` under `valueFiles`, before the environment's values (Getting a release).
+   Without ArgoCD, `helm install` as shown there.
 3. Wait until everything is ready. Pods that need a Secret wait until External Secrets has created it; CloudNativePG
    creates the database, the three roles migrate it in their init container, and keycloak-config-cli sets up the realm
    after the rollout (hook `PostSync` in ArgoCD, `post-install` in Helm).
@@ -608,6 +633,15 @@ every release in between before the upgrade.
 The roles switch pod by pod. The first new pod of each role migrates the database, the others wait for it
 (`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
 with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.
+
+The release that makes the chart's defaults minimal (its release notes say "minimal defaults"; specification 7.6)
+needs one precaution from an installation that relied on the defaults: take over the production profile (under
+`valueFiles` or as the first `--values`, Getting a release) in the same upgrade; the profile alone renders exactly what
+the defaults rendered before. Without it, the upgrade removes backup, ClamAV, NetworkPolicies
+and the Traefik middleware for the limit before sign-in, takes the IngressClass `traefik` off the Ingresses (the
+cluster's default IngressClass takes over, if it has one), scales every role and Keycloak to one pod, PostgreSQL to
+one instance and NATS to one node, and keeps the pods of a distributed file storage on separate nodes only where there
+is room (`objectStore.separateNodes: preferred`). The volumes of the backup storage stay.
 
 The release that brings guest access (its release notes say "guest access"; specification 3.3) needs one precaution,
 once. The pods of the release before it know the role Guest in the database and none of its rules: an invitation as a

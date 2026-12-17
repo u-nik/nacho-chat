@@ -25,6 +25,11 @@ metadata:
     {{- include "nacho.labels" . | nindent 4 }}
 spec:
   instances: {{ .Values.postgres.instances }}
+  {{- if eq (int .Values.postgres.instances) 1 }}
+  # Without a standby, draining the node interrupts the database either way; the PodDisruptionBudget of the primary
+  # would only block the drain for good.
+  enablePDB: false
+  {{- end }}
   imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
   {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-postgres" $fullname)) | nindent 2 }}
   storage:

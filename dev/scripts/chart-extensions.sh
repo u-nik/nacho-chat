@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks what the extension points for existing clusters render to (docs/specification.md 7.6), with the value set
-# tests/chart/extensions.yaml: how the settings of a component combine with those for every pod and with what the
-# chart sets itself, where containers, variables and volumes of their own land, which Ingresses get which annotations,
-# and that labels, digests and further manifests arrive. Each check counts the lines of a template's output that
-# match; the value set gives every setting a value of its own, so that a count names exactly one place.
+# tests/chart/extensions.yaml over the production profile: how the settings of a component combine with those for every
+# pod and with what the chart sets itself, where containers, variables and volumes of their own land, which Ingresses
+# get which annotations, and that labels, digests and further manifests arrive. Each check counts the lines of a
+# template's output that match; the value set gives every setting a value of its own, so that a count names exactly one
+# place.
 # Usage: chart-extensions.sh <helm command>
 set -euo pipefail
 
@@ -12,7 +13,8 @@ failed=0
 
 render() {
   # shellcheck disable=SC2086 # the helm command is a word list on purpose
-  $helm template nacho .infra --namespace nacho --set checkAPIs=false --values tests/chart/extensions.yaml "$@"
+  $helm template nacho .infra --namespace nacho --set checkAPIs=false --values .infra/values-production.yaml \
+    --values tests/chart/extensions.yaml "$@"
 }
 all=$(render)
 

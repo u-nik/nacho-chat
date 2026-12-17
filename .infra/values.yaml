@@ -1,7 +1,10 @@
 # Values of the Nacho chart, for every installation: locally, the hosted service and self-hosted ones
-# (docs/specification.md 7.6). Required and not part of the chart: an ingress controller or a Gateway, an SMTP
-# server, the Secrets under `secrets` and, for what is switched on by default, the CloudNativePG operator with
-# the Barman Cloud plugin (docs/specification.md 7.1). Locally, `task up` sets all of this up and layers
+# (docs/specification.md 7.6). The defaults are a minimal setup that runs on a single node: one pod per component,
+# no backup, no virus scan, no NetworkPolicies and no limit before sign-in. values-production.yaml next to this file
+# switches on what production needs (availability, backup, virus scan, NetworkPolicies, the limit before sign-in);
+# layer the values of the environment over it. Required and not part of the chart: an ingress controller or a
+# Gateway, an SMTP server, the Secrets under `secrets` and, for the bundled PostgreSQL, the CloudNativePG operator
+# (docs/specification.md 7.1). Locally, `task up` sets all of this up and layers values-production.yaml and
 # dev/values.local.yaml on top. values.schema.json checks the values before anything is installed.
 
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
@@ -116,9 +119,10 @@ commonLabels: {}
 
 logLevel: info
 
-# The three roles of the server. Each runs as its own Deployment from the same image.
+# The three roles of the server. Each runs as its own Deployment from the same image; with one pod, draining or losing
+# its node interrupts it briefly (production: 2).
 api:
-  replicas: 2
+  replicas: 1
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
@@ -140,7 +144,7 @@ api:
   extraInitContainers: []
   serviceAnnotations: {}
 realtime:
-  replicas: 2
+  replicas: 1
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 1Gi }
@@ -165,7 +169,7 @@ realtime:
   extraInitContainers: []
   serviceAnnotations: {}
 worker:
-  replicas: 2
+  replicas: 1
   # Besides worker, the container holds the process that decodes an image whose header does not bound what
   # decoding takes, one at a time and with 256 MiB of its own (docs/specification.md 3.11): both the request and
   # the limit count it, and worker keeps its runtime below nine tenths of the limit without it. Below 512 MiB,
@@ -237,7 +241,8 @@ autoscaling:
 # connections (/ws) stay open and let uploads of up to 100 MB through for 15 minutes (objectStore).
 ingress:
   enabled: true
-  className: traefik
+  # Empty: the cluster's default IngressClass.
+  className: ""
   # On every Ingress of the chart.
   annotations: {}
   # In addition on the Ingresses of one host name, for example a larger request size and a longer timeout only for
@@ -270,9 +275,10 @@ gateway:
 # (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
 # HTTPRoutes as an ExtensionRef filter; with any other controller or Gateway, switch it off and set it up there.
 # Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many people can
-# be behind one address (office, mobile network).
+# be behind one address (office, mobile network). Off by default, because it needs Traefik; Keycloak's protection
+# against guessing passwords applies either way (production: on).
 signInRateLimit:
-  enabled: true
+  enabled: false
   average: 20
   burst: 100
   # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
@@ -285,7 +291,9 @@ signInRateLimit:
 # (apps/server/internal/db).
 postgres:
   enabled: true
-  instances: 2
+  # 2 or more: a standby on another node takes over within seconds if the primary fails (production: 2). With one,
+  # the chart leaves out CloudNativePG's PodDisruptionBudget, which would otherwise block draining its node.
+  instances: 1
   storage:
     size: 20Gi
     storageClass: ""
@@ -324,7 +332,8 @@ postgres:
 # bundled one.
 keycloak:
   enabled: true
-  replicas: 2
+  # Bundled only (production: 2).
+  replicas: 1
   realm: nacho
   # Only with enabled=false.
   external:
@@ -495,8 +504,8 @@ objectStore:
   # a distributed setup does not become a larger one (docs/operations.md).
   replicas: 1
   # The pods of a distributed setup run on different nodes: required enforces that, preferred only attempts it
-  # (locally, with one node).
-  separateNodes: required
+  # (production: required).
+  separateNodes: preferred
   # Per pod. In a distributed setup RustFS provides the redundancy itself; it does not need a volume that the
   # cluster replicates once more.
   storage:
@@ -521,12 +530,12 @@ objectStore:
     # How browsers reach it (https only). Empty: same as endpoint.
     publicURL: ""
 
-# NATS (subchart). Three nodes without volumes; everything on them is ephemeral.
+# NATS (subchart). One node without volumes, or three as a cluster (production); everything on them is ephemeral.
 nats:
   enabled: true
   config:
     cluster:
-      enabled: true
+      enabled: false
       # 1, 3 or 5: who is online is also stored on this many nodes.
       replicas: 3
     # JetStream only in memory and only for the members' status (presence, specification 5.8): a key-value
@@ -597,10 +606,12 @@ externalNats:
   replicas: 1
 
 # Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
-# hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone.
+# hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone. Off by default:
+# clamd needs 2 GiB of memory and a connection to ClamAV's signature servers. Without it and without
+# external.address, worker clears every file and shows it as "not scanned" (production: on, 2 replicas).
 clamav:
-  enabled: true
-  replicas: 2
+  enabled: false
+  replicas: 1
   # official: the ClamAV signatures. freshclam in the same pod fetches new ones several times a day from
   # database.clamav.net; for this, the pod needs a connection to the outside. If the signatures are older than
   # two days, the instance no longer reports ready.
@@ -637,9 +648,10 @@ clamav:
 # Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
 # files. The write-ahead log goes there continuously, along with a daily full backup of the database
 # (CloudNativePG's Barman Cloud plugin) and a daily sync of the files; the restore is rehearsed weekly.
-# The cluster needs cert-manager and the plugin for this (task platform).
+# The cluster needs cert-manager and the plugin for this (task platform). Off by default: without it, nothing
+# outside the volumes of the database and the files keeps the data (production: on).
 backup:
-  enabled: true
+  enabled: false
   # The database can be restored to any point in time this many days back, and a file stays in the backup this
   # long after it has disappeared from the file storage. At most 85: worker keeps track of which accounts were
   # deleted for this long and a little longer, so that a rebuild does not bring any back
@@ -662,9 +674,9 @@ backup:
     databaseBucket: nacho-db
     filesBucket: nacho-files
     # The storage does not run on the node of the database or of the file storage: required enforces that,
-    # preferred only attempts it (locally, with one node). It may run next to a pod of a distributed setup
+    # preferred only attempts it (production: required). It may run next to a pod of a distributed setup
     # (objectStore.replicas > 1): the distributed setup survives the loss of a node by itself.
-    separateNodes: required
+    separateNodes: preferred
     storage:
       size: 100Gi
       storageClass: ""
@@ -792,9 +804,11 @@ observability:
 
 # NetworkPolicies (specification 4.2, 7.1): only what a rule allows gets into the namespace, and every component
 # accepts connections only from those that need it. Only clamd is restricted for outgoing traffic. The cluster's
-# network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way.
+# network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way. Off by
+# default: with a selector below that does not match where the ingress controller runs, no browser gets through
+# (production: on, with the selectors set for the cluster).
 networkPolicies:
-  enabled: true
+  enabled: false
   # Where the ingress controller or the Gateway's proxy runs; podSelector narrows it down there if it shares the
   # namespace.
   ingressController:
