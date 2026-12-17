@@ -59,14 +59,17 @@ keycloak:
   extraEnv:
     - { name: KC_LOG_LEVEL, value: INFO }
   extraInitContainers:
-    - name: providers
-      image: registry.example.com/keycloak-providers:1.0.0
-      command: [cp, /providers/extra.jar, /opt/keycloak/providers/]
-      volumeMounts: [{ name: providers, mountPath: /opt/keycloak/providers }]
+    - name: wait-for-database
+      image: registry.example.com/wait-for:1.0.0
+      args: [auth-db.example.com:5432]
   extraVolumes:
-    - { name: providers, emptyDir: {} }
+    - { name: audit-logs, emptyDir: {} }
   extraVolumeMounts:
-    - { name: providers, mountPath: /opt/keycloak/providers }
+    - { name: audit-logs, mountPath: /var/log/keycloak }
+  extraContainers:
+    - name: log-shipper
+      image: registry.example.com/log-shipper:1.0.0
+      volumeMounts: [{ name: audit-logs, mountPath: /var/log/keycloak, readOnly: true }]
   serviceAnnotations: { example.com/service: keycloak }
 clamav:
   nodeSelector: { node.example.com/pool: scan }
@@ -77,10 +80,21 @@ objectStore:
       requiredDuringSchedulingIgnoredDuringExecution:
         nodeSelectorTerms:
           - matchExpressions: [{ key: node.example.com/storage, operator: Exists }]
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 10
+          podAffinityTerm:
+            labelSelector: { matchLabels: { app.kubernetes.io/component: object-store } }
+            topologyKey: topology.kubernetes.io/zone
 backup:
   store:
     tolerations:
       - { key: node.example.com/backup, operator: Exists, effect: NoSchedule }
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions: [{ key: node.example.com/archive, operator: Exists }]
 postgres:
   nodeSelector: { node.example.com/pool: db }
   affinity:

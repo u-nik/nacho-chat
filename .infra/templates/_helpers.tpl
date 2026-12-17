@@ -106,7 +106,11 @@ nodeSelector:
 tolerations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with mergeOverwrite (deepCopy (.affinity | default dict)) (deepCopy ($own.affinity | default dict)) }}
+{{- $affinity := deepCopy (.affinity | default dict) }}
+{{- range $key, $value := $own.affinity }}
+{{- $_ := set $affinity $key $value }}
+{{- end }}
+{{- with $affinity }}
 affinity:
   {{- toYaml . | nindent 2 }}
 {{- end }}

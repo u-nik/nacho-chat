@@ -31,7 +31,7 @@
     },
     "topologySpreadConstraints": {
       "type": "array",
-      "description": "Kubernetes topology spread constraints; replace the chart's spread across nodes. Without labelSelector, one selects the component's pods.",
+      "description": "Kubernetes topology spread constraints; replace the chart's spread across nodes; an empty list keeps it. Without labelSelector, one selects the component's pods.",
       "items": {
         "type": "object",
         "required": [

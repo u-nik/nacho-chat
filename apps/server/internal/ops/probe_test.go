@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // helm test passes when every address answers in the 2xx range, and names each one.
@@ -34,7 +35,8 @@ func TestProbePassesWhenEveryAddressAnswers(t *testing.T) {
 	}
 }
 
-// An address that answers outside the 2xx range fails the test, and the ones after it are not asked.
+// An address that answers outside the 2xx range is asked again until the patience has run out; then it fails the
+// test, and the ones after it are not asked.
 func TestProbeFailsAtTheFirstAddressThatDoesNotAnswer(t *testing.T) {
 	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,12 +50,51 @@ func TestProbeFailsAtTheFirstAddressThatDoesNotAnswer(t *testing.T) {
 	defer server.Close()
 
 	var out bytes.Buffer
-	err := Probe(context.Background(), server.Client(), []string{server.URL + "/readyz", server.URL + "/later"}, &out)
+	addresses := []string{server.URL + "/readyz", server.URL + "/later"}
+	err := probe(context.Background(), server.Client(), addresses, &out, 100*time.Millisecond, 10*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "status 503") || !strings.Contains(err.Error(), "/readyz") {
 		t.Errorf("error %v, want status 503 for /readyz", err)
 	}
-	if len(asked) != 1 || out.Len() != 0 {
-		t.Errorf("asked %v and wrote %q; want only /readyz and nothing written", asked, out.String())
+	if len(asked) < 2 || strings.Contains(strings.Join(asked, " "), "/later") {
+		t.Errorf("asked %v; want /readyz more than once and never /later", asked)
+	}
+	if strings.Contains(out.String(), "ok ") || !strings.Contains(out.String(), "waiting for "+server.URL+"/readyz: status 503") {
+		t.Errorf("wrote %q; want only that it waits for /readyz", out.String())
+	}
+}
+
+// A new pod may get through the NetworkPolicies only seconds after it started: an address that answers on a later
+// attempt passes.
+func TestProbeAsksAgainUntilTheAddressAnswers(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts < 3 {
+			http.Error(w, "not yet", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	var out bytes.Buffer
+	err := probe(context.Background(), server.Client(), []string{server.URL + "/readyz"}, &out, 5*time.Second, 10*time.Millisecond)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if attempts != 3 || strings.Count(out.String(), "waiting for ") != 2 || !strings.HasSuffix(out.String(), "ok "+server.URL+"/readyz 204\n") {
+		t.Errorf("%d attempts, wrote %q; want 3 attempts, two waits and then ok", attempts, out.String())
+	}
+}
+
+// When the context ends, the probe stops waiting at once.
+func TestProbeStopsWithTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	err := probe(ctx, http.DefaultClient, []string{"http://127.0.0.1:9/readyz"}, &bytes.Buffer{}, time.Minute, time.Second)
+	if err == nil || time.Since(start) > 5*time.Second {
+		t.Errorf("error %v after %v; want an error at once", err, time.Since(start))
 	}
 }
 
@@ -81,12 +122,13 @@ func TestProbeFailsWithoutAnAnswer(t *testing.T) {
 	}
 	for name, addresses := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := Probe(context.Background(), http.DefaultClient, addresses, &bytes.Buffer{})
+			var out bytes.Buffer
+			err := probe(context.Background(), http.DefaultClient, addresses, &out, 50*time.Millisecond, 10*time.Millisecond)
 			if err == nil {
-				t.Fatal("Probe passed")
+				t.Fatal("probe passed")
 			}
-			if strings.Contains(err.Error(), "secret") {
-				t.Errorf("error %q shows the password of the address", err)
+			if strings.Contains(err.Error(), "secret") || strings.Contains(out.String(), "secret") {
+				t.Errorf("error %q or output %q shows the password of the address", err, out.String())
 			}
 		})
 	}

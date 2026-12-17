@@ -50,10 +50,22 @@ After the installation, Helm names the addresses and what the values switch off 
 expect (routing, backup, virus scan, the limit before sign-in, whom the NetworkPolicies let in). Once every pod is
 ready, `helm test` checks the installation from inside the cluster: `api` reports ready through its Service, and
 Keycloak answers for the realm under the issuer, through the routing and with the certificate authorities of
-`extraCA`. ArgoCD skips the test pod; run it from a shell with Helm there as well.
+`extraCA`. An address that does not answer yet is asked again for 30 seconds.
 
 ```sh
 helm test nacho --namespace nacho --logs
+```
+
+ArgoCD skips the test pod and keeps no Helm release, so `helm test` finds nothing there. Render the pod from the
+chart version and values of the application, with its release name, and start it by hand (`checkAPIs=false`: without
+the cluster, Helm does not know which APIs it offers):
+
+```sh
+helm template nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml \
+  --set checkAPIs=false --show-only templates/tests/probe.yaml | kubectl --namespace nacho apply --filename -
+kubectl --namespace nacho wait pod/nacho-test --for=jsonpath='{.status.phase}'=Succeeded --timeout=3m
+kubectl --namespace nacho logs nacho-test
+kubectl --namespace nacho delete pod nacho-test
 ```
 
 Read the release notes of every release between the installed one and the target before an upgrade (Upgrades).
@@ -169,8 +181,9 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   win over both), `affinity` and `topologySpreadConstraints`. A key of `affinity` (`nodeAffinity`, `podAffinity`,
   `podAntiAffinity`) replaces only what the chart sets under the same key, such as the separation of the pods of a
   distributed setup; for `postgres` it is CloudNativePG's affinity, for example `podAntiAffinityType: required` to keep
-  the instances on different nodes. `topologySpreadConstraints` replace the chart's spread across nodes; a constraint
-  without `labelSelector` selects the component's pods. Jobs get only the settings for every pod.
+  the instances on different nodes. `topologySpreadConstraints` replace the chart's spread across nodes (an empty list
+  keeps it); a constraint without `labelSelector` selects the component's pods. Jobs get only the settings for every
+  pod.
 
   ```yaml
   nodeSelector: { node.example.com/pool: apps }
@@ -183,7 +196,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
     affinity: { podAntiAffinityType: required }
   ```
 - `api`, `realtime`, `worker` and `keycloak` also take what their pods need in addition: `extraEnv` and
-  `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure),
+  `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure; `api`'s also
+  go to the pod of `helm test`),
   `extraVolumes` and `extraVolumeMounts`, `extraContainers`, and `extraInitContainers`, which run before the chart's
   own. A sidecar started as an init container with `restartPolicy: Always` therefore already runs when the roles
   migrate the database, for example a proxy to a managed PostgreSQL:
@@ -552,7 +566,7 @@ kubectl get externalsecrets
 
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
-   helm test nacho --namespace nacho --logs
+   helm test nacho --namespace nacho --logs   # with ArgoCD: the test pod by hand (Getting a release)
    ```
 4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
    file. The file must have been checked after a few

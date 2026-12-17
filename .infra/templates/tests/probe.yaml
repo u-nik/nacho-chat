@@ -1,9 +1,10 @@
 {{- /*
 helm test <release>: a pod with the server image asks the installation for an answer (nacho probe,
-apps/server/internal/ops/probe.go). api reports ready through its Service, so it reaches its database and has put
-the web client's files into the object storage; Keycloak's realm answers under the issuer, the address api and worker
-sign in with, through the routing and with the certificate authorities the server trusts (extraCA). ArgoCD skips
-the pod: it would otherwise create it on every sync.
+apps/server/internal/ops/probe.go). api reports ready through its Service, so it reaches its database; Keycloak's
+realm answers under the issuer, the address api and worker sign in with, through the routing and with the
+certificate authorities the server trusts (extraCA). The pod takes api's extraEnv and extraEnvFrom, such as a proxy
+for outgoing calls, so that it gets there the way api does. ArgoCD skips the pod: it would otherwise create it on
+every sync.
 */}}
 {{- $fullname := include "nacho.fullname" . }}
 apiVersion: v1
@@ -32,10 +33,17 @@ spec:
         - probe
         - http://{{ $fullname }}-api.{{ .Release.Namespace }}.svc:9090/readyz
         - {{ printf "%s/.well-known/openid-configuration" (include "nacho.issuer" .) | quote }}
+      {{- $env := list }}
       {{- if .Values.extraCA.configMap }}
+      {{- $env = append $env (dict "name" "SSL_CERT_DIR" "value" "/etc/ssl/certs:/etc/nacho/ca") }}
+      {{- end }}
+      {{- with concat $env (.Values.api.extraEnv | default list) }}
       env:
-        - name: SSL_CERT_DIR
-          value: /etc/ssl/certs:/etc/nacho/ca
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.extraEnvFrom }}
+      envFrom:
+        {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
         {{- include "nacho.containerSecurityContext" . | nindent 8 }}

@@ -21,10 +21,11 @@ PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
 
 ## Prerequisites
 
-The chart creates only the application and its data stores. Depending on what the values switch on, the cluster
-provides an Ingress controller or a Gateway, CloudNativePG (with its Barman Cloud plugin for the backup),
-cert-manager, and the Prometheus operator. SMTP is always external. Before it installs anything, the chart checks
-that the cluster offers the APIs it needs and names what is missing.
+A Kubernetes minor version that is still maintained upstream; the chart refuses older ones (`kubeVersion` in
+`Chart.yaml`). The chart creates only the application and its data stores. Depending on what the values switch on, the
+cluster provides an Ingress controller or a Gateway, CloudNativePG (with its Barman Cloud plugin for the backup),
+cert-manager, and the Prometheus operator. SMTP is always external. Before it installs anything, the chart checks that
+the cluster offers the APIs it needs and names what is missing.
 
 The Secrets with credentials and keys exist before the installation and are referenced by name (`secrets`); the
 chart generates none. They can come from External Secrets (`externalSecrets`). The operations guide lists every
@@ -69,7 +70,8 @@ Every value is described in `values.yaml` (`helm show values oci://ghcr.io/u-nik
 - Per component (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`, `backup.store`, `postgres`): the
   same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
 - `api`, `realtime`, `worker` and `keycloak` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`,
-  `extraVolumeMounts`, `extraContainers`, `extraInitContainers` and `serviceAnnotations`.
+  `extraVolumeMounts`, `extraContainers` and `extraInitContainers`; `api`, `realtime` and `keycloak`
+  `serviceAnnotations`.
 - `extraObjects`: further manifests, for example cert-manager certificates, rendered with the chart's names.
 - `imageRegistry` for a mirror, a `digest` per image, `extraCA` for additional certificate authorities.
 

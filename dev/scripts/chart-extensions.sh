@@ -50,9 +50,13 @@ expect 1 "api's own pod label" "example.com/tier: api" server.yaml
 expect 2 "realtime and worker keep the pod label for every pod" "example.com/tier: backend" server.yaml
 expect 1 "api's own pod annotation" 'example.com/scrape: "true"' server.yaml
 expect 2 "realtime and worker keep the pod annotation for every pod" 'example.com/scrape: "false"' server.yaml
-# affinity: the component's keys next to the chart's own.
+# affinity: a key of the component's replaces the chart's under the same key, the chart's other keys stay.
 expect 1 "the object store's nodeAffinity" "key: node.example.com/storage" object-store.yaml
-expect 1 "the object store keeps the chart's podAntiAffinity" "podAntiAffinity:" object-store.yaml
+expect 1 "the object store's podAntiAffinity" "topologyKey: topology.kubernetes.io/zone" object-store.yaml
+expect 1 "the object store's podAntiAffinity instead of the chart's required one" \
+  "requiredDuringSchedulingIgnoredDuringExecution:" object-store.yaml
+expect 1 "the backup store's nodeAffinity" "key: node.example.com/archive" backup.yaml
+expect 1 "the backup store keeps the chart's podAntiAffinity" "podAntiAffinity:" backup.yaml
 # Spread: the component's constraints replace the chart's, one without labelSelector gets the component's pods.
 expect 1 "api's own spread" "topologyKey: topology.kubernetes.io/zone" server.yaml
 expect 2 "realtime and worker keep the chart's spread" "topologyKey: kubernetes.io/hostname" server.yaml
@@ -71,9 +75,12 @@ expect 1 "api's sidecar" "image: registry.example.com/agent:1.0.0" server.yaml
 expect 1 "api's variable" "name: HTTPS_PROXY" server.yaml
 expect 1 "api's variables from a ConfigMap" "name: api-extra-env" server.yaml
 expect 2 "api's volume and its mount" "name: agent-socket" server.yaml
-expect 1 "Keycloak's init container" "image: registry.example.com/keycloak-providers:1.0.0" keycloak.yaml
+expect 1 "api's variable in the pod of helm test" "name: HTTPS_PROXY" tests/probe.yaml
+expect 1 "api's variables from a ConfigMap in the pod of helm test" "name: api-extra-env" tests/probe.yaml
+expect 1 "Keycloak's init container" "image: registry.example.com/wait-for:1.0.0" keycloak.yaml
+expect 1 "Keycloak's sidecar" "image: registry.example.com/log-shipper:1.0.0" keycloak.yaml
 expect 1 "Keycloak's variable" "name: KC_LOG_LEVEL" keycloak.yaml
-expect 4 "Keycloak's init container, its mount, the main container's mount and the volume" "name: providers" keycloak.yaml
+expect 3 "Keycloak's volume, the main container's mount and the sidecar's" "name: audit-logs" keycloak.yaml
 # Services.
 expect 1 "api's Service annotation" "example.com/service: api" server.yaml
 expect 1 "realtime's Service annotation" "example.com/service: realtime" server.yaml

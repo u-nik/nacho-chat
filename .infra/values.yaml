@@ -99,14 +99,14 @@ commonLabels: {}
 #                              replaces what the chart sets under it: the pods of a distributed setup on different
 #                              nodes (separateNodes). postgres: CloudNativePG's affinity (for example
 #                              podAntiAffinityType: required), without nodeSelector and tolerations.
-#   topologySpreadConstraints  replace the chart's spread across nodes (api, realtime, worker, keycloak, clamav). One
-#                              without labelSelector selects the component's pods.
+#   topologySpreadConstraints  replace the chart's spread across nodes (api, realtime, worker, keycloak, clamav); an
+#                              empty list keeps it. One without labelSelector selects the component's pods.
 #   priorityClassName          replaces the one for every pod.
 #   podAnnotations, podLabels  win key by key over those for every pod; the chart's own labels win over both.
 # api, realtime, worker and keycloak also take what their pods need in addition, for example an agent of a secret
-# store, a proxy for outgoing calls or files of a provider for Keycloak:
+# store, a proxy for outgoing calls or a log shipper:
 #   extraEnv, extraEnvFrom     variables of the main container, as in Kubernetes; not for what the chart sets
-#                              itself, which the values here configure.
+#                              itself, which the values here configure. api's also go to the pod of helm test.
 #   extraVolumes, extraVolumeMounts
 #   extraContainers            further containers of the pod.
 #   extraInitContainers        before the chart's own (api, realtime, worker: the migration), so that a sidecar with
