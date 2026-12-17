@@ -151,8 +151,8 @@ findings:
   Space first: they count toward limits, and switching on changes who belongs to a conversation. Then come the
   conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
   conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
-  the transaction, hold the conversation (`for key share`) and then the workflow shared (`for share`), so that removing
-  or unpublishing it waits for them. The
+  the transaction, hold the conversation (`for key share`), for a trigger with a message then the message the same way,
+  and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
   the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
   a choice waits until the run waits. Cancelling a waiting run locks the message of its buttons before the run.
@@ -191,9 +191,11 @@ findings:
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
   same transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a
-  conversation, `internal/chat` notes what happened for event subscriptions (`Outbox.Occur`); right before the commit,
-  `internal/tenant` hands that to the one hook that queues their calls (specification 3.26, 5.5). A new way to change
-  one of these notes it too, or bots hear nothing of it; 3.26 lists the few that deliberately do not.
+  conversation, `internal/chat` notes what happened (`Outbox.Occur`); right before the commit, `internal/tenant` hands
+  that to the listeners of the one hook: the calls of event subscriptions and the start of workflows by their triggers
+  (specification 3.25, 3.26, 5.5). A new way to change one of these notes it too, or bots hear nothing of it and no
+  workflow starts on it; 3.26 lists the few that bots deliberately do not hear, such as everybody joining a channel at
+  once, which only workflows hear (`EveryoneJoined`).
 - Ephemeral data belongs to no transaction and takes a path of its own: `internal/realtime` itself publishes typing
   signals and the members' status (presence) via `events.Listener.Publish`, on subjects that nobody else writes to
   (`typ.`, `pres.`). It is stored nowhere except in the NATS key-value store, which lives in memory and forgets after

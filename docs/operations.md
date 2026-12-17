@@ -542,6 +542,13 @@ observed for that. A pod of the release before still shows messages without thei
 them; let the rollout of `api` finish before a workflow with a step "Send a message with buttons" is published, or a run
 whose message such a pod deletes waits until its buttons expire (specification, section 9).
 
+The release that brings workflows starting on a message with a keyword, a reaction or a person joining (its release
+notes say "workflow triggers"; specification 3.25) runs the job that starts them in a queue of its own, `triggers`, which
+a `worker` of the release before does not work: what happens in a channel during the rollout waits there for a new
+`worker` and starts its workflows then. A change that an `api` pod of the release before takes starts no workflow, and a
+run that such a `worker` takes up is put off for five minutes; let the rollout finish before such a workflow is published
+(specification, section 9).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so

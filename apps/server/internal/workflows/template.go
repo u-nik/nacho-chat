@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
@@ -23,10 +24,17 @@ const (
 	typeTime varType = "time"
 	// typeText is inserted as text: whatever it holds, it mentions nobody.
 	typeText varType = "text"
+
+	// The message of a trigger, as a run keeps it: by its ID, never its text (docs/specification.md 3.25). Before a
+	// step's text is filled, the engine reads the text of the message and its link (resolve), which are texts then;
+	// render takes neither as it is stored. typeMessage is the message itself, whose thread a reply goes into.
+	typeMessage     varType = "message"
+	typeMessageText varType = "message_text"
+	typeMessageLink varType = "message_link"
 )
 
-// value is what a variable holds in a run, as the run stores it: the ID of a member or a channel, a time as RFC
-// 3339, or a text.
+// value is what a variable holds in a run, as the run stores it: the ID of a member, a channel or a message, a time
+// as RFC 3339, or a text.
 type value struct {
 	Type  varType `json:"type"`
 	Value string  `json:"value"`
@@ -89,7 +97,8 @@ func placeholders(text string) []string {
 // a text value, or reaches into one, gets a backslash behind its first character. The server then reads no mention
 // in it, for notifications, counters and an edit alike. The web client unescapes it with the rest of the Markdown
 // and may still show it as a mention or a reference, which notifies nobody (docs/specification.md 9). It reports
-// false for a text that asks for a variable the run does not have, or has in a form nobody reads.
+// false for a text that asks for a variable the run does not have, or has in a form nobody reads, the message of a
+// trigger that was not resolved among them.
 func render(text string, values map[string]value, zone *time.Location) (string, bool) {
 	var out strings.Builder
 	// foreign are the ranges of the result that came from text values.
@@ -114,15 +123,22 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 				return "", false
 			}
 			out.WriteString(at.In(zone).Format(timeLayout))
-		default:
+		case typeText:
 			start := out.Len()
 			out.WriteString(held.Value)
 			foreign = append(foreign, [2]int{start, out.Len()})
+		default:
+			return "", false
 		}
 	}
 	filled := out.String()
 	if len(foreign) == 0 {
 		return filled, true
+	}
+	// Breaking a token only adds a character: a text over the length of a message stays over it, and is refused
+	// before the work of breaking every token of a long quote in a long text.
+	if utf8.RuneCountInString(filled) > chat.MaxMessageLength {
+		return "", false
 	}
 	// From the back, so that the indexes in front stay true.
 	tokens := chat.Tokens(filled)

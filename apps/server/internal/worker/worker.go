@@ -129,6 +129,9 @@ const (
 	// workflowWorkers is how many runs of workflows a pod executes at once (workflows.QueueRuns): a workflow
 	// that is slow holds up no other jobs.
 	workflowWorkers = 4
+	// triggerWorkers is how many jobs a pod works at once that start workflows on what happened in a channel
+	// (workflows.QueueTriggers): each is one short transaction.
+	triggerWorkers = 4
 	// buttonWorkers is how many jobs of buttons on messages a pod works at once (chat.QueueButtons): each is a short
 	// transaction.
 	buttonWorkers = 4
@@ -140,15 +143,16 @@ const (
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
 func queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
-		river.QueueDefault:   {MaxWorkers: defaultWorkers},
-		chat.QueueImages:     {MaxWorkers: imageWorkers},
-		chat.QueueScans:      {MaxWorkers: scanWorkers},
-		chat.QueueDigests:    {MaxWorkers: digestWorkers},
-		push.Queue:           {MaxWorkers: pushWorkers},
-		chat.QueuePreviews:   {MaxWorkers: previewWorkers},
-		workflows.QueueRuns:  {MaxWorkers: workflowWorkers},
-		chat.QueueButtons:    {MaxWorkers: buttonWorkers},
-		spaces.QueueWebhooks: {MaxWorkers: webhookWorkers},
+		river.QueueDefault:      {MaxWorkers: defaultWorkers},
+		chat.QueueImages:        {MaxWorkers: imageWorkers},
+		chat.QueueScans:         {MaxWorkers: scanWorkers},
+		chat.QueueDigests:       {MaxWorkers: digestWorkers},
+		push.Queue:              {MaxWorkers: pushWorkers},
+		chat.QueuePreviews:      {MaxWorkers: previewWorkers},
+		workflows.QueueRuns:     {MaxWorkers: workflowWorkers},
+		workflows.QueueTriggers: {MaxWorkers: triggerWorkers},
+		chat.QueueButtons:       {MaxWorkers: buttonWorkers},
+		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
 	}
 }
 
@@ -182,6 +186,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
 	tenants.Subscribe(spacesService)
 	workflowService := workflows.NewService(tenants, jobs, chatService)
+	// So does the start of the workflows a job's change starts, such as a scheduled message with a keyword
+	// (docs/specification.md 3.25).
+	tenants.Subscribe(workflowService)
 	calls := spaces.NewEventDeliveryMetric()
 	if deps.Metrics != nil {
 		deps.Metrics.MustRegister(workflowService, calls)
@@ -307,6 +314,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {

@@ -87,6 +87,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/components/workflows/trigger-fields.tsx"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "off"
+          }
+        }
+      }
     }
   ]
 }
