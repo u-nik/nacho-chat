@@ -129,10 +129,17 @@ func TestTheAnswersFitTheForm(t *testing.T) {
 		"a day of the first century":   {form, map[string]string{"day": "0026-12-24"}, "", map[string]string{"day": "0026-12-24"}},
 		"a leap day of the year zero":  {form, map[string]string{"day": "0000-02-29"}, "", map[string]string{"day": "0000-02-29"}},
 		"no leap day in the year 100":  {form, map[string]string{"day": "0100-02-29"}, "invalid_request answers.day: invalid", nil},
-		"no member":                    {form, map[string]string{"who": "ann"}, "invalid_request answers.who: invalid", nil},
-		"the nil member":               {form, map[string]string{"who": uuid.Nil.String()}, "invalid_request answers.who: invalid", nil},
-		"no channel":                   {form, map[string]string{"where": "#general"}, "invalid_request answers.where: invalid", nil},
-		"required and missing":         {required, map[string]string{"text": " "}, "invalid_request answers.text: required answers.long: required answers.size: required answers.ok: required answers.day: required answers.who: required answers.where: required", nil},
+		"other spellings of an ID": {form, map[string]string{
+			"who": "urn:uuid:" + member.String(), "where": strings.ReplaceAll(channel.String(), "-", ""),
+		}, "", map[string]string{"who": member.String(), "where": channel.String()}},
+		"an ID in braces": {form, map[string]string{
+			"who": "{" + member.String() + "}", "where": strings.ToUpper(channel.String()),
+		}, "", map[string]string{"who": member.String(), "where": channel.String()}},
+		"an ID with a dash too many": {form, map[string]string{"who": member.String() + "-"}, "invalid_request answers.who: invalid", nil},
+		"no member":                  {form, map[string]string{"who": "ann"}, "invalid_request answers.who: invalid", nil},
+		"the nil member":             {form, map[string]string{"who": uuid.Nil.String()}, "invalid_request answers.who: invalid", nil},
+		"no channel":                 {form, map[string]string{"where": "#general"}, "invalid_request answers.where: invalid", nil},
+		"required and missing":       {required, map[string]string{"text": " "}, "invalid_request answers.text: required answers.long: required answers.size: required answers.ok: required answers.day: required answers.who: required answers.where: required", nil},
 		"a required checkbox not ticked": {required, map[string]string{
 			"text": "a", "long": "b", "size": "S", "ok": "no", "day": "2026-12-24", "who": member.String(), "where": channel.String(),
 		}, "invalid_request answers.ok: required", nil},

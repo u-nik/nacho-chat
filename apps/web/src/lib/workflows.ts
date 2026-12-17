@@ -78,8 +78,7 @@ export function stepVariable(name: string): { key: string; field: string } | nul
   return match === null ? null : { key: match[1] ?? "", field: match[2] ?? "" };
 }
 
-// The key a new step that provides variables proposes: `choice` (`form` for a form), or with the next free number
-// behind it.
+// The key a new step that provides variables proposes: `choice` (`form` for a form), or with the next free number.
 export function proposedKey(steps: readonly WorkflowStep[], base = "choice"): string {
   const taken = new Set(allSteps(steps).flatMap((step) => (step.type === "send_message" ? [] : [step.key ?? ""])));
   if (!taken.has(base)) {
@@ -133,8 +132,7 @@ function answerType(type: FormFieldType): VariableType {
   return type === "member" || type === "channel" ? type : "text";
 }
 
-// Whether a step is the form that opens when a person starts the workflow: the first step of one that starts by hand.
-// It sends nothing; its answers come with the start.
+// A form as the first step of a workflow that starts by hand opens at the start and sends nothing.
 export function isStartForm(trigger: WorkflowTrigger, steps: readonly WorkflowStep[], step: WorkflowStep): boolean {
   return step.type === "form" && trigger.kind === "manual" && steps[0]?.id === step.id;
 }
@@ -167,7 +165,16 @@ function stepsBefore(steps: readonly WorkflowStep[], id: string): WorkflowStep[]
 
 // The variables a placeholder can name at a step: the trigger's and those of the steps that certainly ran before it.
 export function variablesAt(trigger: WorkflowTrigger, steps: readonly WorkflowStep[], stepId: string): Variable[] {
-  return [...(TRIGGER_VARIABLES[trigger.kind] ?? []), ...(stepsBefore(steps, stepId) ?? []).flatMap(providedBy)];
+  const all = [...(TRIGGER_VARIABLES[trigger.kind] ?? []), ...(stepsBefore(steps, stepId) ?? []).flatMap(providedBy)];
+  // A draft may repeat a key: each name once, as its first step or field gives it.
+  const seen = new Set<string>();
+  return all.filter((variable) => {
+    if (seen.has(variable.name)) {
+      return false;
+    }
+    seen.add(variable.name);
+    return true;
+  });
 }
 
 // The names of the variables a text asks for, each once, as the server reads them: whatever stands between `{{` and the
@@ -296,8 +303,7 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   return problems;
 }
 
-// `start` is a form that opens when a person starts the workflow: it sends nothing, so it needs no destination, and who
-// may fill it in is whoever starts.
+// `start`: a form that opens when a person starts the workflow needs no destination, and whoever starts fills it in.
 function stepProblems(
   step: WorkflowStep,
   path: string,
@@ -419,8 +425,7 @@ function buttonProblems(
   }
 }
 
-// Whether a step sends a direct message: there the one person it goes to chooses. A variable holds a member, who gets
-// a direct message, or a channel.
+// Whether a step sends a direct message, where its one person chooses; a variable may hold a member or a channel.
 export function sendsDirect(to: WorkflowDestination | undefined, available: readonly Variable[]): boolean {
   if (to?.kind === "variable") {
     return available.some((known) => known.name === to.variable && known.type === "member");
@@ -517,8 +522,7 @@ function destinationProblems(
       } else if (
         !available.some((known) => known.name === to.variable && (known.type === "member" || known.type === "channel"))
       ) {
-        // A message goes to a member, as a direct message, or into a channel: only a variable that holds one names
-        // where it goes.
+        // Only a variable that holds a member (a direct message) or a channel names where a message goes.
         add(`${path}.variable`, "invalid");
       }
   }
@@ -697,8 +701,7 @@ export function labelFor(labels: Readonly<Record<string, string>>, key: string):
   return Object.hasOwn(labels, key) ? (labels[key] ?? null) : null;
 }
 
-// A variable by what it means, where the catalog knows it; a step's by the step's key, an answer of a form by the label
-// of its field, as far as `root`, the steps of the workflow, still has it; otherwise by its name.
+// A variable by what it means: a step's by its key, an answer by its field's label from `root`, otherwise by its name.
 export function variableLabel(
   name: string,
   labels: Readonly<Record<string, string>>,
@@ -733,8 +736,7 @@ export function variableLabel(
   return name;
 }
 
-// A step in one line, as its card shows it closed: "Send a message to #general". `root` is the steps of the workflow, for
-// the labels of variables and whether a form opens at the start.
+// A step in one line, as its closed card shows it; `root` gives variable labels and whether a form opens at the start.
 export function stepSummary(
   step: WorkflowStep,
   texts: SummaryTexts,

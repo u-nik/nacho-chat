@@ -25,10 +25,7 @@ interface MessageFormDialogProps {
 const takesNothing = (error: unknown) =>
   hasErrorCode(error, "action_closed") || hasErrorCode(error, "conversation_archived");
 
-// The form of a message, opened by its button (specification 3.7, 3.25): it loads when the dialog opens, and the first
-// form sent decides. The dialog belongs to the list, not to the row, so that it stays open while the row scrolls away.
-// If somebody else sends the form meanwhile or it expires, the dialog says so and closes; so it does when the server
-// refuses to read or take it, also for a channel archived meanwhile.
+// Owned by the list, not the row, so that it stays open while the row scrolls away; closes once the form takes nothing.
 export function MessageFormDialog({ space, message, open, onClose, list }: MessageFormDialogProps) {
   const messages = useMessages();
   const texts = messages.workflows.answers;
@@ -66,10 +63,16 @@ export function MessageFormDialog({ space, message, open, onClose, list }: Messa
       }}
       form={form}
       testId="message-form-dialog"
-      fallbackFocus={() =>
-        list()?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"] [data-message-buttons]`) ??
-        null
-      }
+      fallbackFocus={() => {
+        const buttons =
+          list()?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"] [data-message-buttons]`) ??
+          null;
+        // The message was deleted meanwhile: focus stays in the list, as after deleting a message.
+        if (buttons === null) {
+          list()?.focus({ preventScroll: true });
+        }
+        return buttons;
+      }}
     >
       {form !== null ? (
         <FormAnswersForm
@@ -78,9 +81,8 @@ export function MessageFormDialog({ space, message, open, onClose, list }: Messa
           submitLabel={texts.send}
           busyLabel={texts.sending}
           busy={sending.sending || sending.sent}
-          error={sending.error}
+          error={takesNothing(sending.error) ? null : sending.error}
           onSubmit={sending.send}
-          onEdit={sending.dismiss}
         />
       ) : query.error != null && !takesNothing(query.error) ? (
         <div className="flex flex-col items-start gap-4">

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
@@ -89,12 +90,17 @@ func placeholders(text string) []string {
 // a text value, or reaches into one, gets a backslash behind its first character. The server then reads no mention
 // in it, for notifications, counters and an edit alike. The web client unescapes it with the rest of the Markdown
 // and may still show it as a mention or a reference, which notifies nobody (docs/specification.md 9). It reports
-// false for a text that asks for a variable the run does not have, or has in a form nobody reads.
+// false for a text that asks for a variable the run does not have, or has in a form nobody reads, and for one that
+// grows longer than a message may be.
 func render(text string, values map[string]value, zone *time.Location) (string, bool) {
 	var out strings.Builder
 	// foreign are the ranges of the result that came from text values.
 	var foreign [][2]int
 	for _, piece := range parts(text) {
+		// More bytes than four per character a message may hold: too long however it goes on.
+		if out.Len() > utf8.UTFMax*chat.MaxMessageLength {
+			return "", false
+		}
 		if !piece.placeholder {
 			out.WriteString(piece.text)
 			continue
@@ -121,16 +127,23 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		}
 	}
 	filled := out.String()
+	// Escaping only lengthens it.
+	if utf8.RuneCountInString(filled) > chat.MaxMessageLength {
+		return "", false
+	}
 	if len(foreign) == 0 {
 		return filled, true
 	}
-	// From the back, so that the indexes in front stay true.
-	tokens := chat.Tokens(filled)
-	for i := len(tokens) - 1; i >= 0; i-- {
-		from, to := tokens[i][0], tokens[i][1]
+	var escaped strings.Builder
+	copied := 0
+	for _, token := range chat.Tokens(filled) {
+		from, to := token[0], token[1]
 		if slices.ContainsFunc(foreign, func(span [2]int) bool { return from < span[1] && span[0] < to }) {
-			filled = filled[:from+1] + `\` + filled[from+1:]
+			escaped.WriteString(filled[copied : from+1])
+			escaped.WriteByte('\\')
+			copied = from + 1
 		}
 	}
-	return filled, true
+	escaped.WriteString(filled[copied:])
+	return escaped.String(), true
 }

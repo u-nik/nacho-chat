@@ -716,6 +716,17 @@ test("a form provides each answer by the type of its field, and who filled it in
     variablesAt(MANUAL, steps, STEP_A).filter((known) => known.name.startsWith("steps.")),
     [],
   );
+  // A draft that repeats a key names each variable once, as the first field gives it.
+  const twice = ask(STEP_A, {
+    fields: [
+      { key: "topic", label: "Thema", hint: "", type: "text", required: true },
+      { key: "topic", label: "Wer", hint: "", type: "member", required: false },
+    ],
+  });
+  assert.deepEqual(variablesAt(MANUAL, [twice, send(STEP_B)], STEP_B).slice(-2), [
+    { name: "steps.ask.topic", type: "text", field: { type: "text", label: "Thema" } },
+    { name: "steps.ask.member", type: "member" },
+  ]);
 });
 
 test("a form that opens at the start needs no destination and no choosers; anywhere else it is a message", () => {

@@ -21,6 +21,7 @@ import {
   FORM_FIELD_TYPES,
   FORM_FILLER,
   proposedFieldKey,
+  repeatsOption,
   withFieldType,
 } from "@/lib/workflow-forms";
 import { type FieldProblem, isStartForm, moveItem, placeholderFor, problemAt, problemUnder } from "@/lib/workflows";
@@ -40,10 +41,7 @@ interface FormStepFieldsProps {
   onChange: (step: WorkflowStep) => void;
 }
 
-// "Collect answers in a form" (specification 3.25): the key that names its variables, the title, the introduction and
-// the fields. As the first step of a workflow that starts by hand, the form opens at the start and sends nothing;
-// anywhere else it sends a message with one button that opens it, with a destination, the label of the button, who may
-// fill it in and how long it stays open.
+// "Collect answers in a form" (3.25): first in a workflow started by hand it opens at its start, else sends a button.
 export function FormStepFields({ step, path, context, onChange }: FormStepFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.formStep;
@@ -164,6 +162,7 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
             onChange={onChange}
             label={texts.fillers}
             direct={texts.fillersDirect}
+            reset={texts.fillersReset}
           />
           <ExpiryField step={step} path={path} context={context} onChange={onChange} hint={texts.expiryHint} />
         </>
@@ -179,9 +178,7 @@ interface FieldListProps {
   onChange: (step: WorkflowStep) => void;
 }
 
-// The fields in their order, each with its label, key, type, hint, whether it must be filled in and, for a choice, its
-// options; a menu moves and removes it, "Add field" up to the most a form has. A field has no ID of its own: the list
-// keeps one per row, so that a row moves with its field.
+// A field has no ID of its own: the list keeps one per row, so that a row moves with its field.
 function FieldList({ step, path, problems, onChange }: FieldListProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.formStep;
@@ -488,6 +485,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
         <ul className="flex flex-col gap-2">
           {options.map((option, index) => {
             const error = problemAt(problems, `${path}.options[${index}]`);
+            const errorId = `${legend}-${rows[index]}-error`;
             return (
               <li key={rows[index]} className="flex flex-col gap-1" data-testid="form-option">
                 <div className="flex items-center gap-2">
@@ -502,6 +500,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                     maxLength={LIMITS.formOptionLength * 2}
                     aria-label={texts.option(position, index + 1)}
                     aria-invalid={error === null ? undefined : true}
+                    aria-describedby={error === null ? undefined : errorId}
                     autoComplete="off"
                     className="min-w-40 flex-1"
                     data-testid="form-option-input"
@@ -523,6 +522,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                 </div>
                 {error !== null && (
                   <p
+                    id={errorId}
                     role="alert"
                     className="text-caption text-danger"
                     data-testid="form-option-error"
@@ -530,7 +530,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                   >
                     {error === "too_long"
                       ? texts.tooLong(LIMITS.formOptionLength)
-                      : error === "invalid"
+                      : error === "invalid" && repeatsOption(options, index)
                         ? texts.optionInvalid
                         : messages.fieldErrors[error]}
                   </p>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS, STEP_KEY_MAX_LENGTH } from "../../src/constants/limits.ts";
 import {
+  answerOf,
   answerProblems,
   answersBody,
   answersChanged,
@@ -10,6 +11,7 @@ import {
   isDay,
   isFieldKey,
   proposedFieldKey,
+  repeatsOption,
   withFieldType,
 } from "../../src/lib/workflow-forms.ts";
 
@@ -150,6 +152,9 @@ test("the answers fit the form as the server checks them, whether it opens at th
     "a day that does not exist": [FORM, { day: "2026-02-30" }, "answers.day: invalid"],
     "a day written otherwise": [FORM, { day: "24.12.2026" }, "answers.day: invalid"],
     "a day without its zero": [FORM, { day: "2026-1-02" }, "answers.day: invalid"],
+    "other spellings of an ID": [FORM, { who: `urn:uuid:${MEMBER}`, where: CHANNEL.replaceAll("-", "") }, ""],
+    "an ID in braces": [FORM, { who: `{${MEMBER}}`, where: CHANNEL.toUpperCase() }, ""],
+    "an ID with a dash too many": [FORM, { who: `${MEMBER}-` }, "answers.who: invalid"],
     "no member": [FORM, { who: "ann" }, "answers.who: invalid"],
     "the nil member": [FORM, { who: "00000000-0000-0000-0000-000000000000" }, "answers.who: invalid"],
     "no channel": [FORM, { where: "#general" }, "answers.where: invalid"],
@@ -173,9 +178,30 @@ test("the answers fit the form as the server checks them, whether it opens at th
   }
 });
 
+test("a field keyed as a property every object inherits is answered like any other", () => {
+  const form = {
+    title: "Trip",
+    intro: "",
+    fields: [{ key: "constructor", label: "Who", type: "member", required: true }],
+  };
+  assert.deepEqual(answerProblems(form, {}), [{ field: "answers.constructor", code: "required" }]);
+  assert.equal(answerOf({}, "constructor"), "");
+  assert.equal(answersChanged(form, {}), false);
+  assert.deepEqual(answersBody(form, {}), {});
+  assert.deepEqual(answersBody(form, { constructor: MEMBER }), { constructor: MEMBER });
+});
+
 test("a field a later version added is no field anybody answers here", () => {
   const later = { title: "Trip", intro: "", fields: [{ key: "rate", label: "Rate", type: "stars", required: false }] };
   assert.deepEqual(answerProblems(later, {}), [{ field: "answers.rate", code: "invalid" }]);
+});
+
+test("an option repeats an earlier one as the server compares them, trimmed, and an empty one repeats nothing", () => {
+  const options = ["Pasta", " Pasta ", "Suppe", "", " "];
+  assert.deepEqual(
+    options.map((_, index) => repeatsOption(options, index)),
+    [false, true, false, false, false],
+  );
 });
 
 test("a day exists or is no day", () => {

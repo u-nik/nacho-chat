@@ -77,8 +77,7 @@ export const messageQueries = {
         params: { path: { spaceId, conversationId, messageId } },
       }),
     ),
-  // The form of a message as the person may fill it in (specification 3.25): read each time its dialog opens and never
-  // kept, since the first form sent decides.
+  // Read each time its dialog opens and never kept, since the first form sent decides (specification 3.25).
   form: (spaceId: string, conversationId: string, messageId: string) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form", {

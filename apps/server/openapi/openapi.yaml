@@ -8160,8 +8160,9 @@ components:
           allOf:
             - $ref: "#/components/schemas/FormAnswers"
           description: |
-            The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there, ignored
-            otherwise.
+            The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there. For a
+            workflow that does not begin with a form (any more), answers are refused with `not_allowed` at
+            `answers`.
     ExportedWorkflow:
       type: object
       description: A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file.

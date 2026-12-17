@@ -86,6 +86,9 @@ done
 
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
+# The package internal/api takes most of Go's default ten minutes on a fast machine; a slow runner needs more. Still
+# below the 20 minutes of the CI job, so that a test that hangs ends with Go's stack dump. A -timeout among the
+# arguments counts instead.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
@@ -94,4 +97,4 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
-  go test -tags integration -race -count=1 "$@"
+  go test -tags integration -race -count=1 -timeout 17m "$@"

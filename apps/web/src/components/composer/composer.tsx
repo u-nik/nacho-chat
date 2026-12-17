@@ -324,6 +324,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           form={formFor?.form ?? null}
           open={formOpen}
           onOpenChange={setFormOpen}
+          fallbackFocus={() => composer.inputRef.current}
         />
       )}
     </>

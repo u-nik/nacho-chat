@@ -2355,6 +2355,7 @@ export const de = {
           members: "Bestimmte Mitglieder",
         },
         chooserDirect: "In einer Direktnachricht wählt die Person, an die sie geht.",
+        chooserReset: "Diese Person wählen lassen",
         chooserMembers: "Mitglieder",
         chooserVariables: "Mitglieder aus Variablen",
         noVariables: "An diesem Schritt ist keine Variable mit einem Mitglied verfügbar.",
@@ -2363,7 +2364,6 @@ export const de = {
         choosersRequired: "Wähle mindestens ein Mitglied oder eine Variable.",
         choosersInvalid: "Ein Mitglied ist nicht mehr aktiv, oder eine Variable enthält kein Mitglied.",
         starterInvalid: "Bei diesem Auslöser startet keine Person den Lauf.",
-        directInvalid: "In einer Direktnachricht wählt die Person, an die sie geht.",
         expiry: "Offen für",
         expiryHint: "Danach sind die Buttons abgelaufen, und der Lauf endet als abgelaufen.",
         expiryInvalid: "Zwischen einer Stunde und 30 Tagen.",
@@ -2428,6 +2428,7 @@ export const de = {
           `Der Button in der Nachricht öffnet das Formular. Ohne Beschriftung: „${fallback}“.`,
         fillers: "Wer es ausfüllen darf",
         fillersDirect: "In einer Direktnachricht füllt es die Person aus, an die sie geht.",
+        fillersReset: "Diese Person ausfüllen lassen",
         expiryHint: "Danach nimmt das Formular nichts mehr an, und der Lauf endet als abgelaufen.",
       },
       summary: {
@@ -2635,7 +2636,8 @@ export const de = {
       sending: "Wird gesendet …",
       sent: "Formular gesendet",
       loading: "Das Formular wird geladen …",
-      closed: "Dieses Formular nimmt nichts mehr an: Jemand hat es schon gesendet, oder es ist abgelaufen.",
+      closed:
+        "Dieses Formular nimmt nichts mehr an: Jemand hat es schon gesendet, oder es ist abgelaufen oder geschlossen.",
       changed: "Das Formular passt nicht mehr zu deinen Antworten. Schließe es und öffne es erneut.",
       tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       optionInvalid: "Wähle eine der Optionen.",

@@ -15,13 +15,9 @@ interface MessageForm {
   sent: boolean;
   // What sending failed on; field errors stand at their fields.
   error: unknown;
-  // The person changed an answer: the last error no longer holds.
-  dismiss: () => void;
 }
 
-// Sending the answers to the form of a message (specification 3.25). The first form sent decides: the message from the
-// answer goes into the cache at once, and the event for it then changes nothing more. After an error the message has
-// often changed meanwhile (somebody sent the form first, it expired): whatever shows it reloads.
+// After an error the message has often changed meanwhile (sent by somebody else, expired): whatever shows it reloads.
 export function useMessageForm(spaceId: string, message: Message, onSent: () => void): MessageForm {
   const texts = useMessages().workflows.answers;
   const queryClient = useQueryClient();
@@ -42,10 +38,5 @@ export function useMessageForm(spaceId: string, message: Message, onSent: () => 
     sending: mutation.isPending,
     sent: mutation.isSuccess,
     error: mutation.error,
-    dismiss: () => {
-      if (mutation.isError) {
-        mutation.reset();
-      }
-    },
   };
 }

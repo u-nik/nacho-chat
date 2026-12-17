@@ -4682,8 +4682,9 @@ export interface components {
              */
             clientId: string;
             /**
-             * @description The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there, ignored
-             *     otherwise.
+             * @description The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there. For a
+             *     workflow that does not begin with a form (any more), answers are refused with `not_allowed` at
+             *     `answers`.
              */
             answers?: components["schemas"]["FormAnswers"];
         };

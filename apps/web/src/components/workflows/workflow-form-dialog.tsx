@@ -14,8 +14,7 @@ interface WorkflowFormDialogProps {
   children: ReactNode;
 }
 
-// The dialog a form of a workflow is filled in (specification 3.25): its title above it, its introduction below that.
-// Closing with answers in it asks first; while it sends, it stays open.
+// The dialog a form of a workflow is filled in (specification 3.25): its title, then its introduction.
 export function WorkflowFormDialog({
   open,
   onOpenChange,
@@ -31,7 +30,7 @@ export function WorkflowFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={form === null || form.title === "" ? texts.title : form.title}
-      description={intro === "" ? texts.description : intro}
+      description={intro === "" ? texts.description : <span className="whitespace-pre-line">{intro}</span>}
       testId={testId}
       {...(fallbackFocus === undefined ? {} : { fallbackFocus })}
     >

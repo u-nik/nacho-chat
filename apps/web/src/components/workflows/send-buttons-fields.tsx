@@ -77,6 +77,7 @@ export function SendButtonsFields({ step, path, context, onChange }: SendButtons
         onChange={onChange}
         label={texts.choosers}
         direct={texts.chooserDirect}
+        reset={texts.chooserReset}
       />
       <ExpiryField step={step} path={path} context={context} onChange={onChange} hint={texts.expiryHint} />
     </div>

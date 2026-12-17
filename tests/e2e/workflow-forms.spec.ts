@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
-import { cancelAlert, confirmAlert, createSpace, openView, signUp } from "./support/app.ts";
-import { type Conversation, call, history, mainChannel, spaceWithTwo } from "./support/chat.ts";
+import { apiError, cancelAlert, confirmAlert, createSpace, openView, signUp } from "./support/app.ts";
+import {
+  type Conversation,
+  call,
+  history,
+  mainChannel,
+  ownMemberId,
+  spaceWithTwo,
+  storedMessages,
+} from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -350,4 +358,170 @@ test("the history names who filled in a form, and closing a dialog with answers 
   await run.getByTestId("workflow-run-toggle").click();
   await expect(run.getByTestId("workflow-run-step-member")).toBeVisible();
   await expect(run).not.toContainText("Drucker kaputt");
+});
+
+test("what only the server knows stands at its field, and answers to a form changed meanwhile say so", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowStatus(400, /\/workflow-runs$/);
+  const { anna, ben, bensPage, space, main } = await spaceWithTwo(page, newSession);
+  // A key that every object inherits as a property is a key like any other.
+  const workflow = await runningWorkflow(page, main, "Vertretung", [
+    formStep("cover", "Vertretung", [
+      field("constructor", "Wer vertritt", "member", { required: true }),
+      field("backup", "Wer springt ein", "member"),
+    ]),
+    sendStep("Vertretung: {{steps.cover.constructor}}"),
+  ]);
+  await expect(page.getByTestId("composer-workflows")).toBeVisible();
+  await startFromComposer(page, "Vertretung");
+  const dialog = page.getByTestId("start-form-dialog");
+  const pick = (key: string, name: string) =>
+    dialog
+      .getByTestId(`form-answer-${key}`)
+      .locator(`[data-testid="member-option"][data-name=${JSON.stringify(name)}]`)
+      .click();
+  await expect(dialog.getByTestId("form-answer-constructor")).toHaveAttribute("data-type", "member");
+  await pick("constructor", ben.name);
+  await pick("backup", ben.name);
+
+  // Ben leaves the Space while the dialog is open: only the server knows, and its refusal stands at both fields.
+  await call(bensPage, "DELETE", `/api/v1/spaces/${main.spaceId}/members/${await ownMemberId(bensPage, space)}`);
+  await dialog.getByTestId("form-answers-submit").click();
+  await expect(dialog.getByTestId("form-answer-constructor-input-error")).toHaveAttribute("data-code", "invalid");
+  await expect(dialog.getByTestId("form-answer-backup-input-error")).toHaveAttribute("data-code", "invalid");
+  await expect(dialog.getByTestId("form-answers-error")).toHaveCount(0);
+  // Another answer clears the error at its own field, not the other's.
+  await pick("constructor", anna.name);
+  await expect(dialog.getByTestId("form-answer-constructor-input-error")).toHaveCount(0);
+  await expect(dialog.getByTestId("form-answer-backup-input-error")).toHaveAttribute("data-code", "invalid");
+  await pick("backup", anna.name);
+  await expect(dialog.getByTestId("form-answer-backup-input-error")).toHaveCount(0);
+
+  // The workflow no longer begins with a form: the answers belong to a list that is out of date, and the dialog says so.
+  const path = `/api/v1/spaces/${main.spaceId}/workflows/${workflow.id}`;
+  const current = await call<Workflow & { etag: string }>(page, "GET", path);
+  await call(
+    page,
+    "PUT",
+    path,
+    {
+      name: "Vertretung",
+      description: "",
+      emoji: "",
+      timeZone: "UTC",
+      trigger: { kind: "manual" },
+      steps: [sendStep("Ohne Formular")],
+      mentionChannel: false,
+    },
+    current.etag,
+  );
+  await dialog.getByTestId("form-answers-submit").click();
+  await expect(dialog.getByTestId("form-answers-changed")).toBeVisible();
+  await expect(dialog.getByTestId("form-answer-constructor-input-error")).toHaveCount(0);
+  await expect(dialog.getByTestId("form-answers-error")).toHaveCount(0);
+});
+
+test("a form sent to whoever a variable holds asks nothing once the variable holds a member, and is set back to that", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const me = await ownMemberId(page, space);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/workflows`, {
+    name: "Rückfrage",
+    trigger: { kind: "manual" },
+    bot: { name: "Frage-Bot" },
+    steps: [
+      formStep("ask", "Wohin?", [field("where", "Wohin", "channel", { required: true })]),
+      formStep("check", "Bestätigen", [field("ok", "Passt", "checkbox")], {
+        to: { kind: "variable", variable: "steps.ask.where" },
+        choosers: { kind: "members", memberIds: [me] },
+      }),
+    ],
+  });
+  await openView(page, "workflows");
+  await page.locator('[data-testid="workflow-row"][data-name="Rückfrage"]').getByTestId("workflow-link").click();
+  const editor = page.getByTestId("workflow-editor");
+  const [first, second] = [editor.getByTestId("workflow-step").first(), editor.getByTestId("workflow-step").nth(1)];
+  await first.getByTestId("workflow-step-toggle").click();
+  await second.getByTestId("workflow-step-toggle").click();
+  const choosers = second.getByTestId("step-choosers");
+  await expect(choosers).toHaveAttribute("data-direct", "false");
+
+  // The answer becomes a member: the form goes to that person as a direct message, where only they fill it in.
+  await first.getByTestId("form-field-type").selectOption("member");
+  await expect(choosers).toHaveAttribute("data-direct", "true");
+  await editor.getByTestId("workflow-save").click();
+  await expect(choosers.getByTestId("step-choosers-error")).toHaveAttribute("data-code", "not_allowed");
+  // By keyboard: the button goes with the error, and focus moves on to what follows instead of the page's start.
+  await choosers.getByTestId("step-choosers-reset").focus();
+  await page.keyboard.press("Enter");
+  await expect(choosers.getByTestId("step-choosers-error")).toHaveCount(0);
+  await expect(choosers.getByTestId("step-choosers-direct")).toBeVisible();
+  await expect(second.getByTestId("step-expiry")).toBeFocused();
+  await editor.getByTestId("workflow-save").click();
+  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+  await expect(editor.getByTestId("workflow-unsaved")).toHaveCount(0);
+});
+
+test("the start dialog says why a start failed that stands at no field, such as a channel archived meanwhile", async ({
+  page,
+  guard,
+}) => {
+  guard.allowStatus(409, /\/workflow-runs$/);
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await runningWorkflow(page, main, "Feedback", [
+    formStep("note", "Kurzes Feedback", [field("topic", "Thema", "text", { required: true })]),
+    sendStep("Feedback zu {{steps.note.topic}}"),
+  ]);
+  await expect(page.getByTestId("composer-workflows")).toBeVisible();
+  await startFromComposer(page, "Feedback");
+  const dialog = page.getByTestId("start-form-dialog");
+  await answer(dialog, "topic").fill("Onboarding");
+  // The channel was archived before this tab heard of it: the server refuses the start.
+  await page.route(
+    (url) => url.pathname.endsWith("/workflow-runs"),
+    (route) =>
+      route.request().method() === "POST" ? route.fulfill(apiError(409, "conversation_archived")) : route.fallback(),
+  );
+  await dialog.getByTestId("form-answers-submit").click();
+  await expect(dialog.getByTestId("form-answers-error")).toContainText("archiviert");
+  await expect(dialog).toBeVisible();
+});
+
+test("the form of a message takes focus once it loads, and a message deleted meanwhile leaves focus in the history", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const workflow = await runningWorkflow(page, main, "Umfrage", [
+    sendStep("Die Umfrage beginnt"),
+    formStep("poll", "Mittagessen", [field("dish", "Gericht", "text", { required: true })], {
+      to: { kind: "run_channel" },
+    }),
+  ]);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+  const message = messageWith(page, "Mittagessen");
+  await message.getByTestId("message-button").click();
+  const dialog = page.getByTestId("message-form-dialog");
+  // The form loads after the dialog opened; its first field takes focus then.
+  await expect(answer(dialog, "dish")).toBeFocused();
+
+  // Deleted meanwhile: the dialog closes, and focus stays in the history instead of falling to the page's start.
+  const stored = (await storedMessages(page, main)).find((entry) => entry.body.includes("Mittagessen"));
+  expect(stored, "the message of the form is stored").toBeDefined();
+  await call(page, "DELETE", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${stored?.id}`);
+  await expect(page.getByTestId("toast-form-closed")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
 });

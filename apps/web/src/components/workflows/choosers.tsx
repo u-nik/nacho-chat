@@ -3,6 +3,7 @@ import { useId } from "react";
 import { FormField } from "@/components/form/form-field";
 import { ErrorNote } from "@/components/layout/error-note";
 import { MemberPicker } from "@/components/members/member-picker";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
@@ -22,12 +23,14 @@ interface ChoosersProps {
   label: string;
   // What it says in a direct message, where its person answers.
   direct: string;
+  // Sets who may answer back to everybody, the only choice a direct message allows.
+  reset: string;
 }
 
 // Who may choose (or fill in a form): everybody in the conversation, whoever started the run, or members the step names
 // and those member variables hold that are available at the step, together up to the most a message names. A direct
 // message goes to one person, who chooses: there it asks nothing.
-export function Choosers({ step, path, context, onChange, label, direct }: ChoosersProps) {
+export function Choosers({ step, path, context, onChange, label, direct, reset }: ChoosersProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendButtons;
   const { space, problems } = context;
@@ -58,13 +61,29 @@ export function Choosers({ step, path, context, onChange, label, direct }: Choos
     return (
       <div className="flex flex-col gap-1" data-testid="step-choosers" data-direct="true">
         <p className="text-label">{label}</p>
-        <p className="text-caption text-muted" data-testid="step-choosers-direct">
-          {direct}
-        </p>
-        {kindError !== null && (
-          <p role="alert" className="text-caption text-danger" data-testid="step-choosers-error" data-code={kindError}>
+        {kindError === null ? (
+          <p className="text-caption text-muted" data-testid="step-choosers-direct">
             {direct}
           </p>
+        ) : (
+          <div className="flex flex-col items-start gap-2">
+            <p
+              role="alert"
+              className="text-caption text-danger"
+              data-testid="step-choosers-error"
+              data-code={kindError}
+            >
+              {direct}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => set({ kind: "everyone" })}
+              data-testid="step-choosers-reset"
+            >
+              {reset}
+            </Button>
+          </div>
         )}
       </div>
     );

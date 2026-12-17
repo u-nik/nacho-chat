@@ -5049,8 +5049,9 @@ type WorkflowRunList struct {
 
 // WorkflowRunStart defines model for WorkflowRunStart.
 type WorkflowRunStart struct {
-	// Answers The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there, ignored
-	// otherwise.
+	// Answers The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there. For a
+	// workflow that does not begin with a form (any more), answers are refused with `not_allowed` at
+	// `answers`.
 	Answers *FormAnswers `json:"answers,omitempty"`
 
 	// ClientId Chosen by the client; the same one again returns the run of the first call.

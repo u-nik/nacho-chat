@@ -542,6 +542,17 @@ observed for that. A pod of the release before still shows messages without thei
 them; let the rollout of `api` finish before a workflow with a step "Send a message with buttons" is published, or a run
 whose message such a pod deletes waits until its buttons expire (specification, section 9).
 
+The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs the same precaution, once.
+A pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
+one, and answers the routes of a form with `404 not_found`. It shows the button of a form as an ordinary button, and a
+click there decides the form without answers: the run that waits for it ends as cancelled. Let the rollout of `api`
+finish before a workflow with a step "Collect answers in a form" is published. A `worker` of the release before it
+leaves every run of such a workflow to a new `worker`, as it does with every step it does not know. It can fail a run
+whose step sends into a channel that a variable holds (`invalid`), which this release allows, also without a form:
+let the rollout of `worker` finish before a step is set to send to such a variable, such as `trigger.channel`. A run
+cancelled through a pod of the release before it leaves the answers of a form sent just before at the message
+(specification, section 9).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so

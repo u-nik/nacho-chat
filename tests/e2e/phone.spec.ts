@@ -693,6 +693,8 @@ test("on a phone, the dialog of a form fits the window, takes a finger and sends
   const dialog = page.getByTestId("message-form-dialog");
   await expect(dialog.getByTestId("form-answer-from-input")).toBeVisible();
   await expectNoSidewaysScroll(page);
+  // The dialog lies outside the app shell and scrolls by itself: nothing in it is wider than it.
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   await expectTouchTargets(dialog);
 
   await dialog.getByTestId("form-answer-from-input").fill("2026-12-24");

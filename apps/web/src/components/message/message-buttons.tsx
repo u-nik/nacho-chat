@@ -18,8 +18,7 @@ interface MessageButtonsProps {
   onOpenForm: () => void;
 }
 
-// What stands in place of the buttons once they are no longer open; null while they are. A form says who filled it in,
-// never what.
+// What stands in place of the buttons once they are no longer open (null while open); a form names who, never what.
 function outcomeText(actions: MessageActions, texts: Messages): string | null {
   const outcome = buttonsOutcome(actions);
   const form = actions.kind === "form";

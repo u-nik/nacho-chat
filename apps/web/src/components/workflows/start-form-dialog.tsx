@@ -7,21 +7,35 @@ import { WorkflowFormDialog } from "./workflow-form-dialog";
 
 interface StartFormDialogProps {
   space: Space;
-  // A start of its own, apart from the composer's: what it fails on stands in the dialog. It outlives the dialog, so that
-  // the same answers sent again after a failure are the same start.
+  // Apart from the composer's and outliving the dialog: the same answers sent again after a failure are one start.
   start: StartWorkflow;
   // The workflow to start, with the form it begins with; null while the dialog is closed.
   workflow: ChannelWorkflow | null;
   form: Form | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // Where focus goes on closing if the button that opened the dialog has disappeared.
+  fallbackFocus: () => HTMLElement | null;
 }
 
-// A workflow that begins with a form starts from this dialog: its answers go with the start (specification 3.25). The
-// server checks them; what it refuses stands at its field.
-export function StartFormDialog({ space, start, workflow, form, open, onOpenChange }: StartFormDialogProps) {
+// A workflow that begins with a form starts from this dialog, its answers with the start (specification 3.25).
+export function StartFormDialog({
+  space,
+  start,
+  workflow,
+  form,
+  open,
+  onOpenChange,
+  fallbackFocus,
+}: StartFormDialogProps) {
   return (
-    <WorkflowFormDialog open={open} onOpenChange={onOpenChange} form={form} testId="start-form-dialog">
+    <WorkflowFormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      form={form}
+      testId="start-form-dialog"
+      fallbackFocus={fallbackFocus}
+    >
       {workflow !== null && form !== null && (
         <StartFormContent space={space} start={start} workflow={workflow} form={form} />
       )}
@@ -51,11 +65,6 @@ function StartFormContent({
       busy={start.running || start.succeeded}
       error={start.error}
       onSubmit={(answers) => start.start(workflow, answers, close)}
-      onEdit={() => {
-        if (start.error != null) {
-          start.dismiss();
-        }
-      }}
     />
   );
 }

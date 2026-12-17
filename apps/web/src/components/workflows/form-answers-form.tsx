@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { FormField } from "@/components/form/form-field";
 import { SubmitButton } from "@/components/form/submit-button";
@@ -12,11 +12,12 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS } from "@/constants/limits";
-import { type FieldErrorCode, fieldErrors, hasErrorCode } from "@/lib/api/errors";
+import { type FieldErrorCode, fieldErrors } from "@/lib/api/errors";
 import { conversationQueries } from "@/lib/queries/conversations";
 import {
   ANSWER_NO,
   ANSWER_YES,
+  answerOf,
   answerProblems,
   answersBody,
   answersChanged,
@@ -28,8 +29,7 @@ import { problemAt } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ConversationList, Form, FormAnswers, FormField as FormFieldValue, Member, Space } from "@/types";
 
-// The channels a channel field offers: those the person belongs to, public and private, not archived. The list of their
-// conversations holds only those.
+// A channel field offers the person's channels, public and private, not archived: all their conversation list holds.
 const selectChannels = (list: ConversationList) =>
   list.items
     .filter(
@@ -50,46 +50,45 @@ interface FormAnswersFormProps {
   // Why the last request failed; field errors stand at their fields.
   error: unknown;
   onSubmit: (answers: FormAnswers) => void;
-  // The person changed an answer: the last error no longer holds.
-  onEdit: () => void;
 }
 
-// The fields of a form, one control per type, with "Cancel" and the button that sends. Errors at the fields show only
-// after the first attempt to send, the server's as the client's own.
-export function FormAnswersForm({
-  space,
-  form,
-  submitLabel,
-  busyLabel,
-  busy,
-  error,
-  onSubmit,
-  onEdit,
-}: FormAnswersFormProps) {
+const NONE: ReadonlySet<string> = new Set();
+
+// Errors at the fields, the client's and the server's, show only after the first attempt to send.
+export function FormAnswersForm({ space, form, submitLabel, busyLabel, busy, error, onSubmit }: FormAnswersFormProps) {
   const messages = useMessages();
   const texts = messages.workflows.answers;
   const [answers, setAnswers] = useState<Record<string, string>>(() => emptyAnswers(form));
-  // The members chosen, by the key of their field, as the picker shows them.
-  const [members, setMembers] = useState<Record<string, Member>>({});
+  // A Map, not an object: a field key such as `constructor` must not find an inherited property.
+  const [members, setMembers] = useState<ReadonlyMap<string, Member>>(() => new Map());
   const [checked, setChecked] = useState(false);
+  // The fields changed since the last error: the server's error at such a field no longer holds, the others' do.
+  const [edited, setEdited] = useState<{ error: unknown; keys: ReadonlySet<string> }>({ error: null, keys: NONE });
+  const editedKeys = edited.error === error ? edited.keys : NONE;
+  const formRef = useRef<HTMLFormElement>(null);
   useFormDialogGuard({ dirty: answersChanged(form, answers), busy });
   const local = answerProblems(form, answers);
   const server = fieldErrors(error).filter((entry) => entry.field === "answers" || entry.field.startsWith("answers."));
   const problemOf = (key: string): FieldErrorCode | null =>
-    checked ? (problemAt(local, `answers.${key}`) ?? problemAt(server, `answers.${key}`)) : null;
+    checked
+      ? (problemAt(local, `answers.${key}`) ?? (editedKeys.has(key) ? null : problemAt(server, `answers.${key}`)))
+      : null;
   // An error on the answers as a whole or on a key the form does not have: the form changed since it was read.
   const keys = new Set(form.fields.map((field) => `answers.${field.key}`));
   const changed = server.some((entry) => !keys.has(entry.field));
-  const shownError =
-    error != null &&
-    server.length === 0 &&
-    !hasErrorCode(error, "action_closed") &&
-    !hasErrorCode(error, "conversation_archived")
-      ? error
-      : null;
+  const shownError = error != null && server.length === 0 && editedKeys.size === 0 ? error : null;
+
+  // Only a form that arrives in an open dialog: on opening, the dialog focuses the field itself, after the menu closed.
+  useEffect(() => {
+    const element = formRef.current;
+    const dialog = element?.closest<HTMLElement>('[role="dialog"]');
+    if (element && dialog?.contains(document.activeElement) && !element.contains(document.activeElement)) {
+      element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
+  }, []);
 
   const set = (key: string, value: string) => {
-    onEdit();
+    setEdited((current) => ({ error, keys: new Set(current.error === error ? current.keys : NONE).add(key) }));
     setAnswers((current) => ({ ...current, [key]: value }));
   };
   const submit = (event: FormEvent) => {
@@ -102,7 +101,7 @@ export function FormAnswersForm({
   };
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-6" data-testid="form-answers">
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-6" data-testid="form-answers">
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
         {form.fields.map((field, index) => (
           <AnswerField
@@ -110,14 +109,19 @@ export function FormAnswersForm({
             space={space}
             field={field}
             first={index === 0}
-            value={answers[field.key] ?? ""}
-            member={members[field.key] ?? null}
+            value={answerOf(answers, field.key)}
+            member={members.get(field.key) ?? null}
             problem={problemOf(field.key)}
             onChange={(value) => set(field.key, value)}
             onMember={(member) => {
               setMembers((current) => {
-                const { [field.key]: _, ...rest } = current;
-                return member === null ? rest : { ...rest, [field.key]: member };
+                const next = new Map(current);
+                if (member === null) {
+                  next.delete(field.key);
+                } else {
+                  next.set(field.key, member);
+                }
+                return next;
               });
               set(field.key, member?.id ?? "");
             }}
@@ -154,8 +158,7 @@ interface AnswerFieldProps {
   onMember: (member: Member | null) => void;
 }
 
-// One field of a form with the control of its type: a line, several lines, a choice, a checkbox, a date, a member from
-// the member selection or a channel.
+// One field of a form with the control of its type.
 function AnswerField({ space, field, first, value, member, problem, onChange, onMember }: AnswerFieldProps) {
   const messages = useMessages();
   const texts = messages.workflows.answers;

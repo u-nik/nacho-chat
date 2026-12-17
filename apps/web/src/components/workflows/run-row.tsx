@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowRun } from "@/types";
-import { summaryTexts } from "./summary-texts";
 import { useStepNames } from "./use-step-names";
 
 const STATE_BADGES = {
@@ -179,7 +178,15 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
       </>
     );
   }
-  const words = summaryTexts(messages);
+  const summaryTexts = {
+    sendMessage: messages.workflows.editor.summary,
+    sendButtons: messages.workflows.editor.summaryButtons,
+    form: messages.workflows.editor.summaryForm,
+    formStart: messages.workflows.editor.summaryFormStart,
+    formStartUntitled: messages.workflows.editor.summaryFormStartUntitled,
+    variables: messages.workflows.editor.variables,
+    stepVariables: messages.workflows.editor.stepVariables,
+  };
   return (
     <>
       {failure}
@@ -200,7 +207,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {step === undefined
                     ? texts.stepRemoved
-                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, words, names, workflow.trigger, workflow.steps)}`}
+                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
                   variant={entry.outcome === "failed" ? "danger" : entry.outcome === "expired" ? "muted" : "neutral"}

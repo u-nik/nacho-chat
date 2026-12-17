@@ -3,9 +3,7 @@ import type { Schema } from "../types/schema.ts";
 import type { FieldErrorCode } from "./api/errors.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 
-// Forms of workflows (specification 3.25): what the editor checks of a form, and what the dialog checks of the answers
-// before it sends them. Both mirror the server (apps/server/internal/chat/forms.go) and are never stricter; the unit
-// tests (tests/unit/workflow-forms.test.mjs) hold the same cases as the server's.
+// Forms and answers (3.25), checked as apps/server/internal/chat/forms.go checks them and never stricter.
 
 type Form = Schema<"Form">;
 type FormField = Schema<"FormField">;
@@ -38,12 +36,28 @@ const FIELD_KEY = /^[a-z][a-z0-9_]*$/;
 const CONTROL = /\p{Cc}/u;
 // A day as the server reads it.
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-// A member or a channel by its ID; the server checks that it is one the person sees.
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DASHED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLAIN_ID = /^[0-9a-f]{32}$/i;
 const NIL_ID = "00000000-0000-0000-0000-000000000000";
 
 export function isFieldKey(key: string): boolean {
   return FIELD_KEY.test(key) && key !== FORM_FILLER;
+}
+
+// An ID in every spelling uuid.Parse reads: with or without dashes, as a URN, or between two more characters.
+function isId(value: string): boolean {
+  if (value.length === 45 && value.slice(0, 9).toLowerCase() === "urn:uuid:") {
+    return DASHED_ID.test(value.slice(9));
+  }
+  if (value.length === 38 && value.charCodeAt(0) < 0x80 && value.charCodeAt(37) < 0x80) {
+    return DASHED_ID.test(value.slice(1, 37));
+  }
+  return DASHED_ID.test(value) || PLAIN_ID.test(value);
+}
+
+// What a field was answered with: a key such as `constructor` is no property the answers inherit.
+export function answerOf(answers: Readonly<Record<string, string>>, key: string): string {
+  return Object.hasOwn(answers, key) ? (answers[key] ?? "") : "";
 }
 
 type Add = (field: string, code: FieldErrorCode) => void;
@@ -84,9 +98,7 @@ export interface FormParts {
   fields: readonly FormField[];
 }
 
-// What the server would refuse of a form, each problem by its path behind `path` (`steps[0].fields[2].key`). A draft may
-// be incomplete; `complete` checks what a form that is sent needs: its title, at least one field, each with its key and
-// its label, and the options of a select.
+// What the server would refuse of a form, by path behind `path`; `complete` adds what a form that is sent needs.
 export function formProblems(form: FormParts, path: string, complete: boolean, add: Add): void {
   report(add, `${path}.title`, lineProblem(form.title, complete, LIMITS.formTitleLength));
   report(add, `${path}.intro`, textProblem(form.intro, false, LIMITS.formIntroLength));
@@ -139,17 +151,20 @@ function optionProblems(given: readonly string[], path: string, complete: boolea
   } else if (options.length < LIMITS.formOptionsMin && complete) {
     add(path, "too_short");
   }
-  const seen = new Set<string>();
   for (const [index, option] of options.entries()) {
     const at = `${path}[${index}]`;
-    const line = trimSpace(option);
     const problem = lineProblem(option, complete, LIMITS.formOptionLength);
     report(add, at, problem);
-    if (problem === null && line !== "" && seen.has(line)) {
+    if (problem === null && repeatsOption(options, index)) {
       add(at, "invalid");
     }
-    seen.add(line);
   }
+}
+
+// Whether an option repeats an earlier one of its list, as the server compares them: trimmed.
+export function repeatsOption(options: readonly string[], index: number): boolean {
+  const line = trimSpace(options[index] ?? "");
+  return line !== "" && options.slice(0, index).some((earlier) => trimSpace(earlier) === line);
 }
 
 export function isRequired(field: Pick<FormField, "required">): boolean {
@@ -169,9 +184,7 @@ export function isDay(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-// What the server would refuse of the answers to a form without asking its database, each by `answers.<key>`. A key
-// the form does not have is `answers: invalid`. Whether a member or a channel is one the person sees only the server
-// knows.
+// What the server would refuse of the answers, by `answers.<key>`, except who and what the person may see.
 export function answerProblems(
   form: Form,
   given: Readonly<Record<string, string>>,
@@ -183,7 +196,7 @@ export function answerProblems(
   }
   for (const field of form.fields) {
     const path = `answers.${field.key}`;
-    const value = given[field.key] ?? "";
+    const value = answerOf(given, field.key);
     const required = isRequired(field);
     const empty = trimSpace(value) === "";
     if (empty && required) {
@@ -222,7 +235,7 @@ export function answerProblems(
         break;
       case "member":
       case "channel":
-        if (!empty && (!ID.test(value) || value === NIL_ID)) {
+        if (!empty && (!isId(value) || value === NIL_ID)) {
           add(path, "invalid");
         }
         break;
@@ -242,14 +255,14 @@ export function emptyAnswers(form: Form): Record<string, string> {
 // Whether the person has answered anything: closing the dialog then asks first.
 export function answersChanged(form: Form, answers: Readonly<Record<string, string>>): boolean {
   const empty = emptyAnswers(form);
-  return form.fields.some((field) => (answers[field.key] ?? "") !== (empty[field.key] ?? ""));
+  return form.fields.some((field) => answerOf(answers, field.key) !== answerOf(empty, field.key));
 }
 
 // The answers as the request carries them: the fields left empty stay out.
 export function answersBody(form: Form, answers: Readonly<Record<string, string>>): Record<string, string> {
   const body: Record<string, string> = {};
   for (const field of form.fields) {
-    const value = answers[field.key] ?? "";
+    const value = answerOf(answers, field.key);
     if (field.type === "checkbox" ? value === ANSWER_YES : trimSpace(value) !== "") {
       body[field.key] = value;
     }
