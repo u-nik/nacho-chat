@@ -36,7 +36,10 @@ vars:
   KIND_IMAGE_OLDEST: kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
   # The node image of the cluster; empty: the one in dev/kind-config.yaml.
   KIND_IMAGE: ""
-  # Values files layered over dev/values.local.yaml (deploy), for the installations of test:install.
+  # The chart's profile under dev/values.local.yaml (deploy): production, so that every local installation and CI
+  # rehearse it; empty for the minimal defaults (test:install:minimal).
+  PROFILE: .infra/values-production.yaml
+  # Values files layered over the profile and dev/values.local.yaml (deploy), for the installations of test:install.
   VALUES: ""
   # What runs where, for test:network: bundled, external or existing-keycloak.
   INSTALLATION: bundled
@@ -80,7 +83,8 @@ tasks:
       # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
       - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename dev/manifests"
       - >-
-        {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}} --values dev/values.local.yaml {{.VALUES}}
+        {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
+        {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml {{.VALUES}}
         --set image.server.tag={{.SERVER_BUILD}} --set image.keycloak.tag={{.KEYCLOAK_BUILD}}
         --wait --timeout 15m
 
@@ -227,53 +231,70 @@ tasks:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
     cmds:
-      # Once with the defaults, once with the example of a production environment, once with the local values,
+      # Once with the minimal defaults, once with the production profile and the example of a production
+      # environment, once with the local values over the profile and once over the defaults (test:install:minimal),
       # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
       # database from it, once with everything for the observability stack, once with every data store outside the
       # chart, once with an existing Keycloak and Gateway API, once with every extension point for existing
-      # clusters: switched off, as by default, the check would never see them. helm lint knows no cluster: checkAPIs
-      # is off here, chart:validate passes the APIs.
+      # clusters: switched off, as by default, the check would never see them. The variants of a production
+      # installation lie over its profile. helm lint knows no cluster: checkAPIs is off here, chart:validate passes
+      # the APIs.
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values docs/values.production.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values docs/values.example.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values dev/values.local.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --set smtp.host=smtp.nacho.example
         --set autoscaling.api.enabled=true
         --set autoscaling.realtime.enabled=true --set autoscaling.realtime.targetConnections=2000
         --set autoscaling.worker.enabled=true --set autoscaling.worker.targetWaitingJobs=100
         --set autoscaling.clamd.enabled=true
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --set smtp.host=smtp.nacho.example
         --set backup.store.enabled=false --set backup.store.external.endpoint=https://s3.backup.example
         --set backup.offsite.enabled=true --set backup.offsite.endpoint=https://s3.offsite.example
         --set backup.offsite.bucket=nacho
         --set postgres.recovery.enabled=true --set postgres.recovery.targetTime="2026-12-06 09:55:00+01:00"
         --set backup.serverName=nacho-postgres-2
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --set smtp.host=smtp.nacho.example
         --set observability.podMonitors=true --set observability.alertRules=true --set observability.dashboard=true
         --set observability.labels.release=kube-prometheus-stack
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/external.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values tests/chart/external.yaml
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/existing-keycloak.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values tests/chart/existing-keycloak.yaml
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values tests/chart/extensions.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values tests/chart/extensions.yaml
       # The same two as test:install installs them in a kind cluster.
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
-        --values tests/chart/external.yaml --values tests/chart/install/external.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values dev/values.local.yaml --values tests/chart/external.yaml --values tests/chart/install/external.yaml
       - >-
-        {{.HELM}} lint .infra --strict --set checkAPIs=false --values dev/values.local.yaml
-        --values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values dev/values.local.yaml --values tests/chart/existing-keycloak.yaml
+        --values tests/chart/install/existing-keycloak.yaml
       # registration.domains reaches api, worker and the realm in lower case and without duplicates (3.17).
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
         | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
+      # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
+      - >-
+        {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example
+        --api-versions postgresql.cnpg.io/v1/Cluster > /dev/null
       # How the extension points combine with what the chart sets itself (specification 7.6).
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
@@ -419,8 +440,17 @@ tasks:
   test:install:down:
     desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
     cmds:
-      - for: [nacho-oldest, nacho-external, nacho-keycloak]
+      - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak]
         cmd: kind delete cluster --name {{.ITEM}}
+
+  test:install:minimal:
+    desc: The chart's minimal defaults with only what the local cluster needs (dev/values.local.yaml) and helm test, in the cluster nacho-minimal (needs Docker)
+    vars:
+      CLUSTER: nacho-minimal
+    cmds:
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} PROFILE= deploy test:chart"
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   test:install:oldest:
     desc: The bundled installation on the oldest supported Kubernetes, with the network check and every browser test, in the cluster nacho-oldest (needs Docker, about half an hour)

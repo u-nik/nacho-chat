@@ -1,8 +1,8 @@
-# Value set for the chart checks (task chart:check): every extension point for existing clusters, with everything
-# bundled and routed through Ingresses of a controller other than Traefik: settings per component on top of those for
-# every pod, containers and volumes of their own, annotations per host name and before sign-in, labels on every
-# resource, image digests and further manifests. dev/scripts/chart-extensions.sh checks what they render to. Whatever
-# contains `example` is a placeholder.
+# Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): every
+# extension point for existing clusters, with everything bundled and routed through Ingresses of a controller other than
+# Traefik: settings per component on top of those for every pod, containers and volumes of their own, annotations per
+# host name and before sign-in, labels on every resource, image digests and further manifests.
+# dev/scripts/chart-extensions.sh checks what they render to. Whatever contains `example` is a placeholder.
 smtp:
   host: smtp.mail.example
 commonLabels: { example.com/team: chat }

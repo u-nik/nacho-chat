@@ -19,12 +19,26 @@ everything below.
 Each data store and Keycloak can be switched off and replaced by a service outside the chart: an external
 PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
 
+## Minimal defaults and the production profile
+
+The defaults are a minimal setup for a single node, whose pods request about 1 CPU and 2.5 GiB of memory (the
+cluster's own pods, the ingress controller and CloudNativePG come on top): one pod per component, one PostgreSQL
+instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit per IP address before sign-in. The
+notes after installing name what is off.
+
+`values-production.yaml`, which comes with the chart, switches on what production needs: two pods per role and for
+Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sign-in through Traefik and
+the NetworkPolicies. It needs at least four nodes and assumes Traefik; the environment's own values go on top, among
+them the file storage as a distributed setup (`objectStore.replicas`), which is decided at the first installation.
+
 ## Prerequisites
 
 A Kubernetes minor version that is still maintained upstream; the chart refuses versions older than the oldest one CI
-tests (`kubeVersion` in `Chart.yaml`). The chart creates only the application and its data stores. Depending on what the
-values switch on, the cluster provides an Ingress controller or a Gateway, CloudNativePG (with its Barman Cloud plugin
-for the backup), cert-manager, and the Prometheus operator. SMTP is always external. Before it installs anything, the
+tests (`kubeVersion` in `Chart.yaml`). The chart creates only the application and its data stores. The minimal defaults
+need an Ingress controller with a default IngressClass and CloudNativePG. Depending on what the values switch on, the
+cluster also provides a Gateway instead, the Barman Cloud plugin of CloudNativePG and cert-manager for the backup,
+Traefik for the limit before sign-in, a network plugin that enforces NetworkPolicies, and the Prometheus operator. SMTP
+is always external. Before it installs anything, the
 chart checks that the cluster offers the APIs it needs and names what is missing.
 
 The Secrets with credentials and keys exist before the installation and are referenced by name (`secrets`); the
@@ -36,10 +50,19 @@ field.
 Every release publishes the chart and the images signed with cosign; the operations guide shows how to verify them.
 
 ```sh
+# The minimal setup
 helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> \
   --namespace nacho --values values.yaml
+
+# Production: the profile from the unpacked chart, the environment's values on top
+helm pull oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> --untar
+helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> \
+  --namespace nacho --values nacho/values-production.yaml --values values.yaml
+
 helm test nacho --namespace nacho
 ```
+
+With ArgoCD, the Application names `values-production.yaml` under `valueFiles`, before the environment's values.
 
 `helm test` asks `api` whether it is ready and Keycloak for the realm under the address the application signs in
 with, through the routing. ArgoCD skips the test pod; the operations guide shows how to start it by hand there.
@@ -47,8 +70,9 @@ with, through the routing. ArgoCD skips the test pod; the operations guide shows
 ## Values
 
 Every value is described in `values.yaml` (`helm show values oci://ghcr.io/u-nik/nacho-chat/nacho`), and
-`values.schema.json` rejects unknown keys and contradicting settings. An example of a production environment is in
-[docs/values.production.yaml](https://github.com/u-nik/nacho-chat/blob/main/docs/values.production.yaml).
+`values.schema.json` rejects unknown keys and contradicting settings. An example of the values of a production
+environment over the profile is in
+[docs/values.example.yaml](https://github.com/u-nik/nacho-chat/blob/main/docs/values.example.yaml).
 
 | Area | Values |
 |---|---|
