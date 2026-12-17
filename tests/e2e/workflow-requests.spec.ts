@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, createSpace, openView, signUp } from "./support/app.ts";
-import { type Conversation, call, history, mainChannel, openChannelMenu } from "./support/chat.ts";
+import { type Conversation, call, history, mainChannel, openChannelMenu, openConversation } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 
@@ -97,7 +97,8 @@ test("the editor builds a web request, shows its secret once, and the answer fil
     outputs: ["ticket", "status"],
   });
 
-  // The channel's "Workflows" names the host before it is switched on there.
+  // The channel's "Workflows" names the host it calls.
+  await openConversation(page, main.name);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-workflows").click();
   const channelDialog = page.getByTestId("channel-workflows-dialog");
