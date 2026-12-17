@@ -4804,8 +4804,9 @@ type WorkflowChannelList struct {
 // (`memberIds`) and those variables of the type member name (`variables`), together at most
 // `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
 // chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
-// chooses: buttons that, when the step runs, nobody but bots and stand-ins of another Space may choose, such
-// as a bot as the author of a message reacted to, fail the run with `invalid` instead of waiting for nobody.
+// chooses: when the step runs, the message names only the people among them, and buttons that nobody but bots
+// and stand-ins of another Space may choose, such as a bot as the author of a message reacted to, fail the run
+// with `invalid` instead of waiting for nobody.
 type WorkflowChoosers struct {
 	Kind      WorkflowChoosersKind  `json:"kind"`
 	MemberIds *[]openapi_types.UUID `json:"memberIds,omitempty"`
@@ -5011,8 +5012,9 @@ type WorkflowStepSendButtons struct {
 	// (`memberIds`) and those variables of the type member name (`variables`), together at most
 	// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
 	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
-	// chooses: buttons that, when the step runs, nobody but bots and stand-ins of another Space may choose, such
-	// as a bot as the author of a message reacted to, fail the run with `invalid` instead of waiting for nobody.
+	// chooses: when the step runs, the message names only the people among them, and buttons that nobody but bots
+	// and stand-ins of another Space may choose, such as a bot as the author of a message reacted to, fail the run
+	// with `invalid` instead of waiting for nobody.
 	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
 
 	// ExpiresInHours How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,

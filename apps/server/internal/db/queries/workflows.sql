@@ -520,10 +520,10 @@ where r.space_id = @space_id
   and r.member_id = @member_id
   and r.emoji_key = @emoji_key::text;
 
--- name: CountPeopleIn :one
--- How many of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another
--- Space choose nothing, so buttons that only they may choose would wait for nobody.
-select count(*)
+-- name: ListPeopleIn :many
+-- Which of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another Space
+-- choose nothing, so buttons name only people as those who may choose.
+select id
 from memberships
 where space_id = @space_id
   and id = any (@ids::uuid[])

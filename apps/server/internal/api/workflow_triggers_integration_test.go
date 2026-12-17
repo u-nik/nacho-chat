@@ -761,6 +761,8 @@ func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
 		looked = replies[0]
 		return true
 	})
+	// The message names only who can choose: the bot that wrote the message is no one to wait for.
+	onlyChooser(looked, miaMember.Id)
 	into[openapi.Message](t, a.choose(t, mia, acme, looked, "Me"), http.StatusCreated)
 	eventually(t, "the other run to succeed", func() bool {
 		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and state = 'succeeded'", either.Id) == 1
@@ -768,8 +770,8 @@ func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
 }
 
 // A job that counted the runs a cap kept from starting is done with that count in the same transaction: worked again
-// after it committed, as when its pod dies before the queue notes the job, it counts nothing twice and starts nothing
-// late. The worker here fails each job right after it has done its work, and the queue tries it again at once.
+// after it committed, as when its pod dies before the queue notes the job, it does not count them twice. The worker
+// here fails each job right after it has done its work, and the queue tries it again at once.
 func TestACappedStartIsCountedOnceAlsoWhenItsJobComesAgain(t *testing.T) {
 	a := newApp(t)
 	ada := a.person(t, "ada")

@@ -148,28 +148,6 @@ func (q *Queries) CountCappedStart(ctx context.Context, arg CountCappedStartPara
 	return err
 }
 
-const countPeopleIn = `-- name: CountPeopleIn :one
-select count(*)
-from memberships
-where space_id = $1
-  and id = any ($2::uuid[])
-  and kind = 'person'
-`
-
-type CountPeopleInParams struct {
-	SpaceID uuid.UUID
-	Ids     []uuid.UUID
-}
-
-// How many of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another
-// Space choose nothing, so buttons that only they may choose would wait for nobody.
-func (q *Queries) CountPeopleIn(ctx context.Context, arg CountPeopleInParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPeopleIn, arg.SpaceID, arg.Ids)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countRecentCappedStarts = `-- name: CountRecentCappedStarts :one
 select coalesce(sum(count), 0)::integer
 from workflow_capped_starts
@@ -1135,6 +1113,41 @@ func (q *Queries) ListOwnWorkflowRunsForExport(ctx context.Context, arg ListOwnW
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPeopleIn = `-- name: ListPeopleIn :many
+select id
+from memberships
+where space_id = $1
+  and id = any ($2::uuid[])
+  and kind = 'person'
+`
+
+type ListPeopleInParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// Which of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another Space
+// choose nothing, so buttons name only people as those who may choose.
+func (q *Queries) ListPeopleIn(ctx context.Context, arg ListPeopleInParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listPeopleIn, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

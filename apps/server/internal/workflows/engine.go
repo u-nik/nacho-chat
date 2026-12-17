@@ -303,7 +303,7 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 		if actions, ok = buttonsOf(next.step.ask, next.values, direct(to)); !ok {
 			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 		}
-		if failure, err := s.choosePeople(ctx, spaceID, next.botID, actions.Choosers); err != nil || failure != "" {
+		if actions.Choosers, failure, err = s.choosePeople(ctx, spaceID, next.botID, actions.Choosers); err != nil || failure != "" {
 			return acted{failure: failure}, err
 		}
 	}
@@ -398,30 +398,31 @@ func (s *Service) destination(ctx context.Context, spaceID uuid.UUID, next due, 
 	}
 }
 
-// choosePeople refuses buttons as invalid that only those may choose who are no person: a variable can hold the
-// author of a message, and a bot or the stand-in of another Space chooses nothing, so the run would wait for nobody
-// until the buttons expire. One person among them is enough, and who left the Space is still a person, as with the
-// members a step names.
-func (s *Service) choosePeople(ctx context.Context, spaceID, botID uuid.UUID, choosers []uuid.UUID) (openapi.WorkflowRunFailure, error) {
+// choosePeople returns the people among those who may choose buttons, in their order: a variable can hold the author
+// of a message, and a bot or the stand-in of another Space chooses nothing, so the message does not name them. With
+// nobody left the buttons are invalid, since the run would wait for nobody until they expire. Who left the Space is
+// still a person, as with the members a step names. Nil, everybody in the conversation, stays nil.
+func (s *Service) choosePeople(ctx context.Context, spaceID, botID uuid.UUID, choosers []uuid.UUID) ([]uuid.UUID, openapi.WorkflowRunFailure, error) {
 	if len(choosers) == 0 {
-		return "", nil
+		return choosers, "", nil
 	}
-	people := int64(0)
+	var people []uuid.UUID
 	err := s.tenants.InSpace(ctx, tenant.Bot(botID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
-		people, err = scope.Queries.CountPeopleIn(ctx, dbgen.CountPeopleInParams{SpaceID: spaceID, Ids: choosers})
+		people, err = scope.Queries.ListPeopleIn(ctx, dbgen.ListPeopleInParams{SpaceID: spaceID, Ids: choosers})
 		if err != nil {
 			return fmt.Errorf("check who may choose: %w", err)
 		}
 		return nil
 	})
 	if failure, err := failureOf(err); err != nil || failure != "" {
-		return failure, err
+		return nil, failure, err
 	}
-	if people == 0 {
-		return openapi.WorkflowRunFailureInvalid, nil
+	kept := slices.DeleteFunc(slices.Clone(choosers), func(id uuid.UUID) bool { return !slices.Contains(people, id) })
+	if len(kept) == 0 {
+		return nil, openapi.WorkflowRunFailureInvalid, nil
 	}
-	return "", nil
+	return kept, "", nil
 }
 
 // buttonsOf returns the buttons a step sends, with who may choose as the run has them: everybody in the conversation,
