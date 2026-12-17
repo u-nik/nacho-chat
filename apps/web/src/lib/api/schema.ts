@@ -4248,8 +4248,7 @@ export interface components {
         /**
          * @description One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
-         *     own, and a field error names a step by its path, such as `steps[2].text`. A client that does not know a type
-         *     shows the workflow without changing that step.
+         *     own, and a field error names a step by its path, such as `steps[2].text`.
          */
         WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepDelay"] | components["schemas"]["WorkflowStepCondition"] | components["schemas"]["WorkflowStepAddReaction"] | components["schemas"]["WorkflowStepAddToChannel"];
         /**
