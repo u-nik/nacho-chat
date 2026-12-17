@@ -2213,7 +2213,15 @@ export const en: Messages = {
         list: "Steps",
         empty: "No steps yet. Add the first one.",
         add: "Add step",
-        type: { send_message: "Send a message", send_buttons: "Send a message with buttons" },
+        type: {
+          send_message: "Send a message",
+          send_buttons: "Send a message with buttons",
+          delay: "Wait",
+          condition: "Continue only if",
+          add_reaction: "React to the message",
+          add_to_channel: "Add to a channel",
+        },
+        notAllowed: { needs_message: "Only for a trigger with a message" },
         number: (position) => `Step ${position}`,
         actions: (position) => `Actions for step ${position}`,
         moveUp: "Move up",
@@ -2301,6 +2309,75 @@ export const en: Messages = {
               ? `${hours / 24} day`
               : `${hours / 24} days`,
       },
+      delay: {
+        label: "Wait for",
+        amount: "Number",
+        unit: "Unit",
+        units: { minutes: "Minutes", hours: "Hours", days: "Days" },
+        hint: (max) =>
+          `From one minute to ${max} days. The run then goes on with the next step, which checks what it needs at that moment.`,
+        invalid: (max) => `Between one minute and ${max} days.`,
+      },
+      condition: {
+        label: "Conditions",
+        hint: (max) =>
+          `All of them must hold, or the run stops here. At most ${max}. Texts are compared without regard to case.`,
+        list: "Conditions of the step",
+        empty: "No condition yet.",
+        add: "Add condition",
+        full: (max) => `A step has at most ${max} conditions.`,
+        required: "Add at least one condition.",
+        variable: (position) => `Variable of condition ${position}`,
+        operator: (position) => `Comparison of condition ${position}`,
+        value: (position) => `Value of condition ${position}`,
+        channel: (position) => `Channel of condition ${position}`,
+        member: (position) => `Member of condition ${position}`,
+        remove: (position) => `Remove condition ${position}`,
+        chooseVariable: "Choose a variable",
+        chooseChannel: "Choose a channel",
+        operators: {
+          equals: "equals",
+          not_equals: "does not equal",
+          contains: "contains",
+          not_contains: "does not contain",
+          starts_with: "starts with",
+          ends_with: "ends with",
+          is_empty: "is empty",
+          is_not_empty: "is not empty",
+          is: "is",
+          is_not: "is not",
+        },
+        variableInvalid: "This variable is not available at this step, or it cannot be compared.",
+        operatorInvalid: "This comparison does not fit the variable.",
+        memberInvalid: "This member is no longer active.",
+        channelInvalid: "This channel no longer exists, or you cannot see it.",
+        tooLong: (max) => `At most ${max} characters.`,
+      },
+      reaction: {
+        emoji: "Emoji",
+        hint: "The bot reacts with it to the message that started the run.",
+        noEmoji: "No emoji chosen yet.",
+        chooseEmoji: "Choose emoji",
+        changeEmoji: "Change emoji",
+        emojiInvalid: "Please choose exactly one emoji.",
+        needsMessage:
+          "Only a trigger with a message has a message to react to: a message with a keyword or a reaction.",
+      },
+      addToChannel: {
+        who: "Whom",
+        chooseWho: "Choose whom",
+        member: "A member",
+        memberLabel: "Member",
+        memberInvalid: "This member is no longer active, is a guest or is the bot itself.",
+        variableInvalid: "This variable holds no member.",
+        where: "To",
+        whereHint: "The bot joins another channel when the workflow is published.",
+        chooseWhere: "Choose the channel",
+        runChannel: "The channel the run starts in",
+        channel: "Another channel",
+        channelLabel: "Channel",
+        chooseChannel: "Choose a channel",
+      },
       summary: {
         runChannel: "Send a message to the channel of the run",
         thread: "Reply in the thread of the message",
@@ -2320,6 +2397,34 @@ export const en: Messages = {
         someMember: "Ask with buttons in a direct message",
         variable: (label) => `Ask ${label} with buttons in a direct message`,
         nowhere: "Send a message with buttons",
+      },
+      summaryOther: {
+        delay: (amount, unit) =>
+          unit === "minutes"
+            ? plural.select(amount) === "one"
+              ? `Wait ${amount} minute`
+              : `Wait ${amount} minutes`
+            : unit === "hours"
+              ? plural.select(amount) === "one"
+                ? `Wait ${amount} hour`
+                : `Wait ${amount} hours`
+              : plural.select(amount) === "one"
+                ? `Wait ${amount} day`
+                : `Wait ${amount} days`,
+        delayUnset: "Wait",
+        condition: (count) =>
+          count === 0
+            ? "Continue only if"
+            : plural.select(count) === "one"
+              ? "Continue only if a condition holds"
+              : `Continue only if ${count} conditions hold`,
+        reaction: (emoji) => `React with ${emoji}`,
+        reactionUnset: "React to the message",
+        add: (member, channel) => `Add ${member} to ${channel}`,
+        someMember: "a member",
+        runChannel: "the channel of the run",
+        channel: (name) => `#${name}`,
+        someChannel: "another channel",
       },
       stepVariables: {
         button: (key) => `the button chosen in “${key}”`,
@@ -2440,8 +2545,12 @@ export const en: Messages = {
         failed: "Failed",
         cancelled: "Cancelled",
         expired: "Expired",
+        stopped: "Stopped",
       },
       waiting: "Waits for a choice",
+      waitingUntil: (time) => `Waits until ${time}`,
+      stopped: "Stopped at a condition that did not hold",
+      stoppedAt: (position) => `Stopped at step ${position}: its condition did not hold`,
       waitingLink: "Go to the message",
       hiddenChannel: "A private channel",
       unknownChannel: "A channel",
@@ -2452,14 +2561,15 @@ export const en: Messages = {
       steps: "Steps of the run",
       noSteps: "No step has run yet.",
       stepRemoved: "A step the workflow no longer has",
-      outcome: { succeeded: "Done", failed: "Failed", expired: "Expired" },
+      outcome: { succeeded: "Done", failed: "Failed", expired: "Expired", stopped: "Did not hold" },
       failure: {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
         no_access: "The bot did not belong to the conversation, or it was gone.",
         archived: "The channel was archived.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
-        recipient_gone: "The member the direct message was for was no longer active.",
+        recipient_gone: "The member the direct message was for, or who was to be added, was no longer active.",
         thread_gone: "The message whose thread the reply was for was gone.",
+        message_gone: "The message to react to had been deleted.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
         error: "The server could not run the step.",

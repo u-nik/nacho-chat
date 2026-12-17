@@ -74,7 +74,10 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 // AddConversationMember puts a member into a channel: oneself to join a public one, somebody else to add
 // them. It reports whether the member was added; for somebody who belongs to the channel already it
 // returns the membership there is. A guest neither joins nor adds; only whoever manages the space adds a
-// guest, and never to the main channel (docs/specification.md 3.3).
+// guest, and never to the main channel (docs/specification.md 3.3). What it refuses, a workflow that adds somebody
+// tells apart (3.25): a channel the acting member does not belong to and may not add to from outside (Refusal:
+// no_access), an archived one (archived), and somebody who is no active member (ErrMemberGone); for a request,
+// each stays the error it is.
 func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principal, spaceID, conversationID, memberID uuid.UUID) (openapi.ConversationMember, bool, error) {
 	var result openapi.ConversationMember
 	var added bool
@@ -84,7 +87,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		}
 		conversation, own, err := lock(ctx, scope, conversationID)
 		if err != nil {
-			return err
+			return refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
 		}
 		if !isChannel(conversation) {
 			return apierror.Forbidden()
@@ -94,13 +97,15 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		switch {
 		case self && !scope.Member.CanJoinChannels():
 			return apierror.Forbidden()
+		case !self && own == nil && !scope.Member.CanAddToChannel(false, public, false):
+			return refusedAs(openapi.ScheduledMessageFailureNoAccess, apierror.Forbidden())
 		case !self && !scope.Member.CanAddToChannel(own != nil, public, false):
 			return apierror.Forbidden()
 		}
 		target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID})
 		// Only who is in the space and not locked out of it can be put into a channel.
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && target.Status != statusActive) {
-			return apierror.NotFound()
+			return memberGone()
 		}
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
@@ -130,7 +135,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			return err
 		}
 		if conversation.ArchivedAt != nil {
-			return apierror.ConversationArchived()
+			return refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
 		}
 		// Whoever comes back follows nothing in the channel. Leaving sees to that; this covers what a
 		// member left behind before leaving removed it and left_channel_cleanup has not reached.
