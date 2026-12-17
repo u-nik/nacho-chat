@@ -42,6 +42,10 @@ func TestEveryComparisonOfAText(t *testing.T) {
 		{openapi.CompareEndsWith, "HELP", "please help", true},
 		{openapi.CompareEndsWith, "help", "help me", false},
 		{openapi.CompareEndsWith, "help", "", false},
+		// The text of the run is compared without the space around it, as the value of the step is stored.
+		{openapi.CompareStartsWith, "request:", "    Request: an indented first line", true},
+		{openapi.CompareEquals, "urgent", "  Urgent \n", true},
+		{openapi.CompareEndsWith, "help", "please help  ", true},
 		// The case of Greek and of the micro sign folds as it does for the keywords of a trigger.
 		{openapi.CompareEquals, "ΟΔΟΣ", "οδος", true},
 		{openapi.CompareContains, "µ", "Μ", true},

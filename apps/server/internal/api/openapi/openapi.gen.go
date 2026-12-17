@@ -4980,7 +4980,8 @@ type WorkflowChoosersKind string
 
 // WorkflowComparison Compares a variable available at the step with a value the step names; the type of the variable decides the
 // comparisons. A text: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `ends_with` with
-// `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger. A
+// `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger, and
+// without the space around the text. A
 // member: `is` and `is_not` with `memberId`. A channel: `is` and `is_not` with `conversationId`. A time is
 // compared with nothing. The text of a message is compared as it stands when the step runs, with its mentions
 // as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,

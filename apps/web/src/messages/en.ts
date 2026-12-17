@@ -2313,6 +2313,7 @@ export const en: Messages = {
         label: "Wait for",
         amount: "Number",
         unit: "Unit",
+        chooseUnit: "Choose a unit",
         units: { minutes: "Minutes", hours: "Hours", days: "Days" },
         hint: (max) =>
           `From one minute to ${max} days. The run then goes on with the next step, which checks what it needs at that moment.`,

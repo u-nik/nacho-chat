@@ -535,3 +535,70 @@ func TestWorkflowsThatAddEachOtherEndByThemselves(t *testing.T) {
 		t.Error("the first workflow did not add the person to the second channel")
 	}
 }
+
+// A bot adds no guest and not itself: only whoever manages the Space adds a guest (docs/specification.md 3.3), and the
+// bot joins a channel only when somebody lets it in. Publishing refuses either as the member a step names, and a run
+// whose variable holds one fails with invalid and adds nobody (3.25).
+func TestAWorkflowAddsNoGuestAndNotItsOwnBot(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, gus := a.person(t, "ada"), a.person(t, "gus")
+	acme := a.space(t, ada, "acme")
+	desk := a.channel(t, ada, acme, "desk", nil)
+	requests := a.channel(t, ada, acme, "requests", nil)
+	whoever := object{"kind": "variable", "variable": "trigger.member"}
+	toRequests := object{"kind": "channel", "conversationId": requests.Id}
+	welcome := a.running(t, ada, acme, desk.Id, "Welcome", object{
+		"trigger": object{"kind": "member_joined"}, "steps": []object{addStep(whoever, toRequests)},
+	})
+
+	// A guest joins the channel of the invitation: the run that would add them elsewhere fails, and they stay out.
+	guest := a.guest(t, ada, acme, gus, desk.Id)
+	eventually(t, "the run for the guest to end", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and ended_at is not null", welcome.Id) == 1
+	})
+	failed := a.text(t, "select state || '/' || coalesce(failure, '') from workflow_runs where workflow_id = $1", welcome.Id)
+	if failed != "failed/invalid" {
+		t.Errorf("the run that adds a guest ended %s, want failed/invalid", failed)
+	}
+	if a.inChannel(t, requests.Id, guest.Id) {
+		t.Error("the workflow added a guest to a channel")
+	}
+
+	// Publishing refuses a guest and the workflow's own bot as the member a step names.
+	for name, member := range map[string]uuid.UUID{"a guest": guest.Id, "its own bot": welcome.Bot.Id} {
+		named := a.workflow(t, ada, acme, "Named "+name, object{"botId": welcome.Bot.Id, "steps": []object{
+			addStep(object{"kind": "member", "memberId": member}, toRequests),
+		}})
+		got := a.call(t, ada, http.MethodPut, workflowPath(acme, named.Id, "/publication"), nil)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"steps[0].member.memberId: invalid"}) {
+			t.Errorf("publishing with %s as the member to add: status %d, body %q", name, got.status, got.body)
+		}
+	}
+
+	// A variable that holds the bot itself: somebody reacts to a message of the bot, whose author is the bot.
+	echo := a.running(t, ada, acme, desk.Id, "Echo", object{
+		"botId":   welcome.Bot.Id,
+		"trigger": object{"kind": "reaction_added", "emoji": "🎫"},
+		"steps":   []object{addStep(object{"kind": "variable", "variable": "trigger.message.author"}, toRequests)},
+	})
+	say := a.running(t, ada, acme, desk.Id, "Say", object{"botId": welcome.Bot.Id, "steps": []object{sendStep("a ticket of the bot", nil)}})
+	a.ended(t, ada, acme, a.start(t, ada, acme, desk.Id, say.Id))
+	said := a.last(t, ada, acme, desk.Id)
+	if said.Author.Id != welcome.Bot.Id {
+		t.Fatalf("the last message is by %v, want the bot", said.Author.Id)
+	}
+	a.sql(t, "delete from conversation_members where conversation_id = $1 and member_id = $2", requests.Id, welcome.Bot.Id)
+	if got := a.call(t, ada, http.MethodPut, reactionPath(acme, desk.Id, said.Id, "🎫"), nil); got.status >= 300 {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "the run that would add the bot to end", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and ended_at is not null", echo.Id) == 1
+	})
+	if got := a.text(t, "select state || '/' || coalesce(failure, '') from workflow_runs where workflow_id = $1", echo.Id); got != "failed/invalid" {
+		t.Errorf("the run that adds the bot itself ended %s, want failed/invalid", got)
+	}
+	if a.inChannel(t, requests.Id, welcome.Bot.Id) {
+		t.Error("the bot added itself to a channel it had been taken out of")
+	}
+}

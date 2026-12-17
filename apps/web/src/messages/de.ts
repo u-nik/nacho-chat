@@ -2415,6 +2415,7 @@ export const de = {
         label: "Warten für",
         amount: "Anzahl",
         unit: "Einheit",
+        chooseUnit: "Einheit wählen",
         units: { minutes: "Minuten", hours: "Stunden", days: "Tage" },
         hint: (max: number) =>
           `Von einer Minute bis zu ${max} Tagen. Dann geht der Lauf mit dem nächsten Schritt weiter, der in dem Moment prüft, was er braucht.`,

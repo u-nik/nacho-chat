@@ -18,14 +18,15 @@ interface DelayFieldsProps {
 }
 
 // "Wait": a number and a unit, from a minute to 30 days (specification 3.25). The run waits that long before the next
-// step, which checks what it needs when it runs.
+// step, which checks what it needs when it runs. A draft without a unit (one saved through the API) shows none chosen,
+// as publishing will say.
 export function DelayFields({ step, path, context, onChange }: DelayFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.delay;
   const legend = useId();
   const hint = useId();
   const error = useId();
-  const unit = step.unit ?? "days";
+  const unit = step.unit;
   const amountError = problemAt(context.problems, `${path}.amount`);
   const unitError = problemAt(context.problems, `${path}.unit`);
   const code = amountError ?? unitError;
@@ -44,7 +45,7 @@ export function DelayFields({ step, path, context, onChange }: DelayFieldsProps)
           type="number"
           inputMode="numeric"
           min={1}
-          max={delayMaxAmount(unit)}
+          max={delayMaxAmount(unit ?? "minutes")}
           step={1}
           value={step.amount === undefined ? "" : String(step.amount)}
           onChange={(event) => {
@@ -58,7 +59,7 @@ export function DelayFields({ step, path, context, onChange }: DelayFieldsProps)
           data-testid="delay-amount"
         />
         <NativeSelect
-          value={unit}
+          value={unit ?? ""}
           onChange={(event) => {
             const chosen = DELAY_UNITS.find((candidate) => candidate === event.target.value);
             if (chosen !== undefined) {
@@ -70,6 +71,7 @@ export function DelayFields({ step, path, context, onChange }: DelayFieldsProps)
           className="w-40"
           data-testid="delay-unit"
         >
+          {unit === undefined && <option value="">{texts.chooseUnit}</option>}
           {DELAY_UNITS.map((option) => (
             <option key={option} value={option}>
               {texts.units[option]}

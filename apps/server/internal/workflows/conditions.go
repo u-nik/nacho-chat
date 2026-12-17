@@ -120,8 +120,9 @@ func readComparison(fields *validate.Fields, path string, given openapi.Workflow
 }
 
 // compare reports whether a comparison holds for the value a variable holds when the step runs; ok is false for a
-// value the comparison is not made for, or one that does not say what it should. A text is compared without regard
-// to case, by Unicode's simple case folding, as the keywords of a trigger are (folded).
+// value the comparison is not made for, or one that does not say what it should. A text is compared without the space
+// around it, as the value of the step is stored, and without regard to case, by Unicode's simple case folding, as the
+// keywords of a trigger are (folded).
 func compare(comparison openapi.WorkflowComparison, held value) (holds, ok bool) {
 	if !fits(comparison.Operator, held.Type) {
 		return false, false
@@ -145,7 +146,7 @@ func compare(comparison openapi.WorkflowComparison, held value) (holds, ok bool)
 	if comparison.Value == nil {
 		return false, false
 	}
-	text, wanted := folded(held.Value), folded(*comparison.Value)
+	text, wanted := folded(strings.TrimSpace(held.Value)), folded(*comparison.Value)
 	switch comparison.Operator {
 	case openapi.CompareEquals:
 		return text == wanted, true

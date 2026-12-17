@@ -1,13 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, openView } from "./support/app.ts";
-import { type Conversation, call, history, ownMemberId, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import {
+  type Conversation,
+  call,
+  conversationLink,
+  createChannel,
+  history,
+  ownMemberId,
+  sendMessage,
+  spaceWithTwo,
+} from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { openThread, pickEmoji, replyAt } from "./support/interaction.ts";
 
 // The steps that wait, go on only if, react and add somebody to a channel (docs/specification.md 3.25): built in the
 // editor, a workflow reacts to a request, waits a minute and answers in its thread; a condition that does not hold stops
-// a run, and the history says where.
+// a run, and the history says where; and a workflow brings a member into a second channel.
 
 /** Creates a workflow in the list's dialog, acting as a new bot, and returns its editor. */
 async function newWorkflow(page: Page, name: string, botName: string): Promise<Locator> {
@@ -63,7 +72,8 @@ test("a workflow reacts to a request, waits a minute and then answers in its thr
   await editor.getByTestId("trigger-keyword-add").click();
   await page.keyboard.type("Anfrage");
 
-  // Reacting is a step of a trigger with a message: the start by hand offers it disabled, with the reason.
+  // Under a trigger with a message, reacting is offered and its form needs no note (the second test has the start by
+  // hand, which offers it disabled).
   const react = await addStep(page, editor, "add_reaction");
   await expect(react.getByTestId("reaction-needs-message")).toHaveCount(0);
   await react.getByTestId("reaction-emoji-picker").click();
@@ -161,4 +171,33 @@ test("a condition that does not hold stops the run, and the history says at whic
   await editor.getByTestId("workflow-runs-filter").selectOption("stopped");
   await expect(editor.getByTestId("workflow-run")).toHaveCount(1);
   await expect(editor.getByTestId("workflow-run")).toHaveAttribute("data-state", "stopped");
+});
+
+test("a workflow brings a member into a private channel chosen in its form", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const requests = await createChannel(page, space, `anfragen-${randomUUID().slice(0, 8)}`, { private: true });
+  const editor = await newWorkflow(page, "Einladen", "Pförtnerin");
+  const add = await addStep(page, editor, "add_to_channel");
+  // Whoever started the run unless changed; the channel is still to choose.
+  await expect(add.getByTestId("add-who")).toHaveValue("variable:trigger.member");
+  await expect(add.getByTestId("add-where")).toHaveValue("channel");
+  await add.getByTestId("add-who").selectOption("member");
+  await add.getByTestId("add-member").locator(`[data-testid="member-option"][data-member-id="${bensId}"]`).click();
+  await add.getByTestId("add-channel").selectOption(requests.id);
+  await expect(add.getByTestId("workflow-step-summary")).toContainText(`#${requests.name}`);
+  // Publishing lets the bot into the private channel: its publisher belongs to it.
+  await saveAndSwitchOn(page, editor, main);
+  const workflowId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await expect(conversationLink(bensPage, requests.name)).toHaveCount(0);
+
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId,
+    clientId: randomUUID(),
+  });
+  // Ben is in the channel now: it appears in his sidebar without a reload.
+  await expect(conversationLink(bensPage, requests.name)).toBeVisible();
+  const done = await runsIn(editor, "succeeded", 1);
+  await done.getByTestId("workflow-run-toggle").click();
+  await expect(done.locator('[data-testid="workflow-run-step"][data-outcome="succeeded"]')).toHaveCount(1);
 });
