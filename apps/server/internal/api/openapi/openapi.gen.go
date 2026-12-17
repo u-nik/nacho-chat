@@ -2103,9 +2103,10 @@ type ChannelWorkflow struct {
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -3087,9 +3088,10 @@ type ExportedWorkflow struct {
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4758,9 +4760,10 @@ type Workflow struct {
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
 	Trigger   WorkflowTrigger `json:"trigger"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -4801,8 +4804,8 @@ type WorkflowChannelList struct {
 // (`memberIds`) and those variables of the type member name (`variables`), together at most
 // `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
 // chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
-// chooses: a variable that holds a bot or the stand-in of another Space when the step runs, such as the
-// author of a message reacted to, fails the run with `invalid`.
+// chooses: buttons that, when the step runs, nobody but bots and stand-ins of another Space may choose, such
+// as a bot as the author of a message reacted to, fail the run with `invalid` instead of waiting for nobody.
 type WorkflowChoosers struct {
 	Kind      WorkflowChoosersKind  `json:"kind"`
 	MemberIds *[]openapi_types.UUID `json:"memberIds,omitempty"`
@@ -4830,9 +4833,10 @@ type WorkflowCreate struct {
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 
@@ -5007,8 +5011,8 @@ type WorkflowStepSendButtons struct {
 	// (`memberIds`) and those variables of the type member name (`variables`), together at most
 	// `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
 	// chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
-	// chooses: a variable that holds a bot or the stand-in of another Space when the step runs, such as the
-	// author of a message reacted to, fails the run with `invalid`.
+	// chooses: buttons that, when the step runs, nobody but bots and stand-ins of another Space may choose, such
+	// as a bot as the author of a message reacted to, fail the run with `invalid` instead of waiting for nobody.
 	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
 
 	// ExpiresInHours How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
@@ -5067,9 +5071,10 @@ type WorkflowStepSendMessageType string
 
 // WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-// client that does not know a kind shows the workflow without changing its trigger.
+// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+// trigger.
 type WorkflowTrigger struct {
 	union json.RawMessage
 }
@@ -5144,9 +5149,10 @@ type WorkflowUpdate struct {
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-	// keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-	// workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-	// client that does not know a kind shows the workflow without changing its trigger.
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
+	// trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 

@@ -398,9 +398,10 @@ func (s *Service) destination(ctx context.Context, spaceID uuid.UUID, next due, 
 	}
 }
 
-// choosePeople refuses buttons as invalid that name somebody who is no person as one who may choose: a variable can
-// hold the author of a message, and a bot or the stand-in of another Space chooses nothing, so the run would wait
-// for nobody until the buttons expire. Who left the Space is still a person, as with the members a step names.
+// choosePeople refuses buttons as invalid that only those may choose who are no person: a variable can hold the
+// author of a message, and a bot or the stand-in of another Space chooses nothing, so the run would wait for nobody
+// until the buttons expire. One person among them is enough, and who left the Space is still a person, as with the
+// members a step names.
 func (s *Service) choosePeople(ctx context.Context, spaceID, botID uuid.UUID, choosers []uuid.UUID) (openapi.WorkflowRunFailure, error) {
 	if len(choosers) == 0 {
 		return "", nil
@@ -417,7 +418,7 @@ func (s *Service) choosePeople(ctx context.Context, spaceID, botID uuid.UUID, ch
 	if failure, err := failureOf(err); err != nil || failure != "" {
 		return failure, err
 	}
-	if people != int64(len(choosers)) {
+	if people == 0 {
 		return openapi.WorkflowRunFailureInvalid, nil
 	}
 	return "", nil

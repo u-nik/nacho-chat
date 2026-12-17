@@ -162,7 +162,7 @@ type CountPeopleInParams struct {
 }
 
 // How many of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another
-// Space choose nothing, so buttons that only they may choose wait for nobody.
+// Space choose nothing, so buttons that only they may choose would wait for nobody.
 func (q *Queries) CountPeopleIn(ctx context.Context, arg CountPeopleInParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countPeopleIn, arg.SpaceID, arg.Ids)
 	var count int64

@@ -5,17 +5,23 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -723,7 +729,13 @@ func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
 		t.Fatalf("the thread holds %+v, want the two questions and %q", replies, want)
 	}
 
-	// A reaction to the bot's own message: its author may not be the one to choose.
+	// A reaction to the bot's own message: its author alone may not be the one to choose, but with whoever reacted the
+	// buttons have somebody who can.
+	either := a.running(t, ada, acme, general.Id, "Either", object{
+		"trigger": object{"kind": "reaction_added", "emoji": "👀"},
+		"steps": []object{askStep("look", "Who looks?", thread, []string{"Me"},
+			object{"choosers": object{"kind": "members", "variables": []string{"trigger.message.author", "trigger.member"}}})},
+	})
 	token := a.token(t, ada, acme, approve.Bot.Id, "messages:write")
 	posted := a.asBot(t, token.Secret, http.MethodPost, conversationPath(acme, general.Id, "/messages"), object{"clientId": uuid.NewString(), "body": "Release 1.2 is out"})
 	botSaid := into[openapi.Message](t, posted, http.StatusCreated)
@@ -737,6 +749,97 @@ func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
 	if got := a.byBotIn(t, ada, acme, general.Id, botSaid.Id, approve.Bot.Id); len(got) != 0 {
 		t.Errorf("the bot's message got replies %+v, want none", got)
 	}
+	if got := a.call(t, mia, http.MethodPut, reactionPath(acme, general.Id, botSaid.Id, "👀"), nil); got.status >= 300 {
+		t.Fatalf("look at the bot's message: status %d, body %q", got.status, got.body)
+	}
+	var looked openapi.Message
+	eventually(t, "the buttons of the other workflow", func() bool {
+		replies := a.byBotIn(t, mia, acme, general.Id, botSaid.Id, either.Bot.Id)
+		if len(replies) == 0 || replies[0].Actions == nil {
+			return false
+		}
+		looked = replies[0]
+		return true
+	})
+	into[openapi.Message](t, a.choose(t, mia, acme, looked, "Me"), http.StatusCreated)
+	eventually(t, "the other run to succeed", func() bool {
+		return a.count(t, "select count(*) from workflow_runs where workflow_id = $1 and state = 'succeeded'", either.Id) == 1
+	})
+}
+
+// A job that counted the runs a cap kept from starting is done with that count in the same transaction: worked again
+// after it committed, as when its pod dies before the queue notes the job, it counts nothing twice and starts nothing
+// late. The worker here fails each job right after it has done its work, and the queue tries it again at once.
+func TestACappedStartIsCountedOnceAlsoWhenItsJobComesAgain(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	busy := a.running(t, ada, acme, general.Id, "Busy", object{"trigger": keywords(false, "go")})
+	a.plant(t, acme, busy.Id, general.Id, workflows.MaxUnfinishedRunsPerWorkflow)
+	a.say(t, ada, acme, general.Id, "go")
+
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := workflows.NewService(tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry())), jobs, a.chat(t))
+	dying := &diesAfterWork{inner: workflows.NewEventWorker(service)}
+	workers := river.NewWorkers()
+	river.AddWorker(workers, dying)
+	client, err := river.NewClient(riverpgxv5.New(a.database.Pool), &river.Config{
+		Schema:  db.JobSchema,
+		Queues:  map[string]river.QueueConfig{workflows.QueueTriggers: {MaxWorkers: 1}},
+		Workers: workers,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := client.Stop(ctx); err != nil {
+			t.Errorf("stop the queue: %v", err)
+		}
+	})
+	eventually(t, "the job to finish", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'conversation_event' and state in ('completed', 'discarded')") == 1
+	})
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'conversation_event' and state = 'completed' and attempt = 1"); n != 1 {
+		t.Errorf("%d jobs completed at their first attempt, want the one", n)
+	}
+	if n := dying.worked.Load(); n != 1 {
+		t.Errorf("the job was worked %d times, want once", n)
+	}
+	if n := a.count(t, "select coalesce(sum(count), 0) from workflow_capped_starts where workflow_id = $1", busy.Id); n != 1 {
+		t.Errorf("%d starts counted as capped, want 1", n)
+	}
+	if n := a.runsOf(t, busy.Id); n != workflows.MaxUnfinishedRunsPerWorkflow {
+		t.Errorf("%d runs, want the cap", n)
+	}
+}
+
+// diesAfterWork works a job of what happened in a channel and then fails it, as a pod that dies after the job's
+// transaction committed and before the queue noted the job; a job that fails comes again at once.
+type diesAfterWork struct {
+	river.WorkerDefaults[workflows.EventArgs]
+	inner  *workflows.EventWorker
+	worked atomic.Int32
+}
+
+func (w *diesAfterWork) Work(ctx context.Context, job *river.Job[workflows.EventArgs]) error {
+	w.worked.Add(1)
+	if err := w.inner.Work(ctx, job); err != nil {
+		return err
+	}
+	return errors.New("the pod died before the queue noted the job")
+}
+
+func (w *diesAfterWork) NextRetry(*river.Job[workflows.EventArgs]) time.Time {
+	return time.Now()
 }
 
 // byBotIn returns the replies of a thread the bot wrote, oldest first.

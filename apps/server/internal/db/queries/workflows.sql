@@ -522,7 +522,7 @@ where r.space_id = @space_id
 
 -- name: CountPeopleIn :one
 -- How many of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another
--- Space choose nothing, so buttons that only they may choose wait for nobody.
+-- Space choose nothing, so buttons that only they may choose would wait for nobody.
 select count(*)
 from memberships
 where space_id = @space_id
