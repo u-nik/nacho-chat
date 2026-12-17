@@ -198,8 +198,9 @@ where space_id = @space_id
 
 -- name: ListWorkflowsOfChannel :many
 -- The published workflows that are switched on in a channel, by name, with whether each runs there now: its bot
--- an active member and in the channel. The caller knows whether the channel is archived.
-select w.id, w.name, w.emoji, w.description, w.trigger,
+-- an active member and in the channel. The caller knows whether the channel is archived. The steps say whether a
+-- workflow opens a form when it starts.
+select w.id, w.name, w.emoji, w.description, w.trigger, w.steps,
        (m.status = 'active')::boolean as bot_active,
        exists (select 1
                from conversation_members cm
@@ -281,7 +282,7 @@ limit @max_rows;
 
 -- name: ListWorkflowRunSteps :many
 -- The executed steps of a run, in the order of execution.
-select step_id, type, outcome, failure, at
+select step_id, type, outcome, failure, at, member_id
 from workflow_run_steps
 where space_id = @space_id
   and run_id = @run_id
@@ -303,11 +304,11 @@ where space_id = @space_id
 for update;
 
 -- name: AddWorkflowRunStep :exec
--- What a step of a run came to. A repeated attempt of the job notes it once.
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure)
+-- What a step of a run came to, and for a form who filled it in. A repeated attempt of the job notes it once.
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, member_id)
 select @space_id, @run_id, @step_id,
        (select count(*) from workflow_run_steps s where s.space_id = @space_id and s.run_id = @run_id),
-       @type, @outcome, sqlc.narg('failure')
+       @type, @outcome, sqlc.narg('failure'), sqlc.narg('member_id')
 on conflict do nothing;
 
 -- name: AdvanceWorkflowRun :exec
@@ -445,6 +446,24 @@ join workflows w on w.space_id = r.space_id and w.id = r.workflow_id
 where r.space_id = @space_id
   and r.started_by = @member_id
   and r.id > @after
+order by r.id
+limit @max_rows;
+
+-- name: ListOwnFormAnswersForExport :many
+-- One page of the runs that have not ended in which @member_id filled in a form: one of their variables
+-- steps.<key>.member holds them. The caller tells forms from buttons, which name who chose the same way, by the run's
+-- copy of its steps.
+select r.id, r.workflow_id, w.name as workflow_name, r.steps, r.variables
+from workflow_runs r
+join workflows w on w.space_id = r.space_id and w.id = r.workflow_id
+where r.space_id = @space_id
+  and r.ended_at is null
+  and r.id > @after
+  and exists (select 1
+              from jsonb_each(r.variables) v
+              where v.key like 'steps.%.member'
+                and v.value ->> 'type' = 'member'
+                and v.value ->> 'value' = @member_id::text)
 order by r.id
 limit @max_rows;
 

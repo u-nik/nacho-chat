@@ -15,6 +15,7 @@ import { ReactionsDialog } from "@/components/message/reactions-dialog";
 import { UnreadDivider } from "@/components/message/unread-divider";
 import { useMessageActions } from "@/components/message/use-message-actions";
 import { Button } from "@/components/ui/button";
+import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
 import { lastAuthor, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
@@ -261,6 +262,19 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         messageId={actions.reactionsOf}
         onClose={actions.closeReactions}
       />
+      {actions.form !== null && (
+        <MessageFormDialog
+          key={actions.form.opening}
+          space={space}
+          message={
+            [thread.root, ...thread.replies].find((entry) => entry.id === actions.form?.message.id) ??
+            actions.form.message
+          }
+          open={actions.form.open}
+          onClose={actions.closeForm}
+          list={() => scrollerRef.current}
+        />
+      )}
     </>
   );
 }

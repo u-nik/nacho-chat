@@ -1984,7 +1984,11 @@ export interface paths {
          *     what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
          *     `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
          *     beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
-         *     `rate_limited`. `Location` names the run in the history, which those who manage bots read.
+         *     `rate_limited`. `Location` names the run in the history, which those who manage bots read. A workflow
+         *     whose first step is a form (`ChannelWorkflow.form`) starts only with `answers`: the start checks them as
+         *     sending a form does and refuses a start without them (`invalid_request` with the field `answers`) or with
+         *     answers that do not fit (a field per answer, `answers.<key>`); the run then begins with the form filled in.
+         *     For any other workflow, `answers` is refused (`invalid_request` with the field `answers`, `not_allowed`).
          */
         post: operations["createWorkflowRun"];
         delete?: never;
@@ -2326,6 +2330,63 @@ export interface paths {
          *     `Location` names the message.
          */
         post: operations["createMessageChoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The form of a message
+         * @description The form behind the button of a message whose `actions` are of the kind `form`, for whoever may fill it in:
+         *     what choosing a button needs (`forbidden` for who does not belong to the conversation or is not one of
+         *     those who may choose, `conversation_archived`), while the form is open (`action_closed` once somebody sent
+         *     it, it expired or it was closed). A message without a form, or a deleted one, is `not_found`. Closed to
+         *     tokens.
+         */
+        get: operations["getMessageForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the form of a message
+         * @description Sends the answers to the form of a message (`getMessageForm`). It refuses what choosing a button refuses
+         *     (`forbidden`, `conversation_archived`, `action_closed`, `not_found`), and answers that do not fit the form
+         *     with `invalid_request` and a field per answer, `answers.<key>`. The first form sent counts: the message then
+         *     shows who filled it in, for everybody (`actions.choice`), never the answers, and the conversation hears
+         *     `message.updated`. The workflow that waits goes on with the answers. Closed to tokens. `Location` names the
+         *     message.
+         */
+        post: operations["createFormSubmission"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3489,6 +3550,30 @@ export interface components {
              *     file of a server that did not know buttons yet.
              */
             choices?: components["schemas"]["ExportedOwnChoice"][];
+            /**
+             * @description The answers the account gave in forms of runs of workflows that have not ended (a run deletes them when
+             *     it ends), by run. Missing in a file of a server that did not know forms yet.
+             */
+            formAnswers?: components["schemas"]["ExportedFormAnswers"][];
+        };
+        /** @description The answers to one form of a run of a workflow, each with the label of its field. */
+        ExportedFormAnswers: {
+            /** Format: uuid */
+            runId: string;
+            /** Format: uuid */
+            workflowId: string;
+            workflowName: string;
+            /** Format: uuid */
+            stepId: string;
+            /** @description The title of the form. */
+            title: string;
+            answers: components["schemas"]["ExportedFormAnswer"][];
+        };
+        ExportedFormAnswer: {
+            key: string;
+            label: string;
+            /** @description As `FormAnswers` carries it; empty for a field left empty. */
+            value: string;
         };
         ExportedOwnChoice: {
             /** Format: uuid */
@@ -3501,6 +3586,8 @@ export interface components {
             label: string;
             /** Format: date-time */
             chosenAt: string;
+            /** @description The answers of a form sent, each with the label of its field, as long as they wait for the run that takes them; from then on formAnswers carries them, with the run. */
+            answers?: components["schemas"]["ExportedFormAnswer"][];
         };
         ExportedOwnPin: {
             /** Format: uuid */
@@ -3607,13 +3694,14 @@ export interface components {
             actions?: components["schemas"]["ExportedActions"] | null;
         };
         ExportedActions: {
+            kind: components["schemas"]["MessageActionsKind"];
             state: components["schemas"]["MessageActionsState"];
             buttons: components["schemas"]["MessageButton"][];
             /** @description Whether everybody in the conversation may choose. */
             everyone: boolean;
             /** @description The members who may choose, when not everybody may. */
             memberIds: string[];
-            /** @description Set once the buttons are `decided`. */
+            /** @description Set once the buttons are `decided`; for a form, who sent it, never its answers. */
             choice: components["schemas"]["ExportedChoice"] | null;
             /** Format: date-time */
             expiresAt: string;
@@ -4186,7 +4274,7 @@ export interface components {
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
          *     own, and a field error names a step by its path, such as `steps[2].text`.
          */
-        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"];
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepForm"];
         /**
          * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
          *     may leave `to` and `text` out; publishing wants both.
@@ -4215,9 +4303,11 @@ export interface components {
         };
         /**
          * @description Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-         *     (`channel`, with `conversationId`), or as a direct message to a member: one the step names (`member`, with
-         *     `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-         *     `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+         *     (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+         *     `memberId`), or to what a variable holds (`variable`, with `variable`): a member, as a direct message, such
+         *     as `trigger.member`, or a channel, such as the answer of a form. A channel from a variable is one the bot
+         *     must be in when the step runs (`no_access` otherwise). A field that does not belong to the kind is
+         *     `not_allowed`.
          */
         WorkflowDestination: {
             /** @enum {string} */
@@ -4263,6 +4353,99 @@ export interface components {
              *     `buttonsDefaultHours` unless set.
              */
             expiresInHours?: number;
+        };
+        /**
+         * @description Collects answers in a form. As the first step of a workflow that starts by hand, the form opens when a
+         *     person starts the workflow (`ChannelWorkflow.form`), and the start carries the answers (`createWorkflowRun`);
+         *     `to`, `buttonLabel`, `choosers` and `expiresInHours` are kept there and not used. Anywhere else, the step
+         *     sends a message with the title and the introduction and one button, `buttonLabel`, to `to` like
+         *     `send_message`, and waits like `send_buttons` until somebody fills in the form (`createFormSubmission`):
+         *     the first form sent counts. Then it goes on with a variable per field, `steps.<key>.<field key>`, and
+         *     `steps.<key>.member` (who filled it in, a member). A `member` field gives a member, a `channel` field a
+         *     channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
+         *     `2026-12-24`, and a field left empty an empty text. A draft may leave out everything but `id` and `type`;
+         *     publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
+         *     away from the first place `to`.
+         */
+        WorkflowStepForm: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "form";
+            /** @description As `WorkflowStepSendButtons.key`. */
+            key?: string;
+            /** @description 1 to `formTitleLength` characters on one line, as text. */
+            title?: string;
+            /** @description At most `formIntroLength` characters on several lines, as text; empty if nobody wrote one. */
+            intro?: string;
+            /** @description 1 to `formFields` fields, in the order the form shows them, each key once. */
+            fields?: components["schemas"]["FormField"][];
+            to?: components["schemas"]["WorkflowDestination"];
+            /** @description The label of the button that opens the form, 1 to `buttonLabelLength` characters; `Open form` unless set. */
+            buttonLabel?: string;
+            /** @description Who may fill in the form, as who may choose a button of `send_buttons`. */
+            choosers?: components["schemas"]["WorkflowChoosers"];
+            /** @description As `WorkflowStepSendButtons.expiresInHours`. */
+            expiresInHours?: number;
+        };
+        /**
+         * @description What a field asks for: `text`, one line of at most `formTextLength` characters; `long_text`, several lines
+         *     of at most `formLongTextLength`; `select`, one of its options; `checkbox`, yes or no; `date`, a day; `member`,
+         *     an active member of the Space; `channel`, a channel the person sees.
+         * @enum {string}
+         */
+        FormFieldType: "text" | "long_text" | "select" | "checkbox" | "date" | "member" | "channel";
+        /** @description One field of a form. A draft may leave `key` and `label` empty and `options` out. */
+        FormField: {
+            /**
+             * @description Names the answer, `steps.<key of the step>.<key>`: lower case letters, digits and underscores, starting
+             *     with a letter, unique within the form, and not `member`, which names who filled in the form.
+             */
+            key: string;
+            /** @description 1 to `formLabelLength` characters on one line. */
+            label: string;
+            /** @description At most `formHintLength` characters on one line; empty or missing if there is none. */
+            hint?: string;
+            type: components["schemas"]["FormFieldType"];
+            /**
+             * @description Whether the field must be answered; a required `checkbox` must be ticked. An empty field that is not
+             *     required is an empty text, a `checkbox` `no`.
+             * @default false
+             */
+            required: boolean;
+            /**
+             * @description Only for `select` (`not_allowed` otherwise): `formOptionsMin` to `formOptionsMax` options, each 1 to
+             *     `formOptionLength` characters on one line and each once.
+             */
+            options?: string[];
+        };
+        /**
+         * @description A form as the person who fills it in sees it: its title, its introduction and its fields
+         *     (`WorkflowStepForm`).
+         */
+        Form: {
+            title: string;
+            /** @description Empty if there is none. */
+            intro: string;
+            fields: components["schemas"]["FormField"][];
+        };
+        /**
+         * @description The answers to a form, by the key of their field, each as a text: for `text` and `long_text` what was
+         *     typed, for `select` one of its options, for `checkbox` `yes` or `no`, for `date` the day as `2026-12-24`,
+         *     for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
+         *     be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
+         */
+        FormAnswers: {
+            [key: string]: string;
+        };
+        FormSubmissionCreate: {
+            answers: components["schemas"]["FormAnswers"];
         };
         /** @description A button of a step; its label is text as it stands, without placeholders. */
         WorkflowButton: {
@@ -4387,6 +4570,12 @@ export interface components {
              *     its bot is in the channel, and the channel is not archived.
              */
             startable: boolean;
+            /**
+             * @description The form that opens when the workflow is started by hand, its first step (`WorkflowStepForm`): the start
+             *     carries its answers. `null` for a workflow that starts without one; missing in the answers of a pod of an
+             *     earlier release, which knows no forms.
+             */
+            form?: components["schemas"]["Form"] | null;
         };
         ChannelWorkflowList: {
             items: components["schemas"]["ChannelWorkflow"][];
@@ -4421,9 +4610,10 @@ export interface components {
             startedBy: components["schemas"]["MemberRef"] | null;
             /**
              * @description `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-             *     somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
-             *     `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
-             *     later versions add states: a client shows one it does not know by its code.
+             *     somebody to choose a button of its message (`send_buttons`) or to fill in its form (`form`).
+             *     `succeeded`, `failed`, `cancelled` and `expired` (the buttons or the form a step waited for expired) are
+             *     the end. A string and no enumeration, because later versions add states: a client shows one it does not
+             *     know by its code.
              */
             state: string;
             /** @description Set while `state` is `failed`. */
@@ -4434,7 +4624,7 @@ export interface components {
              */
             failedStepId: string | null;
             /**
-             * @description While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+             * @description While the run is `waiting`, the message whose buttons or form it waits for, if the member sees its conversation
              *     (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
              *     earlier release.
              */
@@ -4465,12 +4655,17 @@ export interface components {
             /** @description The `type` of the step, such as `send_message`. */
             type: string;
             /**
-             * @description `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
-             *     and no enumeration, because later versions add outcomes: a client shows one it does not know by its
-             *     code.
+             * @description `succeeded`, `failed`, or `expired` for a step whose buttons or form expired before anybody chose or
+             *     filled it in. A string and no enumeration, because later versions add outcomes: a client shows one it
+             *     does not know by its code.
              */
             outcome: string;
             failure: components["schemas"]["WorkflowRunFailure"] | null;
+            /**
+             * @description Who filled in the form of a step `form`, never the answers; `null` for every other step and for a run in
+             *     a private channel the member does not belong to. Missing in the answers of a pod of an earlier release.
+             */
+            member?: components["schemas"]["MemberRef"] | null;
             /** Format: date-time */
             at: string;
         };
@@ -4486,6 +4681,11 @@ export interface components {
              * @description Chosen by the client; the same one again returns the run of the first call.
              */
             clientId: string;
+            /**
+             * @description The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there, ignored
+             *     otherwise.
+             */
+            answers?: components["schemas"]["FormAnswers"];
         };
         /** @description A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file. */
         ExportedWorkflow: {
@@ -5183,10 +5383,11 @@ export interface components {
         };
         /**
          * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
-         *     (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+         *     (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
          *     Choosing, expiring and closing count as a change of the message (`revision`).
          */
         MessageActions: {
+            kind?: components["schemas"]["MessageActionsKind"];
             state: components["schemas"]["MessageActionsState"];
             buttons: components["schemas"]["MessageButton"][];
             choosers: components["schemas"]["MessageChoosers"];
@@ -5198,6 +5399,13 @@ export interface components {
              */
             expiresAt: string;
         };
+        /**
+         * @description `buttons`: each button decides by itself (`createMessageChoice`). `form`: the one button opens a form
+         *     (`getMessageForm`), and sending it decides (`createFormSubmission`); `choice` then names who filled it in.
+         *     Missing in the answers and events of a pod of an earlier release, which sends only `buttons`.
+         * @enum {string}
+         */
+        MessageActionsKind: "buttons" | "form";
         /**
          * @description `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
          *     `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
@@ -9887,6 +10095,61 @@ export interface operations {
         };
         responses: {
             /** @description The message with the choice */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMessageForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Form"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createFormSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormSubmissionCreate"];
+            };
+        };
+        responses: {
+            /** @description The message, filled in */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];

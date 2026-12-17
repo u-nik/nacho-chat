@@ -13,9 +13,11 @@ import { cn } from "@/lib/utils";
 import { hasProblemUnder, stepSummary } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
+import { FormStepFields } from "./form-step-fields";
 import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
+import { summaryTexts } from "./summary-texts";
 
 interface StepCardProps {
   step: WorkflowStep;
@@ -51,16 +53,7 @@ export function StepCard({
   const movedByMenu = useRef(false);
   const shownAt = useRef(index);
   const position = index + 1;
-  const summary = stepSummary(
-    step,
-    {
-      sendMessage: messages.workflows.editor.summary,
-      sendButtons: messages.workflows.editor.summaryButtons,
-      variables: messages.workflows.editor.variables,
-      stepVariables: messages.workflows.editor.stepVariables,
-    },
-    context.names,
-  );
+  const summary = stepSummary(step, summaryTexts(messages), context.names, context.trigger, context.root);
   const problem = hasProblemUnder(context.problems, path);
 
   useEffect(() => {
@@ -174,5 +167,7 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
     case "send_buttons":
       return <SendButtonsFields step={step} path={path} context={context} onChange={onChange} />;
+    case "form":
+      return <FormStepFields step={step} path={path} context={context} onChange={onChange} />;
   }
 }

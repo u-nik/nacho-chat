@@ -262,6 +262,25 @@ export function dropThreadFollow(
   }
 }
 
+// A message the cache may show in an old state (somebody chose first, its buttons expired): whatever shows it reloads,
+// the history of its conversation and the thread it is the root or a reply of.
+export function reloadMessage(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const { conversationId, threadRootId } = message;
+  const stale = [
+    messageQueries.history(spaceId, conversationId).queryKey,
+    threadQueries.detail(spaceId, conversationId, message.id).queryKey,
+    ...(threadRootId === null
+      ? []
+      : [
+          threadQueries.replies(spaceId, conversationId, threadRootId).queryKey,
+          threadQueries.detail(spaceId, conversationId, threadRootId).queryKey,
+        ]),
+  ];
+  for (const queryKey of stale) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }
+}
+
 // The message as the cache currently knows it: as a reply in its thread, in its conversation's history or as the root
 // message of an open thread.
 export function cachedMessage(

@@ -12,9 +12,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearFormAnswers = `-- name: ClearFormAnswers :exec
+update message_actions
+set answers = null
+where space_id = $1
+  and message_id = $2
+`
+
+type ClearFormAnswersParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+func (q *Queries) ClearFormAnswers(ctx context.Context, arg ClearFormAnswersParams) error {
+	_, err := q.db.Exec(ctx, clearFormAnswers, arg.SpaceID, arg.MessageID)
+	return err
+}
+
 const createMessageActions = `-- name: CreateMessageActions :exec
-insert into message_actions (space_id, message_id, buttons, choosers, expires_at, job_id)
-values ($1, $2, $3, $4::uuid[], $5, $6)
+insert into message_actions (space_id, message_id, buttons, choosers, expires_at, job_id, form)
+values ($1, $2, $3, $4::uuid[], $5, $6, $7)
 `
 
 type CreateMessageActionsParams struct {
@@ -24,6 +41,7 @@ type CreateMessageActionsParams struct {
 	Choosers  []uuid.UUID
 	ExpiresAt time.Time
 	JobID     *int64
+	Form      []byte
 }
 
 func (q *Queries) CreateMessageActions(ctx context.Context, arg CreateMessageActionsParams) error {
@@ -34,6 +52,7 @@ func (q *Queries) CreateMessageActions(ctx context.Context, arg CreateMessageAct
 		arg.Choosers,
 		arg.ExpiresAt,
 		arg.JobID,
+		arg.Form,
 	)
 	return err
 }
@@ -121,7 +140,7 @@ func (q *Queries) EndMessageActions(ctx context.Context, arg EndMessageActionsPa
 }
 
 const getMessageActions = `-- name: GetMessageActions :one
-select space_id, message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at, job_id, created_at
+select space_id, message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at, job_id, created_at, form, answers
 from message_actions
 where space_id = $1
   and message_id = $2
@@ -148,6 +167,8 @@ func (q *Queries) GetMessageActions(ctx context.Context, arg GetMessageActionsPa
 		&i.ExpiresAt,
 		&i.JobID,
 		&i.CreatedAt,
+		&i.Form,
+		&i.Answers,
 	)
 	return i, err
 }
@@ -173,7 +194,7 @@ func (q *Queries) HoldMessageByID(ctx context.Context, arg HoldMessageByIDParams
 }
 
 const listActionsForExport = `-- name: ListActionsForExport :many
-select message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at
+select message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at, (form is not null)::boolean as is_form
 from message_actions
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -193,9 +214,10 @@ type ListActionsForExportRow struct {
 	ChosenBy  *uuid.UUID
 	ChosenAt  *time.Time
 	ExpiresAt time.Time
+	IsForm    bool
 }
 
-// The buttons of the messages @message_ids, for the export.
+// The buttons of the messages @message_ids, for the export: whether they open a form, never the form or its answers.
 func (q *Queries) ListActionsForExport(ctx context.Context, arg ListActionsForExportParams) ([]ListActionsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listActionsForExport, arg.SpaceID, arg.MessageIds)
 	if err != nil {
@@ -214,6 +236,7 @@ func (q *Queries) ListActionsForExport(ctx context.Context, arg ListActionsForEx
 			&i.ChosenBy,
 			&i.ChosenAt,
 			&i.ExpiresAt,
+			&i.IsForm,
 		); err != nil {
 			return nil, err
 		}
@@ -226,7 +249,7 @@ func (q *Queries) ListActionsForExport(ctx context.Context, arg ListActionsForEx
 }
 
 const listMessageActions = `-- name: ListMessageActions :many
-select space_id, message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at, job_id, created_at
+select space_id, message_id, buttons, choosers, state, button_id, chosen_by, chosen_at, expires_at, job_id, created_at, form, answers
 from message_actions
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -259,6 +282,8 @@ func (q *Queries) ListMessageActions(ctx context.Context, arg ListMessageActions
 			&i.ExpiresAt,
 			&i.JobID,
 			&i.CreatedAt,
+			&i.Form,
+			&i.Answers,
 		); err != nil {
 			return nil, err
 		}
@@ -271,7 +296,7 @@ func (q *Queries) ListMessageActions(ctx context.Context, arg ListMessageActions
 }
 
 const listOwnChoicesForExport = `-- name: ListOwnChoicesForExport :many
-select a.message_id, m.conversation_id, a.button_id, a.buttons, a.chosen_at::timestamptz as chosen_at
+select a.message_id, m.conversation_id, a.button_id, a.buttons, a.chosen_at::timestamptz as chosen_at, a.form, a.answers
 from message_actions a
 join messages m on m.space_id = a.space_id and m.id = a.message_id
 where a.space_id = $1
@@ -298,10 +323,12 @@ type ListOwnChoicesForExportRow struct {
 	ButtonID       *uuid.UUID
 	Buttons        []byte
 	ChosenAt       time.Time
+	Form           []byte
+	Answers        []byte
 }
 
-// One page of the buttons @member_id chose, on messages of @conversation_ids that are not deleted, by time; after_at
-// and after_message are the last entry of the previous page.
+// One page of the buttons @member_id chose, on messages of @conversation_ids that are not deleted, by time, with the
+// answers of a form sent that no run has taken yet; after_at and after_message are the last entry of the previous page.
 func (q *Queries) ListOwnChoicesForExport(ctx context.Context, arg ListOwnChoicesForExportParams) ([]ListOwnChoicesForExportRow, error) {
 	rows, err := q.db.Query(ctx, listOwnChoicesForExport,
 		arg.SpaceID,
@@ -324,6 +351,8 @@ func (q *Queries) ListOwnChoicesForExport(ctx context.Context, arg ListOwnChoice
 			&i.ButtonID,
 			&i.Buttons,
 			&i.ChosenAt,
+			&i.Form,
+			&i.Answers,
 		); err != nil {
 			return nil, err
 		}
@@ -333,6 +362,31 @@ func (q *Queries) ListOwnChoicesForExport(ctx context.Context, arg ListOwnChoice
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockFormAnswers = `-- name: LockFormAnswers :one
+select answers
+from message_actions
+where space_id = $1
+  and message_id = $2
+  and answers is not null
+for no key update
+`
+
+type LockFormAnswersParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+// The answers of a form that was sent, for the run that waits for them, which keeps them as its variables from then on
+// (ClearFormAnswers). Its row only, without the lock of the message: whatever changes the buttons waits for this
+// transaction, and none of them holds a workflow or a run before the row (a cancellation that clears the answers
+// locks its run only after it).
+func (q *Queries) LockFormAnswers(ctx context.Context, arg LockFormAnswersParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockFormAnswers, arg.SpaceID, arg.MessageID)
+	var answers []byte
+	err := row.Scan(&answers)
+	return answers, err
 }
 
 const lockMessageByID = `-- name: LockMessageByID :one
@@ -378,4 +432,42 @@ func (q *Queries) LockMessageByID(ctx context.Context, arg LockMessageByIDParams
 		&i.PeerMessageID,
 	)
 	return i, err
+}
+
+const submitMessageForm = `-- name: SubmitMessageForm :execrows
+update message_actions
+set state     = 'decided',
+    button_id = $1,
+    chosen_by = $2,
+    chosen_at = now(),
+    answers   = $3,
+    job_id    = null
+where space_id = $4
+  and message_id = $5
+  and state = 'open'
+  and form is not null
+`
+
+type SubmitMessageFormParams struct {
+	ButtonID  *uuid.UUID
+	ChosenBy  *uuid.UUID
+	Answers   []byte
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+// The first form sent decides, with its answers, which the run that waits takes. The caller holds the lock of the
+// message.
+func (q *Queries) SubmitMessageForm(ctx context.Context, arg SubmitMessageFormParams) (int64, error) {
+	result, err := q.db.Exec(ctx, submitMessageForm,
+		arg.ButtonID,
+		arg.ChosenBy,
+		arg.Answers,
+		arg.SpaceID,
+		arg.MessageID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

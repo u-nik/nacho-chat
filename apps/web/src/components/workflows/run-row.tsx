@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowRun } from "@/types";
+import { summaryTexts } from "./summary-texts";
 import { useStepNames } from "./use-step-names";
 
 const STATE_BADGES = {
@@ -178,12 +179,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
       </>
     );
   }
-  const summaryTexts = {
-    sendMessage: messages.workflows.editor.summary,
-    sendButtons: messages.workflows.editor.summaryButtons,
-    variables: messages.workflows.editor.variables,
-    stepVariables: messages.workflows.editor.stepVariables,
-  };
+  const words = summaryTexts(messages);
   return (
     <>
       {failure}
@@ -204,7 +200,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {step === undefined
                     ? texts.stepRemoved
-                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
+                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, words, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
                   variant={entry.outcome === "failed" ? "danger" : entry.outcome === "expired" ? "muted" : "neutral"}
@@ -213,6 +209,11 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 </Badge>
               </p>
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              {entry.member != null && (
+                <p className="text-caption" data-testid="workflow-run-step-member">
+                  {texts.filledBy(memberLabel(entry.member, messages.members.deletedAccount))}
+                </p>
+              )}
               {failure !== null && (
                 <p className="text-caption" data-testid="workflow-run-step-failure" data-failure={failure}>
                   {texts.failure[failure]}

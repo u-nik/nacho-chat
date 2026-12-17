@@ -38,6 +38,8 @@ interface SendMessageFieldsProps {
   path: string;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
+  // A form sends its title and its introduction instead of a text: it has the destination alone.
+  withText?: boolean;
 }
 
 const VARIABLE = "variable:";
@@ -52,7 +54,7 @@ const selectChannels = (list: ConversationList) =>
     .map((entry) => ({ id: entry.id, name: entry.name ?? "" }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-// The destination as one choice: a kind, or a variable that holds a member.
+// The destination as one choice: a kind, or a variable that holds a member or a channel.
 function choiceOf(to: WorkflowDestination | undefined): string {
   if (to === undefined) {
     return "";
@@ -60,26 +62,31 @@ function choiceOf(to: WorkflowDestination | undefined): string {
   return to.kind === "variable" ? `${VARIABLE}${to.variable ?? ""}` : to.kind;
 }
 
-// "Send a message": where it goes (the run's channel, another channel, whoever started the run, a member) and its text,
-// Markdown with placeholders as text. "Insert variable" writes the placeholder of one that is available here at the
-// cursor. A step with buttons has these fields as well.
-export function SendMessageFields({ step, path, context, onChange }: SendMessageFieldsProps) {
+// "Send a message": where it goes (the run's channel, another channel, whoever started the run, a member, a member or a
+// channel a variable holds) and its text, Markdown with placeholders as text. "Insert variable" writes the placeholder
+// of one that is available here at the cursor. A step with buttons has these fields as well, a form the destination.
+export function SendMessageFields({ step, path, context, onChange, withText = true }: SendMessageFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
   const names = messages.workflows.editor.variableNames;
   const stepNames = messages.workflows.editor.stepVariableNames;
+  const fieldTypes = messages.workflows.editor.formStep.types;
   const { space, problems } = context;
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
-  const text = stepTextField(step.text ?? "");
-  const store = (field: string) => onChange({ ...step, text: storedStepText(field, context.mentionChannel) });
+  const text = stepTextField(step.type === "form" ? "" : (step.text ?? ""));
+  const store = (field: string) =>
+    onChange(step.type === "form" ? step : { ...step, text: storedStepText(field, context.mentionChannel) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
   // Where the caret goes once the placeholder is in the field and the menu has closed.
   const inserted = useRef<number | null>(null);
   const [caret, setCaret] = useState<number | null>(null);
   const variables = variablesAt(context.trigger, context.root, step.id);
-  const memberVariables = variables.filter((variable) => variable.type === "member");
+  // A message goes to a member a variable holds, as a direct message, or into a channel a variable holds.
+  const destinationVariables = variables.filter(
+    (variable) => variable.type === "member" || variable.type === "channel",
+  );
   const { data: channels } = useQuery({
     ...conversationQueries.list(space.id),
     enabled: false,
@@ -96,7 +103,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     }
   }, [caret]);
 
-  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next));
+  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next, variables));
   const choose = (value: string) => {
     if (value.startsWith(VARIABLE)) {
       setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
@@ -122,7 +129,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
 
   const choice = choiceOf(to);
-  const variableKnown = memberVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
+  const variableKnown = destinationVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
   const toError = problemAt(problems, `${path}.to`) ?? problemAt(problems, `${path}.to.kind`);
   const channelError = problemAt(problems, `${path}.to.conversationId`);
   const memberError = problemAt(problems, `${path}.to.memberId`);
@@ -152,13 +159,18 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
               {to === undefined && <option value="">{texts.chooseDestination}</option>}
               <option value="run_channel">{texts.runChannel}</option>
               <option value="channel">{texts.channel}</option>
-              {memberVariables.map((variable) => (
-                <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {texts.variable(variableLabel(variable.name, names, stepNames))}
-                </option>
-              ))}
+              {destinationVariables.map((variable) => {
+                const label = variableLabel(variable.name, names, stepNames, context.root);
+                return (
+                  <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
+                    {variable.type === "channel" ? texts.channelVariable(label) : texts.variable(label)}
+                  </option>
+                );
+              })}
               {to?.kind === "variable" && !variableKnown && (
-                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names, stepNames))}</option>
+                <option value={choice}>
+                  {texts.variable(variableLabel(to.variable ?? "", names, stepNames, context.root))}
+                </option>
               )}
               <option value="member">{texts.member}</option>
             </NativeSelect>
@@ -229,70 +241,79 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
           )}
         </fieldset>
       )}
-      <FormField
-        label={texts.text}
-        hint={texts.textHint}
-        error={
-          textError === null
-            ? null
-            : textError === "too_long"
-              ? texts.tooLong(LIMITS.messageLength)
-              : message(textError, texts.textInvalid)
-        }
-        errorCode={textError}
-        testId="step-text"
-      >
-        {(control) => (
-          <Textarea
-            {...control}
-            ref={textRef}
-            value={text}
-            onChange={(event) => store(event.target.value)}
-            rows={4}
-            data-testid="step-text"
-          />
-        )}
-      </FormField>
-      <div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="sm" data-testid="step-insert-variable">
-              <Braces aria-hidden="true" />
-              {texts.insert}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="max-w-xs"
-            onCloseAutoFocus={(event) => {
-              // The placeholder is in the field: writing goes on there, behind it.
-              if (inserted.current !== null) {
-                event.preventDefault();
-                setCaret(inserted.current);
-                inserted.current = null;
-              }
-            }}
-            data-testid="step-variables"
+      {withText && (
+        <>
+          <FormField
+            label={texts.text}
+            hint={texts.textHint}
+            error={
+              textError === null
+                ? null
+                : textError === "too_long"
+                  ? texts.tooLong(LIMITS.messageLength)
+                  : message(textError, texts.textInvalid)
+            }
+            errorCode={textError}
+            testId="step-text"
           >
-            <DropdownMenuLabel>{texts.variables}</DropdownMenuLabel>
-            {variables.map((variable) => (
-              <DropdownMenuItem
-                key={variable.name}
-                onSelect={() => insert(variable.name)}
-                data-testid="step-variable"
-                data-name={variable.name}
-                data-type={variable.type}
+            {(control) => (
+              <Textarea
+                {...control}
+                ref={textRef}
+                value={text}
+                onChange={(event) => store(event.target.value)}
+                rows={4}
+                data-testid="step-text"
+              />
+            )}
+          </FormField>
+          <div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="secondary" size="sm" data-testid="step-insert-variable">
+                  <Braces aria-hidden="true" />
+                  {texts.insert}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                className="max-w-xs"
+                onCloseAutoFocus={(event) => {
+                  // The placeholder is in the field: writing goes on there, behind it.
+                  if (inserted.current !== null) {
+                    event.preventDefault();
+                    setCaret(inserted.current);
+                    inserted.current = null;
+                  }
+                }}
+                data-testid="step-variables"
               >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{variableLabel(variable.name, names, stepNames)}</span>
-                  <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
-                </span>
-                <span className="text-caption text-muted">{texts.types[variable.type]}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+                <DropdownMenuLabel>{texts.variables}</DropdownMenuLabel>
+                {variables.map((variable) => (
+                  <DropdownMenuItem
+                    key={variable.name}
+                    onSelect={() => insert(variable.name)}
+                    data-testid="step-variable"
+                    data-name={variable.name}
+                    data-type={variable.type}
+                    data-field-type={variable.field?.type}
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{variableLabel(variable.name, names, stepNames, context.root)}</span>
+                      <span className="truncate font-mono text-caption text-muted">
+                        {placeholderFor(variable.name)}
+                      </span>
+                    </span>
+                    <span className="text-caption text-muted">
+                      {variable.field === undefined ? texts.types[variable.type] : fieldTypes[variable.field.type]}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </>
+      )}
     </div>
   );
 }

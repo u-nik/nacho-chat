@@ -78,6 +78,10 @@ export type {
 } from "./space";
 export type {
   ChannelWorkflow,
+  Form,
+  FormAnswers,
+  FormField,
+  FormFieldType,
   Workflow,
   WorkflowButton,
   WorkflowChannel,

@@ -362,6 +362,8 @@ type MessageAction struct {
 	ExpiresAt time.Time
 	JobID     *int64
 	CreatedAt time.Time
+	Form      []byte
+	Answers   []byte
 }
 
 type MessageCopy struct {
@@ -604,12 +606,13 @@ type WorkflowRun struct {
 }
 
 type WorkflowRunStep struct {
-	SpaceID uuid.UUID
-	RunID   uuid.UUID
-	StepID  uuid.UUID
-	Ordinal int32
-	Type    string
-	Outcome string
-	Failure *string
-	At      time.Time
+	SpaceID  uuid.UUID
+	RunID    uuid.UUID
+	StepID   uuid.UUID
+	Ordinal  int32
+	Type     string
+	Outcome  string
+	Failure  *string
+	At       time.Time
+	MemberID *uuid.UUID
 }

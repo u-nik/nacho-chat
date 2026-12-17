@@ -375,7 +375,7 @@ func TestPublishingChecksEverythingAndADraftNothing(t *testing.T) {
 		{"a member who is not there", []object{sendStep("Hi", to("member", "memberId", uuid.NewString()))}, []string{"steps[0].to.memberId: invalid"}},
 		{"a member who was removed", []object{sendStep("Hi", to("member", "memberId", former.Id))}, []string{"steps[0].to.memberId: invalid"}},
 		{"the bot itself", []object{sendStep("Hi", to("member", "memberId", deploy.Id))}, []string{"steps[0].to.memberId: invalid"}},
-		{"a variable that is no member", []object{sendStep("Hi", to("variable", "variable", "trigger.channel"))}, []string{"steps[0].to.variable: invalid"}},
+		{"a variable that is neither a member nor a channel", []object{sendStep("Hi", to("variable", "variable", "workflow.name"))}, []string{"steps[0].to.variable: invalid"}},
 		{"the second step", []object{sendStep("Hi", nil), sendStep("Hi", to("member", "memberId", former.Id))}, []string{"steps[1].to.memberId: invalid"}},
 	}
 	for _, gap := range gaps {

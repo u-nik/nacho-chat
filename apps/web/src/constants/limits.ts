@@ -74,6 +74,16 @@ export const LIMITS = {
   buttonsDefaultHours: 168,
   buttonsMinHours: 1,
   buttonsMaxHours: 720,
+  formFields: 20,
+  formTitleLength: 80,
+  formIntroLength: 1000,
+  formLabelLength: 80,
+  formHintLength: 200,
+  formOptionLength: 80,
+  formOptionsMin: 2,
+  formOptionsMax: 50,
+  formTextLength: 200,
+  formLongTextLength: 3000,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.

@@ -242,6 +242,16 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"buttonsDefaultHours":            chat.ButtonsDefaultHours,
 		"buttonsMinHours":                chat.ButtonsMinHours,
 		"buttonsMaxHours":                chat.ButtonsMaxHours,
+		"formFields":                     chat.MaxFormFields,
+		"formTitleLength":                chat.MaxFormTitleLength,
+		"formIntroLength":                chat.MaxFormIntroLength,
+		"formLabelLength":                chat.MaxFormLabelLength,
+		"formHintLength":                 chat.MaxFormHintLength,
+		"formOptionLength":               chat.MaxFormOptionLength,
+		"formOptionsMin":                 chat.MinFormOptions,
+		"formOptionsMax":                 chat.MaxFormOptions,
+		"formTextLength":                 chat.MaxFormTextLength,
+		"formLongTextLength":             chat.MaxFormLongTextLength,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

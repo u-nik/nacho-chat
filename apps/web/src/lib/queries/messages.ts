@@ -77,6 +77,16 @@ export const messageQueries = {
         params: { path: { spaceId, conversationId, messageId } },
       }),
     ),
+  // The form of a message as the person may fill it in (specification 3.25): read each time its dialog opens and never
+  // kept, since the first form sent decides.
+  form: (spaceId: string, conversationId: string, messageId: string) =>
+    queryOptions({
+      ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form", {
+        params: { path: { spaceId, conversationId, messageId } },
+      }),
+      staleTime: 0,
+      gcTime: 0,
+    }),
   // What has been sent but not yet confirmed. No fetch: the entry lives only in the cache until the response or the
   // event replaces it.
   outbox: (spaceId: string, conversationId: string) =>

@@ -243,9 +243,45 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
 			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel
+			if kind == triggerManual {
+				view.Form = startForm(row.Steps)
+			}
 			list.Items = append(list.Items, view)
 		}
 		return nil
 	})
 	return list, err
+}
+
+// startForm returns the form a workflow that starts by hand opens when a person starts it: its first step, if that is
+// a form. nil for one that starts without, and for steps only a later release reads.
+func startForm(stored []byte) *openapi.Form {
+	steps, err := storedSteps(stored)
+	if err != nil || len(steps) == 0 {
+		return nil
+	}
+	if kind, err := steps[0].Discriminator(); err != nil || kind != stepForm {
+		return nil
+	}
+	form, err := steps[0].AsWorkflowStepForm()
+	if err != nil {
+		return nil
+	}
+	view := formView(form)
+	return &view
+}
+
+// formView is the form of a step as the person who fills it in sees it.
+func formView(form openapi.WorkflowStepForm) openapi.Form {
+	view := openapi.Form{Fields: []openapi.FormField{}}
+	if form.Title != nil {
+		view.Title = *form.Title
+	}
+	if form.Intro != nil {
+		view.Intro = *form.Intro
+	}
+	if form.Fields != nil {
+		view.Fields = *form.Fields
+	}
+	return view
 }

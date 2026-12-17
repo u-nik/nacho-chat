@@ -69,11 +69,13 @@ type Button struct {
 }
 
 // Actions are the buttons a message is to carry: who may choose (nil: everybody in the conversation) and for how
-// many hours they stay open after the message is sent.
+// many hours they stay open after the message is sent. With Form, they are a form: one button opens it, and sending
+// it decides (forms.go).
 type Actions struct {
 	Buttons  []Button
 	Choosers []uuid.UUID
 	Hours    int
+	Form     *openapi.Form
 }
 
 // prepareActions checks the buttons of a post as far as that goes without the database and returns them the way
@@ -123,6 +125,14 @@ func prepareActions(fields *validate.Fields, actions *Actions) *Actions {
 	if actions.Hours < ButtonsMinHours || actions.Hours > ButtonsMaxHours {
 		fields.Add("actions.hours", apierror.FieldInvalid)
 	}
+	if actions.Form != nil {
+		// The one button opens the form.
+		if len(actions.Buttons) != 1 {
+			fields.Add("actions.buttons", apierror.FieldInvalid)
+		}
+		form := ReadForm(fields, "actions.form", actions.Form.Title, actions.Form.Intro, actions.Form.Fields, true)
+		checked.Form = &form
+	}
 	return checked
 }
 
@@ -153,6 +163,12 @@ func (s *Service) attachActions(ctx context.Context, scope *tenant.Scope, messag
 	if err != nil {
 		return err
 	}
+	var form []byte
+	if actions.Form != nil {
+		if form, err = json.Marshal(actions.Form); err != nil {
+			return err
+		}
+	}
 	// PostgreSQL keeps microseconds, and so does the answer.
 	expiresAt := s.now().Add(time.Duration(actions.Hours) * time.Hour).UTC().Truncate(time.Microsecond)
 	queued, err := s.jobs.InsertTx(ctx, scope.Tx, ActionsExpireArgs{SpaceID: scope.Space.ID, MessageID: message.ID},
@@ -162,7 +178,7 @@ func (s *Service) attachActions(ctx context.Context, scope *tenant.Scope, messag
 	}
 	err = scope.Queries.CreateMessageActions(ctx, dbgen.CreateMessageActionsParams{
 		SpaceID: scope.Space.ID, MessageID: message.ID, Buttons: stored, Choosers: actions.Choosers,
-		ExpiresAt: expiresAt, JobID: &queued.Job.ID,
+		ExpiresAt: expiresAt, JobID: &queued.Job.ID, Form: form,
 	})
 	if err != nil {
 		return fmt.Errorf("store buttons of message: %w", err)
@@ -236,8 +252,12 @@ func actionsView(shown shownActions, members map[uuid.UUID]openapi.MemberRef, no
 	if err != nil {
 		return nil, err
 	}
+	kind := openapi.ActionsButtons
+	if row.Form != nil {
+		kind = openapi.ActionsForm
+	}
 	view := &openapi.MessageActions{
-		State: ShownState(row.State, row.ExpiresAt, now), Buttons: buttons, ExpiresAt: row.ExpiresAt,
+		Kind: &kind, State: ShownState(row.State, row.ExpiresAt, now), Buttons: buttons, ExpiresAt: row.ExpiresAt,
 		Choosers: openapi.MessageChoosers{Everyone: row.Choosers == nil, Members: []openapi.MemberRef{}},
 	}
 	for _, id := range shown.choosers {
@@ -371,7 +391,8 @@ func (s *Service) Choose(ctx context.Context, who tenant.Principal, spaceID, con
 			return err
 		}
 		position := slices.IndexFunc(buttons, func(button openapi.MessageButton) bool { return button.Id == body.ButtonId })
-		if position < 0 {
+		// The button of a form opens it and decides nothing by itself: sending the form does (SubmitForm).
+		if position < 0 || row.Form != nil {
 			return invalidField("buttonId", apierror.FieldInvalid)
 		}
 		if row.Choosers != nil && !slices.Contains(row.Choosers, scope.Member.ID) {
@@ -433,8 +454,9 @@ func (s *Service) eraseActions(ctx context.Context, scope *tenant.Scope, message
 	return s.settled(ctx, scope, ActionsSettledArgs{SpaceID: scope.Space.ID, MessageID: messageID, Outcome: OutcomeDeleted})
 }
 
-// endActions expires or closes the buttons of a message if they are open, locking the message alone. jobID, if set,
-// must be the job the row names. It reports whether it changed them.
+// endActions expires or closes the buttons of a message if they are open, locking the message alone. Closing also
+// clears the answers of a form sent before, which no run takes any more. jobID, if set, must be the job the row names.
+// It reports whether it changed the state of the buttons.
 func (s *Service) endActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, state string, jobID *int64) (bool, error) {
 	spaceID := scope.Space.ID
 	if _, err := scope.Queries.LockMessageByID(ctx, dbgen.LockMessageByIDParams{SpaceID: spaceID, ID: messageID}); err != nil {
@@ -446,6 +468,13 @@ func (s *Service) endActions(ctx context.Context, scope *tenant.Scope, messageID
 	}
 	if err != nil {
 		return false, fmt.Errorf("load buttons of message: %w", err)
+	}
+	// Closed, nothing waits for them any more: the answers of a form sent in the moment before go too, as no run takes
+	// them now.
+	if state == actionsClosed && row.Answers != nil {
+		if err := scope.Queries.ClearFormAnswers(ctx, dbgen.ClearFormAnswersParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+			return false, fmt.Errorf("clear answers of form: %w", err)
+		}
 	}
 	if row.State != actionsOpen || (jobID != nil && (row.JobID == nil || *row.JobID != *jobID)) {
 		return false, nil
@@ -487,8 +516,8 @@ func HoldActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) 
 }
 
 // CloseActions closes the buttons of a message that nothing waits for any more, if they are still open, and tells the
-// conversation: a run of a workflow that waited for them is being cancelled (docs/specification.md 3.25). It locks
-// the message alone; the caller locks the run only after it.
+// conversation: a run of a workflow that waited for them is being cancelled (docs/specification.md 3.25). The answers
+// of a form sent before go too. It locks the message alone; the caller locks the run only after it.
 func (s *Service) CloseActions(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) error {
 	_, err := s.endActions(ctx, scope, messageID, actionsClosed, nil)
 	if isNoRows(err) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -27,9 +28,11 @@ import (
 // workflow, and then the engine notes what the step came to, in another. A message carries a client ID that
 // follows from the run and the step, so an attempt that comes again finds the message instead of sending it twice.
 //
-// A step that sends buttons makes the run wait: no job is due for it then, and nothing holds it. internal/chat queues
-// chat.ActionsSettledArgs once the buttons are decided, expire or go with their message; ActionsSettledWorker goes on
-// with the run from there, with a job of its own for the steps that follow.
+// A step that sends buttons or a form makes the run wait: no job is due for it then, and nothing holds it.
+// internal/chat queues chat.ActionsSettledArgs once the buttons are decided (the form is sent), expire or go with
+// their message; ActionsSettledWorker goes on with the run from there, with a job of its own for the steps that
+// follow. The answers of a form wait at the message until the run takes them (chat.TakeAnswers). A form that opens
+// when the workflow starts sends nothing: its answers came with the start, and the engine only notes the step.
 
 const (
 	// QueueRuns is the queue of the runs of workflows: a workflow that is slow holds up no other jobs.
@@ -211,17 +214,27 @@ type acted struct {
 // act executes a step: it sends its message as the bot of the workflow, with every check of sending as it stands
 // now. An error is one that another attempt may get past.
 func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
-	to, body := next.step.destination(), next.step.text()
-	if to == nil || body == nil {
+	if next.step.start {
+		// The form the workflow opened when it started: its answers are variables of the run already.
+		return acted{}, nil
+	}
+	to := next.step.destination()
+	if to == nil {
 		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 	}
-	text, ok := render(*body, next.values, next.zone)
+	text, ok := textOf(next.step, next.values, next.zone)
 	if !ok || text == "" || utf8.RuneCountInString(text) > chat.MaxMessageLength {
 		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 	}
+	toOne := directAtRun(*to, next.values)
 	var actions *chat.Actions
-	if next.step.kind == stepSendButtons {
-		if actions, ok = buttonsOf(next.step.ask, next.values, direct(to)); !ok {
+	switch next.step.kind {
+	case stepSendButtons:
+		if actions, ok = buttonsOf(next.step.ask, next.values, toOne); !ok {
+			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+		}
+	case stepForm:
+		if actions, ok = formOf(next.step.form, next.values, toOne); !ok {
 			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 		}
 	}
@@ -243,8 +256,45 @@ func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, 
 	return acted{waitFor: message.Id}, nil
 }
 
-// destination returns the conversation a step sends into: the run's channel, the channel the step names, or the
-// direct message of the bot with the member the step or a variable names, which it opens if there is none yet.
+// textOf is the text of the message a step sends, its placeholders filled; false for one that cannot be sent.
+func textOf(one step, values map[string]value, zone *time.Location) (string, bool) {
+	if one.kind == stepForm {
+		return formText(one.form)
+	}
+	body := one.text()
+	if body == nil {
+		return "", false
+	}
+	return render(*body, values, zone)
+}
+
+// formText is the text of the message of a form: its title in bold and its introduction, both inserted as text
+// values, which mention nobody.
+func formText(form openapi.WorkflowStepForm) (string, bool) {
+	if form.Title == nil || *form.Title == "" {
+		return "", false
+	}
+	values := map[string]value{"form.title": {Type: typeText, Value: *form.Title}}
+	template := "**{{form.title}}**"
+	if form.Intro != nil && *form.Intro != "" {
+		values["form.intro"] = value{Type: typeText, Value: *form.Intro}
+		template += "\n\n{{form.intro}}"
+	}
+	return render(template, values, time.UTC)
+}
+
+// directAtRun reports whether a step sends a direct message to one member as the run stands: to the member it names,
+// or to the one a variable holds. A variable that holds a channel sends into it.
+func directAtRun(to openapi.WorkflowDestination, values map[string]value) bool {
+	if to.Kind == openapi.WorkflowDestinationKindVariable {
+		return to.Variable != nil && values[*to.Variable].Type == typeMember
+	}
+	return to.Kind == openapi.WorkflowDestinationKindMember
+}
+
+// destination returns the conversation a step sends into: the run's channel, the channel the step names or a variable
+// holds, or the direct message of the bot with the member the step or a variable names, which it opens if there is
+// none yet. A channel from a variable is one the bot must be in: sending refuses it otherwise (no_access).
 func (s *Service) destination(ctx context.Context, spaceID uuid.UUID, next due, to openapi.WorkflowDestination) (uuid.UUID, openapi.WorkflowRunFailure, error) {
 	switch to.Kind {
 	case openapi.WorkflowDestinationKindRunChannel:
@@ -255,6 +305,13 @@ func (s *Service) destination(ctx context.Context, spaceID uuid.UUID, next due, 
 		}
 		return *to.ConversationId, "", nil
 	default:
+		if to.Variable != nil && next.values[*to.Variable].Type == typeChannel {
+			channel, ok := channelIn(next.values, *to.Variable)
+			if !ok {
+				return uuid.Nil, openapi.WorkflowRunFailureInvalid, nil
+			}
+			return channel, "", nil
+		}
 		recipient, ok := recipientOf(to, next.values)
 		if !ok {
 			return uuid.Nil, openapi.WorkflowRunFailureInvalid, nil
@@ -270,10 +327,7 @@ func buttonsOf(ask openapi.WorkflowStepSendButtons, values map[string]value, toO
 	if ask.Buttons == nil || len(*ask.Buttons) == 0 {
 		return nil, false
 	}
-	actions := &chat.Actions{Hours: chat.ButtonsDefaultHours}
-	if ask.ExpiresInHours != nil {
-		actions.Hours = *ask.ExpiresInHours
-	}
+	actions := &chat.Actions{Hours: hoursOf(ask.ExpiresInHours)}
 	for _, button := range *ask.Buttons {
 		style := openapi.ButtonPlain
 		if button.Style != nil {
@@ -281,38 +335,112 @@ func buttonsOf(ask openapi.WorkflowStepSendButtons, values map[string]value, toO
 		}
 		actions.Buttons = append(actions.Buttons, chat.Button{Label: button.Label, Style: style})
 	}
-	if toOne || ask.Choosers == nil {
-		return actions, true
+	choosers, ok := choosersAt(ask.Choosers, values, toOne)
+	if !ok {
+		return nil, false
 	}
-	switch ask.Choosers.Kind {
+	actions.Choosers = choosers
+	return actions, true
+}
+
+// formOf returns the form a step sends behind its one button, with who may fill it in as for buttons. It reports
+// false for a step that cannot be sent as it stands.
+func formOf(form openapi.WorkflowStepForm, values map[string]value, toOne bool) (*chat.Actions, bool) {
+	if form.Title == nil || form.Fields == nil || len(*form.Fields) == 0 {
+		return nil, false
+	}
+	label := chat.DefaultFormButton
+	if form.ButtonLabel != nil && *form.ButtonLabel != "" {
+		label = *form.ButtonLabel
+	}
+	intro := ""
+	if form.Intro != nil {
+		intro = *form.Intro
+	}
+	choosers, ok := choosersAt(form.Choosers, values, toOne)
+	if !ok {
+		return nil, false
+	}
+	return &chat.Actions{
+		Buttons: []chat.Button{{Label: label, Style: openapi.ButtonPrimary}}, Choosers: choosers,
+		Hours: hoursOf(form.ExpiresInHours), Form: &openapi.Form{Title: *form.Title, Intro: intro, Fields: *form.Fields},
+	}, true
+}
+
+// hoursOf is how long buttons or a form stay open: as the step says, ButtonsDefaultHours unless it does.
+func hoursOf(given *int) int {
+	if given == nil {
+		return chat.ButtonsDefaultHours
+	}
+	return *given
+}
+
+// choosersAt returns who may choose a button or fill in a form as the run has them: nil for everybody in the
+// conversation, which in a direct message is its one person; whoever started the run; or the members the step names
+// and those its variables hold. It reports false for choosers that cannot be applied as they stand.
+func choosersAt(given *openapi.WorkflowChoosers, values map[string]value, toOne bool) ([]uuid.UUID, bool) {
+	if toOne || given == nil {
+		return nil, true
+	}
+	switch given.Kind {
 	case openapi.ChoosersEveryone:
-		return actions, true
+		return nil, true
 	case openapi.ChoosersStarter:
 		starter, ok := memberIn(values, variableMember)
 		if !ok {
 			return nil, false
 		}
-		actions.Choosers = []uuid.UUID{starter}
+		return []uuid.UUID{starter}, true
 	case openapi.ChoosersMembers:
-		actions.Choosers = []uuid.UUID{}
-		if ask.Choosers.MemberIds != nil {
-			actions.Choosers = append(actions.Choosers, *ask.Choosers.MemberIds...)
+		choosers := []uuid.UUID{}
+		if given.MemberIds != nil {
+			choosers = append(choosers, *given.MemberIds...)
 		}
-		if ask.Choosers.Variables != nil {
-			for _, name := range *ask.Choosers.Variables {
+		if given.Variables != nil {
+			for _, name := range *given.Variables {
 				member, ok := memberIn(values, name)
 				if !ok {
 					return nil, false
 				}
-				if !slices.Contains(actions.Choosers, member) {
-					actions.Choosers = append(actions.Choosers, member)
+				if !slices.Contains(choosers, member) {
+					choosers = append(choosers, member)
 				}
 			}
 		}
+		return choosers, true
 	default:
 		return nil, false
 	}
-	return actions, true
+}
+
+// answerValues are the variables the answers of a form give a run: steps.<key>.<field key> for each field, typed by
+// its field, and steps.<key>.member, who filled it in. An answer left empty is an empty text, a checkbox "no".
+func answerValues(form openapi.WorkflowStepForm, answers map[string]string, filler uuid.UUID) map[string]value {
+	prefix := "steps." + *form.Key + "."
+	found := map[string]value{prefix + chat.FormFiller: {Type: typeMember, Value: filler.String()}}
+	if form.Fields == nil {
+		return found
+	}
+	for _, field := range *form.Fields {
+		answer, kind := answers[field.Key], answerType(field.Type)
+		if answer == "" {
+			kind = typeText
+			if field.Type == openapi.FormFieldCheckbox {
+				answer = "no"
+			}
+		}
+		found[prefix+field.Key] = value{Type: kind, Value: answer}
+	}
+	return found
+}
+
+// channelIn returns the channel a variable of a run holds.
+func channelIn(values map[string]value, name string) (uuid.UUID, bool) {
+	if values[name].Type != typeChannel {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(values[name].Value)
+	return id, err == nil
 }
 
 // memberIn returns the member a variable of a run holds.
@@ -403,18 +531,24 @@ func failureOf(err error) (openapi.WorkflowRunFailure, error) {
 
 // note notes what the step that is due came to and moves the run on: to the next step, or to its end. With a
 // failure the run fails at that step; done is nil for a failure that is no step's own, after the last attempt of
-// the job. A step that sent buttons makes the run wait for them instead, unless what became of them is known
-// already. It reports whether the run has ended or is no longer this job's. It locks the workflow and then the
+// the job. A step that sent buttons or a form makes the run wait for them instead, unless what became of them is
+// known already. It reports whether the run has ended or is no longer this job's. It locks the workflow and then the
 // run, and holds them only for this.
 func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *step, result acted) (bool, error) {
 	failure := result.failure
 	ended, outcome, trigger := true, "", ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		var answers map[string]string
 		if result.waitFor != uuid.Nil {
 			// The message comes before the run: held until the run waits, a choice, the expiry or the deletion of the
 			// message waits for this, and its job then finds the run waiting. Without the hold, its job could look
 			// for the run in the moment between the question below and the commit, and find nothing.
 			if err := chat.HoldActions(ctx, scope, result.waitFor); err != nil {
+				return err
+			}
+			// A form sent in the moment before: its answers, taken before the workflow and the run are locked.
+			var err error
+			if answers, err = chat.TakeAnswers(ctx, scope, result.waitFor); err != nil {
 				return err
 			}
 		}
@@ -467,13 +601,22 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 				}
 				return nil
 			}
-			ended, outcome, err = s.resume(ctx, scope, workflow, run, made, current, settled, &jobID)
+			ended, outcome, err = s.resume(ctx, scope, workflow, run, made, current, settled, answers, &jobID)
 			return err
 		}
 		executed := dbgen.AddWorkflowRunStepParams{SpaceID: args.SpaceID, RunID: run.ID, StepID: current.id, Type: current.kind, Outcome: stepSucceeded}
 		if failure != "" {
 			reason := string(failure)
 			executed.Outcome, executed.Failure = stepFailed, &reason
+		} else if current.start && current.form.Key != nil {
+			// The form the workflow opened when it started: the start noted who filled it in with the answers.
+			values := map[string]value{}
+			if err := json.Unmarshal(run.Variables, &values); err != nil {
+				return fmt.Errorf("read variables of run: %w", err)
+			}
+			if filler, ok := memberIn(values, "steps."+*current.form.Key+"."+chat.FormFiller); ok {
+				executed.MemberID = &filler
+			}
 		}
 		if err := scope.Queries.AddWorkflowRunStep(ctx, executed); err != nil {
 			return fmt.Errorf("note step of run: %w", err)
@@ -507,14 +650,16 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 	return ended, err
 }
 
-// resume goes on with a locked run whose step that sent buttons is due, with what became of the buttons: a choice
-// fills the step's variables and moves the run to the next step or to its end; buttons that expired end the run as
-// expired, and a message deleted with them, or buttons closed, cancel it. With jobID, the job of the run goes on
-// with the next step itself; without, a new job is queued for it. It reports whether the run has ended and, if so,
-// the state it ended in.
-func (s *Service) resume(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, run dbgen.WorkflowRun, made definition, current step, settled chat.Settled, jobID *int64) (bool, string, error) {
+// resume goes on with a locked run whose step that sent buttons or a form is due, with what became of them: a choice
+// or the form sent fills the step's variables and moves the run to the next step or to its end; buttons or a form
+// that expired end the run as expired, and a message deleted with them, or buttons closed, cancel it. answers are
+// those of the form, taken from its message; a form sent whose answers went with the message before the run took them
+// cancels the run, as a deleted message takes a choice with it. With jobID, the job of the run goes on with the next
+// step itself; without, a new job is queued for it. It reports whether the run has ended and, if so, the state it
+// ended in.
+func (s *Service) resume(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, run dbgen.WorkflowRun, made definition, current step, settled chat.Settled, answers map[string]string, jobID *int64) (bool, string, error) {
 	spaceID := run.SpaceID
-	if current.kind != stepSendButtons {
+	if current.kind != stepSendButtons && current.kind != stepForm {
 		return true, "", fmt.Errorf("run %s waits at a step that sends no buttons", run.ID)
 	}
 	end := func(state, stepOutcome string) (bool, string, error) {
@@ -541,24 +686,36 @@ func (s *Service) resume(ctx context.Context, scope *tenant.Scope, workflow dbge
 	default:
 		return true, "", errUnknownOutcome
 	}
-	buttons := current.ask.Buttons
-	if buttons == nil || settled.Button < 0 || settled.Button >= len(*buttons) || current.ask.Key == nil {
-		return true, "", fmt.Errorf("run %s was told of a button its step does not have", run.ID)
-	}
 	values := map[string]value{}
 	if err := json.Unmarshal(run.Variables, &values); err != nil {
 		return true, "", fmt.Errorf("read variables of run: %w", err)
 	}
-	// The label as the step of the run has it: the buttons of the message were made from it, in its order.
-	prefix := "steps." + *current.ask.Key + "."
-	values[prefix+variableButton] = value{Type: typeText, Value: (*buttons)[settled.Button].Label}
-	values[prefix+variableChooser] = value{Type: typeMember, Value: settled.MemberID.String()}
+	var filler *uuid.UUID
+	if current.kind == stepForm {
+		if answers == nil {
+			return end(runCancelled, "")
+		}
+		if current.form.Key == nil {
+			return true, "", fmt.Errorf("run %s waits at a form without a key", run.ID)
+		}
+		maps.Copy(values, answerValues(current.form, answers, settled.MemberID))
+		filler = &settled.MemberID
+	} else {
+		buttons := current.ask.Buttons
+		if buttons == nil || settled.Button < 0 || settled.Button >= len(*buttons) || current.ask.Key == nil {
+			return true, "", fmt.Errorf("run %s was told of a button its step does not have", run.ID)
+		}
+		// The label as the step of the run has it: the buttons of the message were made from it, in its order.
+		prefix := "steps." + *current.ask.Key + "."
+		values[prefix+variableButton] = value{Type: typeText, Value: (*buttons)[settled.Button].Label}
+		values[prefix+variableChooser] = value{Type: typeMember, Value: settled.MemberID.String()}
+	}
 	variables, err := json.Marshal(values)
 	if err != nil {
 		return true, "", err
 	}
 	err = scope.Queries.AddWorkflowRunStep(ctx, dbgen.AddWorkflowRunStepParams{
-		SpaceID: spaceID, RunID: run.ID, StepID: current.id, Type: current.kind, Outcome: stepSucceeded,
+		SpaceID: spaceID, RunID: run.ID, StepID: current.id, Type: current.kind, Outcome: stepSucceeded, MemberID: filler,
 	})
 	if err != nil {
 		return true, "", fmt.Errorf("note step of run: %w", err)
@@ -637,6 +794,15 @@ func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs)
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
 		}
+		if len(waiting) == 0 {
+			// No run waits yet: the engine takes the answers of a form when it notes that it waits.
+			return nil
+		}
+		// The answers of a form go with the run that does not take them, taken before the workflow and the run are
+		// locked, as the message comes first.
+		if _, err := chat.TakeAnswers(ctx, scope, args.MessageID); err != nil {
+			return err
+		}
 		for _, found := range waiting {
 			workflow, err := scope.Queries.LockWorkflowOfRun(ctx, dbgen.LockWorkflowOfRunParams{SpaceID: args.SpaceID, ID: found.WorkflowID})
 			if err != nil {
@@ -657,9 +823,10 @@ func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs)
 				return err
 			}
 			failure := string(openapi.WorkflowRunFailureError)
-			// Only a step that sends buttons waits; the copy of the steps is not read, as it may be what failed.
+			// Only a step that sends buttons or a form waits; the copy of the steps is read no further than for the
+			// type of the step, as it may be what failed.
 			err = scope.Queries.AddWorkflowRunStep(ctx, dbgen.AddWorkflowRunStepParams{
-				SpaceID: args.SpaceID, RunID: run.ID, StepID: *run.Position, Type: stepSendButtons, Outcome: stepFailed, Failure: &failure,
+				SpaceID: args.SpaceID, RunID: run.ID, StepID: *run.Position, Type: stepTypeAt(run.Steps, *run.Position), Outcome: stepFailed, Failure: &failure,
 			})
 			if err != nil {
 				return fmt.Errorf("note step of run: %w", err)
@@ -688,7 +855,24 @@ func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs)
 	return err
 }
 
-// settle goes on with the run that waits for the buttons of a message, as they ended.
+// stepTypeAt reads the type of the step with this ID from the stored steps of a run, without checking the rest;
+// send_buttons if it cannot tell.
+func stepTypeAt(steps []byte, id uuid.UUID) string {
+	var list []struct {
+		ID   uuid.UUID `json:"id"`
+		Type string    `json:"type"`
+	}
+	if err := json.Unmarshal(steps, &list); err == nil {
+		for _, one := range list {
+			if one.ID == id && (one.Type == stepSendButtons || one.Type == stepForm) {
+				return one.Type
+			}
+		}
+	}
+	return stepSendButtons
+}
+
+// settle goes on with the run that waits for the buttons or the form of a message, as they ended.
 func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) error {
 	type ending struct{ trigger, state string }
 	var endings []ending
@@ -696,6 +880,16 @@ func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) erro
 		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
+		}
+		if len(waiting) == 0 {
+			// No run waits yet: the engine takes the answers of a form when it notes that it waits, and goes on there.
+			return nil
+		}
+		// The answers of a form, taken before the workflow and the run are locked, as the message comes first. A run
+		// that stops waiting in the moment between (cancelled) takes them with it.
+		answers, err := chat.TakeAnswers(ctx, scope, args.MessageID)
+		if err != nil {
+			return err
 		}
 		for _, found := range waiting {
 			workflow, err := scope.Queries.LockWorkflowOfRun(ctx, dbgen.LockWorkflowOfRunParams{SpaceID: args.SpaceID, ID: found.WorkflowID})
@@ -722,7 +916,7 @@ func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) erro
 				return fmt.Errorf("run %s is at a step it does not have", run.ID)
 			}
 			settled := chat.Settled{Outcome: args.Outcome, Button: args.Button, MemberID: args.MemberID}
-			ended, state, err := s.resume(ctx, scope, workflow, run, made, current, settled, nil)
+			ended, state, err := s.resume(ctx, scope, workflow, run, made, current, settled, answers, nil)
 			if err != nil {
 				return err
 			}

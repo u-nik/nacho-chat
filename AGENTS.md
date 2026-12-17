@@ -155,7 +155,9 @@ findings:
   or unpublishing it waits for them. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
   the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
-  a choice waits until the run waits. Cancelling a waiting run locks the message of its buttons before the run.
+  a choice waits until the run waits. The answers of a form wait in the row of its buttons until the run takes them
+  (`chat.TakeAnswers`): that row alone, `for no key update`, before the workflow and the run, and only once the form
+  is decided; what writes the row then (deleting the message) holds neither a workflow nor a run. Cancelling a waiting run locks the message of its buttons before the run.
   Removing a workflow closes the buttons of its runs by a job (`chat.ActionsCloseArgs`). An event subscription
   (specification 3.26) comes after its bot: managing it locks the Space, the bot, then the subscription with `for no
   key update`. The job of a call locks only the subscription

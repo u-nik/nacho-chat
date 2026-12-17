@@ -3,7 +3,7 @@ import type { Schema } from "../types/schema.ts";
 // What the editor of a workflow offers (specification 3.25). Each later part of the series adds its kind here, with its
 // fields in the editor and its summary in `stepSummary`.
 export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = ["manual"];
-export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons"];
+export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons", "form"];
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
