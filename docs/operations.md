@@ -552,9 +552,12 @@ without it, switch it off (`secrets.generate: false`) and create every Secret be
 The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
 they open may still be there. Their values exist only in the cluster. Copy them to a place outside it after the first
 installation, for example into a password vault, and recreate them from there before reinstalling after the cluster is
-lost (Restore). Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the
-secrets of custom commands and event subscriptions; without `nacho-keycloak-admin`, keycloak-config-cli cannot sign in
-to a restored Keycloak.
+lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the job creates
+because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates anew at the
+restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the secrets of
+custom commands and event subscriptions, also those sealed with a key added after the copy was made; without
+`nacho-keycloak-admin`, keycloak-config-cli cannot sign in to a restored Keycloak. The same holds for a Secret of these
+names that you created yourself: the job leaves it, the list below does not show it, and only your copy brings it back.
 
 Four cases need care:
 
@@ -567,8 +570,10 @@ Four cases need care:
   the same consequence.
 - Several names under `secrets` may point to one Secret, for example one for every random key: the job creates it once
   with the fields of all of them, and the chart refuses two that need different values in one field or different
-  types. Once it exists, the job adds nothing to it: a switch turned on later (for example the backup, captcha or Web
-  Push) needs its fields added by hand.
+  types, as well as one name for the file and the backup storage: the application must not hold the backup storage's
+  keys. Once it exists, the job adds nothing to it: a switch turned on later (for example the backup, captcha or Web
+  Push) needs its fields added by hand, and a Secret of such a name that you create yourself needs the fields of all
+  of them from the start.
 
 To list them, without their values (the names carry the prefix of their installation):
 
@@ -778,7 +783,13 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
   subscription's secret anew with the first key; until then, its calls fail and count toward disabling it.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
-  realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
+  realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
+  Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,
+  or `helm upgrade` with the installed version (`--version`) and `--reuse-values`, so that no new release comes along.
+  Then restart the roles; until both are done, their requests to Keycloak fail.
+- `nacho-keycloak-admin`: Keycloak takes the password only when it creates the admin. Set the new one on the user
+  `admin` of the realm `master` first (admin console), then in the Secret; keycloak-config-cli signs in with the
+  Secret's at its next run.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the
   application is opened (7.1). Rotate only if the old one has become known.
 - `cryptPassword` and `cryptSalt`: never rotate. The copy outside the cluster is encrypted with them; a new value would

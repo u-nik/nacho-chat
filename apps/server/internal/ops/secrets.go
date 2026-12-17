@@ -178,8 +178,9 @@ func inCluster(host, port, dir string) (Cluster, error) {
 // EnsureSecrets creates every Secret of the plan that is missing, one after the other, with values from random (the
 // Web Push key comes from crypto/rand whatever random is: crypto/ecdh ignores the reader since Go 1.26), and
 // writes one line per Secret to out: created, or there already and left as it is. It never reads an existing Secret
-// and writes no value anywhere but into the Secret it creates. At the first call that fails it stops and returns why;
-// the job tries again, and what it created stays.
+// and writes no generated value anywhere but into the Secret it creates; a refusal of the API comes back with them
+// redacted, while the values given in the plan (user names) may appear in it. At the first call that fails it stops
+// and returns why; the job tries again, and what it created stays.
 func EnsureSecrets(ctx context.Context, cluster Cluster, plan SecretPlan, random io.Reader, out io.Writer) error {
 	for _, planned := range plan.Secrets {
 		data, err := generateFields(planned.Fields, random)
@@ -299,23 +300,38 @@ func createSecret(
 		return false, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
-	if err != nil {
-		return false, fmt.Errorf("reading the answer: %w", err)
-	}
+	// The status decides; the body of a 201 or 409 is not needed, and a failure to read it changes nothing.
 	switch response.StatusCode {
 	case http.StatusCreated:
 		return true, nil
 	case http.StatusConflict:
 		return false, nil
 	}
-	// The API's Status names what went wrong (no right to create, an invalid name); the request's data never comes
-	// back in it.
+	answer, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if err != nil {
+		return false, fmt.Errorf("status %d, reading the answer: %w", response.StatusCode, err)
+	}
+	// The API's Status names what went wrong (no right to create, an invalid name). An admission webhook may quote the
+	// object it refused, so the generated values are taken out first.
 	var status struct {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(answer, &status) == nil && status.Message != "" {
-		return false, fmt.Errorf("status %d: %s", response.StatusCode, status.Message)
+		return false, fmt.Errorf("status %d: %s", response.StatusCode, redactGenerated(status.Message, planned, data))
 	}
 	return false, fmt.Errorf("status %d", response.StatusCode)
+}
+
+// redactGenerated replaces every generated value of the Secret in message, as it is and in base64, the form of the
+// request. The values given in the plan (user names) are no secrets and stay.
+func redactGenerated(message string, planned PlannedSecret, data map[string][]byte) string {
+	for key, field := range planned.Fields {
+		if field.Generate == "" || len(data[key]) == 0 {
+			continue
+		}
+		for _, form := range []string{string(data[key]), base64.StdEncoding.EncodeToString(data[key])} {
+			message = strings.ReplaceAll(message, form, "[redacted]")
+		}
+	}
+	return message
 }

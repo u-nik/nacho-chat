@@ -29,6 +29,11 @@ type fakeAPI struct {
 	types    []string
 	status   int
 	message  string
+	// echo refuses with a message that quotes the object, as an admission webhook may; refused keeps it.
+	echo    bool
+	refused secretObject
+	// cut announces a body for its 201 and 409 that it never sends.
+	cut bool
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,13 +46,32 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"kind": "Status", "message": f.message})
 		return
 	}
-	var secret secretObject
-	if err := json.NewDecoder(r.Body).Decode(&secret); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	var secret secretObject
+	if err := json.Unmarshal(body, &secret); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if f.cut {
+		w.Header().Set("Content-Length", "100")
+	}
 	if f.existing[secret.Metadata.Name] {
 		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if f.echo {
+		f.refused = secret
+		quoted := "admission webhook denied " + string(body)
+		for _, value := range secret.Data {
+			quoted += " " + string(value)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(w).Encode(map[string]any{"kind": "Status", "message": quoted})
 		return
 	}
 	f.existing[secret.Metadata.Name] = true
@@ -180,6 +204,44 @@ func TestEnsureSecretsStopsAtARefusal(t *testing.T) {
 	}
 	if len(api.paths) != 1 || out.Len() != 0 {
 		t.Errorf("%d requests and output %q after the refusal, want one and none", len(api.paths), out.String())
+	}
+}
+
+// The status decides: a 201 or 409 whose body breaks off counts as created or there already.
+func TestEnsureSecretsDecidesByTheStatus(t *testing.T) {
+	api, cluster := newFakeAPI(t, "nacho-app")
+	api.cut = true
+	var out bytes.Buffer
+	if err := EnsureSecrets(context.Background(), cluster, mustPlan(t, testPlan), rand.Reader, &out); err != nil {
+		t.Fatalf("EnsureSecrets: %v", err)
+	}
+	want := "exists nacho-app, left as it is\ncreated nacho-db-app\ncreated nacho-push\n"
+	if out.String() != want {
+		t.Errorf("output %q, want %q", out.String(), want)
+	}
+}
+
+// A webhook that quotes the refused object in its message does not bring the generated values into the error: they
+// are redacted there, as they are and in base64, while the rest of the message stays, the user name as well.
+func TestEnsureSecretsRedactsAQuotedRefusal(t *testing.T) {
+	api, cluster := newFakeAPI(t, "nacho-app")
+	api.echo = true
+	err := EnsureSecrets(context.Background(), cluster, mustPlan(t, testPlan), rand.Reader, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "nacho-db-app: status 422: admission webhook denied") ||
+		!strings.Contains(err.Error(), "nacho_app") {
+		t.Fatalf("error %v, want nacho-db-app, status 422 and the webhook's message with the user name", err)
+	}
+	if len(api.refused.Data) == 0 {
+		t.Fatal("the webhook saw no values")
+	}
+	for key, value := range api.refused.Data {
+		if key == "username" {
+			continue
+		}
+		if strings.Contains(err.Error(), string(value)) ||
+			strings.Contains(err.Error(), base64.StdEncoding.EncodeToString(value)) {
+			t.Errorf("the error shows the value of %s", key)
+		}
 	}
 }
 

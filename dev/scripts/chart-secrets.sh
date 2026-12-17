@@ -35,11 +35,14 @@ expect() {
   fi
 }
 
-# expect_no_job <description> <helm arguments>...
+# expect_no_job <description> <helm arguments>...: the chart renders, without the job.
 expect_no_job() {
-  local what=$1
+  local what=$1 rendered
   shift
-  if grep -q -F 'name: NACHO_SECRETS' <<<"$(render "$@")"; then
+  if ! rendered=$(render "$@"); then
+    echo "chart-secrets: $what: the chart does not render" >&2
+    failed=1
+  elif grep -q -F 'name: NACHO_SECRETS' <<<"$rendered"; then
     echo "chart-secrets: $what: the job is there, want none" >&2
     failed=1
   fi
@@ -77,9 +80,17 @@ if [ "$fields" != 5 ]; then
   echo "chart-secrets: one Secret for every random key: $fields fields, want 5" >&2
   failed=1
 fi
-stores="nacho-app nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate nacho-keycloak-admin nacho-push"
-expect "$stores nacho-stores" "one Secret for both storages" --values "$profile" \
-  --set secrets.objectStore=nacho-stores --set secrets.backupStore=nacho-stores
+# One Secret for both storages, the file storage bundled or external: the application would hold the backup's keys.
+for files in "objectStore.enabled=true" "objectStore.enabled=false,objectStore.external.endpoint=https://s3.example"; do
+  if refusal=$(render --values "$profile" --set "$files" --set secrets.objectStore=nacho-stores \
+    --set secrets.backupStore=nacho-stores 2>&1 >/dev/null); then
+    echo "chart-secrets: one Secret for both storages ($files): rendered, want a refusal" >&2
+    failed=1
+  elif ! grep -q -F "is named for the file storage and the backup storage" <<<"$refusal"; then
+    echo "chart-secrets: one Secret for both storages ($files): refused for another reason: $refusal" >&2
+    failed=1
+  fi
+done
 if refusal=$(render --set secrets.dbMigrate=nacho-db-app 2>&1 >/dev/null); then
   echo "chart-secrets: two logins in one Secret: rendered, want a refusal" >&2
   failed=1

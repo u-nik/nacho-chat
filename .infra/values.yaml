@@ -94,7 +94,8 @@ tolerations: []
 podAnnotations: {}
 podLabels: {}
 # Labels on every resource of the chart (not on those NATS and CloudNativePG create themselves), for example a team or
-# a cost center. Not under app.kubernetes.io/ or helm.sh/: those belong to the chart.
+# a cost center. Not under app.kubernetes.io/ or helm.sh/: those belong to the chart. Nor the label ArgoCD tracks its
+# applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
 commonLabels: {}
 
 # The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store and
@@ -749,7 +750,8 @@ secrets:
   # in the cluster: keep a copy of the generated Secrets outside it, and never delete one to rotate it. Secrets
   # that arrive with the chart itself (extraObjects, Sealed Secrets) come after the job: switch it off for them.
   # Several names below may point to one Secret: the job creates it with the fields of all of them, but adds none
-  # to it later, when another switch needs one (docs/operations.md, Secrets).
+  # to it later, when another switch needs one (docs/operations.md, Secrets). Not objectStore and backupStore: the
+  # application must not hold the backup storage's keys.
   generate: true
   app: ""
   dbApp: ""
