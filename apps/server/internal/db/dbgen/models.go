@@ -573,6 +573,13 @@ type Workflow struct {
 	RemovedAt      *time.Time
 }
 
+type WorkflowCappedStart struct {
+	SpaceID    uuid.UUID
+	WorkflowID uuid.UUID
+	Hour       time.Time
+	Count      int32
+}
+
 type WorkflowChannel struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID
@@ -601,6 +608,7 @@ type WorkflowRun struct {
 	StartedAt        time.Time
 	EndedAt          *time.Time
 	WaitingMessageID *uuid.UUID
+	TriggerKey       *uuid.UUID
 }
 
 type WorkflowRunStep struct {

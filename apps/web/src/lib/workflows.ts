@@ -28,7 +28,8 @@ export interface Variable {
   type: VariableType;
 }
 
-// What each kind of trigger provides to every step; `workflow.name` comes with every trigger.
+// What each kind of trigger provides to every step; `workflow.name` comes with every trigger. The text and the link of
+// a message are texts: a run reads them when a step runs.
 const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = {
   manual: [
     { name: "trigger.member", type: "member" },
@@ -36,7 +37,62 @@ const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = 
     { name: "trigger.time", type: "time" },
     { name: "workflow.name", type: "text" },
   ],
+  message_posted: [
+    { name: "trigger.member", type: "member" },
+    { name: "trigger.message.text", type: "text" },
+    { name: "trigger.message.link", type: "text" },
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+  ],
+  reaction_added: [
+    { name: "trigger.member", type: "member" },
+    { name: "trigger.emoji", type: "text" },
+    { name: "trigger.message.author", type: "member" },
+    { name: "trigger.message.text", type: "text" },
+    { name: "trigger.message.link", type: "text" },
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+  ],
+  member_joined: [
+    { name: "trigger.member", type: "member" },
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+  ],
 };
+
+// Whether a trigger starts a run on a message: a step can then reply in its thread, and the workflow reads the
+// messages of the channels it is switched on in.
+export function hasMessage(kind: WorkflowTrigger["kind"]): boolean {
+  return kind === "message_posted" || kind === "reaction_added";
+}
+
+// A trigger of this kind as the editor starts it: without keywords or an emoji, which publishing asks for.
+export function newTrigger(kind: WorkflowTrigger["kind"]): WorkflowTrigger {
+  switch (kind) {
+    case "manual":
+      return { kind };
+    case "message_posted":
+      return { kind, keywords: [], includeReplies: false };
+    case "reaction_added":
+      return { kind, emoji: "" };
+    case "member_joined":
+      return { kind };
+  }
+}
+
+// The labels of the variables for a trigger: `trigger.member` is somebody else for each kind, whoever started the run,
+// wrote the message, reacted or joined.
+export function variableLabels(
+  kind: WorkflowTrigger["kind"],
+  labels: Readonly<Record<string, string>>,
+  members: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
+): Readonly<Record<string, string>> {
+  const member = members[kind];
+  return member === undefined ? labels : { ...labels, "trigger.member": member };
+}
 
 // The lists of steps a step holds itself. No type holds any yet; `allSteps` and `variablesAt` follow them already, the
 // checks of a draft and the texts of `withMentionChannel` will once a type holds some.
@@ -235,6 +291,7 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
     add("steps", "too_long");
     return problems;
   }
+  triggerProblems(draft.trigger, complete, add);
   if (complete && draft.steps.length === 0) {
     add("steps", "required");
   }
@@ -243,7 +300,7 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   for (const [index, step] of draft.steps.entries()) {
     const available = variablesAt(draft.trigger, draft.steps, step.id);
     const path = `steps[${index}]`;
-    stepProblems(step, path, available, complete, add);
+    stepProblems(step, path, available, hasMessage(draft.trigger.kind), complete, add);
     if (step.type === "send_buttons" && step.key !== undefined && step.key !== "") {
       if (isStepKey(step.key) && keys.has(step.key)) {
         add(`${path}.key`, "invalid");
@@ -254,15 +311,59 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   return problems;
 }
 
+// What a trigger takes, by its kind: 1 to `triggerKeywords` keywords of at most `triggerKeywordLength` characters, and
+// one emoji. A draft may leave both out, and a keyword empty.
+function triggerProblems(
+  trigger: WorkflowTrigger,
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  switch (trigger.kind) {
+    case "message_posted": {
+      if (trigger.keywords.length > LIMITS.triggerKeywords) {
+        add("trigger.keywords", "too_long");
+        return;
+      }
+      if (complete && trigger.keywords.length === 0) {
+        add("trigger.keywords", "required");
+      }
+      for (const [index, keyword] of trigger.keywords.entries()) {
+        const value = trimSpace(keyword);
+        if (lengthOf(value) > LIMITS.triggerKeywordLength) {
+          add(`trigger.keywords[${index}]`, "too_long");
+        } else if (complete && value === "") {
+          add(`trigger.keywords[${index}]`, "required");
+        }
+      }
+      return;
+    }
+    case "reaction_added": {
+      const emoji = trimSpace(trigger.emoji);
+      if (emoji === "") {
+        if (complete) {
+          add("trigger.emoji", "required");
+        }
+      } else if (iconProblem(emoji) !== null) {
+        add("trigger.emoji", "invalid");
+      }
+      return;
+    }
+    case "manual":
+    case "member_joined":
+      return;
+  }
+}
+
 function stepProblems(
   step: WorkflowStep,
   path: string,
   available: readonly Variable[],
+  withMessage: boolean,
   complete: boolean,
   add: (field: string, code: FieldErrorCode) => void,
 ): void {
   textProblems(step.text, `${path}.text`, available, complete, add);
-  destinationProblems(step.to, `${path}.to`, available, complete, add);
+  destinationProblems(step.to, `${path}.to`, available, withMessage, complete, add);
   switch (step.type) {
     case "send_message":
       return;
@@ -406,6 +507,7 @@ function destinationProblems(
   to: WorkflowDestination | undefined,
   path: string,
   available: readonly Variable[],
+  withMessage: boolean,
   complete: boolean,
   add: (field: string, code: FieldErrorCode) => void,
 ): void {
@@ -418,6 +520,12 @@ function destinationProblems(
   }
   switch (to.kind) {
     case "run_channel":
+      return;
+    case "thread":
+      // A reply goes into the thread of the message that started the run: a trigger without one has none.
+      if (!withMessage) {
+        add(`${path}.kind`, "invalid");
+      }
       return;
     case "channel":
       if (to.conversationId === undefined) {
@@ -549,9 +657,39 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
   return [...rest.slice(0, to), moved, ...rest.slice(to)];
 }
 
+// What the list of a channel says about what starts a workflow there, with its keywords or its emoji; the language
+// catalogs hold the words.
+export interface TriggerDetailTexts {
+  message_posted: (keywords: string) => string;
+  reaction_added: (emoji: string) => string;
+  member_joined: string;
+}
+
+// What starts a workflow, in a sentence for everybody in a channel it is switched on in. Null for the start by hand,
+// which the list says otherwise, and for a kind this client does not know.
+export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailTexts): string | null {
+  switch (trigger.kind) {
+    case "message_posted":
+      return texts.message_posted(
+        trigger.keywords
+          .map(trimSpace)
+          .filter((keyword) => keyword !== "")
+          .join(", "),
+      );
+    case "reaction_added":
+      return texts.reaction_added(trigger.emoji);
+    case "member_joined":
+      return texts.member_joined;
+    case "manual":
+      return null;
+  }
+  return null;
+}
+
 // The words a summary of a step that sends is built from, by where it sends; the language catalogs hold them.
 export interface DestinationWords {
   runChannel: string;
+  thread: string;
   channel: (name: string) => string;
   someChannel: string;
   member: (name: string) => string;
@@ -616,6 +754,8 @@ export function stepSummary(step: WorkflowStep, texts: SummaryTexts, names: Summ
       return words.nowhere;
     case "run_channel":
       return words.runChannel;
+    case "thread":
+      return words.thread;
     case "channel": {
       const name = to.conversationId === undefined ? null : names.channel(to.conversationId);
       return name === null ? words.someChannel : words.channel(name);

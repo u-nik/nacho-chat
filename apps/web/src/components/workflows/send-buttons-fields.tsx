@@ -29,10 +29,11 @@ import {
   problemUnder,
   sendsDirect,
   variableLabel,
+  variableLabels,
   variablesAt,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { Member, WorkflowButton, WorkflowChoosers, WorkflowStep } from "@/types";
+import type { Member, WorkflowButton, WorkflowChoosers, WorkflowStep, WorkflowTrigger } from "@/types";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
 
@@ -359,7 +360,11 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const variablesError = problemUnder(problems, `${path}.choosers.variables`);
   const listError = membersError ?? variablesError ?? problemAt(problems, `${path}.choosers`);
   const set = (next: WorkflowChoosers) => onChange({ ...step, choosers: next });
-  const names = messages.workflows.editor.variableNames;
+  const triggerMembers: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> =
+    messages.workflows.editor.triggerMemberNames;
+  // `trigger.member`, whoever started the run, is named by who it is for the trigger: whoever reacted, joined, ….
+  const names = variableLabels(context.trigger.kind, messages.workflows.editor.variableNames, triggerMembers);
+  const starter = triggerMembers[context.trigger.kind] ?? texts.chooserKinds.starter;
   const stepNames = messages.workflows.editor.stepVariableNames;
 
   if (sendsDirect(step.to)) {
@@ -408,7 +413,7 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
             >
               {CHOOSER_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
-                  {texts.chooserKinds[kind]}
+                  {kind === "starter" ? starter : texts.chooserKinds[kind]}
                 </option>
               ))}
             </NativeSelect>

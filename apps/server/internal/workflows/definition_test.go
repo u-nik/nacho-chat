@@ -184,7 +184,7 @@ func TestADefinitionIsStoredAsItWasChecked(t *testing.T) {
 		t.Errorf("stored steps = %s, want %s", steps, want)
 	}
 	again, err := readStored(trigger, steps)
-	if err != nil || again.trigger != triggerManual || len(again.steps) != 2 || again.steps[1].id != id(2) {
+	if err != nil || again.trigger.kind != triggerManual || len(again.steps) != 2 || again.steps[1].id != id(2) {
 		t.Errorf("read back: %+v, %v", again, err)
 	}
 	if got := membersNamed(again.steps); !slices.Equal(got, []uuid.UUID{id(9)}) {
@@ -216,6 +216,134 @@ func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
 	}
 	if kind, err := triggerOf([]byte(`{"kind":"schedule","cron":"0 9 * * 1"}`)); err != nil || kind != "schedule" {
 		t.Errorf("the kind of a trigger of a later release = %q, %v", kind, err)
+	}
+}
+
+const (
+	posted  = `{"kind":"message_posted","keywords":["outage"],"includeReplies":false}`
+	reacted = `{"kind":"reaction_added","emoji":"🎫"}`
+	joined  = `{"kind":"member_joined"}`
+)
+
+// A trigger takes what its kind needs; a draft may leave it out, and publishing wants it.
+func TestATriggerTakesWhatItsKindNeeds(t *testing.T) {
+	keywords := func(list string) string {
+		return `{"kind":"message_posted","keywords":[` + list + `],"includeReplies":true}`
+	}
+	eleven := strings.TrimSuffix(strings.Repeat(`"a",`, MaxTriggerKeywords+1), ",")
+	long := `"` + strings.Repeat("x", MaxTriggerKeywordLength+1) + `"`
+	for name, test := range map[string]struct {
+		trigger     string
+		draft, full []string
+	}{
+		"keywords":               {posted, nil, nil},
+		"no keyword":             {keywords(""), nil, []string{"trigger.keywords: required"}},
+		"keywords left out":      {`{"kind":"message_posted"}`, nil, []string{"trigger.keywords: required"}},
+		"an empty keyword":       {keywords(`"outage","  "`), nil, []string{"trigger.keywords[1]: required"}},
+		"too many keywords":      {keywords(eleven), []string{"trigger.keywords: too_long"}, []string{"trigger.keywords: too_long"}},
+		"a keyword too long":     {keywords(long), []string{"trigger.keywords[0]: too_long"}, []string{"trigger.keywords[0]: too_long"}},
+		"a keyword of two lines": {keywords(`"out\nage"`), []string{"trigger.keywords[0]: invalid"}, []string{"trigger.keywords[0]: invalid"}},
+		"an emoji":               {reacted, nil, nil},
+		"an emoji in a tone":     {`{"kind":"reaction_added","emoji":"👍🏽"}`, nil, nil},
+		"no emoji":               {`{"kind":"reaction_added","emoji":""}`, nil, []string{"trigger.emoji: required"}},
+		"two emoji":              {`{"kind":"reaction_added","emoji":"🎫🎫"}`, []string{"trigger.emoji: invalid"}, []string{"trigger.emoji: invalid"}},
+		"text for an emoji":      {`{"kind":"reaction_added","emoji":"ticket"}`, []string{"trigger.emoji: invalid"}, []string{"trigger.emoji: invalid"}},
+		"somebody joining":       {joined, nil, nil},
+	} {
+		step := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
+		if _, got := read(t, false, test.trigger, step); !slices.Equal(got, test.draft) {
+			t.Errorf("%s as a draft: fields %q, want %q", name, got, test.draft)
+		}
+		if _, got := read(t, true, test.trigger, step); !slices.Equal(got, test.full) {
+			t.Errorf("%s published: fields %q, want %q", name, got, test.full)
+		}
+	}
+}
+
+// Each trigger provides its own variables, and only a trigger with a message takes a reply into its thread.
+func TestEachTriggerProvidesItsOwnVariables(t *testing.T) {
+	text := func(placeholder string) string {
+		return send(1, `,"text":"{{`+placeholder+`}}","to":{"kind":"run_channel"}`)
+	}
+	to := func(destination string) string {
+		return send(1, `,"text":"Hi","to":`+destination)
+	}
+	thread := to(`{"kind":"thread"}`)
+	author := to(`{"kind":"variable","variable":"trigger.message.author"}`)
+	// asking is a step with buttons: in the thread of the message, or with these choosers in the run's channel.
+	asking := func(rest string) string {
+		return ask(1, `,"key":"ok","text":"OK?","buttons":[{"label":"Yes"}]`+rest)
+	}
+	askThread := asking(`,"to":{"kind":"thread"}`)
+	authorChooses := asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"members","variables":["trigger.message.author"]}`)
+	starterChooses := asking(`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)
+	for name, test := range map[string]struct {
+		trigger string
+		step    string
+		want    []string
+	}{
+		"the text of the message":            {posted, text("trigger.message.text"), nil},
+		"the link of the message":            {posted, text("trigger.message.link"), nil},
+		"who wrote it":                       {posted, text("trigger.member"), nil},
+		"no emoji on a message":              {posted, text("trigger.emoji"), []string{"steps[0].text: invalid"}},
+		"no author apart from who wrote it":  {posted, author, []string{"steps[0].to.variable: invalid"}},
+		"a reply on a message":               {posted, thread, nil},
+		"the emoji of a reaction":            {reacted, text("trigger.emoji"), nil},
+		"the text of the message reacted to": {reacted, text("trigger.message.text"), nil},
+		"to whoever wrote the message":       {reacted, author, nil},
+		"a reply on a reaction":              {reacted, thread, nil},
+		"who joined":                         {joined, text("trigger.member"), nil},
+		"no message when somebody joins":     {joined, text("trigger.message.text"), []string{"steps[0].text: invalid"}},
+		"no reply when somebody joins":       {joined, thread, []string{"steps[0].to.kind: invalid"}},
+		"no message by hand":                 {manual, text("trigger.message.link"), []string{"steps[0].text: invalid"}},
+		"no reply by hand":                   {manual, thread, []string{"steps[0].to.kind: invalid"}},
+		"the message itself is no variable":  {posted, text("trigger.message"), []string{"steps[0].text: invalid"}},
+		"a thread takes no field": {
+			posted, to(`{"kind":"thread","memberId":"` + id(9).String() + `"}`), []string{"steps[0].to.memberId: not_allowed"},
+		},
+		"buttons in the thread of a message":         {posted, askThread, nil},
+		"buttons in the thread of a reaction":        {reacted, askThread, nil},
+		"no buttons in a thread when somebody joins": {joined, askThread, []string{"steps[0].to.kind: invalid"}},
+		"the author of the message reacted to":       {reacted, authorChooses, nil},
+		"no author to choose on a message":           {posted, authorChooses, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"whoever reacted chooses in the thread":      {reacted, starterChooses, nil},
+		"whoever joined chooses":                     {joined, asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"starter"}`), nil},
+	} {
+		if _, got := read(t, true, test.trigger, test.step); !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+	}
+	// A draft may hold a reply its trigger does not take yet: the kind of the trigger changes while it is one.
+	if _, got := read(t, false, manual, thread); got != nil {
+		t.Errorf("a reply in a draft started by hand: fields %q", got)
+	}
+}
+
+// Each trigger is stored with what its kind takes and nothing else, and reads back the same.
+func TestATriggerIsStoredAsItWasChecked(t *testing.T) {
+	step := send(1, `,"text":"Hi","to":{"kind":"thread"}`)
+	for given, want := range map[string]string{
+		`{"kind":"message_posted","keywords":["  Outage ","incident"],"includeReplies":true,"emoji":"🎫"}`: `{"kind":"message_posted","keywords":["Outage","incident"],"includeReplies":true}`,
+		`{"kind":"message_posted"}`:                     `{"kind":"message_posted","keywords":[],"includeReplies":false}`,
+		`{"kind":"reaction_added","emoji":" 🎫 ","x":1}`: `{"kind":"reaction_added","emoji":"🎫"}`,
+		`{"kind":"member_joined","keywords":["a"]}`:     `{"kind":"member_joined"}`,
+	} {
+		made, problems := read(t, false, given, step)
+		if problems != nil {
+			t.Fatalf("%s: fields %q", given, problems)
+		}
+		trigger, steps, err := made.stored()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sameJSON(trigger, []byte(want)) {
+			t.Errorf("%s is stored as %s, want %s", given, trigger, want)
+		}
+		again, err := readStored(trigger, steps)
+		if err != nil || again.trigger.kind != made.trigger.kind || !slices.Equal(again.trigger.keywords, made.trigger.keywords) ||
+			again.trigger.includeReplies != made.trigger.includeReplies || again.trigger.emoji != made.trigger.emoji {
+			t.Errorf("%s reads back as %+v, %v", given, again.trigger, err)
+		}
 	}
 }
 

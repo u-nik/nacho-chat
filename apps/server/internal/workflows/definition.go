@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -19,19 +20,30 @@ import (
 )
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
-// API carries them, checked and without anything the description does not name. There are the trigger manual and the
-// steps send_message and send_buttons; every later part adds a kind here.
+// API carries them, checked and without anything the description does not name. The triggers are the start by hand
+// and what happens in a channel (a message with a keyword, a reaction, a person joining); the steps are send_message
+// and send_buttons. Every later part adds a kind here.
 
 const (
-	triggerManual   = string(openapi.Manual)
-	stepSendMessage = string(openapi.SendMessage)
-	stepSendButtons = string(openapi.SendButtons)
+	triggerManual        = string(openapi.Manual)
+	triggerMessagePosted = string(openapi.MessagePosted)
+	triggerReactionAdded = string(openapi.ReactionAdded)
+	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
+	stepSendMessage      = string(openapi.SendMessage)
+	stepSendButtons      = string(openapi.SendButtons)
 
 	// variableWorkflowName is the one variable every trigger provides.
-	variableWorkflowName = "workflow.name"
-	variableMember       = "trigger.member"
-	variableChannel      = "trigger.channel"
-	variableTime         = "trigger.time"
+	variableWorkflowName  = "workflow.name"
+	variableMember        = "trigger.member"
+	variableChannel       = "trigger.channel"
+	variableTime          = "trigger.time"
+	variableEmoji         = "trigger.emoji"
+	variableMessageText   = "trigger.message.text"
+	variableMessageLink   = "trigger.message.link"
+	variableMessageAuthor = "trigger.message.author"
+	// variableMessage holds the message of a trigger that has one, for the reply into its thread. No placeholder
+	// names it: it is no variable a trigger provides.
+	variableMessage = "trigger.message"
 
 	// maxVariableNameLength bounds the name of a variable a destination names.
 	maxVariableNameLength = 80
@@ -42,6 +54,10 @@ const (
 	// who chose it.
 	variableButton  = "button"
 	variableChooser = "member"
+
+	// MaxTriggerKeywords and MaxTriggerKeywordLength bound the keywords of a trigger on messages.
+	MaxTriggerKeywords      = 10
+	MaxTriggerKeywordLength = 50
 )
 
 // stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>.
@@ -55,8 +71,9 @@ var variableName = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 // meets it stops instead of skipping the step, and the job of a run tries again, until a pod of that release takes it.
 var errUnknownDefinition = errors.New("workflows: the workflow holds a trigger or a step this version does not know")
 
-// triggerVariables are the variables each kind of trigger provides, with their types. A step that provides
-// variables adds its own for the steps that certainly run after it (step.provides).
+// triggerVariables are the variables each kind of trigger provides, with their types as a text shows them. A step
+// that provides variables adds its own for the steps that certainly run after it (step.provides). The text and the
+// link of a message are texts: a run keeps the message, and a step reads them when it runs (resolve).
 var triggerVariables = map[string]map[string]varType{
 	triggerManual: {
 		variableMember:       typeMember,
@@ -64,6 +81,67 @@ var triggerVariables = map[string]map[string]varType{
 		variableTime:         typeTime,
 		variableWorkflowName: typeText,
 	},
+	triggerMessagePosted: {
+		variableMember:       typeMember,
+		variableMessageText:  typeText,
+		variableMessageLink:  typeText,
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
+	triggerReactionAdded: {
+		variableMember:        typeMember,
+		variableEmoji:         typeText,
+		variableMessageAuthor: typeMember,
+		variableMessageText:   typeText,
+		variableMessageLink:   typeText,
+		variableChannel:       typeChannel,
+		variableTime:          typeTime,
+		variableWorkflowName:  typeText,
+	},
+	triggerMemberJoined: {
+		variableMember:       typeMember,
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
+}
+
+// hasMessage reports whether a trigger starts a run on a message, which a step can then reply to in its thread.
+func hasMessage(kind string) bool {
+	return kind == triggerMessagePosted || kind == triggerReactionAdded
+}
+
+// trigger is what starts a run, as the engine reads it: its kind and what the kind takes.
+type trigger struct {
+	kind string
+	// keywords and includeReplies are those of message_posted, emoji that of reaction_added.
+	keywords       []string
+	includeReplies bool
+	emoji          string
+}
+
+// api returns the trigger as the API carries it and the database stores it.
+func (t trigger) api() (openapi.WorkflowTrigger, error) {
+	var kind openapi.WorkflowTrigger
+	var err error
+	switch t.kind {
+	case triggerMessagePosted:
+		keywords := t.keywords
+		if keywords == nil {
+			keywords = []string{}
+		}
+		err = kind.FromWorkflowTriggerMessagePosted(openapi.WorkflowTriggerMessagePosted{
+			Kind: openapi.MessagePosted, Keywords: keywords, IncludeReplies: t.includeReplies,
+		})
+	case triggerReactionAdded:
+		err = kind.FromWorkflowTriggerReactionAdded(openapi.WorkflowTriggerReactionAdded{Kind: openapi.ReactionAdded, Emoji: t.emoji})
+	case triggerMemberJoined:
+		err = kind.FromWorkflowTriggerMemberJoined(openapi.WorkflowTriggerMemberJoined{Kind: openapi.WorkflowTriggerMemberJoinedKindMemberJoined})
+	default:
+		err = kind.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual})
+	}
+	return kind, err
 }
 
 // step is one action of a workflow as the engine reads it.
@@ -111,14 +189,14 @@ func direct(to *openapi.WorkflowDestination) bool {
 
 // definition is the trigger and the steps of a workflow, read from a request or from the database.
 type definition struct {
-	trigger string
+	trigger trigger
 	steps   []step
 }
 
 // stored returns the definition as the database keeps it and the API hands it out.
 func (d definition) stored() (trigger, steps []byte, err error) {
-	var kind openapi.WorkflowTrigger
-	if err := kind.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual}); err != nil {
+	kind, err := d.trigger.api()
+	if err != nil {
 		return nil, nil, err
 	}
 	list := make([]openapi.WorkflowStep, len(d.steps))
@@ -174,19 +252,20 @@ func triggerOf(trigger []byte) (string, error) {
 
 // readDefinition checks the trigger and the steps of a request as far as that goes without the database and
 // collects what is wrong in fields, each step by its path (steps[2].text). A draft may be incomplete: it needs no
-// step, and a step neither a destination nor a text. With complete, everything a published workflow needs is
-// checked: at least one step, every step with its destination and its text (and a step with buttons with its key and
-// its buttons), and every placeholder and every variable a step names available at its step.
-func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool) definition {
+// step, a step neither a destination nor a text, and a trigger neither its keywords nor its emoji. With complete,
+// everything a published workflow needs is checked: the trigger with what its kind takes, at least one step, every
+// step with its destination and its text (and a step with buttons with its key and its buttons), and every
+// placeholder and every variable a step names available at its step.
+func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool) definition {
 	found := definition{}
-	kind, err := trigger.Discriminator()
+	kind, err := given.Discriminator()
 	switch {
 	case err != nil || kind == "":
 		fields.Add("trigger.kind", apierror.FieldRequired)
 	case triggerVariables[kind] == nil:
 		fields.Add("trigger.kind", apierror.FieldInvalid)
 	default:
-		found.trigger = kind
+		found.trigger = readTrigger(fields, kind, given, complete)
 	}
 	switch {
 	case len(steps) > MaxStepsPerWorkflow:
@@ -196,7 +275,8 @@ func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, st
 		fields.Add("steps", apierror.FieldRequired)
 	}
 	// What a step names must be available at it: the trigger's variables and those of the steps before it.
-	available := maps.Clone(triggerVariables[found.trigger])
+	available := maps.Clone(triggerVariables[found.trigger.kind])
+	withMessage := hasMessage(found.trigger.kind)
 	if available == nil {
 		available = map[string]varType{}
 	}
@@ -220,14 +300,14 @@ func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, st
 				fields.Add(path, apierror.FieldInvalid)
 				continue
 			}
-			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, complete)
+			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, withMessage, complete)
 		} else {
 			send, err := raw.AsWorkflowStepSendMessage()
 			if err != nil {
 				fields.Add(path, apierror.FieldInvalid)
 				continue
 			}
-			made.id, made.send = send.Id, readSendMessage(fields, path, send, available, complete)
+			made.id, made.send = send.Id, readSendMessage(fields, path, send, available, withMessage, complete)
 		}
 		switch {
 		case made.id == uuid.Nil:
@@ -242,12 +322,56 @@ func readDefinition(fields *validate.Fields, trigger openapi.WorkflowTrigger, st
 	return found
 }
 
+// readTrigger checks what a trigger of a known kind takes: the keywords of message_posted, each on one line and
+// without the space around it, and the emoji of reaction_added. A draft may leave both out, and a keyword empty.
+func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTrigger, complete bool) trigger {
+	found := trigger{kind: kind}
+	minLength := 0
+	if complete {
+		minLength = 1
+	}
+	switch kind {
+	case triggerMessagePosted:
+		posted, err := given.AsWorkflowTriggerMessagePosted()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.includeReplies = posted.IncludeReplies
+		switch {
+		case len(posted.Keywords) > MaxTriggerKeywords:
+			fields.Add("trigger.keywords", apierror.FieldTooLong)
+			return found
+		case len(posted.Keywords) == 0 && complete:
+			fields.Add("trigger.keywords", apierror.FieldRequired)
+		}
+		found.keywords = make([]string, 0, len(posted.Keywords))
+		for i, keyword := range posted.Keywords {
+			found.keywords = append(found.keywords, fields.Line("trigger.keywords["+strconv.Itoa(i)+"]", keyword, minLength, MaxTriggerKeywordLength))
+		}
+	case triggerReactionAdded:
+		added, err := given.AsWorkflowTriggerReactionAdded()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.emoji = strings.TrimSpace(added.Emoji)
+		switch {
+		case found.emoji == "" && complete:
+			fields.Add("trigger.emoji", apierror.FieldRequired)
+		case found.emoji != "" && !validate.IsEmoji(found.emoji):
+			fields.Add("trigger.emoji", apierror.FieldInvalid)
+		}
+	}
+	return found
+}
+
 // readSendButtons checks a step that sends a message with buttons and returns it the way it is stored, with what it
 // leaves out filled in: everybody chooses, the buttons look plain and stay open ButtonsDefaultHours. keys are the
-// keys of the steps before it.
-func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowStepSendButtons, available map[string]varType, keys map[string]bool, complete bool) openapi.WorkflowStepSendButtons {
+// keys of the steps before it; withMessage says whether the trigger starts a run on a message.
+func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowStepSendButtons, available map[string]varType, keys map[string]bool, withMessage, complete bool) openapi.WorkflowStepSendButtons {
 	// What it sends, it checks as a step that sends a message does.
-	sent := readSendMessage(fields, path, openapi.WorkflowStepSendMessage{Id: ask.Id, Type: openapi.SendMessage, To: ask.To, Text: ask.Text}, available, complete)
+	sent := readSendMessage(fields, path, openapi.WorkflowStepSendMessage{Id: ask.Id, Type: openapi.SendMessage, To: ask.To, Text: ask.Text}, available, withMessage, complete)
 	checked := openapi.WorkflowStepSendButtons{Id: ask.Id, Type: openapi.SendButtons, To: sent.To, Text: sent.Text}
 	minLength := 0
 	if complete {
@@ -383,8 +507,9 @@ func readChoosers(fields *validate.Fields, path string, given *openapi.WorkflowC
 	return checked
 }
 
-// readSendMessage checks a step that sends a message and returns it the way it is stored.
-func readSendMessage(fields *validate.Fields, path string, send openapi.WorkflowStepSendMessage, available map[string]varType, complete bool) openapi.WorkflowStepSendMessage {
+// readSendMessage checks a step that sends a message and returns it the way it is stored. withMessage says whether
+// the trigger starts a run on a message, whose thread a reply can go into.
+func readSendMessage(fields *validate.Fields, path string, send openapi.WorkflowStepSendMessage, available map[string]varType, withMessage, complete bool) openapi.WorkflowStepSendMessage {
 	checked := openapi.WorkflowStepSendMessage{Id: send.Id, Type: openapi.SendMessage}
 	minLength := 0
 	if complete {
@@ -427,6 +552,11 @@ func readSendMessage(fields *validate.Fields, path string, send openapi.Workflow
 		to.ConversationId = send.To.ConversationId
 	case openapi.WorkflowDestinationKindMember:
 		to.MemberId = send.To.MemberId
+	case openapi.WorkflowDestinationKindThread:
+		// A reply goes into the thread of the message that started the run: a trigger without one has none.
+		if complete && !withMessage {
+			fields.Add(path+".to.kind", apierror.FieldInvalid)
+		}
 	case openapi.WorkflowDestinationKindVariable:
 		if send.To.Variable == nil {
 			break

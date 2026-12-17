@@ -651,11 +651,15 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 					return err
 				}
 				// Nobody asked to be put there: who did it is on record, as for a single member. The bots of the
-				// channel are not told of each, as everybody joins at once (docs/specification.md 3.26).
+				// channel are not told of each, as everybody joins at once (docs/specification.md 3.26); the
+				// workflows that welcome whoever joins hear of them all at once (3.25).
 				err := recordChannel(ctx, scope, audit.ChannelMemberAdded, conversationID, map[string]any{"all": true, "count": added})
 				if err != nil {
 					return err
 				}
+				scope.Outbox.Occur(tenant.Occurrence{
+					Kind: tenant.EveryoneJoined, SpaceID: spaceID, ConversationID: conversationID, Actor: scope.Member.ID,
+				})
 				if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 					return err
 				}
