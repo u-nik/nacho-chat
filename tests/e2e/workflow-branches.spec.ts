@@ -273,3 +273,95 @@ test("a step moves into a branch and back by the keyboard, and one moved away fr
   await editor.getByTestId("workflow-save").click();
   await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
 });
+
+test("a run stopped in a branch inside a branch names both, as the run took them once its steps are open", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const always = [{ variable: "workflow.name", operator: "is_not_empty" }];
+  const stop = {
+    id: randomUUID(),
+    type: "condition",
+    conditions: [{ variable: "workflow.name", operator: "equals", value: "nie" }],
+  };
+  const outerId = randomUUID();
+  const innerId = randomUUID();
+  const named = (outerName: string, innerName: string) => [
+    {
+      id: outerId,
+      type: "branch",
+      branches: [
+        {
+          name: outerName,
+          conditions: always,
+          steps: [
+            {
+              id: innerId,
+              type: "branch",
+              branches: [
+                { name: innerName, conditions: always, steps: [stop] },
+                { name: "Daneben", conditions: always, steps: [] },
+              ],
+              otherwise: [],
+            },
+          ],
+        },
+        { name: "Zweiter", conditions: always, steps: [] },
+      ],
+      otherwise: [],
+    },
+  ];
+  const path = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", path, {
+    name: "Verschachtelt",
+    trigger: { kind: "manual" },
+    bot: { name: "Weichenwärter" },
+    steps: named("Außen", "Innen"),
+  });
+  await call(page, "PUT", `${path}/${workflow.id}/publication`);
+  await call(page, "PUT", `${path}/${workflow.id}/channels/${main.id}`);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+  // Both branches are renamed after the run took them.
+  const current = await call<{ etag: string }>(page, "GET", `${path}/${workflow.id}`);
+  await call(
+    page,
+    "PUT",
+    `${path}/${workflow.id}`,
+    {
+      name: "Verschachtelt",
+      description: "",
+      emoji: "",
+      timeZone: "UTC",
+      trigger: { kind: "manual" },
+      steps: named("Umbenannt", "Neu"),
+      mentionChannel: false,
+    },
+    current.etag,
+  );
+
+  await openView(page, "workflows");
+  await page.locator('[data-testid="workflow-row"][data-name="Verschachtelt"]').getByTestId("workflow-link").click();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  const stopped = await runsIn(editor, "stopped", 1);
+  // The line names the step by both branches, as the workflow has them now; the run's steps are not loaded yet.
+  const line = stopped.getByTestId("workflow-run-stopped");
+  await expect(line).toContainText("Schritt 1 in „Neu“ in „Umbenannt“");
+  // Opened, the steps and the line name them as the run took them.
+  await stopped.getByTestId("workflow-run-toggle").click();
+  await expect(stopped.locator(`[data-testid="workflow-run-step"][data-step-id="${stop.id}"]`)).toContainText(
+    "Schritt 1 in „Innen“ in „Außen“",
+  );
+  await expect(stopped.locator(`[data-testid="workflow-run-step"][data-step-id="${outerId}"]`)).toContainText(
+    "„Außen“",
+  );
+  await expect(line).toContainText("Schritt 1 in „Innen“ in „Außen“");
+  // Closed again, the line keeps what it read.
+  await stopped.getByTestId("workflow-run-toggle").click();
+  await expect(line).toContainText("Schritt 1 in „Innen“ in „Außen“");
+});

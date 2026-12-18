@@ -55,10 +55,10 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
   const stoppedStep = run.state === "stopped" ? run.stoppedStepId : null;
   const stoppedAt = stoppedStep == null ? null : locateStep(workflow.steps, stoppedStep);
   const waitingUntil = run.state === "waiting" ? (run.waitingUntil ?? null) : null;
-  // A run that failed or stopped inside a branch names it as the run took it, as its opened steps do; the steps load for
-  // that, as when the row opens. Until they are there, the branch has the name it has now.
-  const inBranch = (failedAt?.within ?? stoppedAt?.within ?? null) !== null;
-  const taken = useQuery({ ...workflowQueries.run(space.id, workflow.id, run.id), enabled: inBranch });
+  // A run that failed or stopped inside a branch names it as the run took it once its steps are loaded, as its opened
+  // steps do. The line loads nothing itself, so a page of such runs costs no request; until the row opens, the branch has
+  // the name it has now, and an error loading the steps shows in the opened row.
+  const taken = useQuery({ ...workflowQueries.run(space.id, workflow.id, run.id), enabled: false });
   const ways = runWays(taken.data?.steps ?? []);
   const channel =
     run.conversationId === null || channelName === null

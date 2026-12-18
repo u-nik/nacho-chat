@@ -60,7 +60,7 @@ export const workflowQueries = {
       staleTime: 0,
     });
   },
-  // One run with what each of its steps came to: loads when its row opens.
+  // One run with what each of its steps came to: loads when its row opens, and the row's line reads it from then on.
   run: (spaceId: string, workflowId: string, runId: string) =>
     queryOptions({
       ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs/{runId}", {
