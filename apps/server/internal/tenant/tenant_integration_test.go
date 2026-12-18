@@ -104,6 +104,8 @@ func newWorld(t *testing.T) *world {
 		// What worker keeps about link previews of the space: the minute of its fetches and a picture to remove.
 		exec("insert into link_preview_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		exec("insert into link_preview_images_removed (space_id, object_key) values ($1, $2)", spaceID, "spaces/"+spaceID.String()+"/previews/gone")
+		// The minute of the calls of web request steps of workflows.
+		exec("insert into workflow_request_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
@@ -157,9 +159,10 @@ func newWorld(t *testing.T) *world {
 			if seq > 1 {
 				continue
 			}
-			// What hangs on a message: its first one carries a reaction, mentions its author, is followed and
-			// pinned, and its author was told about it.
+			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, is
+			// followed and pinned, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec("insert into message_actions (space_id, message_id, buttons, expires_at) values ($1, $2, '[]', now() + interval '1 hour')", spaceID, messageID)
 			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
 				spaceID, conversationID, messageID, members[0])
 			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
@@ -418,13 +421,14 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
-			"reactions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
+			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
-			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
+			"workflow_request_budgets": 1,
+			"shared_conversations":     1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -458,6 +462,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update link_preview_images_removed set removed_at = now() where space_id = $1",
 			"delete from link_preview_images_removed where space_id = $1",
 			"delete from mentions where space_id = $1",
+			"update message_actions set state = 'closed' where space_id = $1",
+			"delete from message_actions where space_id = $1",
 			"update channel_groups set name = 'taken over' where space_id = $1",
 			"update channel_group_entries set position = 99 where space_id = $1",
 			"delete from channel_group_entries where space_id = $1",
@@ -467,6 +473,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"update workflow_capped_starts set count = 99 where space_id = $1",
 			"delete from workflow_capped_starts where space_id = $1",
+			"update workflow_request_budgets set used = 99 where space_id = $1",
 			"update workflow_channels set secret_hash = 'taken over'::bytea, reissued_at = now() where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
@@ -576,6 +583,19 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				SpaceID: w.globex, ConversationID: w.globexGeneral, MessageID: id(t), PinnedBy: w.eveInGlobex,
 			})
 			return err
+		},
+		"buttons": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into message_actions (space_id, message_id, buttons, expires_at)
+				select m.space_id, m.id, '[]', now() from messages m
+				where m.space_id = $1 and not exists (select 1 from message_actions a where a.space_id = m.space_id and a.message_id = m.id)
+				limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("buttons in the own space: %w", err)
+			}
+			return scope.Queries.CreateMessageActions(ctx, dbgen.CreateMessageActionsParams{
+				SpaceID: w.globex, MessageID: id(t), Buttons: []byte("[]"), ExpiresAt: time.Now(),
+			})
 		},
 		"mention": func(scope *tenant.Scope) error {
 			return scope.Queries.AddMentionOfEveryone(ctx, dbgen.AddMentionOfEveryoneParams{
@@ -1213,7 +1233,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	}
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
+		"reactions", "message_actions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
 		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
 		"shared_conversations", "channel_invitations", "external_members", "message_copies",
 	} {

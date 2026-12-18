@@ -8,10 +8,30 @@ type: application
 # empty.
 version: 0.42.0 # x-release-please-version
 appVersion: "0.42.0" # x-release-please-version
+# The oldest Kubernetes minor version maintained upstream (docs/specification.md 7.6); task chart:check compares it with
+# the first of KUBERNETES_VERSIONS in Taskfile.yml.
+kubeVersion: ">=1.34.0-0"
+home: https://github.com/u-nik/nacho-chat
+sources:
+  - https://github.com/u-nik/nacho-chat
+icon: https://raw.githubusercontent.com/u-nik/nacho-chat/main/apps/web/public/icon-512.png
+keywords: [chat, messaging, team-chat, multi-tenant, self-hosted, keycloak]
+maintainers:
+  - name: u-nik
+    url: https://github.com/u-nik
 annotations:
   # The oldest Keycloak an installation may use instead of the bundled one (docs/specification.md 5.3). Only stated
   # here: task check compares the docs with it, and task test:install:keycloak installs it.
   keycloakMinimumVersion: "26.8.2"
+  # For Artifact Hub, which lists the chart from its OCI repository and shows README.md and values.schema.json.
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Operations guide
+      url: https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md
+    - name: Specification
+      url: https://github.com/u-nik/nacho-chat/blob/main/docs/specification.md
+    - name: Changelog
+      url: https://github.com/u-nik/nacho-chat/blob/main/docs/changelog.md
 dependencies:
   - name: nats
     version: 2.15.3

@@ -9,7 +9,15 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { channelEntry, channelWorkflowRights, hasMessage, labelFor, triggerDetail } from "@/lib/workflows";
+import {
+  channelEntry,
+  channelWorkflowRights,
+  hasMessage,
+  hostsCalled,
+  labelFor,
+  sendsMessageText,
+  triggerDetail,
+} from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -145,6 +153,14 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     {messages.workflows.readsMessages}
                   </p>
                 )}
+                {/* A pod of the previous release names no hosts: its workflows call nobody. */}
+                {workflow.hosts != null && workflow.hosts.length > 0 && (
+                  <p className="text-caption text-muted" data-testid="channel-workflow-calls">
+                    {workflow.sendsMessageText
+                      ? `${texts.calls(workflow.hosts)} · ${texts.messageText}`
+                      : texts.calls(workflow.hosts)}
+                  </p>
+                )}
               </div>
               {rights.manage && (
                 <div className="flex gap-2">
@@ -218,6 +234,8 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     {
                       workflowId: selected.id,
                       botName: selected.bot.name,
+                      hosts: hostsCalled(selected.steps),
+                      sendsMessageText: sendsMessageText(selected.steps),
                       listed: channelEntry(selected),
                       trigger: selected.trigger,
                     },

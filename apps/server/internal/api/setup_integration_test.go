@@ -96,8 +96,8 @@ type app struct {
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
 	// preview, as where the installation switched them off.
 	previews chat.Fetcher
-	// commands calls the systems of custom commands and the addresses of event subscriptions, as cmd/nacho wires it,
-	// only that it reaches the servers of a test (commandReceiver, eventReceiver).
+	// commands calls the systems of custom commands, the addresses of event subscriptions and of web request steps,
+	// as cmd/nacho wires it, only that it reaches the servers of a test (commandReceiver, eventReceiver).
 	commands *commandCalls
 	// integrations is false where the installation switched outbound integrations off.
 	integrations bool
@@ -343,6 +343,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	limits := &testLimits{}
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	tenants.Subscribe(workflowService)
+	workflowService.WebRequests(calls, box, integrations)
 	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")

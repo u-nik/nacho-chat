@@ -83,7 +83,8 @@ export interface paths {
         /**
          * Export of what is stored about the account
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-         *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
+         *     sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
+         *     with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -136,6 +137,42 @@ export interface paths {
          * @description Afterwards clients show the initials again. Without a picture the call changes nothing.
          */
         delete: operations["deleteAccountAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/client-settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A setting of the web client, kept with the account
+         * @description What the web client keeps under `key` with the account for the person's other devices: their own keyboard
+         *     shortcuts once they sync them, one key for macOS (`hotkeys-mac`) and one for every other system
+         *     (`hotkeys-other`), because Command and Ctrl do not translate (specification 3.16). The server stores the
+         *     value without reading it. A key under which nothing is stored answers with `value` `null` and without `etag`
+         *     and `updatedAt`; a key that is not of the form of `ClientSettingKey` is `invalid_request`.
+         */
+        get: operations["getClientSetting"];
+        /**
+         * Keep a setting of the web client with the account
+         * @description Stores `value`, any JSON value of at most `clientSettingBytes` bytes once written without spaces, under the
+         *     key; a larger one is `invalid_request` with the field `value` (`too_long`). The first value of a key comes
+         *     without `If-Match`. After that a change needs the `etag` that was read: without it `precondition_required`,
+         *     with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. A value equal
+         *     to the stored one once written without spaces keeps the version and the time. An account keeps at most
+         *     `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a change the
+         *     next time they ask.
+         */
+        put: operations["putClientSetting"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -908,7 +945,8 @@ export interface paths {
          *     publishing checks it (`putWorkflowPublication`). With `mentionChannel`, a step may use `<@channel>` and
          *     `<@here>` and mention a group beyond `groupMentionFreeMembers`; only whoever may do that themselves gives it
          *     (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
-         *     (`limit_reached`).
+         *     (`limit_reached`). A workflow with a step `web_request` gets its secret here, in `secret` of the answer and
+         *     nowhere else; an address the installation may not call is `not_allowed` already here.
          */
         post: operations["createWorkflow"];
         delete?: never;
@@ -931,16 +969,20 @@ export interface paths {
         get: operations["getWorkflow"];
         /**
          * Save a workflow
-         * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a workflow
-         *     that is published or switched off must pass the checks of publishing (`putWorkflowPublication`), and its bot
-         *     joins every channel a step newly names. The kind of the trigger changes only while the workflow is a draft
-         *     (`invalid_request` on `trigger.kind`); a change to or from `webhook` ends the addresses of its activations
-         *     (`WorkflowChannel.hasAddress`), each gets a new one with `createWorkflowChannelAddress`. Only whoever may
-         *     use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no permission. The
-         *     channels a published workflow is switched on in hear `workflows.changed` when its name, emoji, description
-         *     or trigger changes. A run that is under way keeps the steps it started with. A workflow that is published or
-         *     switched off and whose bot was removed from the Space is saved no more (`workflow_bot_gone`): it runs
-         *     nowhere, and its bot stays the one it was created with.
+         * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a
+         *     workflow that is published or switched off must pass the checks of publishing (`putWorkflowPublication`),
+         *     and its bot joins every channel a step newly sends into or adds somebody to. The kind of the trigger changes only while the workflow
+         *     is a draft (`invalid_request` on `trigger.kind`); a change to or from `webhook` ends the addresses of its
+         *     activations (`WorkflowChannel.hasAddress`), each gets a new one with `createWorkflowChannelAddress`. Only
+         *     whoever may use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no
+         *     permission. The channels a published workflow is
+         *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
+         *     web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
+         *     under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
+         *     removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
+         *     was created with. Where the installation switched outbound integrations off, a workflow that is published or
+         *     switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
+         *     `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
          */
         put: operations["updateWorkflow"];
         post?: never;
@@ -971,12 +1013,15 @@ export interface paths {
          * Publish a workflow
          * @description A published workflow runs in the channels it is switched on in. Publishing checks everything
          *     (`invalid_request`, each field by its path, such as `steps[2].text`): at least one step (`steps`), every
-         *     step complete, every channel and member a step names there for whoever publishes, and every placeholder
-         *     the name of a variable that is available at its step. The bot joins every channel a step names, so whoever
-         *     publishes must be able to add others there (`forbidden`), and an archived channel takes it not
-         *     (`conversation_archived`). Publishing a workflow the system switched off switches it on again; publishing
+         *     step complete, every channel and member a step names there for whoever publishes, every placeholder and
+         *     every variable a step names available at its step, and a step that reacts only under a trigger with a
+         *     message. The bot joins every channel a step sends into or adds somebody to, so whoever publishes must be
+         *     able to add others there (`forbidden`), and an archived channel takes it not (`conversation_archived`); a
+         *     channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
          *     a published one changes nothing. A workflow whose bot was removed from the Space is published no more
-         *     (`workflow_bot_gone`). The channels it is switched on in hear `workflows.changed`.
+         *     (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
+         *     integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+         *     log names the hosts the workflow calls, never the path, the query or the secret.
          */
         put: operations["putWorkflowPublication"];
         post?: never;
@@ -987,6 +1032,32 @@ export interface paths {
          *     `workflows.changed`.
          */
         delete: operations["deleteWorkflowPublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a workflow a new secret
+         * @description For those who may manage bots. Every call of its web request steps prepared from now on is signed with the
+         *     new secret, also a retry of one that is under way. A call prepared before may still go out once signed with
+         *     the old one; where the receiver refuses it, it is tried again with the new secret, unless that was its last
+         *     attempt. The response is the only time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
+         */
+        post: operations["createWorkflowSecret"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1139,8 +1210,9 @@ export interface paths {
         get?: never;
         /**
          * Cancel a run
-         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has sent
-         *     stays. A run that has ended comes back unchanged.
+         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has done
+         *     stays, and a step under way still acts, also one that adds somebody to a channel. A run that has ended comes
+         *     back unchanged.
          */
         put: operations["putWorkflowRunCancellation"];
         post?: never;
@@ -1976,7 +2048,8 @@ export interface paths {
         /**
          * The workflows that are switched on in a channel
          * @description For every person in the conversation (`forbidden` in a public channel one has not joined): the published
-         *     workflows that are switched on there, by name, and whether each can be started by hand now. A direct
+         *     workflows that are switched on there, by name, and whether each can be started by hand now; for a workflow
+         *     with a step `web_request`, the hosts it calls and whether it sends the text of messages there. A direct
          *     message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows. A
          *     guest sees none of them, in their own channel either (`forbidden`).
          */
@@ -2010,7 +2083,8 @@ export interface paths {
          *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
          *     (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
          *     its reason: a draft (`workflow_draft`), switched off after failing (`workflow_failing`), its bot removed
-         *     (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`). The run executes afterwards;
+         *     (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`), and a workflow with a step
+         *     `web_request` where the installation switched outbound integrations off (`integrations_off`). The run executes afterwards;
          *     what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
          *     `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
          *     beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
@@ -2326,6 +2400,37 @@ export interface paths {
          * @description Whichever spelling of the emoji the path names (`putReaction`).
          */
         delete: operations["deleteReaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose a button of a message
+         * @description Chooses one of the buttons a message carries (`Message.actions`). It needs what reacting needs: to be an
+         *     active member of the conversation (`forbidden` otherwise) and the channel not archived
+         *     (`conversation_archived`); and the member must be one of those who may choose (`forbidden`). The first
+         *     choice decides: buttons that are decided, expired or closed take none (`action_closed`), and a choice
+         *     cannot be taken back. A message without buttons, or a deleted one, is `not_found`; a button the message
+         *     does not carry is `invalid_request` with the field `buttonId`. The conversation hears
+         *     `message.updated` with the outcome; a workflow waiting for the choice goes on with it. Closed to tokens.
+         *     `Location` names the message.
+         */
+        post: operations["createMessageChoice"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3400,6 +3505,8 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
+            /** @description What the web client keeps with the account (`putClientSetting`), by key. */
+            clientSettings: components["schemas"]["ExportedClientSetting"][];
             /**
              * @description The Spaces in which the account is an active member, by name; including deleted ones as long as
              *     they can be restored.
@@ -3452,6 +3559,14 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /** @description A setting of the web client as the account keeps it (`ClientSetting`). */
+        ExportedClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description The value as the web client stored it. */
+            value: unknown;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         /** @description What the account is and wrote in a Space. */
         AccountExportSpace: {
             /** Format: uuid */
@@ -3483,6 +3598,23 @@ export interface components {
              *     Missing in a file of a server that did not know workflows yet.
              */
             workflowRuns?: components["schemas"]["ExportedWorkflowRun"][];
+            /**
+             * @description The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+             *     file of a server that did not know buttons yet.
+             */
+            choices?: components["schemas"]["ExportedOwnChoice"][];
+        };
+        ExportedOwnChoice: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            buttonId: string;
+            /** @description The label of the chosen button. */
+            label: string;
+            /** Format: date-time */
+            chosenAt: string;
         };
         ExportedOwnPin: {
             /** Format: uuid */
@@ -3582,6 +3714,32 @@ export interface components {
             editedAt: string | null;
             reactions: components["schemas"]["ExportedReaction"][];
             files: components["schemas"]["ExportedFile"][];
+            /**
+             * @description The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
+             *     file of a server that did not know buttons yet.
+             */
+            actions?: components["schemas"]["ExportedActions"] | null;
+        };
+        ExportedActions: {
+            state: components["schemas"]["MessageActionsState"];
+            buttons: components["schemas"]["MessageButton"][];
+            /** @description Whether everybody in the conversation may choose. */
+            everyone: boolean;
+            /** @description The members who may choose, when not everybody may. */
+            memberIds: string[];
+            /** @description Set once the buttons are `decided`. */
+            choice: components["schemas"]["ExportedChoice"] | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Which button was chosen, by whom and when. */
+        ExportedChoice: {
+            /** Format: uuid */
+            buttonId: string;
+            /** Format: uuid */
+            memberId: string;
+            /** Format: date-time */
+            at: string;
         };
         /** @description An emoji on a message and who reacted with it, in the order of the reactions. */
         ExportedReaction: {
@@ -3725,7 +3883,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -3801,6 +3959,12 @@ export interface components {
              *       `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
              *       `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
              *       new secret. No entry holds the address or the secret.
+             *     - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
+             *       `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+             *       `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
+             *       steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
+             *       entry holds an address, a path, a query or the secret.
+             *     - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
              */
             data: {
                 [key: string]: unknown;
@@ -4117,19 +4281,20 @@ export interface components {
         WorkflowState: "draft" | "published" | "disabled";
         /**
          * @description Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-         *     (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
-         *     one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+         *     (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
+         *     `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+         *     In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
          *     archived). A client that does not know a value shows the workflow as inactive.
          * @enum {string}
          */
-        WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived";
+        WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived" | "integrations_off";
         /**
          * @description What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
          *     by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-         *     keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-         *     workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-         *     system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
-         *     shows the workflow without changing its trigger.
+         *     keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+         *     included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+         *     bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+         *     A client that does not know a kind shows the workflow without changing its trigger.
          */
         WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"] | components["schemas"]["WorkflowTriggerMessagePosted"] | components["schemas"]["WorkflowTriggerReactionAdded"] | components["schemas"]["WorkflowTriggerMemberJoined"] | components["schemas"]["WorkflowTriggerWebhook"];
         /**
@@ -4265,7 +4430,7 @@ export interface components {
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
          *     own, and a field error names a step by its path, such as `steps[2].text`.
          */
-        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"];
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepDelay"] | components["schemas"]["WorkflowStepCondition"] | components["schemas"]["WorkflowStepAddReaction"] | components["schemas"]["WorkflowStepAddToChannel"] | components["schemas"]["WorkflowStepWebRequest"];
         /**
          * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
          *     may leave `to` and `text` out; publishing wants both.
@@ -4293,6 +4458,91 @@ export interface components {
             text?: string;
         };
         /**
+         * @description Sends the values of the run to a system outside and reads what it answers: `POST` with
+         *     `WorkflowRequestCall` to `url`, signed with the secret of the workflow as the introduction describes. A
+         *     workflow has at most `webRequestStepsPerWorkflow` of them. A draft may leave `url` out and the key empty;
+         *     publishing wants the address, and a key where there are outputs.
+         */
+        WorkflowStepWebRequest: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "web_request";
+            /**
+             * @description The name of the step's variables, `steps.<key>.<name>`: up to `stepKeyLength` lower case letters, digits
+             *     and `_`, starting with a letter, unique within the workflow. Empty while the step has no outputs.
+             */
+            key?: string;
+            /**
+             * @description The address, `http` or `https`, at most `webRequestUrlLength` characters, without credentials or
+             *     fragment. One the installation may not call is `not_allowed` already when saving, where that can be told
+             *     from the address; where a name leads is checked when calling.
+             */
+            url?: string;
+            /** @description The fields of `data` in the call, each key once. */
+            data?: components["schemas"]["WorkflowRequestField"][];
+            /**
+             * @description The keys read from the answer, each once: up to `webRequestOutputNameLength` lower case letters, digits
+             *     and `_`, starting with a letter. If the answer is a JSON object, each that holds a string, a number or a
+             *     boolean becomes the text variable `steps.<key>.<name>` of at most `webRequestTextLength` characters,
+             *     available to the steps after this one; a key that is missing, and an answer that is no JSON object or
+             *     larger than `webRequestAnswerKiB` KiB, leave it empty. Like every text value, it mentions nobody.
+             */
+            outputs?: string[];
+        };
+        /** @description One field of `data` in the call of a step `web_request`. */
+        WorkflowRequestField: {
+            /** @description Up to `webRequestDataKeyLength` letters, digits, `_` and `-`, starting with a letter. */
+            key: string;
+            /**
+             * @description At most `webRequestTextLength` characters with placeholders, as in the text of `send_message`. A member
+             *     and a channel are written as their ID, a time in RFC 3339, a text as it is. What goes beyond
+             *     `webRequestTextLength` characters once the placeholders are filled is cut.
+             */
+            text: string;
+        };
+        /**
+         * @description The body of the call of a step `web_request`, `POST` to its address, signed as the introduction describes.
+         *     Fields may be added; a receiver ignores those it does not know.
+         */
+        WorkflowRequestCall: {
+            workflow: {
+                /** Format: uuid */
+                id: string;
+                /** @description The name of the workflow when the step runs. */
+                name: string;
+            };
+            run: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                startedAt: string;
+            };
+            step: {
+                /** Format: uuid */
+                id: string;
+            };
+            space: {
+                /** Format: uuid */
+                id: string;
+            };
+            /** @description The channel of the run. */
+            conversation: {
+                /** Format: uuid */
+                id: string;
+            };
+            /** @description The fields the step defines, with their placeholders filled. */
+            data: {
+                [key: string]: string;
+            };
+        };
+        /**
          * @description Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
          *     (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
          *     `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
@@ -4308,6 +4558,205 @@ export interface components {
             /** Format: uuid */
             memberId?: string;
             variable?: string;
+        };
+        /**
+         * @description Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
+         *     chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
+         *     `steps.<key>.button` (the label of the chosen button, a text) and `steps.<key>.member` (who chose, a
+         *     member). If the buttons expire first, the run ends as `expired`; if the message is deleted first, it is
+         *     cancelled. A draft may leave out everything but `id` and `type`; publishing wants `key`, `to`, `text` and
+         *     at least one button with its label.
+         */
+        WorkflowStepSendButtons: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "send_buttons";
+            /**
+             * @description Names the variables of the step, `steps.<key>.<name>`: lower case letters, digits and underscores,
+             *     starting with a letter, unique within the workflow.
+             */
+            key?: string;
+            to?: components["schemas"]["WorkflowDestination"];
+            /** @description As `WorkflowStepSendMessage.text`. */
+            text?: string;
+            /** @description 1 to `buttonsPerMessage` buttons, in the order the message shows them, each label once. */
+            buttons?: components["schemas"]["WorkflowButton"][];
+            choosers?: components["schemas"]["WorkflowChoosers"];
+            /**
+             * @description How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
+             *     `buttonsDefaultHours` unless set.
+             */
+            expiresInHours?: number;
+        };
+        /** @description A button of a step; its label is text as it stands, without placeholders. */
+        WorkflowButton: {
+            /** @description 1 to `buttonLabelLength` characters on one line; a draft may leave it empty. */
+            label: string;
+            style?: components["schemas"]["ButtonStyle"];
+        };
+        /**
+         * @description Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+         *     started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+         *     (`memberIds`) and those variables of the type member name (`variables`), together at most
+         *     `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+         *     chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
+         *     chooses: when the step runs, the message names only the people among them, and buttons that nobody but bots
+         *     and stand-ins of another Space may choose, such as a bot as the author of a message reacted to, fail the run
+         *     with `invalid` instead of waiting for nobody.
+         */
+        WorkflowChoosers: {
+            /** @enum {string} */
+            kind: "everyone" | "starter" | "members";
+            memberIds?: string[];
+            variables?: string[];
+        };
+        /**
+         * @description Waits before the step that follows it: `amount` minutes, hours or days, at least one minute and at most
+         *     `delayMaxDays` days. The run is `waiting` meanwhile and says until when (`WorkflowRun.waitingUntil`); it
+         *     counts toward the caps of unfinished runs, and cancelling it ends the wait. The steps after it check what
+         *     they need when they run, after the wait: the bot's membership, the archive, the recipients. A draft may
+         *     leave out `amount` and `unit`; publishing wants both.
+         */
+        WorkflowStepDelay: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "delay";
+            /** @description How many of `unit`; together at most `delayMaxDays` days. */
+            amount?: number;
+            /** @enum {string} */
+            unit?: "minutes" | "hours" | "days";
+        };
+        /**
+         * @description Goes on only if every comparison holds. If one does not, the run ends there as `stopped`, which is no
+         *     failure: it counts neither as a failure in a row nor as a success, and the run names the step
+         *     (`WorkflowRun.stoppedStepId`). A draft may leave out the comparisons and their parts; publishing wants 1 to
+         *     `conditionsPerStep`, each complete.
+         */
+        WorkflowStepCondition: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "condition";
+            /** @description All of them must hold, in this order. */
+            conditions?: components["schemas"]["WorkflowComparison"][];
+        };
+        /**
+         * @description Compares a variable available at the step with a value the step names; the type of the variable decides the
+         *     comparisons. A text: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `ends_with` with
+         *     `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger, and
+         *     without the space around the text. A
+         *     member: `is` and `is_not` with `memberId`. A channel: `is` and `is_not` with `conversationId`. A time is
+         *     compared with nothing. The text of a message is compared as it stands when the step runs, with its mentions
+         *     as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,
+         *     a comparison the type of the variable does not have `invalid` at `operator`.
+         */
+        WorkflowComparison: {
+            /** @description The name of the variable, such as `trigger.member`; a draft may leave it empty. */
+            variable: string;
+            /** @enum {string} */
+            operator: "equals" | "not_equals" | "contains" | "not_contains" | "starts_with" | "ends_with" | "is_empty" | "is_not_empty" | "is" | "is_not";
+            /**
+             * @description For a text: 1 to `comparisonValueLength` characters on one line, without the space around them, as text
+             *     without placeholders; a draft may leave it empty.
+             */
+            value?: string;
+            /**
+             * Format: uuid
+             * @description For a member.
+             */
+            memberId?: string;
+            /**
+             * Format: uuid
+             * @description For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+             *     direct message of their own (`invalid`).
+             */
+            conversationId?: string;
+        };
+        /**
+         * @description The bot of the workflow reacts with the emoji to the message that started the run, as a member of the
+         *     channel does (specification 3.9). Only the triggers with a message have one (`message_posted`,
+         *     `reaction_added`): publishing refuses the step under another trigger (`type`, `invalid`). A reaction the bot
+         *     has given already is no error; a message deleted by then fails the run with `message_gone`. The reaction of
+         *     a bot starts no workflow. A draft may leave `emoji` empty; publishing wants it.
+         */
+        WorkflowStepAddReaction: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_reaction";
+            /** @description Exactly one emoji, as a reaction takes it. */
+            emoji?: string;
+        };
+        /**
+         * @description The bot of the workflow adds a member to a channel, as a member of that channel adds somebody
+         *     (specification 3.5). The bot joins a channel the step names when the workflow is published, under the rule
+         *     for another channel in a step: whoever publishes must see it and be able to add others to it. Somebody who
+         *     is in the channel already is no error; somebody who is no longer an active member fails the run with
+         *     `recipient_gone`, a guest with `invalid`, since only whoever manages the Space adds a guest. Joining this way
+         *     counts as joining and can start a workflow there; somebody who is in a channel does not join it again. A
+         *     draft may leave out `member` and `channel`; publishing wants both.
+         */
+        WorkflowStepAddToChannel: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_to_channel";
+            member?: components["schemas"]["WorkflowStepMember"];
+            channel?: components["schemas"]["WorkflowStepChannel"];
+        };
+        /**
+         * @description Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
+         *     the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
+         *     `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowStepMember: {
+            /** @enum {string} */
+            kind: "member" | "variable";
+            /** Format: uuid */
+            memberId?: string;
+            variable?: string;
+        };
+        /**
+         * @description Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
+         *     (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowStepChannel: {
+            /** @enum {string} */
+            kind: "run_channel" | "channel";
+            /** Format: uuid */
+            conversationId?: string;
         };
         /**
          * @description A trigger and steps that a Space sets up without code and switches on in the channels where they should
@@ -4340,11 +4789,29 @@ export interface components {
             mentionChannel: boolean;
             /** @description In how many channels the workflow is switched on, private channels the member does not see included. */
             channelCount: number;
+            /**
+             * @description Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+             *     shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
+             */
+            hasSecret: boolean;
             createdBy: components["schemas"]["MemberRef"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description A workflow as a save answers it. */
+        SavedWorkflow: components["schemas"]["Workflow"] & {
+            /**
+             * @description The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+             *     if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+             *     again.
+             */
+            secret: string | null;
+        };
+        WorkflowSecret: {
+            /** @description The new secret, 32 random bytes in URL-safe Base64. It is never shown again. */
+            secret: string;
         };
         WorkflowList: {
             items: components["schemas"]["Workflow"][];
@@ -4422,29 +4889,38 @@ export interface components {
             trigger: components["schemas"]["WorkflowTrigger"];
             /**
              * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-             *     its bot is in the channel, and the channel is not archived.
+             *     its bot is in the channel, the channel is not archived, and it has no web request step where the
+             *     installation switched outbound integrations off.
              */
             startable: boolean;
+            /** @description The hosts its web request steps call, each once and in order; empty if it calls none. */
+            hosts: string[];
+            /** @description Whether a web request step sends the text of a message (`trigger.message.text`) out. */
+            sendsMessageText: boolean;
         };
         ChannelWorkflowList: {
             items: components["schemas"]["ChannelWorkflow"][];
         };
         /**
          * @description Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
-         *     `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
-         *     `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
-         *     large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-         *     was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-         *     no reply any more. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over leads
-         *     nowhere (no active member of the Space by that ID or email address, no channel of the Space by that ID), or a
-         *     direct message goes to a member the call left out; the run fails before its first step for the former.
-         *     `invalid`: the step could not be executed as it stands, for example a text
-         *     that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
-         *     not execute the step for another reason, after several attempts. A client that does not know a value shows
-         *     it like `error`.
+         *     `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
+         *     conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+         *     `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
+         *     direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
+         *     message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
+         *     step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed
+         *     over leads nowhere (no active member of the Space by that ID or email address, no channel of the Space by
+         *     that ID), and the run fails before its first step; or a step needs a member the call left out: a direct
+         *     message, a chooser of buttons or whom it adds to a channel. `invalid`: the step could not be executed as it
+         *     stands, for example a text that is empty or longer than `messageLength` once its placeholders are filled.
+         *     `request_failed`: the call of a step `web_request` got no usable answer: a status other than 2xx, a refused
+         *     address, or still a timeout, a broken connection, `429` or a status from 500 on after its retries; also a
+         *     secret that can no longer be opened, until the workflow gets a new one. `error`: the server could not
+         *     execute the step for another reason, after several attempts. A client that does not know a value shows it
+         *     like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "invalid_input" | "invalid" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "request_failed" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -4463,8 +4939,10 @@ export interface components {
             startedBy: components["schemas"]["MemberRef"] | null;
             /**
              * @description `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-             *     something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-             *     enumeration, because later versions add states: a client shows one it does not know by its code.
+             *     somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
+             *     `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
+             *     not hold) are the end. A string and no enumeration, because later versions add states: a client shows
+             *     one it does not know by its code.
              */
             state: string;
             /** @description Set while `state` is `failed`. */
@@ -4474,10 +4952,35 @@ export interface components {
              * @description The step that failed the run.
              */
             failedStepId: string | null;
+            /**
+             * @description While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+             *     (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+             *     earlier release.
+             */
+            waitingFor?: components["schemas"]["WorkflowRunWaiting"] | null;
+            /**
+             * Format: date-time
+             * @description While the run is `waiting` at a `delay`, when it goes on; `null` otherwise. Missing in the answers of a
+             *     pod of an earlier release.
+             */
+            waitingUntil?: string | null;
+            /**
+             * Format: uuid
+             * @description For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
+             *     of a pod of an earlier release.
+             */
+            stoppedStepId?: string | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
             endedAt: string | null;
+        };
+        /** @description The message a waiting run waits for. */
+        WorkflowRunWaiting: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
         };
         WorkflowRunList: {
             items: components["schemas"]["WorkflowRun"][];
@@ -4499,11 +5002,16 @@ export interface components {
             /** @description The `type` of the step, such as `send_message`. */
             type: string;
             /**
-             * @description `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
-             *     shows one it does not know by its code.
+             * @description `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
+             *     for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
+             *     client shows one it does not know by its code.
              */
             outcome: string;
             failure: components["schemas"]["WorkflowRunFailure"] | null;
+            /** @description For a step `web_request`, the status of the last answer; `null` without one and for other steps. */
+            status: number | null;
+            /** @description For a step `web_request`, how long its last call took; `null` for other steps. */
+            durationMs: number | null;
             /** Format: date-time */
             at: string;
         };
@@ -4759,6 +5267,30 @@ export interface components {
             collapsed?: boolean;
             /** @description The group's place among the member's groups, counted from 0; beyond the end, it goes last. */
             position?: number;
+        };
+        /**
+         * @description The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+         *     hyphens, for example `hotkeys-mac`.
+         */
+        ClientSettingKey: string;
+        /**
+         * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
+         *     stores the value as it came, without spaces, and never reads it.
+         */
+        ClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description What the web client stored; `null` without `etag` while nothing is stored under the key. */
+            value: unknown;
+            etag?: components["schemas"]["ETag"];
+            /**
+             * Format: date-time
+             * @description When the value was last stored; missing while nothing is stored under the key.
+             */
+            updatedAt?: string;
+        };
+        ClientSettingUpdate: {
+            /** @description Any JSON value, at most `clientSettingBytes` bytes once written without spaces. */
+            value: unknown;
         };
         /**
          * @description A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
@@ -5183,7 +5715,8 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
+             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
+             *     state of its buttons.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -5206,6 +5739,76 @@ export interface components {
              *     pod of an earlier release; a client then takes the message as not pinned as well.
              */
             pinned?: components["schemas"]["MessagePin"] | null;
+            /**
+             * @description The buttons the message carries, with who may choose and the outcome; `null` for a message without
+             *     buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
+             *     answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+             */
+            actions?: components["schemas"]["MessageActions"] | null;
+        };
+        /**
+         * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
+         *     (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+         *     Choosing, expiring and closing count as a change of the message (`revision`).
+         */
+        MessageActions: {
+            state: components["schemas"]["MessageActionsState"];
+            buttons: components["schemas"]["MessageButton"][];
+            choosers: components["schemas"]["MessageChoosers"];
+            /** @description Set once the buttons are `decided`. */
+            choice: components["schemas"]["MessageChoice"] | null;
+            /**
+             * Format: date-time
+             * @description When the buttons stop taking a choice, if nobody chose before.
+             */
+            expiresAt: string;
+        };
+        /**
+         * @description `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+         *     `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+         * @enum {string}
+         */
+        MessageActionsState: "open" | "decided" | "expired" | "closed";
+        MessageButton: {
+            /**
+             * Format: uuid
+             * @description Names the button for `createMessageChoice`.
+             */
+            id: string;
+            /** @description 1 to `buttonLabelLength` characters on one line, as text. */
+            label: string;
+            style: components["schemas"]["ButtonStyle"];
+        };
+        /**
+         * @description How a button looks; `plain` unless set.
+         * @enum {string}
+         */
+        ButtonStyle: "plain" | "primary" | "danger";
+        /**
+         * @description Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+         *     `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+         *     lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+         *     it may be empty until one of them joins.
+         */
+        MessageChoosers: {
+            everyone: boolean;
+            /** @description Empty when `everyone` is true. */
+            members: components["schemas"]["MemberRef"][];
+        };
+        /** @description Which button was chosen, by whom and when. */
+        MessageChoice: {
+            /** Format: uuid */
+            buttonId: string;
+            member: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            at: string;
+        };
+        MessageChoiceCreate: {
+            /**
+             * Format: uuid
+             * @description One of the buttons of the message.
+             */
+            buttonId: string;
         };
         /** @description Who pinned a message and when. */
         MessagePin: {
@@ -5938,8 +6541,9 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
-         *     the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+         *     its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
+         *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
          *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
          *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
          *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
@@ -6071,7 +6675,8 @@ export interface components {
         /**
          * @description What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
          *     is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
-         *     description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+         *     description or trigger changed, or the hosts its web request steps call or whether they send the text of a
+         *     message. The client reloads the workflows of the channel (`listChannelWorkflows`).
          *     Carries no data. Goes to the members of the conversation.
          */
         WorkflowsChangedEvent: {
@@ -6344,6 +6949,7 @@ export interface components {
         MemberId: string;
         ChannelGroupId: string;
         Section: components["schemas"]["SidebarSectionName"];
+        ClientSettingKey: components["schemas"]["ClientSettingKey"];
         InvitationId: string;
         /** @description The member ID of the bot. */
         BotId: string;
@@ -6612,6 +7218,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getClientSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting, or that nothing is stored under the key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putClientSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientSettingUpdate"];
+            };
+        };
+        responses: {
+            /** @description The setting as it is stored now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
                 };
             };
             default: components["responses"]["Error"];
@@ -7896,7 +8559,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The workflow */
+            /** @description The workflow, with its secret if this created it */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7904,7 +8567,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workflow"];
+                    "application/json": components["schemas"]["SavedWorkflow"];
                 };
             };
             default: components["responses"]["Error"];
@@ -7957,14 +8620,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved workflow */
+            /** @description The saved workflow, with its secret if this save created it */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workflow"];
+                    "application/json": components["schemas"]["SavedWorkflow"];
                 };
             };
             default: components["responses"]["Error"];
@@ -8035,6 +8698,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorkflowSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                workflowId: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowSecret"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -9851,6 +10538,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createMessageChoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageChoiceCreate"];
+            };
+        };
+        responses: {
+            /** @description The message with the choice */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
             };
             default: components["responses"]["Error"];
         };

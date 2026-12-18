@@ -1,57 +1,39 @@
 import { useQuery } from "@tanstack/react-query";
-import { Braces } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { FormField } from "@/components/form/form-field";
 import { ErrorNote } from "@/components/layout/error-note";
 import { MemberPicker } from "@/components/members/member-picker";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import { conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import {
   destinationOf,
   hasMessage,
-  insertText,
-  placeholderFor,
   problemAt,
+  type SendStep,
   stepTextField,
   storedStepText,
   variableLabel,
   variableLabels,
   variablesAt,
+  withDestination,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
+import type { WorkflowDestination, WorkflowStep } from "@/types";
+import { InsertVariable } from "./insert-variable";
 import type { StepContext } from "./step-context";
+import { useOwnChannels } from "./use-own-channels";
 
 interface SendMessageFieldsProps {
-  step: WorkflowStep;
+  step: SendStep;
   path: string;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
 }
 
 const VARIABLE = "variable:";
-
-// The person's channels that can take the bot: those they belong to, not archived (3.25).
-const selectChannels = (list: ConversationList) =>
-  list.items
-    .filter(
-      (entry) =>
-        (entry.kind === "public" || entry.kind === "private") && entry.membership !== null && entry.archivedAt === null,
-    )
-    .map((entry) => ({ id: entry.id, name: entry.name ?? "" }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 
 // The destination as one choice: a kind, or a variable that holds a member.
 function choiceOf(to: WorkflowDestination | undefined): string {
@@ -63,10 +45,11 @@ function choiceOf(to: WorkflowDestination | undefined): string {
 
 // "Send a message": where it goes (the run's channel, the thread of the message that started it, another channel, a
 // member a variable holds, a member) and its text, Markdown with placeholders as text. "Insert variable" writes the
-// placeholder of one that is available here at the cursor.
+// placeholder of one that is available here at the cursor. A step with buttons has these fields as well.
 export function SendMessageFields({ step, path, context, onChange }: SendMessageFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
+  const stepNames = messages.workflows.editor.stepVariableNames;
   const { space, problems } = context;
   const names = variableLabels(
     context.trigger,
@@ -81,28 +64,13 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const store = (field: string) => onChange({ ...step, text: storedStepText(field, context.mentionChannel) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
-  // Where the caret goes once the placeholder is in the field and the menu has closed.
-  const inserted = useRef<number | null>(null);
-  const [caret, setCaret] = useState<number | null>(null);
   const variables = variablesAt(context.trigger, context.root, step.id);
   const memberVariables = variables.filter((variable) => variable.type === "member");
-  const { data: channels } = useQuery({
-    ...conversationQueries.list(space.id),
-    enabled: false,
-    select: selectChannels,
-  });
+  const channels = useOwnChannels(space);
   const memberId = to?.kind === "member" ? to.memberId : undefined;
   const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
 
-  useEffect(() => {
-    if (caret !== null) {
-      textRef.current?.focus();
-      textRef.current?.setSelectionRange(caret, caret);
-      setCaret(null);
-    }
-  }, [caret]);
-
-  const setTo = (next: WorkflowDestination) => onChange({ ...step, to: next });
+  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next));
   const choose = (value: string) => {
     if (value.startsWith(VARIABLE)) {
       setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
@@ -112,17 +80,6 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     if (kind !== undefined) {
       setTo(destinationOf(kind, to));
     }
-  };
-  const insert = (name: string) => {
-    const field = textRef.current;
-    const at = insertText(
-      text,
-      field?.selectionStart ?? text.length,
-      field?.selectionEnd ?? text.length,
-      placeholderFor(name),
-    );
-    inserted.current = at.caret;
-    store(at.text);
   };
   const message = (code: FieldErrorCode | null, invalid: string) =>
     code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
@@ -167,11 +124,11 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
               <option value="channel">{texts.channel}</option>
               {memberVariables.map((variable) => (
                 <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {texts.variable(variableLabel(variable.name, names))}
+                  {texts.variable(variableLabel(variable.name, names, stepNames))}
                 </option>
               ))}
               {to?.kind === "variable" && !variableKnown && (
-                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names))}</option>
+                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names, stepNames))}</option>
               )}
               <option value="member">{texts.member}</option>
             </NativeSelect>
@@ -267,44 +224,14 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
         )}
       </FormField>
       <div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="sm" data-testid="step-insert-variable">
-              <Braces aria-hidden="true" />
-              {texts.insert}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="max-w-xs"
-            onCloseAutoFocus={(event) => {
-              // The placeholder is in the field: writing goes on there, behind it.
-              if (inserted.current !== null) {
-                event.preventDefault();
-                setCaret(inserted.current);
-                inserted.current = null;
-              }
-            }}
-            data-testid="step-variables"
-          >
-            <DropdownMenuLabel>{texts.variables}</DropdownMenuLabel>
-            {variables.map((variable) => (
-              <DropdownMenuItem
-                key={variable.name}
-                onSelect={() => insert(variable.name)}
-                data-testid="step-variable"
-                data-name={variable.name}
-                data-type={variable.type}
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{variableLabel(variable.name, names)}</span>
-                  <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
-                </span>
-                <span className="text-caption text-muted">{texts.types[variable.type]}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <InsertVariable
+          field={textRef}
+          text={text}
+          onChange={store}
+          variables={variables}
+          trigger={context.trigger}
+          testId="step"
+        />
       </div>
     </div>
   );

@@ -2,7 +2,8 @@
 # it fetches those of the internet. It also stands in for the system behind a custom slash command (3.10): api
 # calls /command/reply and /command/post, which answer with a reply for the caller and with a message of the
 # command's bot. And for the address of an event subscription (3.26): /events answers the challenge with its value
-# and every other call with 204; /events/down answers 503, a challenge included. Nothing checks the signature here.
+# and every other call with 204; /events/down answers 503, a challenge included. And for the system a web request step
+# of a workflow calls (3.25): /workflow/ticket answers every call with the same ticket. Nothing checks the signature here.
 # For the local kind cluster only. The guard refuses addresses inside the
 # cluster; dev/values.local.yaml names this one host in outbound.internalHosts, under its full name, the way an
 # installation lets in an intranet. The Service listens on port 80, the only HTTP port the guard calls.
@@ -59,6 +60,10 @@ data:
       }
       location = /events/down {
         return 503;
+      }
+      location = /workflow/ticket {
+        default_type application/json;
+        return 200 '{"ticket":"T-42","status":"open"}';
       }
     }
 ---

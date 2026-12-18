@@ -41,25 +41,25 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.podLabels" (dict "root" $ "component" $role) | nindent 8 }}
-      {{- with $.Values.podAnnotations }}
+        {{- include "nacho.podLabels" (dict "root" $ "component" $role "values" $cfg) | nindent 8 }}
+      {{- with include "nacho.podAnnotations" (dict "root" $ "values" $cfg) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
     spec:
-      {{- include "nacho.podSpec" (dict "root" $) | nindent 6 }}
+      {{- include "nacho.podSpec" (dict "root" $ "component" $role "values" $cfg "spread" true) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" $ | nindent 8 }}
       # preStop, then 20 s for running requests (shutdownGrace in the server), with headroom.
       terminationGracePeriodSeconds: 45
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 14 }}
       initContainers:
+        {{- /*
+        Before the migration: a sidecar started as an init container with restartPolicy Always (for example a proxy
+        to the database) is already running when it starts.
+        */}}
+        {{- with $cfg.extraInitContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         # Brings the database to the schema of this build, under a login of its own. Every role does this
         # before it starts; if several pods start at once, one migrates and the others wait
         # (apps/server/internal/migrate).
@@ -292,6 +292,13 @@ spec:
             - name: SSL_CERT_DIR
               value: /etc/ssl/certs:/etc/nacho/ca
             {{- end }}
+            {{- with $cfg.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $cfg.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           # Keeps serving until the Ingress has removed the pod from its targets.
           lifecycle:
             preStop:
@@ -315,17 +322,30 @@ spec:
             {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $cfg.resources | nindent 12 }}
-          {{- if $.Values.extraCA.configMap }}
+          {{- if or $.Values.extraCA.configMap $cfg.extraVolumeMounts }}
           volumeMounts:
+            {{- if $.Values.extraCA.configMap }}
             - name: extra-ca
               mountPath: /etc/nacho/ca
               readOnly: true
+            {{- end }}
+            {{- with $cfg.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
-      {{- if $.Values.extraCA.configMap }}
+        {{- with $cfg.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- if or $.Values.extraCA.configMap $cfg.extraVolumes }}
       volumes:
+        {{- if $.Values.extraCA.configMap }}
         - name: extra-ca
           configMap:
-            name: {{ $.Values.extraCA.configMap }}
+            name: {{ $.Values.extraCA.configMap | quote }}
+        {{- end }}
+        {{- with $cfg.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
 {{- if $serves }}
 ---
@@ -335,6 +355,10 @@ metadata:
   name: {{ $fullname }}-{{ $role }}
   labels:
     {{- include "nacho.componentLabels" (dict "root" $ "component" $role) | nindent 4 }}
+  {{- with $cfg.serviceAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     {{- include "nacho.selectorLabels" (dict "root" $ "component" $role) | nindent 4 }}

@@ -57,6 +57,12 @@ func TestTheNextStepFollowsTheTree(t *testing.T) {
 
 func read(t *testing.T, complete bool, trigger string, steps ...string) (definition, []string) {
 	t.Helper()
+	return readWith(t, complete, nil, trigger, steps...)
+}
+
+// readWith reads a definition with a guard that checks the addresses of its calls.
+func readWith(t *testing.T, complete bool, guard URLGuard, trigger string, steps ...string) (definition, []string) {
+	t.Helper()
 	var kind openapi.WorkflowTrigger
 	if err := json.Unmarshal([]byte(trigger), &kind); err != nil {
 		t.Fatal(err)
@@ -68,7 +74,7 @@ func read(t *testing.T, complete bool, trigger string, steps ...string) (definit
 		}
 	}
 	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, complete)
+	made := readDefinition(fields, kind, list, complete, guard)
 	var found []string
 	if err := fields.Err(); err != nil {
 		for _, field := range fieldsOf(t, err) {
@@ -97,7 +103,7 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
 		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
-		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"delay"}`}, []string{"steps[0].type: invalid"}},
+		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"form"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
 		"the same ID twice":        {manual, []string{send(1, ""), send(2, ""), send(1, "")}, []string{"steps[2].id: invalid"}},
@@ -206,7 +212,7 @@ func TestTheChannelsOfStepsComeInTheOrderOfTheirID(t *testing.T) {
 // What a later release stores, this one does not skip: a step it does not know stops whoever reads the workflow, so
 // that no run leaves a step out during a rollout.
 func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
-	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"delay","seconds":60},` +
+	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"form","fields":[]},` +
 		send(3, `,"text":"B","to":{"kind":"run_channel"}`) + `]`
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)
@@ -270,6 +276,13 @@ func TestEachTriggerProvidesItsOwnVariables(t *testing.T) {
 	}
 	thread := to(`{"kind":"thread"}`)
 	author := to(`{"kind":"variable","variable":"trigger.message.author"}`)
+	// asking is a step with buttons: in the thread of the message, or with these choosers in the run's channel.
+	asking := func(rest string) string {
+		return ask(1, `,"key":"ok","text":"OK?","buttons":[{"label":"Yes"}]`+rest)
+	}
+	askThread := asking(`,"to":{"kind":"thread"}`)
+	authorChooses := asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"members","variables":["trigger.message.author"]}`)
+	starterChooses := asking(`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)
 	for name, test := range map[string]struct {
 		trigger string
 		step    string
@@ -294,6 +307,13 @@ func TestEachTriggerProvidesItsOwnVariables(t *testing.T) {
 		"a thread takes no field": {
 			posted, to(`{"kind":"thread","memberId":"` + id(9).String() + `"}`), []string{"steps[0].to.memberId: not_allowed"},
 		},
+		"buttons in the thread of a message":         {posted, askThread, nil},
+		"buttons in the thread of a reaction":        {reacted, askThread, nil},
+		"no buttons in a thread when somebody joins": {joined, askThread, []string{"steps[0].to.kind: invalid"}},
+		"the author of the message reacted to":       {reacted, authorChooses, nil},
+		"no author to choose on a message":           {posted, authorChooses, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"whoever reacted chooses in the thread":      {reacted, starterChooses, nil},
+		"whoever joined chooses":                     {joined, asking(`,"to":{"kind":"run_channel"},"choosers":{"kind":"starter"}`), nil},
 	} {
 		if _, got := read(t, true, test.trigger, test.step); !slices.Equal(got, test.want) {
 			t.Errorf("%s: fields %q, want %q", name, got, test.want)
@@ -330,6 +350,150 @@ func TestATriggerIsStoredAsItWasChecked(t *testing.T) {
 			again.trigger.includeReplies != made.trigger.includeReplies || again.trigger.emoji != made.trigger.emoji {
 			t.Errorf("%s reads back as %+v, %v", given, again.trigger, err)
 		}
+	}
+}
+
+func ask(n byte, rest string) string {
+	return `{"id":"` + id(n).String() + `","type":"send_buttons"` + rest + `}`
+}
+
+// A step with buttons checks what it sends as a step that sends a message does, and its key, buttons, who may choose
+// and its time on top; a draft only what it has.
+func TestAStepWithButtonsIsChecked(t *testing.T) {
+	channel := `,"to":{"kind":"run_channel"},"text":"Approve?"`
+	buttons := `,"buttons":[{"label":"Approve","style":"primary"},{"label":"Decline","style":"danger"}]`
+	member := `,"to":{"kind":"variable","variable":"trigger.member"},"text":"Approve?"`
+	for name, test := range map[string]struct {
+		complete bool
+		steps    []string
+		want     []string
+	}{
+		"a draft without anything":    {false, []string{ask(1, "")}, nil},
+		"a draft with an empty label": {false, []string{ask(1, `,"buttons":[{"label":""}]`)}, nil},
+		"complete":                    {true, []string{ask(1, `,"key":"approval"`+channel+buttons)}, nil},
+		"nothing in the step": {true, []string{ask(1, "")}, []string{
+			"steps[0].text: required", "steps[0].to: required", "steps[0].key: required", "steps[0].buttons: required",
+		}},
+		"a key no name":     {false, []string{ask(1, `,"key":"Approval"`), ask(2, `,"key":"a.b"`)}, []string{"steps[0].key: invalid", "steps[1].key: invalid"}},
+		"a key too long":    {false, []string{ask(1, `,"key":"a23456789012345678901234567890123"`)}, []string{"steps[0].key: too_long"}},
+		"the same key":      {false, []string{ask(1, `,"key":"choice"`), ask(2, `,"key":"choice"`)}, []string{"steps[1].key: invalid"}},
+		"too many buttons":  {false, []string{ask(1, `,"buttons":[{"label":"1"},{"label":"2"},{"label":"3"},{"label":"4"},{"label":"5"},{"label":"6"}]`)}, []string{"steps[0].buttons: too_long"}},
+		"an empty label":    {true, []string{ask(1, `,"key":"k"`+channel+`,"buttons":[{"label":" "}]`)}, []string{"steps[0].buttons[0].label: required"}},
+		"a label too long":  {false, []string{ask(1, `,"buttons":[{"label":"12345678901234567890123456789012345678901"}]`)}, []string{"steps[0].buttons[0].label: too_long"}},
+		"the same label":    {false, []string{ask(1, `,"buttons":[{"label":"Yes"},{"label":" Yes "}]`)}, []string{"steps[0].buttons[1].label: invalid"}},
+		"an unknown style":  {false, []string{ask(1, `,"buttons":[{"label":"Yes","style":"loud"}]`)}, []string{"steps[0].buttons[0].style: invalid"}},
+		"a time too short":  {false, []string{ask(1, `,"expiresInHours":0`)}, []string{"steps[0].expiresInHours: invalid"}},
+		"a time too long":   {false, []string{ask(1, `,"expiresInHours":721`)}, []string{"steps[0].expiresInHours: invalid"}},
+		"an unknown kind":   {false, []string{ask(1, `,"choosers":{"kind":"nobody"}`)}, []string{"steps[0].choosers.kind: invalid"}},
+		"whoever started":   {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"starter"}`)}, nil},
+		"members by name":   {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","memberIds":["`+id(9).String()+`"]}`)}, nil},
+		"members by a step": {true, []string{ask(1, `,"key":"first"`+channel+buttons), ask(2, `,"key":"second"`+channel+buttons+`,"choosers":{"kind":"members","variables":["steps.first.member"]}`)}, nil},
+		"no members":        {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members"}`)}, []string{"steps[0].choosers.memberIds: required"}},
+		"fields of another kind": {false, []string{ask(1, `,"choosers":{"kind":"everyone","memberIds":["`+id(9).String()+`"],"variables":["trigger.member"]}`)}, []string{
+			"steps[0].choosers.memberIds: not_allowed", "steps[0].choosers.variables: not_allowed",
+		}},
+		"a variable that is no member": {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["trigger.channel"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"its own member":               {true, []string{ask(1, `,"key":"k"`+channel+buttons+`,"choosers":{"kind":"members","variables":["steps.k.member"]}`)}, []string{"steps[0].choosers.variables[0]: invalid"}},
+		"members in a direct message":  {false, []string{ask(1, member+`,"choosers":{"kind":"starter"}`)}, []string{"steps[0].choosers.kind: not_allowed"}},
+		"somebody twice": {false, []string{ask(1, `,"choosers":{"kind":"members","memberIds":["`+id(9).String()+`","`+id(8).String()+`","`+id(9).String()+`"],"variables":["trigger.member","trigger.member"]}`)}, []string{
+			"steps[0].choosers.memberIds[2]: invalid", "steps[0].choosers.variables[1]: invalid",
+		}},
+		"everybody in a direct message": {true, []string{ask(1, `,"key":"k"`+member+buttons+`,"choosers":{"kind":"everyone"}`)}, nil},
+	} {
+		if _, got := read(t, test.complete, manual, test.steps...); !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+	}
+	// More than MaxChoosersPerMessage members together.
+	ids := make([]string, 0, 21)
+	for n := range 21 {
+		ids = append(ids, `"`+id(byte(n+1)).String()+`"`)
+	}
+	if _, got := read(t, false, manual, ask(1, `,"choosers":{"kind":"members","memberIds":[`+strings.Join(ids, ",")+`]}`)); !slices.Equal(got, []string{"steps[0].choosers.memberIds: too_long"}) {
+		t.Errorf("21 members: fields %q", got)
+	}
+}
+
+// The steps after a step with buttons, and only those, read its variables: the label of the chosen button as text,
+// who chose as a member.
+func TestTheVariablesOfAStepWithButtonsComeAfterIt(t *testing.T) {
+	channel := `,"to":{"kind":"run_channel"}`
+	buttons := `,"buttons":[{"label":"Yes"}]`
+	_, got := read(t, true, manual,
+		send(1, `,"text":"{{steps.vote.button}}"`+channel),
+		ask(2, `,"key":"vote","text":"{{steps.vote.member}}"`+channel+buttons),
+		send(3, `,"text":"{{steps.vote.member}} chose {{steps.vote.button}}"`+channel),
+		send(4, `,"text":"Hi","to":{"kind":"variable","variable":"steps.vote.member"}`))
+	if want := []string{"steps[0].text: invalid", "steps[1].text: invalid"}; !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+}
+
+// What a step with buttons leaves out is stored filled in, and reads back the same.
+func TestAStepWithButtonsIsStoredWithItsDefaults(t *testing.T) {
+	made, problems := read(t, true, manual, ask(1, `,"key":"k","text":"Go?","to":{"kind":"run_channel"},"buttons":[{"label":" Go "}]`))
+	if problems != nil {
+		t.Fatalf("fields %q", problems)
+	}
+	_, steps, err := made.stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[` + ask(1, `,"key":"k","text":"Go?","to":{"kind":"run_channel"},"buttons":[{"label":"Go","style":"plain"}],"choosers":{"kind":"everyone"},"expiresInHours":168`) + `]`
+	if !sameJSON(steps, []byte(want)) {
+		t.Errorf("stored steps = %s, want %s", steps, want)
+	}
+	again, err := readStored([]byte(manual), steps)
+	if err != nil || len(again.steps) != 1 || again.steps[0].kind != stepSendButtons {
+		t.Fatalf("read back: %+v, %v", again, err)
+	}
+	if got := again.steps[0].provides(); got["steps.k.button"] != typeText || got["steps.k.member"] != typeMember || len(got) != 2 {
+		t.Errorf("variables provided = %v", got)
+	}
+	named, _ := read(t, false, manual, ask(2, `,"choosers":{"kind":"members","memberIds":["`+id(7).String()+`","`+id(7).String()+`"]}`))
+	if got := membersNamed(named.steps); !slices.Equal(got, []uuid.UUID{id(7)}) {
+		t.Errorf("members named = %v, want the one who may choose, once", got)
+	}
+}
+
+// Who may choose, as the run has them when it sends: in a direct message always its person.
+func TestWhoMayChooseFollowsTheRun(t *testing.T) {
+	starter, other, third := id(1), id(2), id(3)
+	values := map[string]value{
+		variableMember:       {Type: typeMember, Value: starter.String()},
+		"steps.first.member": {Type: typeMember, Value: other.String()},
+		variableChannel:      {Type: typeChannel, Value: id(9).String()},
+	}
+	button := []openapi.WorkflowButton{{Label: "Yes"}}
+	hours := 2
+	for name, test := range map[string]struct {
+		choosers *openapi.WorkflowChoosers
+		toOne    bool
+		want     []uuid.UUID
+		ok       bool
+	}{
+		"nobody said":          {nil, false, nil, true},
+		"everybody":            {&openapi.WorkflowChoosers{Kind: openapi.ChoosersEveryone}, false, nil, true},
+		"whoever started":      {&openapi.WorkflowChoosers{Kind: openapi.ChoosersStarter}, false, []uuid.UUID{starter}, true},
+		"a direct message":     {&openapi.WorkflowChoosers{Kind: openapi.ChoosersStarter}, true, nil, true},
+		"named and a step":     {&openapi.WorkflowChoosers{Kind: openapi.ChoosersMembers, MemberIds: &[]uuid.UUID{third, other}, Variables: &[]string{"steps.first.member", variableMember}}, false, []uuid.UUID{third, other, starter}, true},
+		"a variable no member": {&openapi.WorkflowChoosers{Kind: openapi.ChoosersMembers, Variables: &[]string{variableChannel}}, false, nil, false},
+	} {
+		actions, ok := buttonsOf(openapi.WorkflowStepSendButtons{Buttons: &button, Choosers: test.choosers, ExpiresInHours: &hours}, values, test.toOne)
+		if ok != test.ok {
+			t.Errorf("%s: ok = %v", name, ok)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if !slices.Equal(actions.Choosers, test.want) || (test.want == nil) != (actions.Choosers == nil) || actions.Hours != 2 ||
+			len(actions.Buttons) != 1 || actions.Buttons[0].Style != openapi.ButtonPlain {
+			t.Errorf("%s: actions = %+v, want choosers %v", name, actions, test.want)
+		}
+	}
+	if _, ok := buttonsOf(openapi.WorkflowStepSendButtons{}, values, false); ok {
+		t.Error("a step without buttons is sent")
 	}
 }
 

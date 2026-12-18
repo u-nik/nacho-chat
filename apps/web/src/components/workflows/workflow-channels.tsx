@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { activatableChannels, channelEntry, reasonOf } from "@/lib/workflows";
+import { activatableChannels, channelEntry, hostsCalled, reasonOf, sendsMessageText } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -221,6 +221,9 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                   {
                     workflowId: workflow.id,
                     botName: workflow.bot.name,
+                    // What is saved runs, not what the form holds.
+                    hosts: hostsCalled(workflow.steps),
+                    sendsMessageText: sendsMessageText(workflow.steps),
                     listed: workflow.state === "published" ? channelEntry(workflow) : null,
                     trigger: workflow.trigger,
                   },

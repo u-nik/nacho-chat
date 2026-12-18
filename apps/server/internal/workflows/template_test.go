@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,6 +88,18 @@ func TestATextValueKeepsNoToken(t *testing.T) {
 	values := map[string]value{"who": {Type: typeMember, Value: ada}, "v": {Type: typeText, Value: member}}
 	if got, _ := render("{{who}} {{v}}", values, time.UTC); got != member+` <\@`+ada+">" {
 		t.Errorf("a member next to a text value = %q", got)
+	}
+}
+
+// A text value longer than a message is refused before its tokens are broken; the step fails as invalid either way.
+func TestATextTooLongIsRefusedBeforeItsTokensAreBroken(t *testing.T) {
+	quote := strings.Repeat("<#"+general+"> ", 200)
+	text := strings.Repeat("{{v}}", 50)
+	if _, ok := render(text, map[string]value{"v": {Type: typeText, Value: quote}}, time.UTC); ok {
+		t.Error("a text far beyond the length of a message is rendered")
+	}
+	if got, ok := render("{{v}}", map[string]value{"v": {Type: typeText, Value: "<@here>"}}, time.UTC); !ok || got != `<\@here>` {
+		t.Errorf("a short text value = %q, %v", got, ok)
 	}
 }
 

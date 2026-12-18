@@ -1,0 +1,62 @@
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
+{{- $routed := or .Values.ingress.enabled .Values.gateway.enabled }}
+{{- /* What the production profile switches on and is missing: each gets a line below, and then the profile. */}}
+{{- $noBackup := and (or .Values.postgres.enabled .Values.objectStore.enabled) (not .Values.backup.enabled) }}
+{{- $noScan := and (not .Values.clamav.enabled) (not .Values.clamav.external.address) }}
+{{- $noLimit := and $routed (not .Values.signInRateLimit.enabled) (or .Values.gateway.enabled (empty .Values.ingress.signInAnnotations)) }}
+{{- $missing := or (not .Values.networkPolicies.enabled) $noBackup $noScan $noLimit }}
+Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
+
+  Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
+  Sign-in      {{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}
+
+Once every pod is ready, check the installation from inside the cluster:
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- if and .Values.secrets.generate (not .Values.externalSecrets.enabled) }}
+
+Secrets: the job {{ $fullname }}-secrets created those that were missing and need nothing but random values
+(secrets.generate). They exist only in the cluster: keep a copy outside it. Without the session keys in
+{{ $secrets.app }}, a restored database cannot open what they sealed (docs/operations.md, Secrets).
+{{- end }}
+{{- if not $routed }}
+
+No routing: ingress and gateway are both off. Route {{ .Values.hosts.app }} to the Service {{ $fullname }}-api
+(the path /ws to {{ $fullname }}-realtime){{ if .Values.keycloak.enabled }}, {{ .Values.hosts.auth }} to {{ $fullname }}-keycloak{{ end }}{{ if .Values.objectStore.enabled }} and {{ .Values.hosts.files }} to
+{{ $fullname }}-object-store{{ end }} yourself.
+{{- end }}
+{{- if .Values.networkPolicies.enabled }}
+
+NetworkPolicies are on: from outside the namespace, only the ingress controller in the namespaces that match
+networkPolicies.ingressController.namespaceSelector reaches the application:
+  {{ toJson .Values.networkPolicies.ingressController.namespaceSelector }}
+If browsers get no answer, the selector does not match where the controller runs.
+{{- else }}
+
+No NetworkPolicies (networkPolicies.enabled): every pod in the cluster reaches the database, NATS and the storage of
+this installation.
+{{- end }}
+{{- if $noBackup }}
+{{- $what := ternary (ternary "database and files are" "the database is" .Values.objectStore.enabled) "the files are" .Values.postgres.enabled }}
+
+No backup (backup.enabled): {{ $what }} not backed up. A lost volume is lost data.
+{{- end }}
+{{- if $noScan }}
+
+No virus scan (clamav): uploaded files are cleared without a scan and shown as "not scanned".
+{{- else if and .Values.clamav.enabled (eq .Values.clamav.signatures "test") }}
+
+clamav.signatures is test: the scan finds only the EICAR test file. Never for real files.
+{{- end }}
+{{- if $noLimit }}
+
+No limit per IP address before sign-in (signInRateLimit): Keycloak still locks an account after repeated failed
+passwords. Set up a limit at the ingress controller, with Ingresses for example through ingress.signInAnnotations.
+{{- end }}
+{{- if $missing }}
+
+For production, values-production.yaml, which comes with the chart, switches on backup, virus scan, NetworkPolicies
+and the limit before sign-in, with more than one pod for the application, Keycloak, PostgreSQL, NATS and ClamAV
+(docs/operations.md, Values).
+{{- end }}

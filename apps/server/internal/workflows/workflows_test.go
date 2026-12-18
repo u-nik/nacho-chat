@@ -18,7 +18,8 @@ func fieldsOf(t *testing.T, err error) []apierror.FieldError {
 	return refused.Fields
 }
 
-// Why a workflow starts no run: a bot that is gone before its own state, the workflow before the channel.
+// Why a workflow starts no run: a bot that is gone before its own state, a draft before switched off integrations,
+// those before failing, and the workflow before the channel.
 func TestWhyAWorkflowDoesNotRun(t *testing.T) {
 	reason := func(found *openapi.WorkflowInactiveReason) string {
 		if found == nil {
@@ -27,24 +28,29 @@ func TestWhyAWorkflowDoesNotRun(t *testing.T) {
 		return string(*found)
 	}
 	for _, test := range []struct {
-		state                                string
-		botActive, channelOpen, botInChannel bool
-		workflow, channel                    string
+		state                                     string
+		botActive, off, channelOpen, botInChannel bool
+		workflow, channel                         string
 	}{
-		{statePublished, true, true, true, "", ""},
-		{stateDraft, true, true, true, "draft", "draft"},
-		{stateDisabled, true, true, true, "failing", "failing"},
-		{statePublished, false, true, true, "bot_gone", "bot_gone"},
-		{stateDraft, false, false, false, "bot_gone", "bot_gone"},
-		{statePublished, true, false, true, "", "archived"},
-		{statePublished, true, true, false, "", "no_access"},
-		{statePublished, true, false, false, "", "archived"},
-		{stateDraft, true, false, false, "draft", "draft"},
+		{statePublished, true, false, true, true, "", ""},
+		{stateDraft, true, false, true, true, "draft", "draft"},
+		{stateDisabled, true, false, true, true, "failing", "failing"},
+		{statePublished, false, false, true, true, "bot_gone", "bot_gone"},
+		{stateDraft, false, false, false, false, "bot_gone", "bot_gone"},
+		{statePublished, true, false, false, true, "", "archived"},
+		{statePublished, true, false, true, false, "", "no_access"},
+		{statePublished, true, false, false, false, "", "archived"},
+		{stateDraft, true, false, false, false, "draft", "draft"},
+		{statePublished, true, true, true, true, "integrations_off", "integrations_off"},
+		{stateDisabled, true, true, true, true, "integrations_off", "integrations_off"},
+		{stateDraft, true, true, true, true, "draft", "draft"},
+		{statePublished, false, true, true, true, "bot_gone", "bot_gone"},
+		{statePublished, true, true, false, false, "integrations_off", "integrations_off"},
 	} {
-		if got := reason(inactiveReason(test.state, test.botActive)); got != test.workflow {
+		if got := reason(inactiveReason(test.state, test.botActive, test.off)); got != test.workflow {
 			t.Errorf("%+v: the workflow is inactive for %q, want %q", test, got, test.workflow)
 		}
-		if got := reason(inactiveInChannel(test.state, test.botActive, test.channelOpen, test.botInChannel)); got != test.channel {
+		if got := reason(inactiveInChannel(test.state, test.botActive, test.off, test.channelOpen, test.botInChannel)); got != test.channel {
 			t.Errorf("%+v: in the channel it is inactive for %q, want %q", test, got, test.channel)
 		}
 	}

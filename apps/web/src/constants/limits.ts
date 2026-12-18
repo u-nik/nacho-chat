@@ -68,8 +68,26 @@ export const LIMITS = {
   stepsPerWorkflow: 50,
   channelsPerWorkflow: 25,
   workflowsPerChannel: 20,
+  buttonsPerMessage: 5,
+  buttonLabelLength: 40,
+  choosersPerMessage: 20,
+  buttonsDefaultHours: 168,
+  buttonsMinHours: 1,
+  buttonsMaxHours: 720,
   triggerKeywords: 10,
   triggerKeywordLength: 50,
+  delayMaxDays: 30,
+  conditionsPerStep: 5,
+  comparisonValueLength: 200,
+  webRequestStepsPerWorkflow: 5,
+  webRequestUrlLength: 2000,
+  webRequestDataKeys: 20,
+  webRequestDataKeyLength: 64,
+  webRequestTextLength: 2000,
+  webRequestOutputs: 10,
+  webRequestOutputNameLength: 32,
+  stepKeyLength: 32,
+  webRequestTimeoutSeconds: 5,
   triggerVariables: 20,
   triggerVariableKeyLength: 32,
   triggerTextLength: 2000,
@@ -99,7 +117,13 @@ export const COMMAND_URL_INPUT_MAX_LENGTH = LIMITS.customCommandUrlLength * 2;
 export const SUBSCRIPTION_URL_INPUT_MAX_LENGTH = LIMITS.eventSubscriptionUrlLength * 2;
 export const WORKFLOW_NAME_INPUT_MAX_LENGTH = LIMITS.workflowNameLength * 2;
 export const WORKFLOW_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.workflowDescriptionLength * 2;
+export const BUTTON_LABEL_INPUT_MAX_LENGTH = LIMITS.buttonLabelLength * 2;
+// The key of a step that provides variables (specification 3.25).
+export const STEP_KEY_MAX_LENGTH = LIMITS.stepKeyLength;
 export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
+export const COMPARISON_VALUE_INPUT_MAX_LENGTH = LIMITS.comparisonValueLength * 2;
+export const WEB_REQUEST_URL_INPUT_MAX_LENGTH = LIMITS.webRequestUrlLength * 2;
+export const WEB_REQUEST_TEXT_INPUT_MAX_LENGTH = LIMITS.webRequestTextLength * 2;
 // A key is ASCII only, one unit a character; a longer one the field takes and marks as too long.
 export const TRIGGER_VARIABLE_KEY_INPUT_MAX_LENGTH = LIMITS.triggerVariableKeyLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.

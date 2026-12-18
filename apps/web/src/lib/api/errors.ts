@@ -17,6 +17,8 @@ interface ErrorPolicy {
 
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  // Somebody chose first, or the buttons expired or closed: the message shows how they ended once it has reloaded.
+  action_closed: { tone: "warning", retryable: false },
   channel_has_guests: { tone: "warning", retryable: false },
   channel_has_members: { tone: "warning", retryable: false },
   // The address of an event subscription did not answer the challenge; trying again is the person's choice.

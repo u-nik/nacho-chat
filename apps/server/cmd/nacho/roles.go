@@ -246,6 +246,9 @@ func runAPI(ctx context.Context) error {
 	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
 	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
+	// The guard checks the addresses of web request steps when a workflow is saved, also where the installation
+	// switched the calls off; worker makes the calls (docs/specification.md 3.25).
+	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
 	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)

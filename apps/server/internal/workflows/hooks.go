@@ -184,7 +184,7 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		}
 		// A workflow that does not run in the channel answers like an address that does not exist; only an archived
 		// channel says so, as for an incoming webhook.
-		if inactiveInChannel(row.State, workflow.botActive, true, channel.BotInChannel) != nil {
+		if inactiveInChannel(row.State, workflow.botActive, s.switchedOff(row.Steps), true, channel.BotInChannel) != nil {
 			return apierror.NotFound()
 		}
 		if len(made.steps) == 0 {
@@ -339,9 +339,9 @@ func emailForm(address string) bool {
 }
 
 // checkInput checks, before the first step of a run that a call of the trigger webhook started, that every member and
-// channel the call handed over leads somewhere: an active member of the space, a channel of it that is not deleted.
-// It returns invalid_input where one does not, nothing otherwise. A variable the call left empty leads nowhere only
-// where a step sends it a direct message.
+// channel the call handed over leads somewhere: an active member of the space, and a channel of it that is not
+// deleted. It returns invalid_input where one does not, nothing otherwise. A variable the call left empty
+// leads nowhere only where a step needs its member (left).
 func checkInput(ctx context.Context, scope *tenant.Scope, values map[string]value) (openapi.WorkflowRunFailure, error) {
 	var members, channels []uuid.UUID
 	malformed := false

@@ -92,6 +92,16 @@ info:
     subscription was paused or disabled, or got a new address while the old one missed calls), from `gapStart` to
     `gapEnd`: the receiver reloads over the API what it needs. Like every call, it may come after calls of what happened later.
 
+    A workflow's step `web_request` (tag `workflows`) calls the address it names: `POST` with a JSON body as
+    `WorkflowRequestCall`, signed with the workflow's secret like the call of a custom command (`X-Nacho-Signature`,
+    `X-Nacho-Timestamp`); `X-Nacho-Request-Id` is the same for every attempt of one step of one run. The signature
+    covers the body, not that header: a receiver drops a repetition by `run.id` and `step.id` of the signed body, which
+    the request ID stands for, and answers it as it answered the first attempt, with what the step reads. Any status from 200 to 299 within `webRequestTimeoutSeconds` counts; the server
+    follows no redirect and reads no more than `webRequestAnswerKiB` KiB of the answer. If the answer is a JSON object,
+    each output the step names that it holds as a string, a number or a boolean becomes a text variable of the run.
+    A timeout, a broken connection, `429` and a status from 500 on are tried again, three times within about a
+    minute; any other answer fails the run.
+
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
 
@@ -139,9 +149,9 @@ x-error-codes: [internal, invalid_request, not_found]
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
 # Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
 # adding one; the quota when registering a file; the member's scheduled messages when scheduling one; the Space's
-# workflows when creating one, a workflow's channels and a channel's workflows when switching one on. The uploads
-# per hour answer with `rate_limited`: there, waiting helps. `scheduleMinSeconds` and `scheduleMaxDays` bound how
-# far ahead a message is scheduled.
+# workflows when creating one, a workflow's channels and a channel's workflows when switching one on; the account's
+# client settings when storing a new key. The uploads per hour answer with `rate_limited`: there, waiting helps.
+# `scheduleMinSeconds` and `scheduleMaxDays` bound how far ahead a message is scheduled.
 # Lengths (`minLength`, `maxLength`) count characters (code points), as OpenAPI defines it, not bytes and not the
 # UTF-16 units of JavaScript; the exception is the email address, whose length counts in bytes (UTF-8).
 x-limits:
@@ -219,6 +229,34 @@ x-limits:
   # The keywords of a workflow that starts on a message: how many, and how long each.
   triggerKeywords: 10
   triggerKeywordLength: 50
+  # Buttons on a message (Message.actions): how many, how long a label, how many members a message names as those
+  # who may choose, and how long the buttons stay open, unless set and at the least and the most.
+  buttonsPerMessage: 5
+  buttonLabelLength: 40
+  choosersPerMessage: 20
+  buttonsDefaultHours: 168
+  buttonsMinHours: 1
+  buttonsMaxHours: 720
+  # The steps that wait and that go on only if: the longest wait, how many comparisons a condition holds, and how long
+  # the value of one is.
+  delayMaxDays: 30
+  conditionsPerStep: 5
+  comparisonValueLength: 200
+  # Web request steps of a workflow: how many a workflow has, the length of their address, the fields of a call and
+  # the length of what each holds once its placeholders are filled, and the outputs read from the answer.
+  webRequestStepsPerWorkflow: 5
+  webRequestUrlLength: 2000
+  webRequestDataKeys: 20
+  webRequestDataKeyLength: 64
+  webRequestTextLength: 2000
+  webRequestOutputs: 10
+  webRequestOutputNameLength: 32
+  stepKeyLength: 32
+  # How long a call of a web request step waits for its answer, how many KiB of the answer it reads, and how many
+  # calls a Space makes in a minute.
+  webRequestTimeoutSeconds: 5
+  webRequestAnswerKiB: 64
+  webRequestsPerMinute: 60
   # The variables of a workflow that starts from a webhook: how many, how long a key, and how long a text and an email
   # address the call may hand over. Each address takes `workflowHookBurst` calls at once and then one a second.
   triggerVariables: 20
@@ -237,6 +275,10 @@ x-limits:
   # How many of the last calls of a subscription its list shows, and of how many days.
   eventDeliveriesListed: 100
   eventDeliveriesKeptDays: 7
+  # A setting of the web client kept with the account: bytes of its value once written without spaces, and keys per
+  # account.
+  clientSettingBytes: 16384
+  clientSettingsPerAccount: 20
 security:
   - session: []
   - bot: []
@@ -395,7 +437,8 @@ paths:
       summary: Export of what is stored about the account
       description: |
         What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-        sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
+        sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
+        with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
         their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -505,6 +548,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/client-settings/{key}:
+    parameters:
+      - $ref: "#/components/parameters/ClientSettingKey"
+    get:
+      operationId: getClientSetting
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [account]
+      summary: A setting of the web client, kept with the account
+      description: |
+        What the web client keeps under `key` with the account for the person's other devices: their own keyboard
+        shortcuts once they sync them, one key for macOS (`hotkeys-mac`) and one for every other system
+        (`hotkeys-other`), because Command and Ctrl do not translate (specification 3.16). The server stores the
+        value without reading it. A key under which nothing is stored answers with `value` `null` and without `etag`
+        and `updatedAt`; a key that is not of the form of `ClientSettingKey` is `invalid_request`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
+      responses:
+        "200":
+          description: The setting, or that nothing is stored under the key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSetting"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putClientSetting
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [account]
+      summary: Keep a setting of the web client with the account
+      description: |
+        Stores `value`, any JSON value of at most `clientSettingBytes` bytes once written without spaces, under the
+        key; a larger one is `invalid_request` with the field `value` (`too_long`). The first value of a key comes
+        without `If-Match`. After that a change needs the `etag` that was read: without it `precondition_required`,
+        with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. A value equal
+        to the stored one once written without spaces keeps the version and the time. An account keeps at most
+        `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a change the
+        next time they ask.
+      x-guest: allowed
+      x-error-codes:
+        [unauthenticated, origin_rejected, invalid_request, precondition_required, precondition_failed, limit_reached, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientSettingUpdate"
+      responses:
+        "200":
+          description: The setting as it is stored now
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSetting"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/account/invitations:
@@ -1879,7 +1989,8 @@ paths:
         publishing checks it (`putWorkflowPublication`). With `mentionChannel`, a step may use `<@channel>` and
         `<@here>` and mention a group beyond `groupMentionFreeMembers`; only whoever may do that themselves gives it
         (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
-        (`limit_reached`).
+        (`limit_reached`). A workflow with a step `web_request` gets its secret here, in `secret` of the answer and
+        nowhere else; an address the installation may not call is `not_allowed` already here.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       requestBody:
@@ -1890,7 +2001,7 @@ paths:
               $ref: "#/components/schemas/WorkflowCreate"
       responses:
         "201":
-          description: The workflow
+          description: The workflow, with its secret if this created it
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -1899,7 +2010,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Workflow"
+                $ref: "#/components/schemas/SavedWorkflow"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}:
@@ -1935,16 +2046,20 @@ paths:
       tags: [workflows]
       summary: Save a workflow
       description: |
-        Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a workflow
-        that is published or switched off must pass the checks of publishing (`putWorkflowPublication`), and its bot
-        joins every channel a step newly names. The kind of the trigger changes only while the workflow is a draft
-        (`invalid_request` on `trigger.kind`); a change to or from `webhook` ends the addresses of its activations
-        (`WorkflowChannel.hasAddress`), each gets a new one with `createWorkflowChannelAddress`. Only whoever may
-        use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no permission. The
-        channels a published workflow is switched on in hear `workflows.changed` when its name, emoji, description
-        or trigger changes. A run that is under way keeps the steps it started with. A workflow that is published or
-        switched off and whose bot was removed from the Space is saved no more (`workflow_bot_gone`): it runs
-        nowhere, and its bot stays the one it was created with.
+        Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a
+        workflow that is published or switched off must pass the checks of publishing (`putWorkflowPublication`),
+        and its bot joins every channel a step newly sends into or adds somebody to. The kind of the trigger changes only while the workflow
+        is a draft (`invalid_request` on `trigger.kind`); a change to or from `webhook` ends the addresses of its
+        activations (`WorkflowChannel.hasAddress`), each gets a new one with `createWorkflowChannelAddress`. Only
+        whoever may use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no
+        permission. The channels a published workflow is
+        switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
+        web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
+        under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
+        removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
+        was created with. Where the installation switched outbound integrations off, a workflow that is published or
+        switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
+        `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -1956,6 +2071,7 @@ paths:
         - precondition_failed
         - conversation_archived
         - workflow_bot_gone
+        - integrations_off
         - internal
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -1967,14 +2083,14 @@ paths:
               $ref: "#/components/schemas/WorkflowUpdate"
       responses:
         "200":
-          description: The saved workflow
+          description: The saved workflow, with its secret if this save created it
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Workflow"
+                $ref: "#/components/schemas/SavedWorkflow"
         default:
           $ref: "#/components/responses/Error"
     delete:
@@ -2009,12 +2125,15 @@ paths:
       description: |
         A published workflow runs in the channels it is switched on in. Publishing checks everything
         (`invalid_request`, each field by its path, such as `steps[2].text`): at least one step (`steps`), every
-        step complete, every channel and member a step names there for whoever publishes, and every placeholder
-        the name of a variable that is available at its step. The bot joins every channel a step names, so whoever
-        publishes must be able to add others there (`forbidden`), and an archived channel takes it not
-        (`conversation_archived`). Publishing a workflow the system switched off switches it on again; publishing
+        step complete, every channel and member a step names there for whoever publishes, every placeholder and
+        every variable a step names available at its step, and a step that reacts only under a trigger with a
+        message. The bot joins every channel a step sends into or adds somebody to, so whoever publishes must be
+        able to add others there (`forbidden`), and an archived channel takes it not (`conversation_archived`); a
+        channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
         a published one changes nothing. A workflow whose bot was removed from the Space is published no more
-        (`workflow_bot_gone`). The channels it is switched on in hear `workflows.changed`.
+        (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
+        integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+        log names the hosts the workflow calls, never the path, the query or the secret.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2024,6 +2143,7 @@ paths:
         - invalid_request
         - conversation_archived
         - workflow_bot_gone
+        - integrations_off
         - internal
       responses:
         "200":
@@ -2053,6 +2173,33 @@ paths:
       responses:
         "204":
           description: The workflow is a draft.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/WorkflowId"
+    post:
+      operationId: createWorkflowSecret
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: Give a workflow a new secret
+      description: |
+        For those who may manage bots. Every call of its web request steps prepared from now on is signed with the
+        new secret, also a retry of one that is under way. A call prepared before may still go out once signed with
+        the old one; where the receiver refuses it, it is tried again with the new secret, unless that was its last
+        attempt. The response is the only time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The new secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowSecret"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels:
@@ -2237,8 +2384,9 @@ paths:
       tags: [workflows]
       summary: Cancel a run
       description: |
-        For those who may manage bots. A run that has not ended executes no further step; what a step has sent
-        stays. A run that has ended comes back unchanged.
+        For those who may manage bots. A run that has not ended executes no further step; what a step has done
+        stays, and a step under way still acts, also one that adds somebody to a channel. A run that has ended comes
+        back unchanged.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:
@@ -3512,7 +3660,8 @@ paths:
       summary: The workflows that are switched on in a channel
       description: |
         For every person in the conversation (`forbidden` in a public channel one has not joined): the published
-        workflows that are switched on there, by name, and whether each can be started by hand now. A direct
+        workflows that are switched on there, by name, and whether each can be started by hand now; for a workflow
+        with a step `web_request`, the hosts it calls and whether it sends the text of messages there. A direct
         message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows. A
         guest sees none of them, in their own channel either (`forbidden`).
       x-guest: forbidden
@@ -3545,7 +3694,8 @@ paths:
         it can check: a workflow that is not switched on in this channel or cannot be started by hand
         (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
         its reason: a draft (`workflow_draft`), switched off after failing (`workflow_failing`), its bot removed
-        (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`). The run executes afterwards;
+        (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`), and a workflow with a step
+        `web_request` where the installation switched outbound integrations off (`integrations_off`). The run executes afterwards;
         what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
         `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
         beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
@@ -3562,6 +3712,7 @@ paths:
         - workflow_failing
         - workflow_bot_gone
         - workflow_no_access
+        - integrations_off
         - rate_limited
         - internal
       requestBody:
@@ -4105,6 +4256,56 @@ paths:
       responses:
         "204":
           description: The member does not react with this emoji.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    post:
+      operationId: createMessageChoice
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Choose a button of a message
+      description: |
+        Chooses one of the buttons a message carries (`Message.actions`). It needs what reacting needs: to be an
+        active member of the conversation (`forbidden` otherwise) and the channel not archived
+        (`conversation_archived`); and the member must be one of those who may choose (`forbidden`). The first
+        choice decides: buttons that are decided, expired or closed take none (`action_closed`), and a choice
+        cannot be taken back. A message without buttons, or a deleted one, is `not_found`; a button the message
+        does not carry is `invalid_request` with the field `buttonId`. The conversation hears
+        `message.updated` with the outcome; a workflow waiting for the choice goes on with it. Closed to tokens.
+        `Location` names the message.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - action_closed
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageChoiceCreate"
+      responses:
+        "201":
+          description: The message with the choice
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/pins:
@@ -5424,6 +5625,12 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/SidebarSectionName"
+    ClientSettingKey:
+      name: key
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ClientSettingKey"
     InvitationId:
       name: invitationId
       in: path
@@ -6056,7 +6263,7 @@ components:
         The data export of an account (`getAccountExport`). `format` and `version` say how to read the file; a
         new version comes as soon as something about the meaning changes. New fields can be added without a
         new version.
-      required: [format, version, exportedAt, account, sessions, pushSubscriptions, spaces]
+      required: [format, version, exportedAt, account, sessions, pushSubscriptions, clientSettings, spaces]
       properties:
         format:
           type: string
@@ -6077,6 +6284,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedPushSubscription"
+        clientSettings:
+          type: array
+          description: What the web client keeps with the account (`putClientSetting`), by key.
+          items:
+            $ref: "#/components/schemas/ExportedClientSetting"
         spaces:
           type: array
           description: |
@@ -6151,6 +6363,23 @@ components:
         createdAt:
           type: string
           format: date-time
+    ExportedClientSetting:
+      type: object
+      description: A setting of the web client as the account keeps it (`ClientSetting`).
+      required: [key, value, updatedAt]
+      properties:
+        key:
+          $ref: "#/components/schemas/ClientSettingKey"
+        value:
+          description: The value as the web client stored it.
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import:
+            path: encoding/json
+          x-go-type-skip-optional-pointer: true
+        updatedAt:
+          type: string
+          format: date-time
     AccountExportSpace:
       type: object
       description: What the account is and wrote in a Space.
@@ -6205,6 +6434,32 @@ components:
             Missing in a file of a server that did not know workflows yet.
           items:
             $ref: "#/components/schemas/ExportedWorkflowRun"
+        choices:
+          type: array
+          description: |
+            The buttons the account chose on messages that still exist (`Message.actions`), by time. Missing in a
+            file of a server that did not know buttons yet.
+          items:
+            $ref: "#/components/schemas/ExportedOwnChoice"
+    ExportedOwnChoice:
+      type: object
+      required: [messageId, conversationId, buttonId, label, chosenAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        buttonId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          description: The label of the chosen button.
+        chosenAt:
+          type: string
+          format: date-time
     ExportedOwnPin:
       type: object
       required: [messageId, conversationId, pinnedAt]
@@ -6371,6 +6626,54 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedFile"
+        actions:
+          allOf:
+            - $ref: "#/components/schemas/ExportedActions"
+          nullable: true
+          description: |
+            The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
+            file of a server that did not know buttons yet.
+    ExportedActions:
+      type: object
+      required: [state, buttons, everyone, memberIds, choice, expiresAt]
+      properties:
+        state:
+          $ref: "#/components/schemas/MessageActionsState"
+        buttons:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageButton"
+        everyone:
+          type: boolean
+          description: Whether everybody in the conversation may choose.
+        memberIds:
+          type: array
+          description: The members who may choose, when not everybody may.
+          items:
+            type: string
+            format: uuid
+        choice:
+          allOf:
+            - $ref: "#/components/schemas/ExportedChoice"
+          nullable: true
+          description: Set once the buttons are `decided`.
+        expiresAt:
+          type: string
+          format: date-time
+    ExportedChoice:
+      type: object
+      description: Which button was chosen, by whom and when.
+      required: [buttonId, memberId, at]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
     ExportedReaction:
       type: object
       description: An emoji on a message and who reacted with it, in the order of the reactions.
@@ -6656,6 +6959,7 @@ components:
         - workflow.removed
         - workflow.activated
         - workflow.deactivated
+        - workflow.reissued
         - workflow.address_reissued
         - subscription.created
         - subscription.updated
@@ -6759,6 +7063,12 @@ components:
               `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
               `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
               new secret. No entry holds the address or the secret.
+            - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
+              `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+              `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
+              steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
+              entry holds an address, a path, a query or the secret.
+            - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -7258,20 +7568,21 @@ components:
         switches it on.
     WorkflowInactiveReason:
       type: string
-      enum: [draft, failing, bot_gone, no_access, archived]
+      enum: [draft, failing, bot_gone, no_access, archived, integrations_off]
       description: |
         Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-        (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
-        one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+        (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
+        `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+        In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
         archived). A client that does not know a value shows the workflow as inactive.
     WorkflowTrigger:
       description: |
         What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
         by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
-        keyword, a reaction with an emoji, a person joining. Only what a person does starts one; what a bot does, a
-        workflow's own messages included, starts nothing, so that no workflow starts itself or another in a loop. A
-        system outside starts one through the address of the trigger `webhook`. A client that does not know a kind
-        shows the workflow without changing its trigger.
+        keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+        included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+        bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+        A client that does not know a kind shows the workflow without changing its trigger.
       oneOf:
         - $ref: "#/components/schemas/WorkflowTriggerManual"
         - $ref: "#/components/schemas/WorkflowTriggerMessagePosted"
@@ -7434,10 +7745,22 @@ components:
         own, and a field error names a step by its path, such as `steps[2].text`.
       oneOf:
         - $ref: "#/components/schemas/WorkflowStepSendMessage"
+        - $ref: "#/components/schemas/WorkflowStepSendButtons"
+        - $ref: "#/components/schemas/WorkflowStepDelay"
+        - $ref: "#/components/schemas/WorkflowStepCondition"
+        - $ref: "#/components/schemas/WorkflowStepAddReaction"
+        - $ref: "#/components/schemas/WorkflowStepAddToChannel"
+        - $ref: "#/components/schemas/WorkflowStepWebRequest"
       discriminator:
         propertyName: type
         mapping:
           send_message: "#/components/schemas/WorkflowStepSendMessage"
+          send_buttons: "#/components/schemas/WorkflowStepSendButtons"
+          delay: "#/components/schemas/WorkflowStepDelay"
+          condition: "#/components/schemas/WorkflowStepCondition"
+          add_reaction: "#/components/schemas/WorkflowStepAddReaction"
+          add_to_channel: "#/components/schemas/WorkflowStepAddToChannel"
+          web_request: "#/components/schemas/WorkflowStepWebRequest"
     WorkflowStepSendMessage:
       type: object
       description: |
@@ -7464,6 +7787,123 @@ components:
             and time in the time zone of the workflow, a text as text: whatever a text holds, it mentions nobody.
             `<@channel>` and `<@here>` need `mentionChannel` of the workflow. A text longer than `messageLength`
             once its placeholders are filled fails the run (`invalid`).
+    WorkflowStepWebRequest:
+      type: object
+      description: |
+        Sends the values of the run to a system outside and reads what it answers: `POST` with
+        `WorkflowRequestCall` to `url`, signed with the secret of the workflow as the introduction describes. A
+        workflow has at most `webRequestStepsPerWorkflow` of them. A draft may leave `url` out and the key empty;
+        publishing wants the address, and a key where there are outputs.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [web_request]
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            The name of the step's variables, `steps.<key>.<name>`: up to `stepKeyLength` lower case letters, digits
+            and `_`, starting with a letter, unique within the workflow. Empty while the step has no outputs.
+        url:
+          type: string
+          maxLength: 2000
+          description: |
+            The address, `http` or `https`, at most `webRequestUrlLength` characters, without credentials or
+            fragment. One the installation may not call is `not_allowed` already when saving, where that can be told
+            from the address; where a name leads is checked when calling.
+        data:
+          type: array
+          maxItems: 20
+          description: The fields of `data` in the call, each key once.
+          items:
+            $ref: "#/components/schemas/WorkflowRequestField"
+        outputs:
+          type: array
+          maxItems: 10
+          description: |
+            The keys read from the answer, each once: up to `webRequestOutputNameLength` lower case letters, digits
+            and `_`, starting with a letter. If the answer is a JSON object, each that holds a string, a number or a
+            boolean becomes the text variable `steps.<key>.<name>` of at most `webRequestTextLength` characters,
+            available to the steps after this one; a key that is missing, and an answer that is no JSON object or
+            larger than `webRequestAnswerKiB` KiB, leave it empty. Like every text value, it mentions nobody.
+          items:
+            type: string
+            maxLength: 32
+    WorkflowRequestField:
+      type: object
+      description: One field of `data` in the call of a step `web_request`.
+      required: [key, text]
+      properties:
+        key:
+          type: string
+          maxLength: 64
+          description: Up to `webRequestDataKeyLength` letters, digits, `_` and `-`, starting with a letter.
+        text:
+          type: string
+          maxLength: 2000
+          description: |
+            At most `webRequestTextLength` characters with placeholders, as in the text of `send_message`. A member
+            and a channel are written as their ID, a time in RFC 3339, a text as it is. What goes beyond
+            `webRequestTextLength` characters once the placeholders are filled is cut.
+    WorkflowRequestCall:
+      type: object
+      description: |
+        The body of the call of a step `web_request`, `POST` to its address, signed as the introduction describes.
+        Fields may be added; a receiver ignores those it does not know.
+      required: [workflow, run, step, space, conversation, data]
+      properties:
+        workflow:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              description: The name of the workflow when the step runs.
+        run:
+          type: object
+          required: [id, startedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            startedAt:
+              type: string
+              format: date-time
+        step:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+        space:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+        conversation:
+          type: object
+          required: [id]
+          description: The channel of the run.
+          properties:
+            id:
+              type: string
+              format: uuid
+        data:
+          type: object
+          description: The fields the step defines, with their placeholders filled.
+          additionalProperties:
+            type: string
     WorkflowDestination:
       type: object
       description: |
@@ -7487,6 +7927,266 @@ components:
         variable:
           type: string
           maxLength: 80
+    WorkflowStepSendButtons:
+      type: object
+      description: |
+        Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
+        chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
+        `steps.<key>.button` (the label of the chosen button, a text) and `steps.<key>.member` (who chose, a
+        member). If the buttons expire first, the run ends as `expired`; if the message is deleted first, it is
+        cancelled. A draft may leave out everything but `id` and `type`; publishing wants `key`, `to`, `text` and
+        at least one button with its label.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [send_buttons]
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            Names the variables of the step, `steps.<key>.<name>`: lower case letters, digits and underscores,
+            starting with a letter, unique within the workflow.
+        to:
+          $ref: "#/components/schemas/WorkflowDestination"
+        text:
+          type: string
+          maxLength: 10000
+          description: As `WorkflowStepSendMessage.text`.
+        buttons:
+          type: array
+          maxItems: 5
+          description: 1 to `buttonsPerMessage` buttons, in the order the message shows them, each label once.
+          items:
+            $ref: "#/components/schemas/WorkflowButton"
+        choosers:
+          $ref: "#/components/schemas/WorkflowChoosers"
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          description: |
+            How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
+            `buttonsDefaultHours` unless set.
+    WorkflowButton:
+      type: object
+      description: A button of a step; its label is text as it stands, without placeholders.
+      required: [label]
+      properties:
+        label:
+          type: string
+          maxLength: 40
+          description: 1 to `buttonLabelLength` characters on one line; a draft may leave it empty.
+        style:
+          $ref: "#/components/schemas/ButtonStyle"
+    WorkflowChoosers:
+      type: object
+      description: |
+        Who may choose a button of the step: everybody in the conversation (`everyone`, unless set), whoever
+        started the run (`starter`, the variable `trigger.member`), or members (`members`): those the step names
+        (`memberIds`) and those variables of the type member name (`variables`), together at most
+        `choosersPerMessage`, each once (`invalid` at the second). A direct message goes to one person, who
+        chooses: there it is `everyone`. A field that does not belong to the kind is `not_allowed`. Only a person
+        chooses: when the step runs, the message names only the people among them, and buttons that nobody but bots
+        and stand-ins of another Space may choose, such as a bot as the author of a message reacted to, fail the run
+        with `invalid` instead of waiting for nobody.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [everyone, starter, members]
+          x-enum-varnames: [ChoosersEveryone, ChoosersStarter, ChoosersMembers]
+        memberIds:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
+        variables:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 80
+    WorkflowStepDelay:
+      type: object
+      description: |
+        Waits before the step that follows it: `amount` minutes, hours or days, at least one minute and at most
+        `delayMaxDays` days. The run is `waiting` meanwhile and says until when (`WorkflowRun.waitingUntil`); it
+        counts toward the caps of unfinished runs, and cancelling it ends the wait. The steps after it check what
+        they need when they run, after the wait: the bot's membership, the archive, the recipients. A draft may
+        leave out `amount` and `unit`; publishing wants both.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [delay]
+          x-enum-varnames: [StepDelay]
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 43200
+          description: How many of `unit`; together at most `delayMaxDays` days.
+        unit:
+          type: string
+          enum: [minutes, hours, days]
+          x-enum-varnames: [DelayMinutes, DelayHours, DelayDays]
+    WorkflowStepCondition:
+      type: object
+      description: |
+        Goes on only if every comparison holds. If one does not, the run ends there as `stopped`, which is no
+        failure: it counts neither as a failure in a row nor as a success, and the run names the step
+        (`WorkflowRun.stoppedStepId`). A draft may leave out the comparisons and their parts; publishing wants 1 to
+        `conditionsPerStep`, each complete.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [condition]
+          x-enum-varnames: [StepCondition]
+        conditions:
+          type: array
+          maxItems: 5
+          description: All of them must hold, in this order.
+          items:
+            $ref: "#/components/schemas/WorkflowComparison"
+    WorkflowComparison:
+      type: object
+      description: |
+        Compares a variable available at the step with a value the step names; the type of the variable decides the
+        comparisons. A text: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `ends_with` with
+        `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger, and
+        without the space around the text. A
+        member: `is` and `is_not` with `memberId`. A channel: `is` and `is_not` with `conversationId`. A time is
+        compared with nothing. The text of a message is compared as it stands when the step runs, with its mentions
+        as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,
+        a comparison the type of the variable does not have `invalid` at `operator`.
+      required: [variable, operator]
+      properties:
+        variable:
+          type: string
+          maxLength: 80
+          description: The name of the variable, such as `trigger.member`; a draft may leave it empty.
+        operator:
+          type: string
+          enum: [equals, not_equals, contains, not_contains, starts_with, ends_with, is_empty, is_not_empty, is, is_not]
+          x-enum-varnames:
+            - CompareEquals
+            - CompareNotEquals
+            - CompareContains
+            - CompareNotContains
+            - CompareStartsWith
+            - CompareEndsWith
+            - CompareIsEmpty
+            - CompareIsNotEmpty
+            - CompareIs
+            - CompareIsNot
+        value:
+          type: string
+          maxLength: 200
+          description: |
+            For a text: 1 to `comparisonValueLength` characters on one line, without the space around them, as text
+            without placeholders; a draft may leave it empty.
+        memberId:
+          type: string
+          format: uuid
+          description: For a member.
+        conversationId:
+          type: string
+          format: uuid
+          description: |
+            For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+            direct message of their own (`invalid`).
+    WorkflowStepAddReaction:
+      type: object
+      description: |
+        The bot of the workflow reacts with the emoji to the message that started the run, as a member of the
+        channel does (specification 3.9). Only the triggers with a message have one (`message_posted`,
+        `reaction_added`): publishing refuses the step under another trigger (`type`, `invalid`). A reaction the bot
+        has given already is no error; a message deleted by then fails the run with `message_gone`. The reaction of
+        a bot starts no workflow. A draft may leave `emoji` empty; publishing wants it.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [add_reaction]
+          x-enum-varnames: [StepAddReaction]
+        emoji:
+          type: string
+          maxLength: 16
+          description: Exactly one emoji, as a reaction takes it.
+    WorkflowStepAddToChannel:
+      type: object
+      description: |
+        The bot of the workflow adds a member to a channel, as a member of that channel adds somebody
+        (specification 3.5). The bot joins a channel the step names when the workflow is published, under the rule
+        for another channel in a step: whoever publishes must see it and be able to add others to it. Somebody who
+        is in the channel already is no error; somebody who is no longer an active member fails the run with
+        `recipient_gone`, a guest with `invalid`, since only whoever manages the Space adds a guest. Joining this way
+        counts as joining and can start a workflow there; somebody who is in a channel does not join it again. A
+        draft may leave out `member` and `channel`; publishing wants both.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [add_to_channel]
+          x-enum-varnames: [StepAddToChannel]
+        member:
+          $ref: "#/components/schemas/WorkflowStepMember"
+        channel:
+          $ref: "#/components/schemas/WorkflowStepChannel"
+    WorkflowStepMember:
+      type: object
+      description: |
+        Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
+        the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
+        `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [member, variable]
+          x-enum-varnames: [StepMemberNamed, StepMemberVariable]
+        memberId:
+          type: string
+          format: uuid
+        variable:
+          type: string
+          maxLength: 80
+    WorkflowStepChannel:
+      type: object
+      description: |
+        Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
+        (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [run_channel, channel]
+          x-enum-varnames: [StepChannelRun, StepChannelNamed]
+        conversationId:
+          type: string
+          format: uuid
     Workflow:
       type: object
       description: |
@@ -7506,6 +8206,7 @@ components:
         - inactiveReason
         - mentionChannel
         - channelCount
+        - hasSecret
         - createdBy
         - createdAt
         - updatedAt
@@ -7555,6 +8256,11 @@ components:
         channelCount:
           type: integer
           description: In how many channels the workflow is switched on, private channels the member does not see included.
+        hasSecret:
+          type: boolean
+          description: |
+            Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+            shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
         createdBy:
           $ref: "#/components/schemas/MemberRef"
         createdAt:
@@ -7563,6 +8269,27 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SavedWorkflow:
+      description: A workflow as a save answers it.
+      allOf:
+        - $ref: "#/components/schemas/Workflow"
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              nullable: true
+              description: |
+                The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+                if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+                again.
+    WorkflowSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          description: The new secret, 32 random bytes in URL-safe Base64. It is never shown again.
     WorkflowList:
       type: object
       required: [items, nextCursor]
@@ -7688,7 +8415,7 @@ components:
     ChannelWorkflow:
       type: object
       description: A published workflow that is switched on in a channel, as every person in the channel sees it.
-      required: [id, name, emoji, description, trigger, startable]
+      required: [id, name, emoji, description, trigger, startable, hosts, sendsMessageText]
       properties:
         id:
           type: string
@@ -7705,7 +8432,17 @@ components:
           type: boolean
           description: |
             Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-            its bot is in the channel, and the channel is not archived.
+            its bot is in the channel, the channel is not archived, and it has no web request step where the
+            installation switched outbound integrations off.
+        hosts:
+          type: array
+          maxItems: 5
+          description: The hosts its web request steps call, each once and in order; empty if it calls none.
+          items:
+            type: string
+        sendsMessageText:
+          type: boolean
+          description: Whether a web request step sends the text of a message (`trigger.message.text`) out.
     ChannelWorkflowList:
       type: object
       required: [items]
@@ -7717,20 +8454,24 @@ components:
             $ref: "#/components/schemas/ChannelWorkflow"
     WorkflowRunFailure:
       type: string
-      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, invalid_input, invalid, error]
+      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid_input, invalid, request_failed, error]
       description: |
         Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
-        `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
-        `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
-        large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-        was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-        no reply any more. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over leads
-        nowhere (no active member of the Space by that ID or email address, no channel of the Space by that ID), or a
-        direct message goes to a member the call left out; the run fails before its first step for the former.
-        `invalid`: the step could not be executed as it stands, for example a text
-        that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
-        not execute the step for another reason, after several attempts. A client that does not know a value shows
-        it like `error`.
+        `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
+        conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+        `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
+        direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
+        message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
+        step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed
+        over leads nowhere (no active member of the Space by that ID or email address, no channel of the Space by
+        that ID), and the run fails before its first step; or a step needs a member the call left out: a direct
+        message, a chooser of buttons or whom it adds to a channel. `invalid`: the step could not be executed as it
+        stands, for example a text that is empty or longer than `messageLength` once its placeholders are filled.
+        `request_failed`: the call of a step `web_request` got no usable answer: a status other than 2xx, a refused
+        address, or still a timeout, a broken connection, `429` or a status from 500 on after its retries; also a
+        secret that can no longer be opened, until the workflow gets a new one. `error`: the server could not
+        execute the step for another reason, after several attempts. A client that does not know a value shows it
+        like `error`.
     WorkflowRun:
       type: object
       description: One execution of a workflow in one channel.
@@ -7758,8 +8499,10 @@ components:
           type: string
           description: |
             `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-            something (no step does yet). `succeeded`, `failed` and `cancelled` are the end. A string and no
-            enumeration, because later versions add states: a client shows one it does not know by its code.
+            somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
+            `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
+            not hold) are the end. A string and no enumeration, because later versions add states: a client shows
+            one it does not know by its code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
@@ -7770,6 +8513,28 @@ components:
           format: uuid
           nullable: true
           description: The step that failed the run.
+        waitingFor:
+          allOf:
+            - $ref: "#/components/schemas/WorkflowRunWaiting"
+          nullable: true
+          description: |
+            While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+            (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
+            earlier release.
+        waitingUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            While the run is `waiting` at a `delay`, when it goes on; `null` otherwise. Missing in the answers of a
+            pod of an earlier release.
+        stoppedStepId:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
+            of a pod of an earlier release.
         startedAt:
           type: string
           format: date-time
@@ -7777,6 +8542,17 @@ components:
           type: string
           format: date-time
           nullable: true
+    WorkflowRunWaiting:
+      type: object
+      description: The message a waiting run waits for.
+      required: [conversationId, messageId]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
     WorkflowRunList:
       type: object
       required: [items, nextCursor]
@@ -7797,7 +8573,7 @@ components:
     WorkflowRunStep:
       type: object
       description: What one executed step of a run came to, without anything it sent.
-      required: [stepId, type, outcome, failure, at]
+      required: [stepId, type, outcome, failure, status, durationMs, at]
       properties:
         stepId:
           type: string
@@ -7809,12 +8585,21 @@ components:
         outcome:
           type: string
           description: |
-            `succeeded` or `failed`. A string and no enumeration, because later versions add outcomes: a client
-            shows one it does not know by its code.
+            `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
+            for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
+            client shows one it does not know by its code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
           nullable: true
+        status:
+          type: integer
+          nullable: true
+          description: For a step `web_request`, the status of the last answer; `null` without one and for other steps.
+        durationMs:
+          type: integer
+          nullable: true
+          description: For a step `web_request`, how long its last call took; `null` for other steps.
         at:
           type: string
           format: date-time
@@ -8245,6 +9030,45 @@ components:
           type: integer
           minimum: 0
           description: The group's place among the member's groups, counted from 0; beyond the end, it goes last.
+    ClientSettingKey:
+      type: string
+      pattern: "^[a-z][a-z0-9-]{0,63}$"
+      description: |
+        The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+        hyphens, for example `hotkeys-mac`.
+    ClientSetting:
+      type: object
+      description: |
+        A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
+        stores the value as it came, without spaces, and never reads it.
+      required: [key, value]
+      properties:
+        key:
+          $ref: "#/components/schemas/ClientSettingKey"
+        value:
+          description: What the web client stored; `null` without `etag` while nothing is stored under the key.
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import:
+            path: encoding/json
+          x-go-type-skip-optional-pointer: true
+        etag:
+          $ref: "#/components/schemas/ETag"
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the value was last stored; missing while nothing is stored under the key.
+    ClientSettingUpdate:
+      type: object
+      required: [value]
+      properties:
+        value:
+          description: Any JSON value, at most `clientSettingBytes` bytes once written without spaces.
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import:
+            path: encoding/json
+          x-go-type-skip-optional-pointer: true
     SidebarSectionName:
       type: string
       enum: [channels, directs]
@@ -8941,7 +9765,8 @@ components:
         revision:
           type: integer
           description: |
-            Counts every change to the message: text, deletion, reactions, replies, state of its files, pin.
+            Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
+            state of its buttons.
             Of two versions of the same message, the one with the higher value applies.
         editedAt:
           type: string
@@ -8972,6 +9797,104 @@ components:
           description: |
             Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
             pod of an earlier release; a client then takes the message as not pinned as well.
+        actions:
+          allOf:
+            - $ref: "#/components/schemas/MessageActions"
+          nullable: true
+          description: |
+            The buttons the message carries, with who may choose and the outcome; `null` for a message without
+            buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
+            answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+    MessageActions:
+      type: object
+      description: |
+        Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
+        (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+        Choosing, expiring and closing count as a change of the message (`revision`).
+      required: [state, buttons, choosers, choice, expiresAt]
+      properties:
+        state:
+          $ref: "#/components/schemas/MessageActionsState"
+        buttons:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/MessageButton"
+        choosers:
+          $ref: "#/components/schemas/MessageChoosers"
+        choice:
+          allOf:
+            - $ref: "#/components/schemas/MessageChoice"
+          nullable: true
+          description: Set once the buttons are `decided`.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the buttons stop taking a choice, if nobody chose before.
+    MessageActionsState:
+      type: string
+      enum: [open, decided, expired, closed]
+      x-enum-varnames: [ActionsOpen, ActionsDecided, ActionsExpired, ActionsClosed]
+      description: |
+        `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
+        `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
+    MessageButton:
+      type: object
+      required: [id, label, style]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Names the button for `createMessageChoice`.
+        label:
+          type: string
+          description: 1 to `buttonLabelLength` characters on one line, as text.
+        style:
+          $ref: "#/components/schemas/ButtonStyle"
+    ButtonStyle:
+      type: string
+      enum: [plain, primary, danger]
+      x-enum-varnames: [ButtonPlain, ButtonPrimary, ButtonDanger]
+      description: How a button looks; `plain` unless set.
+    MessageChoosers:
+      type: object
+      description: |
+        Who may choose: everybody in the conversation (`everyone`), or the members named (`members`, at most
+        `choosersPerMessage`), as far as they are active members of the conversation when they choose. `members`
+        lists only those named who belong to the conversation when the message is read: nobody else can choose, and
+        it may be empty until one of them joins.
+      required: [everyone, members]
+      properties:
+        everyone:
+          type: boolean
+        members:
+          type: array
+          maxItems: 20
+          description: Empty when `everyone` is true.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    MessageChoice:
+      type: object
+      description: Which button was chosen, by whom and when.
+      required: [buttonId, member, at]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+        member:
+          $ref: "#/components/schemas/MemberRef"
+        at:
+          type: string
+          format: date-time
+    MessageChoiceCreate:
+      type: object
+      required: [buttonId]
+      properties:
+        buttonId:
+          type: string
+          format: uuid
+          description: One of the buttons of the message.
     MessagePin:
       type: object
       description: Who pinned a message and when.
@@ -10129,8 +11052,9 @@ components:
       type: object
       description: |
         A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-        carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned or, as
-        the root message of a thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
+        carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+        its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
+        thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
         not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
         The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
         `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
@@ -10293,7 +11217,8 @@ components:
       description: |
         What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
         is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
-        description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+        description or trigger changed, or the hosts its web request steps call or whether they send the text of a
+        message. The client reloads the workflows of the channel (`listChannelWorkflows`).
         Carries no data. Goes to the members of the conversation.
       required: [type, spaceId, conversationId]
       properties:

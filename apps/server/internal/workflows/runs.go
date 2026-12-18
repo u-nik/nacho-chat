@@ -3,6 +3,7 @@ package workflows
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -23,18 +24,26 @@ import (
 // the engine executes it (engine.go). Whoever may manage bots reads the history of a workflow and cancels a run
 // that has not ended. The history holds no content: a run keeps its variables only until it ends.
 
-// The states a run ends in, as the database stores them. It starts as queued and is running from its first step
-// on; later parts add states, and nothing here lists them all.
+// The states of a run, as the database stores them. It starts as queued, is running from its first step on and
+// waiting while a step waits for a choice or for the end of a delay; it ends in one of the others. Later parts add
+// states, and nothing here lists them all.
 const (
+	runWaiting   = "waiting"
 	runSucceeded = "succeeded"
 	runFailed    = "failed"
 	runCancelled = "cancelled"
+	// runExpired is a run whose buttons expired before anybody chose: no failure, and it counts for nothing.
+	runExpired = "expired"
+	// runStopped is a run whose condition did not hold: no failure either, and it counts for nothing.
+	runStopped = "stopped"
 )
 
 // Outcomes of an executed step.
 const (
 	stepSucceeded = "succeeded"
 	stepFailed    = "failed"
+	stepExpired   = "expired"
+	stepStopped   = "stopped"
 )
 
 // capRetry is after how long a start beyond a cap is worth another try: when a run ends is not known.
@@ -64,11 +73,27 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 	if err != nil {
 		return nil, err
 	}
+	waiting, err := waitingFor(ctx, scope, rows)
+	if err != nil {
+		return nil, err
+	}
 	for _, one := range rows {
 		row := one.row
 		view := openapi.WorkflowRun{
 			Id: row.ID, WorkflowId: row.WorkflowID, State: row.State, FailedStepId: row.FailedStep,
 			StartedAt: row.StartedAt, EndedAt: row.EndedAt,
+		}
+		// Only while it waits: a pod of the previous release ends a run without clearing the message or the time.
+		if row.WaitingMessageID != nil && row.State == runWaiting && row.EndedAt == nil {
+			if conversationID, ok := waiting[*row.WaitingMessageID]; ok {
+				view.WaitingFor = &openapi.WorkflowRunWaiting{ConversationId: conversationID, MessageId: *row.WaitingMessageID}
+			}
+		}
+		if row.WaitingUntil != nil && row.State == runWaiting && row.EndedAt == nil {
+			view.WaitingUntil = row.WaitingUntil
+		}
+		if row.State == runStopped {
+			view.StoppedStepId = row.StoppedStep
 		}
 		if row.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*row.Failure)
@@ -85,6 +110,29 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 		shown = append(shown, view)
 	}
 	return shown, nil
+}
+
+// waitingFor returns, for the messages runs wait for, the conversation of each the reader sees: a public channel, or
+// one they belong to. A message elsewhere, such as a direct message of the bot, the history does not lead to.
+func waitingFor(ctx context.Context, scope *tenant.Scope, rows []storedRun) (map[uuid.UUID]uuid.UUID, error) {
+	found := map[uuid.UUID]uuid.UUID{}
+	var ids []uuid.UUID
+	for _, one := range rows {
+		if one.row.WaitingMessageID != nil {
+			ids = append(ids, *one.row.WaitingMessageID)
+		}
+	}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	messages, err := scope.Queries.ListWaitingMessages(ctx, dbgen.ListWaitingMessagesParams{SpaceID: scope.Space.ID, MessageIds: ids, MemberID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list messages runs wait for: %w", err)
+	}
+	for _, message := range messages {
+		found[message.ID] = message.ConversationID
+	}
+	return found, nil
 }
 
 // showRun returns one run as the API hands it out.
@@ -183,7 +231,8 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		if !open {
 			return apierror.ConversationArchived()
 		}
-		if reason := inactiveInChannel(row.State, workflow.botActive, open, activation.BotInChannel); reason != nil {
+		off := !s.requests.enabled && len(webRequests(made.steps)) > 0
+		if reason := inactiveInChannel(row.State, workflow.botActive, off, open, activation.BotInChannel); reason != nil {
 			return apierror.WorkflowInactive(inactiveCode(*reason))
 		}
 		if len(made.steps) == 0 {
@@ -235,6 +284,8 @@ func inactiveCode(reason openapi.WorkflowInactiveReason) apierror.Code {
 		return apierror.CodeWorkflowFailing
 	case openapi.WorkflowInactiveReasonBotGone:
 		return apierror.CodeWorkflowBotGone
+	case openapi.WorkflowInactiveReasonIntegrationsOff:
+		return apierror.CodeIntegrationsOff
 	default:
 		return apierror.CodeWorkflowNoAccess
 	}
@@ -327,10 +378,24 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 	detail = openapi.WorkflowRunDetail{
 		Id: view.Id, WorkflowId: view.WorkflowId, ConversationId: view.ConversationId, StartedBy: view.StartedBy,
 		State: view.State, Failure: view.Failure, FailedStepId: view.FailedStepId, StartedAt: view.StartedAt,
-		EndedAt: view.EndedAt, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
+		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, WaitingUntil: view.WaitingUntil,
+		StoppedStepId: view.StoppedStepId, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
 	}
 	for _, one := range steps {
+		// The run and its steps are read one after the other: a step that came to its end in between belongs to a
+		// later read than a run that still waits at it.
+		if waiting := row.WorkflowRun; waiting.State == runWaiting && waiting.Position != nil && *waiting.Position == one.StepID {
+			continue
+		}
 		executed := openapi.WorkflowRunStep{StepId: one.StepID, Type: one.Type, Outcome: one.Outcome, At: one.At}
+		if one.Status != nil {
+			status := int(*one.Status)
+			executed.Status = &status
+		}
+		if one.DurationMs != nil {
+			took := int(*one.DurationMs)
+			executed.DurationMs = &took
+		}
 		if one.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*one.Failure)
 			executed.Failure = &failure
@@ -357,9 +422,29 @@ func (s *Service) GetRun(ctx context.Context, who tenant.Principal, spaceID, wor
 	return detail, err
 }
 
-// CancelRun ends a run that has not ended: it executes no further step, and what a step has sent stays. A run that
-// has ended comes back unchanged.
+// CancelRun ends a run that has not ended: it executes no further step, what a step has done stays, and a step under
+// way still acts. A run that has ended comes back unchanged.
 func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID) (openapi.WorkflowRunDetail, error) {
+	var detail openapi.WorkflowRunDetail
+	var err error
+	for attempt := 1; ; attempt++ {
+		detail, err = s.cancelRun(ctx, who, spaceID, workflowID, runID, attempt == cancelAttempts)
+		if !errors.Is(err, errBeganToWait) {
+			return detail, err
+		}
+	}
+}
+
+// cancelAttempts is how often a cancel starts over when its run began to wait in the moment between reading it and
+// locking it; the last attempt closes those buttons by a job.
+const cancelAttempts = 3
+
+// errBeganToWait starts a cancel over: its run began to wait for buttons after it was read without a lock, and the
+// message of those buttons is locked before the run.
+var errBeganToWait = errors.New("workflows: the run began to wait while it was being cancelled")
+
+// cancelRun is one attempt of CancelRun; last lets it close buttons by a job instead of starting over.
+func (s *Service) cancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID, last bool) (openapi.WorkflowRunDetail, error) {
 	var detail openapi.WorkflowRunDetail
 	trigger := ""
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -368,6 +453,19 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 		}
 		if _, err := load(ctx, scope, workflowID); err != nil {
 			return err
+		}
+		// The buttons a waiting run waits for close with it, in this transaction: their message is locked before the
+		// run (AGENTS.md), so it is read here without a lock first.
+		var closed *uuid.UUID
+		unlocked, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: spaceID, ID: runID})
+		if err != nil && !isNoRows(err) {
+			return fmt.Errorf("read run: %w", err)
+		}
+		if err == nil && unlocked.WorkflowID == workflowID && unlocked.EndedAt == nil && unlocked.WaitingMessageID != nil {
+			if err := s.channels.CloseActions(ctx, scope, *unlocked.WaitingMessageID); err != nil {
+				return err
+			}
+			closed = unlocked.WaitingMessageID
 		}
 		run, err := scope.Queries.LockWorkflowRun(ctx, dbgen.LockWorkflowRunParams{SpaceID: spaceID, ID: runID})
 		if isNoRows(err) || (err == nil && run.WorkflowID != workflowID) {
@@ -382,6 +480,16 @@ func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 			}
 			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
 				return err
+			}
+			// It began to wait after the question above: the cancel starts over and closes those buttons in its
+			// transaction, or, after a few times, by a job.
+			if run.WaitingMessageID != nil && (closed == nil || *closed != *run.WaitingMessageID) {
+				if !last {
+					return errBeganToWait
+				}
+				if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
+					return err
+				}
 			}
 			if trigger, err = triggerOf(run.Trigger); err != nil {
 				return err

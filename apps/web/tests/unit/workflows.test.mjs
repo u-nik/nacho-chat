@@ -7,16 +7,19 @@ import {
   cancellationOutcome,
   channelEntry,
   channelWorkflowRights,
+  choosersOf,
   createDraftChanged,
   createProblems,
   DATA_VARIABLE,
   dataVariableType,
+  delayMaxAmount,
   destinationOf,
   draftProblems,
   EMPTY_WORKFLOW_CREATE,
   hasMessage,
   hasProblemUnder,
   hookCallExample,
+  hostsCalled,
   insertText,
   mergeProblems,
   moveItem,
@@ -24,24 +27,33 @@ import {
   newStep,
   newTrigger,
   newTriggerVariable,
+  offeredStepTypes,
   placeholderFor,
   placeholders,
   problemAt,
+  proposedKey,
   proposedTimeZone,
   reasonOf,
   runFailure,
   runOpen,
   runState,
+  sendsMessageText,
   startableWorkflows,
   startListProblem,
+  stepNotAllowed,
   stepSummary,
   stepTextField,
+  stepVariable,
   storedStepText,
   timeZoneOptions,
   triggerDetail,
+  variableLabel,
   variableLabels,
   variablesAt,
+  webRequestUrlProblem,
+  withDestination,
   withMentionChannel,
+  withoutSecret,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -241,6 +253,7 @@ test("another destination keeps nothing of the one before; by variable it propos
 });
 
 const TEXTS = {
+  webRequest: { to: (host) => `Web-Request an ${host}`, nowhere: "Web-Request senden" },
   sendMessage: {
     runChannel: "Nachricht in diesen Channel",
     thread: "Antwort im Thread",
@@ -251,7 +264,33 @@ const TEXTS = {
     variable: (label) => `Direktnachricht an ${label}`,
     nowhere: "Nachricht senden",
   },
+  sendButtons: {
+    runChannel: "Buttons in diesen Channel",
+    channel: (name) => `Buttons an #${name}`,
+    someChannel: "Buttons an einen Channel",
+    member: (name) => `Buttons an ${name}`,
+    someMember: "Buttons als Direktnachricht",
+    variable: (label) => `Buttons an ${label}`,
+    nowhere: "Buttons senden",
+  },
+  other: {
+    delay: (amount, unit) => `${amount} ${unit} warten`,
+    delayUnset: "Warten",
+    condition: (count) => `Nur weiter bei ${count}`,
+    reaction: (emoji) => `Mit ${emoji} reagieren`,
+    reactionUnset: "Reagieren",
+    add: (member, channel) => `${member} zu ${channel}`,
+    someMember: "jemand",
+    runChannel: "diesem Channel",
+    channel: (name) => `#${name}`,
+    someChannel: "einem Channel",
+  },
   variables: { "trigger.member": "wer den Lauf startet" },
+  stepVariables: {
+    button: (key) => `der Button aus ${key}`,
+    member: (key) => `wer in ${key} wählte`,
+    output: (key, name) => `Antwort ${name} aus ${key}`,
+  },
 };
 const NAMES = {
   channel: (id) => (id === CHANNEL ? "general" : null),
@@ -303,6 +342,9 @@ test("the state of a workflow and why it does not run", () => {
 test("runs: known states, the reason of a failure, and whether one can be cancelled", () => {
   assert.equal(runState("succeeded"), "succeeded");
   assert.equal(runState("paused"), null);
+  assert.equal(runState("expired"), "expired");
+  assert.equal(runState("stopped"), "stopped");
+  assert.equal(runFailure("message_gone"), "message_gone");
   assert.equal(runFailure(null), null);
   assert.equal(runFailure("recipient_gone"), "recipient_gone");
   assert.equal(runFailure("timeout"), "error");
@@ -461,7 +503,10 @@ test("the tree of steps is walked in full, a step before the steps it holds", ()
 });
 
 test("a workflow switched on in a channel is listed there as it starts, until the channel's answer says more", () => {
-  const workflow = { id: "w", name: "Gruß", emoji: "👋", description: "", trigger: MANUAL, state: "published" };
+  const steps = [
+    call(STEP_A, { url: "https://Hooks.Example.com/a", data: [{ key: "m", text: "{{trigger.message.text}}" }] }),
+  ];
+  const workflow = { id: "w", name: "Gruß", emoji: "👋", description: "", trigger: MANUAL, state: "published", steps };
   assert.deepEqual(channelEntry(workflow), {
     id: "w",
     name: "Gruß",
@@ -469,7 +514,10 @@ test("a workflow switched on in a channel is listed there as it starts, until th
     description: "",
     trigger: MANUAL,
     startable: true,
+    hosts: ["hooks.example.com"],
+    sendsMessageText: true,
   });
+  assert.deepEqual(channelEntry({ ...workflow, steps: [] }).hosts, []);
 });
 
 test("the composer keeps quiet only about the 404 of a pod that does not know the routes yet", () => {
@@ -683,4 +731,517 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
   assert.equal(triggerDetail(MANUAL, texts), null);
   // A kind a later server added says nothing; the list names it by its label or as another trigger.
   assert.equal(triggerDetail({ kind: "schedule" }, texts), null);
+});
+
+function buttons(id, extra = {}) {
+  return {
+    id,
+    type: "send_buttons",
+    key: "choice",
+    to: { kind: "run_channel" },
+    text: "Freigeben?",
+    buttons: [
+      { label: "Approve", style: "primary" },
+      { label: "Decline", style: "danger" },
+    ],
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+    ...extra,
+  };
+}
+
+test("a step with buttons provides the chosen button and who chose to the steps after it, by its key", () => {
+  const steps = [buttons(STEP_A), send(STEP_B, { kind: "run_channel" }, "{{steps.choice.button}}")];
+  assert.deepEqual(variablesAt(MANUAL, steps, STEP_B).slice(-2), [
+    { name: "steps.choice.button", type: "text" },
+    { name: "steps.choice.member", type: "member" },
+  ]);
+  // Not to itself, and not under a key the server would not take.
+  assert.equal(variablesAt(MANUAL, steps, STEP_A).length, 4);
+  const odd = [buttons(STEP_A, { key: "Wahl" }), send(STEP_B)];
+  assert.equal(variablesAt(MANUAL, odd, STEP_B).length, 4);
+  assert.deepEqual(draftProblems(draft(steps), true), []);
+});
+
+test("a step with buttons asks in the thread of a trigger's message, and whom the trigger names chooses", () => {
+  const problems = (trigger, extra) => draftProblems(draft([buttons(STEP_A, extra)], { trigger }), true);
+  const thread = { to: { kind: "thread" } };
+  assert.deepEqual(problems(POSTED, thread), []);
+  assert.deepEqual(problems(REACTED, thread), []);
+  assert.deepEqual(problems(JOINED, thread), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  const author = { choosers: { kind: "members", memberIds: [], variables: ["trigger.message.author"] } };
+  assert.deepEqual(problems(REACTED, author), []);
+  assert.deepEqual(problems(POSTED, author), [{ field: "steps[0].choosers.variables[0]", code: "invalid" }]);
+  assert.deepEqual(problems(JOINED, { choosers: { kind: "starter" } }), []);
+  assert.deepEqual(problems(REACTED, { ...thread, choosers: { kind: "starter" } }), []);
+});
+
+test("a new step with buttons proposes a key no other step has, one button and everybody", () => {
+  assert.deepEqual(newStep("send_buttons", STEP_A), {
+    id: STEP_A,
+    type: "send_buttons",
+    key: "choice",
+    to: { kind: "run_channel" },
+    text: "",
+    buttons: [{ label: "", style: "plain" }],
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+  });
+  assert.equal(newStep("send_buttons", STEP_B, [buttons(STEP_A)]).key, "choice_2");
+  assert.equal(proposedKey([buttons(STEP_A), buttons(STEP_B, { key: "choice_2" })]), "choice_3");
+  assert.equal(proposedKey([send(STEP_A)]), "choice");
+  // A new step is a draft: it saves, and publishing names what it lacks.
+  const fresh = newStep("send_buttons", STEP_A);
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(
+    draftProblems(draft([fresh]), true).map((problem) => problem.field),
+    ["steps[0].text", "steps[0].buttons[0].label"],
+  );
+});
+
+test("every save checks the key, the buttons, who may choose and the time; publishing what is missing", () => {
+  const fields = (step, complete) => draftProblems(draft([step]), complete).map((p) => `${p.field}:${p.code}`);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "Wahl" }), false), ["steps[0].key:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "a".repeat(33) }), false), ["steps[0].key:too_long"]);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "" }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "" }), true), ["steps[0].key:required"]);
+  const six = Array.from({ length: 6 }, (_, index) => ({ label: `B${index}` }));
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: six }), false), ["steps[0].buttons:too_long"]);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [] }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [] }), true), ["steps[0].buttons:required"]);
+  // Labels count in characters after trimming, as the server counts; each once.
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: ` ${"😀".repeat(40)} ` }] }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: "x".repeat(41) }] }), false), [
+    "steps[0].buttons[0].label:too_long",
+  ]);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: "Ja" }, { label: " Ja " }] }), false), [
+    "steps[0].buttons[1].label:invalid",
+  ]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 0 }), false), ["steps[0].expiresInHours:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 721 }), false), ["steps[0].expiresInHours:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 1 }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: undefined }), true), []);
+  assert.deepEqual(fields(buttons(STEP_A, { to: undefined, text: undefined }), true), [
+    "steps[0].text:required",
+    "steps[0].to:required",
+  ]);
+});
+
+test("who may choose takes only the fields of its kind, at most 20, and only everybody in a direct message", () => {
+  const fields = (choosers, complete, extra = {}) =>
+    draftProblems(draft([buttons(STEP_A, { choosers, ...extra })]), complete).map((p) => `${p.field}:${p.code}`);
+  assert.deepEqual(fields({ kind: "everyone", memberIds: [MEMBER] }, false), [
+    "steps[0].choosers.memberIds:not_allowed",
+  ]);
+  assert.deepEqual(fields({ kind: "starter", variables: ["trigger.member"] }, false), [
+    "steps[0].choosers.variables:not_allowed",
+  ]);
+  assert.deepEqual(fields({ kind: "starter" }, true), []);
+  assert.deepEqual(fields({ kind: "members", memberIds: [], variables: [] }, false), []);
+  assert.deepEqual(fields({ kind: "members", memberIds: [], variables: [] }, true), [
+    "steps[0].choosers.memberIds:required",
+  ]);
+  const many = Array.from({ length: 21 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+  assert.deepEqual(fields({ kind: "members", memberIds: many }, false), ["steps[0].choosers.memberIds:too_long"]);
+  assert.deepEqual(fields({ kind: "members", memberIds: [MEMBER], variables: ["trigger.member"] }, true), []);
+  // Only a variable that holds a member and is available at the step names somebody who may choose.
+  assert.deepEqual(fields({ kind: "members", variables: ["trigger.channel", "steps.choice.member"] }, true), [
+    "steps[0].choosers.variables[0]:invalid",
+    "steps[0].choosers.variables[1]:invalid",
+  ]);
+  const direct = { to: { kind: "member", memberId: MEMBER } };
+  assert.deepEqual(fields({ kind: "starter" }, false, direct), ["steps[0].choosers.kind:not_allowed"]);
+  assert.deepEqual(fields({ kind: "everyone" }, true, direct), []);
+});
+
+test("a key names its variables once: a later step with the same key is wrong", () => {
+  const steps = [buttons(STEP_A), buttons(STEP_B)];
+  assert.deepEqual(draftProblems(draft(steps), false), [{ field: "steps[1].key", code: "invalid" }]);
+});
+
+test("a direct message lets the person it goes to choose; another kind of choosers starts empty", () => {
+  const step = buttons(STEP_A, { choosers: { kind: "members", memberIds: [MEMBER] } });
+  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" });
+  assert.deepEqual(direct.choosers, { kind: "everyone" });
+  assert.deepEqual(direct.to, { kind: "variable", variable: "trigger.member" });
+  assert.equal(withDestination(step, { kind: "channel" }).choosers, step.choosers);
+  const message = send(STEP_B);
+  assert.deepEqual(withDestination(message, { kind: "member" }), { ...message, to: { kind: "member" } });
+  assert.deepEqual(choosersOf("members", { kind: "everyone" }), { kind: "members", memberIds: [], variables: [] });
+  assert.deepEqual(choosersOf("starter", step.choosers), { kind: "starter" });
+  assert.equal(choosersOf("members", step.choosers), step.choosers);
+});
+
+test("a step with buttons sums itself up by where it asks; its variables are named by its key", () => {
+  assert.equal(stepSummary(buttons(STEP_A), TEXTS, NAMES), "Buttons in diesen Channel");
+  assert.equal(
+    stepSummary(buttons(STEP_A, { to: { kind: "channel", conversationId: CHANNEL } }), TEXTS, NAMES),
+    "Buttons an #general",
+  );
+  assert.equal(
+    stepSummary(send(STEP_B, { kind: "variable", variable: "steps.choice.member" }), TEXTS, NAMES),
+    "Direktnachricht an wer in choice wählte",
+  );
+  assert.deepEqual(stepVariable("steps.choice.button"), { key: "choice", field: "button" });
+  assert.equal(stepVariable("trigger.member"), null);
+  assert.equal(variableLabel("steps.choice.button", {}, TEXTS.stepVariables), "der Button aus choice");
+  assert.equal(variableLabel("steps.choice.other", {}, TEXTS.stepVariables), "steps.choice.other");
+  assert.equal(variableLabel("steps.choice.button", {}), "steps.choice.button");
+});
+
+function call(id, fields = {}) {
+  return { id, type: "web_request", key: "", url: "", data: [], outputs: [], ...fields };
+}
+
+const STEP_C = "00000000-0000-4000-8000-00000000000c";
+
+test("a web request step provides its outputs as text to the steps after it, once it has a key", () => {
+  const steps = [call(STEP_A, { key: "ticket", outputs: ["id", " ", "title"] }), send(STEP_B), call(STEP_C)];
+  const names = (id) => variablesAt(MANUAL, steps, id).map((variable) => `${variable.name}:${variable.type}`);
+  assert.equal(names(STEP_A).includes("steps.ticket.id:text"), false);
+  assert.deepEqual(names(STEP_B).slice(-2), ["steps.ticket.id:text", "steps.ticket.title:text"]);
+  assert.deepEqual(names(STEP_C).slice(-2), ["steps.ticket.id:text", "steps.ticket.title:text"]);
+  const keyless = [call(STEP_A, { outputs: ["id"] }), send(STEP_B)];
+  assert.equal(variablesAt(MANUAL, keyless, STEP_B).length, 4);
+  assert.deepEqual(newStep("web_request", STEP_A), call(STEP_A, { key: "request" }));
+  const taken = [call(STEP_A, { key: "request" }), call(STEP_B, { key: "request_2" })];
+  assert.equal(newStep("web_request", STEP_C, taken).key, "request_3");
+  assert.equal(newStep("web_request", STEP_C, [call(STEP_A, { key: "request_2" })]).key, "request");
+});
+
+test("a draft web request may be incomplete; what it has is in shape, as the server checks it", () => {
+  const problems = (step, complete, more = []) =>
+    draftProblems(draft([step, ...more]), complete).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(problems(call(STEP_A), false), []);
+  assert.deepEqual(problems(call(STEP_A, { data: [{ key: "", text: "{{nobody}}" }], outputs: [""] }), false), []);
+  assert.deepEqual(problems(call(STEP_A, { url: "ftp://example.com" }), false), ["steps[0].url: invalid"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "Ticket" }), false), ["steps[0].key: invalid"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "a".repeat(33) }), false), ["steps[0].key: too_long"]);
+  assert.deepEqual(problems(call(STEP_A, { key: "t" }), false, [call(STEP_B, { key: "t" })]), [
+    "steps[1].key: invalid",
+  ]);
+  assert.deepEqual(
+    problems(
+      call(STEP_A, {
+        data: [
+          { key: "a b", text: "" },
+          { key: "x", text: "" },
+          { key: "x", text: "a\u0007" },
+        ],
+      }),
+      false,
+    ),
+    ["steps[0].data[0].key: invalid", "steps[0].data[2].key: invalid"],
+  );
+  assert.deepEqual(problems(call(STEP_A, { data: [{ key: "a", text: "x".repeat(2001) }] }), false), [
+    "steps[0].data[0].text: too_long",
+  ]);
+  assert.deepEqual(problems(call(STEP_A, { key: "t", outputs: ["Id", "id", "id"] }), false), [
+    "steps[0].outputs[0]: invalid",
+    "steps[0].outputs[2]: invalid",
+  ]);
+  const many = (n, item) => Array.from({ length: n }, () => item);
+  assert.deepEqual(problems(call(STEP_A, { data: many(21, { key: "", text: "" }) }), false), [
+    "steps[0].data: too_long",
+  ]);
+  assert.deepEqual(problems(call(STEP_A, { outputs: many(11, "") }), false), ["steps[0].outputs: too_long"]);
+  const six = Array.from({ length: 6 }, (_, index) => call(`${STEP_A.slice(0, -1)}${index}`));
+  assert.deepEqual(draftProblems(draft(six), false), [{ field: "steps", code: "too_long" }]);
+});
+
+test("a web request that runs has its address, its keys and names, and only placeholders known before it", () => {
+  const address = "https://example.com/hook";
+  const problems = (steps) => draftProblems(draft(steps), true).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(problems([call(STEP_A, { url: address, data: [{ key: "who", text: "{{trigger.member}}" }] })]), []);
+  assert.deepEqual(problems([call(STEP_A)]), ["steps[0].url: required"]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, data: [{ key: " ", text: "a" }] })]), [
+    "steps[0].data[0].key: required",
+  ]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, outputs: ["id"] })]), ["steps[0].key: required"]);
+  assert.deepEqual(problems([call(STEP_A, { url: address, key: "t", outputs: [" "] })]), [
+    "steps[0].outputs[0]: required",
+  ]);
+  assert.deepEqual(
+    problems([call(STEP_A, { url: address, key: "t", outputs: ["id"], data: [{ key: "a", text: "{{steps.t.id}}" }] })]),
+    ["steps[0].data[0].text: invalid"],
+  );
+  assert.deepEqual(
+    problems([
+      call(STEP_A, { url: address, key: "t", outputs: ["id"] }),
+      send(STEP_B, { kind: "run_channel" }, "Ticket {{steps.t.id}}"),
+    ]),
+    [],
+  );
+  // An output is text: no direct message goes to it.
+  assert.deepEqual(
+    problems([
+      call(STEP_A, { url: address, key: "t", outputs: ["who"] }),
+      send(STEP_B, { kind: "variable", variable: "steps.t.who" }, "Hi"),
+    ]),
+    ["steps[1].to.variable: invalid"],
+  );
+});
+
+test("the address of a call is checked for its form only, and never more strictly than the server", () => {
+  for (const good of [
+    "https://example.com/hook?x=1",
+    "http://hooks.example.com:8080",
+    "HTTPS://Example.com",
+    "https://example.com/#",
+    "http://[::1]/x",
+    "http://localhost:1/x",
+  ]) {
+    assert.equal(webRequestUrlProblem(good), null, good);
+  }
+  for (const bad of [
+    "",
+    "example.com",
+    "ftp://example.com",
+    "https://",
+    "https:///x",
+    "https://u:p@example.com",
+    "https://example.com/#a",
+  ]) {
+    assert.equal(webRequestUrlProblem(bad), "invalid", bad);
+  }
+});
+
+test("the hosts a workflow calls, each once as the server names them, and whether a call sends the text of a message", () => {
+  const steps = [
+    call(STEP_A, { url: "https://Hooks.Example.com/a" }),
+    send(STEP_B),
+    call(STEP_C, { url: "https://hooks.example.com/b", data: [{ key: "m", text: "x \\{{trigger.message.text}}" }] }),
+    call("00000000-0000-4000-8000-00000000000d", { url: "http://[::1]:8080/x" }),
+    call("00000000-0000-4000-8000-00000000000e", { url: "not an address" }),
+    // As the server names them: a final dot is the same host, a name outside ASCII in its ASCII form.
+    call("00000000-0000-4000-8000-00000000000f", { url: "https://hooks.example.com./c" }),
+    call("00000000-0000-4000-8000-000000000010", { url: "https://Bücher.example/d" }),
+    // An IPv6 address in one spelling, as the server names it too.
+    call("00000000-0000-4000-8000-000000000011", { url: "https://[2606:4700:4700:0:0:0:0:1111]/e" }),
+    call("00000000-0000-4000-8000-000000000012", { url: "https://[2606:4700:4700::1111]:8443/f" }),
+    call("00000000-0000-4000-8000-000000000013", { url: "http://[::FFFF:10.0.0.1]/g" }),
+  ];
+  assert.deepEqual(hostsCalled(steps), [
+    "hooks.example.com",
+    "::1",
+    "xn--bcher-kva.example",
+    "2606:4700:4700::1111",
+    "::ffff:a00:1",
+  ]);
+  assert.equal(sendsMessageText(steps), false);
+  const said = [call(STEP_A, { data: [{ key: "m", text: "said {{ trigger.message.text }}" }] })];
+  assert.equal(sendsMessageText(said), true);
+  // Publishing takes it only where a message starts the run.
+  const posted = (trigger) =>
+    draftProblems(
+      draft([call(STEP_A, { url: "https://example.com", data: [{ key: "m", text: "{{trigger.message.text}}" }] })], {
+        trigger,
+      }),
+      true,
+    ).map((problem) => `${problem.field}: ${problem.code}`);
+  assert.deepEqual(posted(POSTED), []);
+  assert.deepEqual(posted(MANUAL), ["steps[0].data[0].text: invalid"]);
+});
+
+test("the step a web request is summed up by its host; a draft without an address by its kind", () => {
+  assert.equal(
+    stepSummary(call(STEP_A, { url: "https://Hooks.Example.com/x?token=1" }), TEXTS, NAMES),
+    "Web-Request an hooks.example.com",
+  );
+  assert.equal(stepSummary(call(STEP_A), TEXTS, NAMES), "Web-Request senden");
+});
+
+test("a web request is offered where the installation calls outside, until the workflow has five", () => {
+  const types = ["send_message", "web_request"];
+  assert.deepEqual(offeredStepTypes(types, [], true), [
+    { type: "send_message", full: false },
+    { type: "web_request", full: false },
+  ]);
+  assert.deepEqual(offeredStepTypes(types, [], false), [{ type: "send_message", full: false }]);
+  const five = Array.from({ length: 5 }, (_, index) => call(`${STEP_A.slice(0, -1)}${index}`));
+  assert.deepEqual(offeredStepTypes(types, five, true)[1], { type: "web_request", full: true });
+});
+
+test('switching "May address everybody" leaves web requests as they are, and a save\'s secret is never kept', () => {
+  const steps = [call(STEP_A, { data: [{ key: "a", text: "@channel" }] })];
+  assert.deepEqual(withMentionChannel(draft(steps), true).steps, steps);
+  const saved = { id: "w", name: "Gruß", hasSecret: true, secret: "s3cr3t" };
+  assert.deepEqual(withoutSecret(saved), { id: "w", name: "Gruß", hasSecret: true });
+});
+
+test("a step with buttons and a web request share the keys of a workflow, and an output is named as one", () => {
+  const steps = [buttons(STEP_A, { key: "ticket" }), call(STEP_B, { key: "ticket", url: "https://example.com" })];
+  assert.deepEqual(draftProblems(draft(steps), false), [{ field: "steps[1].key", code: "invalid" }]);
+  assert.equal(newStep("web_request", STEP_C, [buttons(STEP_A, { key: "request" })]).key, "request_2");
+  assert.equal(newStep("send_buttons", STEP_C, [call(STEP_A, { key: "choice" })]).key, "choice_2");
+  // An output called like a variable of a step with buttons is still an output.
+  const outputs = [call(STEP_A, { key: "t", outputs: ["member"] }), send(STEP_B)];
+  const [output] = variablesAt(MANUAL, outputs, STEP_B).slice(-1);
+  assert.deepEqual(output, { name: "steps.t.member", type: "text", output: true });
+  assert.equal(variableLabel(output.name, {}, TEXTS.stepVariables, output.output), "Antwort member aus t");
+  assert.equal(variableLabel("steps.t.member", {}, TEXTS.stepVariables), "wer in t wählte");
+});
+
+const DELAY = "00000000-0000-4000-8000-0000000000e1";
+
+test("a wait takes a whole number of minutes, hours or days, from a minute to 30 days", () => {
+  const problems = (step, complete) => draftProblems(draft([step]), complete);
+  assert.deepEqual(newStep("delay", DELAY), { id: DELAY, type: "delay", amount: 1, unit: "days" });
+  assert.deepEqual(problems({ id: DELAY, type: "delay" }, false), []);
+  assert.deepEqual(problems({ id: DELAY, type: "delay" }, true), [
+    { field: "steps[0].unit", code: "required" },
+    { field: "steps[0].amount", code: "required" },
+  ]);
+  for (const [amount, unit] of [
+    [1, "minutes"],
+    [43200, "minutes"],
+    [720, "hours"],
+    [30, "days"],
+  ]) {
+    assert.deepEqual(problems({ id: DELAY, type: "delay", amount, unit }, true), [], `${amount} ${unit}`);
+  }
+  for (const [amount, unit] of [
+    [0, "minutes"],
+    [43201, "minutes"],
+    [721, "hours"],
+    [31, "days"],
+    [1.5, "hours"],
+  ]) {
+    assert.deepEqual(
+      problems({ id: DELAY, type: "delay", amount, unit }, false),
+      [{ field: "steps[0].amount", code: "invalid" }],
+      `${amount} ${unit}`,
+    );
+  }
+  assert.deepEqual(problems({ id: DELAY, type: "delay", amount: 1, unit: "seconds" }, false), [
+    { field: "steps[0].unit", code: "invalid" },
+  ]);
+  assert.equal(delayMaxAmount("minutes"), 43200);
+  assert.equal(delayMaxAmount("hours"), 720);
+  assert.equal(delayMaxAmount("days"), 30);
+});
+
+test("a reaction needs a trigger with a message: the editor offers it disabled otherwise, and publishing refuses it", () => {
+  const reaction = { id: STEP_A, type: "add_reaction", emoji: "👀" };
+  assert.equal(stepNotAllowed("add_reaction", "manual"), "needs_message");
+  assert.equal(stepNotAllowed("add_reaction", "member_joined"), "needs_message");
+  assert.equal(stepNotAllowed("add_reaction", "message_posted"), null);
+  assert.equal(stepNotAllowed("add_reaction", "reaction_added"), null);
+  for (const type of ["send_message", "send_buttons", "delay", "condition", "add_to_channel"]) {
+    assert.equal(stepNotAllowed(type, "manual"), null, type);
+  }
+  // A draft may have it under any trigger, since its trigger changes while it is a draft.
+  assert.deepEqual(draftProblems(draft([reaction]), false), []);
+  assert.deepEqual(draftProblems(draft([reaction]), true), [{ field: "steps[0].type", code: "invalid" }]);
+  assert.deepEqual(draftProblems(draft([reaction], { trigger: POSTED }), true), []);
+  assert.deepEqual(draftProblems(draft([{ ...reaction, emoji: " " }], { trigger: POSTED }), true), [
+    { field: "steps[0].emoji", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([{ ...reaction, emoji: "eyes" }], { trigger: POSTED }), false), [
+    { field: "steps[0].emoji", code: "invalid" },
+  ]);
+  assert.deepEqual(newStep("add_reaction", STEP_A), { id: STEP_A, type: "add_reaction", emoji: "" });
+});
+
+test("adding to a channel names whom and where; publishing wants both, each with the field of its kind", () => {
+  const adding = (member, channel) => ({ id: STEP_A, type: "add_to_channel", member, channel });
+  const fresh = newStep("add_to_channel", STEP_A);
+  assert.deepEqual(fresh, adding({ kind: "variable", variable: "trigger.member" }, { kind: "channel" }));
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(draftProblems(draft([fresh]), true), [
+    { field: "steps[0].channel.conversationId", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([{ id: STEP_A, type: "add_to_channel" }]), true), [
+    { field: "steps[0].member", code: "required" },
+    { field: "steps[0].channel", code: "required" },
+  ]);
+  assert.deepEqual(
+    draftProblems(draft([adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" })]), true),
+    [],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([adding({ kind: "variable", variable: "trigger.message.author" }, { kind: "run_channel" })]),
+      true,
+    ),
+    [{ field: "steps[0].member.variable", code: "invalid" }],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([adding({ kind: "variable", variable: "trigger.message.author" }, { kind: "run_channel" })], {
+        trigger: REACTED,
+      }),
+      true,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([
+        adding(
+          { kind: "variable", variable: "trigger.member", memberId: MEMBER },
+          { kind: "run_channel", conversationId: CHANNEL },
+        ),
+      ]),
+      false,
+    ),
+    [
+      { field: "steps[0].member.memberId", code: "not_allowed" },
+      { field: "steps[0].channel.conversationId", code: "not_allowed" },
+    ],
+  );
+});
+
+test("a condition holds 1 to 5 comparisons, each checked by the type of its variable", () => {
+  const condition = (conditions) => ({ id: STEP_A, type: "condition", conditions });
+  const fresh = newStep("condition", STEP_A, [], variablesAt(MANUAL, [], ""));
+  assert.deepEqual(fresh, condition([{ variable: "trigger.member", operator: "is" }]));
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(draftProblems(draft([fresh]), true), [
+    { field: "steps[0].conditions[0].memberId", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([condition([])]), true), [{ field: "steps[0].conditions", code: "required" }]);
+  const six = Array.from({ length: 6 }, () => ({ variable: "workflow.name", operator: "is_empty" }));
+  assert.deepEqual(draftProblems(draft([condition(six)]), false), [{ field: "steps[0].conditions", code: "too_long" }]);
+  assert.deepEqual(
+    draftProblems(
+      draft([
+        condition([
+          { variable: "trigger.member", operator: "is", memberId: MEMBER },
+          { variable: "trigger.channel", operator: "is_not", conversationId: CHANNEL },
+          { variable: "workflow.name", operator: "contains", value: "Onboarding" },
+        ]),
+      ]),
+      true,
+    ),
+    [],
+  );
+});
+
+test("the summaries of the steps that wait, compare, react and add", () => {
+  const summary = (step) => stepSummary(step, TEXTS, NAMES);
+  assert.equal(summary({ id: STEP_A, type: "delay", amount: 2, unit: "hours" }), "2 hours warten");
+  assert.equal(summary({ id: STEP_A, type: "delay" }), "Warten");
+  assert.equal(
+    summary({ id: STEP_A, type: "condition", conditions: [{ variable: "x.y", operator: "is" }] }),
+    "Nur weiter bei 1",
+  );
+  assert.equal(summary({ id: STEP_A, type: "condition" }), "Nur weiter bei 0");
+  assert.equal(summary({ id: STEP_A, type: "add_reaction", emoji: " 👀 " }), "Mit 👀 reagieren");
+  assert.equal(summary({ id: STEP_A, type: "add_reaction", emoji: "" }), "Reagieren");
+  const adding = (member, channel) => summary({ id: STEP_A, type: "add_to_channel", member, channel });
+  assert.equal(
+    adding({ kind: "variable", variable: "trigger.member" }, { kind: "channel", conversationId: CHANNEL }),
+    "wer den Lauf startet zu #general",
+  );
+  assert.equal(adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" }), "Ben zu diesem Channel");
+  assert.equal(adding({ kind: "member" }, { kind: "channel", conversationId: MEMBER }), "jemand zu einem Channel");
+  assert.equal(adding(undefined, undefined), "jemand zu einem Channel");
+});
+
+test('the texts of the steps that send follow "May address everybody"; the other steps stay as they are', () => {
+  const wait = { id: STEP_B, type: "delay", amount: 1, unit: "days" };
+  const changed = withMentionChannel(draft([send(STEP_A, { kind: "run_channel" }, "@here"), wait]), true);
+  assert.equal(changed.steps[0].text, "<@here>");
+  assert.deepEqual(changed.steps[1], wait);
 });

@@ -241,3 +241,13 @@ test("inside the navigation the ordinary tokens take its colors, and inside its 
     "--warning": "var(--nav-selected-warning)",
   });
 });
+
+test("the three looks of a button in a message read in light and dark: plain, primary and danger (4.5:1)", () => {
+  // plain is the variant secondary: foreground on surface, also hovered on surface-raised.
+  assertContrast("foreground", ["surface", "surface-raised"], 4.5);
+  assertContrast("accent-foreground", ["accent", "accent-hover"], 4.5);
+  assertContrast("danger-foreground", ["danger", "danger-hover"], 4.5);
+  // The line that stands in their place once they are decided, expired or closed, on the row and on its hover.
+  assertContrast("foreground", ["background", "surface-raised"], 4.5);
+  assertContrast("muted", ["background", "surface-raised"], 4.5);
+});

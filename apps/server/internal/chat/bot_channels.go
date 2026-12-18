@@ -52,7 +52,7 @@ func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uui
 }
 
 // ErrNoSuchChannel means that a step of a workflow names no channel its bot could post into for whoever saves it
-// (AdmitBot).
+// (AdmitBot), or no channel a condition could compare with (CheckChannel).
 var ErrNoSuchChannel = errors.New("chat: no such channel")
 
 // AdmitBot makes sure the bot of a workflow belongs to a channel one of its steps names, and locks the channel. A
@@ -91,6 +91,23 @@ func (s *Service) AdmitBot(ctx context.Context, scope *tenant.Scope, conversatio
 		return err
 	}
 	return s.LetBotIn(ctx, scope, channel, botID)
+}
+
+// CheckChannel makes sure a channel a condition of a workflow compares with is a channel the acting member sees.
+// ErrNoSuchChannel is one that does not exist, one they do not see, and a direct message, also one of their own: a
+// run's channel is never one (docs/specification.md 3.25). It locks nothing, and the bot joins nothing.
+func CheckChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) error {
+	conversation, _, err := find(ctx, scope, conversationID)
+	if isNotFound(err) {
+		return ErrNoSuchChannel
+	}
+	if err != nil {
+		return err
+	}
+	if !isChannel(conversation) {
+		return ErrNoSuchChannel
+	}
+	return nil
 }
 
 // Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for
@@ -181,4 +198,38 @@ func (s *Service) Quote(ctx context.Context, who tenant.Principal, spaceID, conv
 // Permalink is the address of a message, as "copy link" hands it out (Message.permalink).
 func (s *Service) Permalink(slug string, conversationID, messageID uuid.UUID) string {
 	return s.public.Message(slug, conversationID.String(), messageID.String())
+}
+
+// SentBefore returns the message the acting member sent with this client ID: into the conversation given, or, given
+// none, into its direct message with recipient, which it does not open. A step of a workflow asks it when an attempt
+// after the one that sent its message can no longer write the text, as the message it quotes is gone since
+// (docs/specification.md 3.25).
+func (s *Service) SentBefore(ctx context.Context, who tenant.Principal, spaceID, conversationID, recipient, clientID uuid.UUID) (uuid.UUID, bool, error) {
+	found, sent := uuid.Nil, false
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		target := conversationID
+		if target == uuid.Nil {
+			key := directKey([]uuid.UUID{scope.Member.ID, recipient})
+			conversation, err := scope.Queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: spaceID, DmKey: &key})
+			if isNoRows(err) {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("look up direct conversation: %w", err)
+			}
+			target = conversation.ID
+		}
+		message, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
+			SpaceID: spaceID, ConversationID: target, AuthorID: scope.Member.ID, ClientID: clientID,
+		})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("look up message of client: %w", err)
+		}
+		found, sent = message.ID, true
+		return nil
+	})
+	return found, sent, err
 }

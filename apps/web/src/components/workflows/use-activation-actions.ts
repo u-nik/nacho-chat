@@ -14,6 +14,9 @@ interface ActivationTarget {
   workflowId: string;
   // The bot that joins the channel, by name: the confirmation names it.
   botName: string;
+  // The hosts its web request steps call and whether they send the text of messages: the confirmation says so.
+  hosts: readonly string[];
+  sendsMessageText: boolean;
   // How the channel's list shows it once it is switched on there; none for a draft, which that list leaves out.
   listed: ChannelWorkflow | null;
   // The trigger as saved: with `webhook`, switching on gives the workflow an address in the channel.
@@ -118,9 +121,16 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
   return {
     activate: async (target, conversationId, channelName) => {
       const confirm = texts.confirm;
+      const description = [confirm.text(memberLabel({ name: target.botName }, messages.members.deletedAccount))];
+      if (target.hosts.length > 0) {
+        description.push(confirm.calls(target.hosts));
+        if (target.sendsMessageText) {
+          description.push(confirm.messageText);
+        }
+      }
       const confirmed = await alert({
         title: confirm.title(channelName),
-        description: confirm.text(memberLabel({ name: target.botName }, messages.members.deletedAccount)),
+        description: description.join(" "),
         confirm: confirm.confirm,
       });
       if (confirmed) {

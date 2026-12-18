@@ -11,7 +11,7 @@ import type { Schema, Space, WorkflowRun } from "@/types";
 type RunList = InfiniteData<Schema<"WorkflowRunList">, string | null>;
 
 interface RunActions {
-  // Asks first: what the run has sent stays.
+  // Asks first: what the run has done stays, and a step under way still acts.
   cancel: (run: WorkflowRun) => void;
   busy: boolean;
 }
