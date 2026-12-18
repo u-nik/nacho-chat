@@ -52,6 +52,15 @@ export function AddressNotice({
 }: AddressNoticeProps) {
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
+  // A copy that finishes after "Done" confirms nothing more: the address it copied is gone, and another one may stand in
+  // its place by then.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (focusOnShow) {
@@ -62,7 +71,9 @@ export function AddressNotice({
   const copy = async (value: string, copied: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      onCopied();
+      if (shown.current) {
+        onCopied();
+      }
       toast.success(copied, { testId: `toast-${toastId}-copied` });
     } catch {
       // Without permission for the clipboard, copying by hand remains: the address is already selected for that.

@@ -35,6 +35,8 @@ interface ActivationActions {
     first: boolean,
   ) => void;
   busy: boolean;
+  // Switching on or "New address" is on its way: its answer may hold an address, which no later answer has.
+  issuing: boolean;
 }
 
 // Switching a workflow on and off in a channel, from its editor or from the channel's dialog, and giving it a new
@@ -195,5 +197,6 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
       }
     },
     busy: activation.isPending || deactivation.isPending || readdressing.isPending,
+    issuing: activation.isPending || readdressing.isPending,
   };
 }

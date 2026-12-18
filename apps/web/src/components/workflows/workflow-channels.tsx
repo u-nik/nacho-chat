@@ -21,8 +21,8 @@ import { type ShownAddress, WorkflowAddress } from "./workflow-address";
 // The channels a workflow is switched on in, each with whether it runs there and why not, and switching it on in one
 // more. Those in private channels the person does not belong to are one line with their number. A workflow that starts
 // from a webhook has an address in each of them: shown once, above the list, after switching it on and after "New
-// address"; leaving the page asks first while it is neither copied nor confirmed, and "Done" hands the focus to that
-// channel's "New address".
+// address"; leaving the page asks first while it is on its way and while it is neither copied nor confirmed, and
+// "Done" hands the focus to that channel's "New address".
 export function WorkflowChannels({ space, workflow }: { space: Space; workflow: Workflow }) {
   const messages = useMessages();
   const locale = useLocale();
@@ -35,7 +35,12 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
     setConfirmed(false);
     setAddress(shown);
   });
-  useUnsavedGuard(address !== null && !confirmed, messages.workflows.address.leave);
+  const fromWebhook = workflow.trigger.kind === "webhook";
+  // Leaving while the answer is on its way would lose the address: "New address" has already replaced the old one.
+  useUnsavedGuard(
+    (address !== null && !confirmed) || (fromWebhook && actions.issuing),
+    messages.workflows.address.leave,
+  );
   // Once the notice is gone and the buttons take input again, the focus goes back to the row it was about.
   const readdressButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnFocus = useRef<string | null>(null);
@@ -47,7 +52,6 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
   }, [address]);
   // Another address before this one is dismissed would replace it unseen: switching on and "New address" wait.
   const busy = actions.busy || address !== null;
-  const fromWebhook = workflow.trigger.kind === "webhook";
   const [choice, setChoice] = useState("");
   const selectId = useId();
   const items = query.data?.items ?? [];

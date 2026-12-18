@@ -256,8 +256,13 @@ test("a service calls the address of a workflow, and the run posts what the call
   expect(repeated.status()).toBe(202);
   expect((await repeated.json()).runId).toBe(runId);
   expect((await call(address, { what: "Tests rot" })).status()).toBe(400);
-  await editor.getByTestId("workflow-runs-refresh").click();
-  await expect(editor.locator('[data-testid="workflow-run"][data-state="succeeded"]')).toHaveCount(1);
+  // The message goes out before the run ends: the history is asked again until it has ended.
+  await expect(async () => {
+    await editor.getByTestId("workflow-runs-refresh").click();
+    await expect(editor.locator('[data-testid="workflow-run"][data-state="succeeded"]')).toHaveCount(1, {
+      timeout: 1000,
+    });
+  }).toPass();
 
   // "New address" asks first; the old one stops at once.
   await row.getByTestId("workflow-channel-readdress").click();
