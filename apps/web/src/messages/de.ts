@@ -2620,7 +2620,7 @@ export const de = {
         reissuedWarning:
           "Hinterlege das neue Secret jetzt bei den Systemen, die der Workflow aufruft. Das alte gilt nicht mehr.",
         signature:
-          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Request-Id und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Lehne Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht. Ein Versuch, der wiederkommt, trägt denselben Lauf und Schritt im Body und dieselbe Request-ID: Führe ihn nur einmal aus und antworte wie beim ersten Mal.",
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Request-Id und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Lehne Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht. Ein Versuch, der wiederkommt, trägt denselben Lauf und Schritt im Body: Führe ihn nur einmal aus und antworte wie beim ersten Mal. Richte dich dabei nach dem Body, den die Signatur abdeckt, nicht nach dem Header X-Nacho-Request-Id.",
         label: "Secret",
         copy: "Kopieren",
         copied: "Secret kopiert",
