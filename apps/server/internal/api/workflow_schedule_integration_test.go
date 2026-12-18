@@ -64,8 +64,8 @@ func (a *app) scheduleJobs(t *testing.T, workflow uuid.UUID) []scheduleJob {
 	return found
 }
 
-// waiting returns the one job of a workflow's schedule that waits for its time, and fails if there is not exactly one.
-func (a *app) waiting(t *testing.T, workflow uuid.UUID) scheduleJob {
+// dueJob returns the one job of a workflow's schedule that waits for its time, and fails if there is not exactly one.
+func (a *app) dueJob(t *testing.T, workflow uuid.UUID) scheduleJob {
 	t.Helper()
 	var found []scheduleJob
 	for _, job := range a.scheduleJobs(t, workflow) {
@@ -124,10 +124,22 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 	}
 	before := time.Now()
 	plans = a.publish(t, ada, acme, plans.Id)
-	job := a.waiting(t, plans.Id)
+	published := time.Now()
+	job := a.dueJob(t, plans.Id)
 	next := job.at.In(berlin)
-	if next.Weekday() != time.Monday || next.Hour() != 9 || next.Minute() != 0 || !next.After(before) || next.After(before.AddDate(0, 0, 7)) {
-		t.Fatalf("the job of the schedule is planned for %v, want the next Monday at 09:00 in Berlin", next)
+	// The first Monday at 09:00 in Berlin after the moment the server planned, which lies between the two samples; a
+	// week counted in Berlin, which may be an hour more or less than 168 hours.
+	monday := func(after time.Time) time.Time {
+		day := after.In(berlin)
+		for i := 0; ; i++ {
+			at := time.Date(day.Year(), day.Month(), day.Day()+i, 9, 0, 0, 0, berlin)
+			if at.Weekday() == time.Monday && at.After(after) {
+				return at
+			}
+		}
+	}
+	if !next.Equal(monday(before)) && !next.Equal(monday(published)) {
+		t.Fatalf("the job of the schedule is planned for %v, want the next Monday at 09:00 in Berlin, %v", next, monday(published))
 	}
 	if plans.NextRunAt == nil || !plans.NextRunAt.Equal(job.at) || plans.LastScheduledAt != nil {
 		t.Errorf("published: nextRunAt %v, lastScheduledAt %v, want %v and none", plans.NextRunAt, plans.LastScheduledAt, job.at)
@@ -176,7 +188,7 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 		}
 	}
 	// The next Monday is planned, from the time it was due.
-	after := a.waiting(t, plans.Id)
+	after := a.dueJob(t, plans.Id)
 	if want := next.AddDate(0, 0, 7); !after.at.Equal(want) {
 		t.Errorf("the next job is planned for %v, want %v", after.at.In(berlin), want)
 	}
@@ -204,7 +216,7 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 	}
 
 	// A job that names another space finds no workflow of acme there.
-	named := a.waiting(t, plans.Id)
+	named := a.dueJob(t, plans.Id)
 	a.sql(t, `update river.river_job set args = jsonb_set(args, '{spaceId}', to_jsonb($1::text)) where id = $2`, globex.Id.String(), named.id)
 	a.fire(t, named.id)
 	if n := a.runsOf(t, plans.Id) + a.runsOf(t, theirs.Id); n != 2 {
@@ -226,7 +238,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 	team := a.channel(t, ada, acme, "team", nil)
 	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
 	standup := a.running(t, ada, acme, team.Id, "Standup", object{"timeZone": "Europe/Berlin", "trigger": daily})
-	first := a.waiting(t, standup.Id)
+	first := a.dueJob(t, standup.Id)
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +249,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 
 	// Another time replaces the job; so does another time zone, and the time moves with it.
 	standup = a.save(t, ada, acme, standup, object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": "10:30"}})
-	moved := a.waiting(t, standup.Id)
+	moved := a.dueJob(t, standup.Id)
 	if at := moved.at.In(berlin); moved.id == first.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(moved.at) {
 		t.Errorf("after another time: job %+v, nextRunAt %v", moved, standup.NextRunAt)
 	}
@@ -249,13 +261,13 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	zoned := a.waiting(t, standup.Id)
+	zoned := a.dueJob(t, standup.Id)
 	if at := zoned.at.In(york); zoned.id == moved.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(zoned.at) {
 		t.Errorf("after another time zone: job %+v (%v), nextRunAt %v", zoned, zoned.at.In(york), standup.NextRunAt)
 	}
 	// A change that is neither keeps the job.
 	standup = a.save(t, ada, acme, standup, object{"description": "Every morning"})
-	if kept := a.waiting(t, standup.Id); kept.id != zoned.id {
+	if kept := a.dueJob(t, standup.Id); kept.id != zoned.id {
 		t.Errorf("a new description replaced the job")
 	}
 
@@ -270,7 +282,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 		t.Errorf("a draft has a next time: %v", got.NextRunAt)
 	}
 	standup = a.publish(t, ada, acme, standup.Id)
-	if again := a.waiting(t, standup.Id); standup.NextRunAt == nil || !standup.NextRunAt.Equal(again.at) {
+	if again := a.dueJob(t, standup.Id); standup.NextRunAt == nil || !standup.NextRunAt.Equal(again.at) {
 		t.Errorf("published again: nextRunAt %v, job %+v", standup.NextRunAt, again)
 	}
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, standup.Id), nil); got.status != http.StatusNoContent {
@@ -285,7 +297,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 	once := a.running(t, ada, acme, team.Id, "Invoices", object{
 		"trigger": object{"kind": "schedule", "repeat": "once", "time": "09:00", "date": tomorrow},
 	})
-	due := a.waiting(t, once.Id)
+	due := a.dueJob(t, once.Id)
 	if want, _ := time.Parse(time.DateOnly+" 15:04", tomorrow+" 09:00"); !due.at.Equal(want) {
 		t.Errorf("once is planned for %v, want %v", due.at, want)
 	}
@@ -316,7 +328,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 		"trigger": daily, "steps": []object{sendStep("<@channel> wake up", nil)},
 	})
 	a.sql(t, "update workflows set failed_runs = $1 where id = $2", 19, failing.Id)
-	a.fire(t, a.waiting(t, failing.Id).id)
+	a.fire(t, a.dueJob(t, failing.Id).id)
 	eventually(t, "the workflow to be switched off", func() bool {
 		return a.getWorkflow(t, ada, acme, failing.Id).State == openapi.WorkflowStateDisabled
 	})
@@ -343,29 +355,98 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 	standup := a.running(t, ada, acme, team.Id, "Standup", object{
 		"trigger": nine, "steps": []object{sendStep("Standup of {{trigger.time}}", nil)},
 	})
-	job := a.waiting(t, standup.Id)
-	// Days late: the job carries the time it was planned for then.
+	job := a.dueJob(t, standup.Id)
+	// Days late: the job carries the time it was planned for then. The workflow was switched on in team before that
+	// time, and in ops only now, while the job is late: ops takes part from the next time on.
 	planned := job.at.AddDate(0, 0, -4)
 	a.sql(t, `update river.river_job set args = jsonb_set(args, '{at}', to_jsonb($1::text)) where id = $2`, planned.Format(time.RFC3339Nano), job.id)
+	a.sql(t, "update workflow_channels set activated_at = $1 where workflow_id = $2", planned.Add(-time.Hour), standup.Id)
+	ops := a.channel(t, ada, acme, "ops", nil)
+	a.activate(t, ada, acme, standup.Id, ops.Id)
 	before := time.Now()
 	a.fire(t, job.id)
+	fired := time.Now()
 	said := a.byBot(t, ada, acme, team.Id, standup.Bot.Id)
 	if want := "Standup of " + planned.Format("2006-01-02 15:04 MST"); a.runsOf(t, standup.Id) != 1 || len(said) != 1 || said[0].Body != want {
 		t.Fatalf("a late job: %d runs, said %+v, want one run saying %q", a.runsOf(t, standup.Id), said, want)
 	}
-	next := a.waiting(t, standup.Id)
-	if !next.at.After(before) || next.at.After(before.Add(24*time.Hour)) || next.at.Hour() != 9 || next.at.Minute() != 0 {
-		t.Errorf("the next time is %v, want the first 09:00 UTC after the late run", next.at)
+	if said := a.byBot(t, ada, acme, ops.Id, standup.Bot.Id); len(said) != 0 {
+		t.Errorf("a channel switched on after the time it was planned for got a run: %+v", said)
+	}
+	// The first 09:00 UTC after the moment the worker planned, which lies between the two samples.
+	nineAfter := func(after time.Time) time.Time {
+		day := after.UTC()
+		at := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, time.UTC)
+		if !at.After(after) {
+			at = at.AddDate(0, 0, 1)
+		}
+		return at
+	}
+	next := a.dueJob(t, standup.Id)
+	if !next.at.Equal(nineAfter(before)) && !next.at.Equal(nineAfter(fired)) {
+		t.Errorf("the next time is %v, want the first 09:00 UTC after the late run, %v", next.at, nineAfter(fired))
 	}
 	if got := a.getWorkflow(t, ada, acme, standup.Id); got.LastScheduledAt == nil || !got.LastScheduledAt.Equal(planned) || !got.NextRunAt.Equal(next.at) {
 		t.Errorf("after the late run: lastScheduledAt %v, nextRunAt %v", got.LastScheduledAt, got.NextRunAt)
 	}
+	// The next time, ops takes part.
+	a.fire(t, next.id)
+	if n := a.runsOf(t, standup.Id); n != 3 {
+		t.Errorf("%d runs after the next time, want 3: one late in team, then one each in team and ops", n)
+	}
+	if said := a.byBot(t, ada, acme, ops.Id, standup.Bot.Id); len(said) != 1 {
+		t.Errorf("ops at the next time: %+v, want one message", said)
+	}
+}
+
+// A job that waits its turn behind another start while the space is restored decides by the space as it is when its
+// turn comes, not as it was when the job began: it starts the run (docs/specification.md 3.25, 5.5).
+func TestAScheduleDecidesByTheSpaceAsItIsWhenItsTurnComes(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": "09:00"}})
+	due := a.dueJob(t, standup.Id)
+	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", acme.Id)
+
+	// Another start holds the line of the space's starts while the job begins.
+	ctx := context.Background()
+	holder := a.database.Owner(t)
+	var pid int32
+	if err := holder.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback(ctx) })
+	if _, err := hold.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended('nacho.workflow_runs:' || $1::text, 0))", acme.Id.String()); err != nil {
+		t.Fatal(err)
+	}
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id = $1", due.id)
+	eventually(t, "the job to wait its turn", func() bool {
+		// Only a wait for this hold: other tests share the server.
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	a.sql(t, "update spaces set deleted_at = null, purge_at = null where id = $1", acme.Id)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job of the schedule", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'completed'", due.id) == 1
+	})
+	if n := a.runsOf(t, standup.Id); n != 1 {
+		t.Errorf("%d runs in the space restored while the job waited its turn, want 1", n)
+	}
 }
 
 // Where a schedule cannot run: a workflow whose bot was removed starts nothing and plans no further time; one a pod
-// of the previous release unpublished without taking its job back ends its schedule when the job comes; in a deleted
-// space the job starts nothing but plans on, so that the space, restored, runs its schedule on
-// (docs/specification.md 3.25).
+// of the previous release unpublished without taking its job back ends its schedule when the job comes; one whose job
+// gave up shows no next time until it is published again; in a deleted space the job starts nothing but plans on, so
+// that the space, restored, runs its schedule on (docs/specification.md 3.25).
 func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
@@ -385,7 +466,7 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	if got := a.getWorkflow(t, ada, acme, orphaned.Id); got.NextRunAt != nil {
 		t.Errorf("a workflow whose bot is gone shows a next time: %v", got.NextRunAt)
 	}
-	due := a.waiting(t, orphaned.Id)
+	due := a.dueJob(t, orphaned.Id)
 	a.fire(t, due.id)
 	if n := a.runsOf(t, orphaned.Id); n != 0 || !ended(orphaned.Id) {
 		t.Errorf("with its bot gone: %d runs, schedule ended %v", n, ended(orphaned.Id))
@@ -397,20 +478,41 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	// Unpublished as a pod of the previous release does it, which leaves the job: the job ends the schedule.
 	left := a.running(t, ada, acme, team.Id, "Left behind", object{"trigger": daily})
 	a.sql(t, "update workflows set state = 'draft' where id = $1", left.Id)
-	a.fire(t, a.waiting(t, left.Id).id)
+	a.fire(t, a.dueJob(t, left.Id).id)
 	if n := a.runsOf(t, left.Id); n != 0 || !ended(left.Id) || len(a.scheduleJobs(t, left.Id)) != 1 {
 		t.Errorf("unpublished by an older pod: %d runs, schedule ended %v, jobs %+v", n, ended(left.Id), a.scheduleJobs(t, left.Id))
 	}
 
+	// A job that fails its last attempt is given up: the workflow stays published but no longer shows a next time, and
+	// publishing it again plans it anew.
+	broken := a.running(t, ada, acme, team.Id, "Broken", object{"trigger": daily})
+	last := a.dueJob(t, broken.Id)
+	a.sql(t, "update workflows set time_zone = 'Nowhere/Never' where id = $1", broken.Id)
+	a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), attempt = 0, max_attempts = 1
+		where id = $1`, last.id)
+	eventually(t, "the job to be given up", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'discarded'", last.id) == 1 && ended(broken.Id)
+	})
+	if got := a.getWorkflow(t, ada, acme, broken.Id); got.NextRunAt != nil || got.State != openapi.WorkflowStatePublished {
+		t.Errorf("after its job gave up: nextRunAt %v, state %s, want none and published", got.NextRunAt, got.State)
+	}
+	a.sql(t, "update workflows set time_zone = 'UTC' where id = $1", broken.Id)
+	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, broken.Id, "/publication"), nil); got.status != http.StatusNoContent {
+		t.Fatalf("unpublish: status %d, body %q", got.status, got.body)
+	}
+	if again := a.publish(t, ada, acme, broken.Id); again.NextRunAt == nil || !again.NextRunAt.Equal(a.dueJob(t, broken.Id).at) {
+		t.Errorf("published again after its job gave up: nextRunAt %v", again.NextRunAt)
+	}
+
 	// In a deleted space nothing starts, and the next time is planned; restored, the space runs it.
 	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": daily})
-	first := a.waiting(t, standup.Id)
+	first := a.dueJob(t, standup.Id)
 	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", acme.Id)
 	a.fire(t, first.id)
 	if n := a.runsOf(t, standup.Id); n != 0 {
 		t.Errorf("%d runs in a deleted space", n)
 	}
-	second := a.waiting(t, standup.Id)
+	second := a.dueJob(t, standup.Id)
 	if !second.at.Equal(first.at.AddDate(0, 0, 1)) {
 		t.Errorf("in a deleted space the next time is %v, want %v", second.at, first.at.AddDate(0, 0, 1))
 	}

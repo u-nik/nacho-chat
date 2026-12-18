@@ -2341,6 +2341,7 @@ export const de = {
         date: "Datum",
         dateRequired: "Bitte ein Datum wählen.",
         datePassed: "Dieser Zeitpunkt ist vorbei. Bitte einen in der Zukunft wählen.",
+        dateInvalid: "Bitte ein Datum wählen, das es im Kalender gibt.",
         weekdays: "Wochentage",
         weekdaysRequired: "Bitte mindestens einen Wochentag wählen.",
         weekday: {
@@ -2362,6 +2363,8 @@ export const de = {
         nextRun: (when: string, zone: string) => `Nächster Lauf: ${when} (deine Zeit, ${zone})`,
         ran: (when: string) => `Seine Zeit war ${when}. Er läuft nicht noch einmal.`,
         draft: "Er läuft nach diesem Zeitplan, sobald er veröffentlicht ist.",
+        stopped:
+          "Der Zeitplan hat nach wiederholten Fehlern aufgehört. Mach den Workflow zum Entwurf und veröffentliche ihn wieder, dann plant er den nächsten Lauf.",
         unsaved: "Der nächste Lauf wird beim Speichern neu berechnet.",
       },
       steps: {

@@ -4303,9 +4303,9 @@ export interface components {
          *     run the workflow are not made up for: it runs once when it can, and plans the next time from then on. It
          *     provides `trigger.time` (the time the run was planned for, a time), `trigger.channel` and
          *     `workflow.name`; nobody starts the run, so there is no `trigger.member`. A field that does not belong to the
-         *     kind of repetition is `not_allowed`; a draft may leave out what its kind takes, and `time` empty.
-         *     Publishing, and saving a published workflow with another schedule or time zone, refuses a time that has
-         *     passed (`trigger.date` is `invalid`).
+         *     kind of repetition is `not_allowed`, also when it is empty; a draft may leave out what its kind takes, and
+         *     `time` empty. Publishing, and saving a published workflow with another schedule or time zone, refuses a time
+         *     that has passed, and one after the year 9999 in UTC (`trigger.date` is `invalid`).
          */
         WorkflowTriggerSchedule: {
             /**
@@ -4324,7 +4324,7 @@ export interface components {
             date?: string;
             /** @description For `weekly`, the days it runs on, at least one; the server keeps each once, Monday first. */
             weekdays?: components["schemas"]["Weekday"][];
-            /** @description For `monthly`, the day from 1 to 31, or `-1` for the last day of the month. */
+            /** @description For `monthly`, the day from 1 to 31, or `-1` for the last day of the month; `0` is `invalid`. */
             dayOfMonth?: number;
         };
         /** @enum {string} */

@@ -216,6 +216,20 @@ func TestAnIncompleteScheduleHasNoTime(t *testing.T) {
 	}
 }
 
+// The queue keeps the time of a job as JSON, which knows no year after 9999: a "once" in the last hours of that year
+// in New York lies beyond it in UTC and has no time, one a day before has.
+func TestATimeAfterTheYear9999HasNoJob(t *testing.T) {
+	york := zone(t, "America/New_York")
+	now := at(t, "2027-01-13 10:00 +0100")
+	if got, ok := (schedule{repeat: repeatOnce, clock: "23:59", date: "9999-12-31"}).next(york, now); ok {
+		t.Errorf("once at 9999-12-31 23:59 in New York: next = %v, want none", got)
+	}
+	got, ok := (schedule{repeat: repeatOnce, clock: "23:59", date: "9999-12-30"}).next(york, now)
+	if want := time.Date(9999, 12, 31, 4, 59, 0, 0, time.UTC); !ok || !got.Equal(want) {
+		t.Errorf("once at 9999-12-30 23:59 in New York: next = %v (%v), want %v", got, ok, want)
+	}
+}
+
 // The trigger schedule as a request brings it: each repetition takes its own field, a draft may leave it out, and
 // publishing wants it.
 func TestTheTriggerScheduleIsChecked(t *testing.T) {
@@ -251,6 +265,9 @@ func TestTheTriggerScheduleIsChecked(t *testing.T) {
 		{"day -2", `{"kind":"schedule","repeat":"monthly","time":"09:00","dayOfMonth":-2}`, false, []string{"trigger.dayOfMonth: invalid"}},
 		{"fields of another repeat", `{"kind":"schedule","repeat":"daily","time":"09:00","date":"2027-12-24","weekdays":["monday"],"dayOfMonth":1}`, false,
 			[]string{"trigger.date: not_allowed", "trigger.weekdays: not_allowed", "trigger.dayOfMonth: not_allowed"}},
+		{"empty fields of another repeat", `{"kind":"schedule","repeat":"daily","time":"09:00","date":"","weekdays":[]}`, false,
+			[]string{"trigger.date: not_allowed", "trigger.weekdays: not_allowed"}},
+		{"a draft with no weekday yet", `{"kind":"schedule","repeat":"weekly","time":"09:00","weekdays":[]}`, false, nil},
 	}
 	for _, c := range cases {
 		_, got := read(t, c.complete, c.trigger, step)

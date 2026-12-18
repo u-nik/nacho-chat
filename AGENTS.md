@@ -153,8 +153,9 @@ findings:
   conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
   the transaction, hold the conversation (`for key share`), for a trigger with a message then the message the same way,
   and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The job of a
-  schedule lines up behind the same advisory lock, holds every channel the workflow is switched on in (`for key
-  share`, in the order of their ID) and only then locks the workflow (`for update`), whose job it replaces. The
+  schedule lines up behind the same advisory lock, holds the Space (`for share`, so deleting or restoring it waits),
+  every channel the workflow is switched on in (`for key share`, in the order of their ID) and only then locks the
+  workflow (`for update`), whose job it replaces. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
   the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
   a choice waits until the run waits. Cancelling a waiting run locks the message of its buttons before the run.

@@ -48,6 +48,11 @@ const (
 	// scheduleSearchDays bounds the search for the next day of a schedule. A monthly one finds it within two months:
 	// a day the month does not have runs on its last day.
 	scheduleSearchDays = 400
+	// lastPlannableYear is the last year in UTC a schedule can come due in: the queue keeps the time of a job as JSON,
+	// which knows no later one. A "once" in its last hours in a zone west of UTC lies beyond it.
+	lastPlannableYear = 9999
+	// giveUpTimeout bounds the transaction that ends a schedule whose job gave up.
+	giveUpTimeout = 10 * time.Second
 )
 
 // timeOfDay is how a schedule spells its time: HH:MM, 24 hours. dateOfOnce is the day of a schedule that runs once.
@@ -105,7 +110,7 @@ func (s schedule) api() openapi.WorkflowTriggerSchedule {
 }
 
 // readSchedule checks the trigger schedule of a request. A field that does not belong to the repetition is
-// not_allowed; a draft may leave out what the repetition takes, and the time empty. With complete, the time and what
+// not_allowed, also when it is empty; a draft may leave out what the repetition takes, or leave it empty, and the time. With complete, the time and what
 // the repetition takes are there.
 func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule, complete bool) schedule {
 	found := schedule{repeat: string(given.Repeat)}
@@ -124,21 +129,22 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 	case found.clock != "" && !timeOfDay.MatchString(found.clock):
 		fields.Add("trigger.time", apierror.FieldInvalid)
 	}
-	// Each repetition takes the one field that belongs to it.
-	takes := func(field string, own, present bool) bool {
+	// Each repetition takes the one field that belongs to it: another one is refused if it is there at all, and its
+	// own is required, with a value, only for publishing.
+	takes := func(field string, own, there, filled bool) bool {
 		switch {
-		case !own && present:
+		case !own && there:
 			fields.Add("trigger."+field, apierror.FieldNotAllowed)
-		case own && !present && complete:
+		case own && !filled && complete:
 			fields.Add("trigger."+field, apierror.FieldRequired)
 		}
-		return own && present
+		return own && filled
 	}
 	date := ""
 	if given.Date != nil {
 		date = strings.TrimSpace(*given.Date)
 	}
-	if takes("date", found.repeat == repeatOnce, date != "") {
+	if takes("date", found.repeat == repeatOnce, given.Date != nil, date != "") {
 		if _, err := time.Parse(time.DateOnly, date); err != nil || !dateOfOnce.MatchString(date) {
 			fields.Add("trigger.date", apierror.FieldInvalid)
 		}
@@ -148,7 +154,7 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 	if given.Weekdays != nil {
 		days = *given.Weekdays
 	}
-	if takes("weekdays", found.repeat == repeatWeekly, len(days) > 0) {
+	if takes("weekdays", found.repeat == repeatWeekly, given.Weekdays != nil, len(days) > 0) {
 		if len(days) > len(weekdays) {
 			fields.Add("trigger.weekdays", apierror.FieldTooLong)
 		}
@@ -163,7 +169,7 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 			}
 		}
 	}
-	if takes("dayOfMonth", found.repeat == repeatMonthly, given.DayOfMonth != nil) {
+	if takes("dayOfMonth", found.repeat == repeatMonthly, given.DayOfMonth != nil, given.DayOfMonth != nil) {
 		day := *given.DayOfMonth
 		if day != lastDayOfMonth && (day < 1 || day > 31) {
 			fields.Add("trigger.dayOfMonth", apierror.FieldInvalid)
@@ -174,8 +180,8 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 }
 
 // next returns the first time the schedule comes due after a moment, in the time zone of the workflow; ok is false
-// when it has none: a schedule that ran once and whose time has passed, and a draft that lacks what its repetition
-// takes. A time that the clocks skip on a day comes due at the first minute after the gap, one they pass twice the
+// when it has none: a schedule that ran once and whose time has passed, a draft that lacks what its repetition
+// takes, and a time after lastPlannableYear. A time that the clocks skip on a day comes due at the first minute after the gap, one they pass twice the
 // first time only, and day 29, 30 or 31 on the last day of a month without it.
 func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
 	hour, minute, ok := clockOf(s.clock)
@@ -188,7 +194,7 @@ func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
 			return time.Time{}, false
 		}
 		at := wallTime(day.Year(), day.Month(), day.Day(), hour, minute, zone)
-		return at, at.After(after)
+		return at, at.After(after) && plannable(at)
 	}
 	// From the day before the moment's own: a time a day before may still lie ahead of it across a change of the
 	// clocks. The days are counted at noon in UTC, which no change of the clocks moves.
@@ -199,10 +205,15 @@ func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
 			continue
 		}
 		if at := wallTime(day.Year(), day.Month(), day.Day(), hour, minute, zone); at.After(after) {
-			return at, true
+			return at, plannable(at)
 		}
 	}
 	return time.Time{}, false
+}
+
+// plannable reports whether the queue can keep a job for a time (lastPlannableYear).
+func plannable(at time.Time) bool {
+	return at.UTC().Year() <= lastPlannableYear
 }
 
 // on reports whether the schedule comes due on a day, as the calendar names it.
@@ -313,6 +324,9 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
 	if err != nil {
+		if job.Attempt >= job.MaxAttempts {
+			w.service.giveUpSchedule(ctx, job.Args, job.ID, err)
+		}
 		return err
 	}
 	if capped > 0 {
@@ -321,17 +335,43 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 	return nil
 }
 
+// giveUpSchedule ends the schedule of a workflow whose job failed its last attempt and is given up, if the workflow
+// still names that job: it no longer shows a next time that nothing will start, and its editor says that the schedule
+// stopped. Publishing it again plans it anew. It locks only the workflow, as taking a job back does; what fails here
+// only leaves the old time shown.
+func (s *Service) giveUpSchedule(ctx context.Context, args ScheduleArgs, jobID int64, cause error) {
+	slog.ErrorContext(ctx, "schedule of workflow gave up after its last attempt; it stops until the workflow is published again",
+		"spaceId", args.SpaceID, "workflowId", args.WorkflowID, "error", cause)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), giveUpTimeout)
+	defer cancel()
+	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		row, err := scope.Queries.LockWorkflowOfRun(ctx, dbgen.LockWorkflowOfRunParams{SpaceID: scope.Space.ID, ID: args.WorkflowID})
+		if isNoRows(err) || (err == nil && !names(row, jobID)) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock workflow of schedule: %w", err)
+		}
+		return scope.Queries.SetWorkflowSchedule(ctx, dbgen.SetWorkflowScheduleParams{SpaceID: scope.Space.ID, ID: row.ID})
+	})
+	if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
+		slog.ErrorContext(ctx, "could not end the schedule of a workflow whose job gave up",
+			"spaceId", args.SpaceID, "workflowId", args.WorkflowID, "error", err)
+	}
+}
+
 // names reports whether a workflow names this job as the one due for its schedule.
 func names(row dbgen.Workflow, jobID int64) bool {
 	return row.ScheduleJobID != nil && *row.ScheduleJobID == jobID
 }
 
 // fireSchedule starts the runs of a workflow whose schedule came due and plans the next time, all in one
-// transaction, and returns how many runs the caps kept from starting. It locks no space: like a start by hand, it
-// lines up behind the starts of the space (LockWorkflowRunQuota), holds the channels the workflow is switched on in
-// with for key share, in the order of their ID, and then locks the workflow, whose job it replaces. A channel
-// switched on after the channels were held takes part from the next time on. In a deleted space it starts nothing
-// but plans the next time all the same: a space that is restored runs its schedules on.
+// transaction, and returns how many runs the caps kept from starting. Like a start by hand, it lines up behind the
+// starts of the space (LockWorkflowRunQuota); then it holds the space shared (HoldSpace), so that deleting or
+// restoring it waits for the job and the job for them, the channels the workflow is switched on in with for key share,
+// in the order of their ID, and then locks the workflow, whose job it replaces. A channel switched on after the time
+// came due takes part from the next time on. In a space deleted as it is held, it starts nothing but plans the next
+// time all the same: a space that is restored runs its schedules on.
 func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int64) (int, error) {
 	capped := 0
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
@@ -347,6 +387,14 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 		}
 		if err := scope.Queries.LockWorkflowRunQuota(ctx, spaceID.String()); err != nil {
 			return fmt.Errorf("line up for starting runs: %w", err)
+		}
+		// Whether the space is deleted as it is now, not as the transaction found it before it waited its turn.
+		space, err := scope.Queries.HoldSpace(ctx, spaceID)
+		if isNoRows(err) {
+			return tenant.ErrSpaceGone
+		}
+		if err != nil {
+			return fmt.Errorf("hold space of schedule: %w", err)
 		}
 		held, err := scope.Queries.HoldScheduleConversations(ctx, dbgen.HoldScheduleConversationsParams{SpaceID: spaceID, WorkflowID: args.WorkflowID})
 		if err != nil {
@@ -385,7 +433,7 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 			return fmt.Errorf("load time zone of workflow: %w", err)
 		}
 		due := args.At.UTC()
-		if current.BotActive && scope.Space.DeletedAt == nil && len(made.steps) > 0 {
+		if current.BotActive && space.DeletedAt == nil && len(made.steps) > 0 {
 			if capped, err = s.startScheduled(ctx, scope, row, made.steps[0].id, held, due); err != nil {
 				return err
 			}
@@ -416,9 +464,9 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 	return capped, err
 }
 
-// startScheduled starts one run in every channel among those held that the workflow runs in, keyed by the activation
-// and the time it was due, so that a repetition of the job starts nothing twice, and returns how many runs the caps
-// kept from starting. Each run begins at the step first. The caller holds LockWorkflowRunQuota, the channels and the
+// startScheduled starts one run in every channel among those held that the workflow was switched on in at the time it
+// was due and runs in now, keyed by the activation and that time, so that a repetition of the job starts nothing
+// twice, and returns how many runs the caps kept from starting. Each run begins at the step first. The caller holds LockWorkflowRunQuota, the channels and the
 // workflow.
 func (s *Service) startScheduled(ctx context.Context, scope *tenant.Scope, row dbgen.Workflow, first uuid.UUID, held []uuid.UUID, due time.Time) (int, error) {
 	if len(held) == 0 {
@@ -426,7 +474,7 @@ func (s *Service) startScheduled(ctx context.Context, scope *tenant.Scope, row d
 	}
 	spaceID := scope.Space.ID
 	activations, err := scope.Queries.ListScheduleActivations(ctx, dbgen.ListScheduleActivationsParams{
-		SpaceID: spaceID, WorkflowID: row.ID, ConversationIds: held,
+		SpaceID: spaceID, WorkflowID: row.ID, ConversationIds: held, DueAt: due,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("list channels of workflow: %w", err)

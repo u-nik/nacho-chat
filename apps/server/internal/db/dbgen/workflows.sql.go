@@ -1338,6 +1338,7 @@ join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
 where wc.space_id = $1
   and wc.workflow_id = $2
   and wc.conversation_id = any ($3::uuid[])
+  and wc.activated_at <= $4::timestamptz
 order by wc.conversation_id
 `
 
@@ -1345,6 +1346,7 @@ type ListScheduleActivationsParams struct {
 	SpaceID         uuid.UUID
 	WorkflowID      uuid.UUID
 	ConversationIds []uuid.UUID
+	DueAt           time.Time
 }
 
 type ListScheduleActivationsRow struct {
@@ -1353,11 +1355,17 @@ type ListScheduleActivationsRow struct {
 	Runs           bool
 }
 
-// The activations of a workflow among the channels @conversation_ids, in the order of their channel's ID, with
-// whether the workflow runs there now: its bot in the channel, and the channel neither archived nor deleted. The
-// caller holds those channels and the workflow.
+// The activations of a workflow among the channels @conversation_ids that it had at @due_at, the time its schedule
+// came due, in the order of their channel's ID, with whether the workflow runs there now: its bot in the channel, and
+// the channel neither archived nor deleted. One switched on later, while the job ran late, takes part from the next
+// time on. The caller holds those channels and the workflow.
 func (q *Queries) ListScheduleActivations(ctx context.Context, arg ListScheduleActivationsParams) ([]ListScheduleActivationsRow, error) {
-	rows, err := q.db.Query(ctx, listScheduleActivations, arg.SpaceID, arg.WorkflowID, arg.ConversationIds)
+	rows, err := q.db.Query(ctx, listScheduleActivations,
+		arg.SpaceID,
+		arg.WorkflowID,
+		arg.ConversationIds,
+		arg.DueAt,
+	)
 	if err != nil {
 		return nil, err
 	}

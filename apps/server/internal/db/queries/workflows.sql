@@ -626,9 +626,10 @@ order by c.id
 for key share of c;
 
 -- name: ListScheduleActivations :many
--- The activations of a workflow among the channels @conversation_ids, in the order of their channel's ID, with
--- whether the workflow runs there now: its bot in the channel, and the channel neither archived nor deleted. The
--- caller holds those channels and the workflow.
+-- The activations of a workflow among the channels @conversation_ids that it had at @due_at, the time its schedule
+-- came due, in the order of their channel's ID, with whether the workflow runs there now: its bot in the channel, and
+-- the channel neither archived nor deleted. One switched on later, while the job ran late, takes part from the next
+-- time on. The caller holds those channels and the workflow.
 select wc.id, wc.conversation_id,
        (c.archived_at is null and c.deleted_at is null and exists (
            select 1
@@ -642,4 +643,5 @@ join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
 where wc.space_id = @space_id
   and wc.workflow_id = @workflow_id
   and wc.conversation_id = any (@conversation_ids::uuid[])
+  and wc.activated_at <= @due_at::timestamptz
 order by wc.conversation_id;

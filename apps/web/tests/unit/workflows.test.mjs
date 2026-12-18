@@ -17,6 +17,7 @@ import {
   hasMessage,
   hasProblemUnder,
   insertText,
+  isDate,
   mergeProblems,
   moveItem,
   NEW_BOT,
@@ -32,6 +33,7 @@ import {
   runOpen,
   runState,
   scheduleNote,
+  scheduleRefresh,
   startableWorkflows,
   startListProblem,
   stepNotAllowed,
@@ -40,6 +42,7 @@ import {
   stepVariable,
   storedStepText,
   timeZoneOptions,
+  todayIn,
   triggerDetail,
   variableLabel,
   variableLabels,
@@ -678,6 +681,11 @@ test("a schedule takes a time and the field of its repetition; a draft may leave
     { field: "trigger.weekdays", code: "not_allowed" },
     { field: "trigger.dayOfMonth", code: "not_allowed" },
   ]);
+  // Empty, another repetition's field is refused all the same, as the server does.
+  assert.deepEqual(problems({ ...daily, date: "", weekdays: [] }, false), [
+    { field: "trigger.date", code: "not_allowed" },
+    { field: "trigger.weekdays", code: "not_allowed" },
+  ]);
 });
 
 test("another repetition keeps the time and only the field it takes", () => {
@@ -708,6 +716,34 @@ test("a schedule says when it runs next, when a once ran, and that a draft runs 
   assert.equal(scheduleNote(of({ trigger: MANUAL, nextRunAt: at })), null);
   // Next to a pod of the previous release the fields are absent.
   assert.deepEqual(scheduleNote({ trigger: WEEKLY, state: "draft" }), { kind: "draft" });
+  assert.equal(scheduleNote({ trigger: WEEKLY, state: "published", inactiveReason: null }), null);
+  // Published and running, but without a next time: its job gave up, and publishing again plans it anew. Not where
+  // the bot is gone, which the workflow says itself.
+  assert.deepEqual(scheduleNote(of({ inactiveReason: null })), { kind: "stopped" });
+  assert.deepEqual(scheduleNote(of({ trigger: once, inactiveReason: null })), { kind: "stopped" });
+  assert.equal(scheduleNote(of({ inactiveReason: "bot_gone" })), null);
+});
+
+test("the earliest date of a once is today in the workflow's time zone", () => {
+  // 23:30 in UTC on the 17th is already the 18th in Berlin and still the 17th in New York.
+  const now = new Date("2027-01-17T23:30:00Z");
+  assert.equal(todayIn("Europe/Berlin", now), "2027-01-18");
+  assert.equal(todayIn("America/New_York", now), "2027-01-17");
+  assert.equal(todayIn("Nowhere/Never", now), undefined);
+  assert.equal(isDate("2027-02-29"), false);
+  assert.equal(isDate("2028-02-29"), true);
+});
+
+test("a view of workflows loads again shortly after a next run it shows, and often while that run is late", () => {
+  const now = Date.parse("2027-01-18T07:59:00Z");
+  assert.equal(scheduleRefresh([], now), false);
+  assert.equal(scheduleRefresh([null, undefined], now), false);
+  // The earliest one, a minute ahead, and five seconds for the job to run.
+  assert.equal(scheduleRefresh(["2027-01-25T08:00:00Z", "2027-01-18T08:00:00Z", null], now), 65_000);
+  // Late: every half minute until the job moves it on.
+  assert.equal(scheduleRefresh(["2027-01-18T07:58:00Z"], now), 30_000);
+  // Weeks ahead: at most a day, which a timer can wait.
+  assert.equal(scheduleRefresh(["2027-03-01T08:00:00Z"], now), 86_400_000);
 });
 
 function buttons(id, extra = {}) {

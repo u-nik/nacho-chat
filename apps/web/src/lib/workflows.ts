@@ -442,7 +442,7 @@ const TIME_OF_DAY = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const DATE_OF_ONCE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 
 // Whether a date as `YYYY-MM-DD` is a day of the calendar: not the 30th of February.
-function isDate(value: string): boolean {
+export function isDate(value: string): boolean {
   const parts = DATE_OF_ONCE.exec(value);
   if (parts === null) {
     return false;
@@ -452,6 +452,23 @@ function isDate(value: string): boolean {
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// The day it is in a time zone, as `YYYY-MM-DD`, the earliest a date of "once" proposes; undefined for a zone the
+// browser does not know.
+export function todayIn(timeZone: string, now: Date): string | undefined {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((one) => one.type === type)?.value ?? "";
+    return `${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`;
+  } catch {
+    return undefined;
+  }
 }
 
 // What a schedule takes: a time as HH:MM, and the field of its repetition, the date of "once", the weekdays of a weekly
@@ -472,23 +489,28 @@ function scheduleProblems(
   }
   const date = trimSpace(trigger.date ?? "");
   const weekdays = trigger.weekdays ?? [];
-  const takes = (field: string, own: boolean, present: boolean) => {
-    if (!own && present) {
+  // Another repetition's field is refused if it is there at all, empty too; its own is required, with a value, only for
+  // publishing.
+  const takes = (field: string, own: boolean, there: boolean, filled: boolean) => {
+    if (!own && there) {
       add(`trigger.${field}`, "not_allowed");
-    } else if (own && !present && complete) {
+    } else if (own && !filled && complete) {
       add(`trigger.${field}`, "required");
     }
-    return own && present;
+    return own && filled;
   };
-  if (takes("date", trigger.repeat === "once", date !== "") && !isDate(date)) {
+  if (takes("date", trigger.repeat === "once", trigger.date !== undefined, date !== "") && !isDate(date)) {
     add("trigger.date", "invalid");
   }
-  if (takes("weekdays", trigger.repeat === "weekly", weekdays.length > 0) && weekdays.length > WEEKDAYS.length) {
+  if (
+    takes("weekdays", trigger.repeat === "weekly", trigger.weekdays !== undefined, weekdays.length > 0) &&
+    weekdays.length > WEEKDAYS.length
+  ) {
     add("trigger.weekdays", "too_long");
   }
   const day = trigger.dayOfMonth;
   if (
-    takes("dayOfMonth", trigger.repeat === "monthly", day !== undefined) &&
+    takes("dayOfMonth", trigger.repeat === "monthly", day !== undefined, day !== undefined) &&
     day !== undefined &&
     day !== LAST_DAY_OF_MONTH &&
     (day < 1 || day > 31)
@@ -1016,13 +1038,19 @@ export interface OtherStepWords {
 }
 
 // What the editor and the list say about the times of a schedule: when it runs next, in the reader's own time zone;
-// when a published "once" ran; that a draft runs once it is published. Null for every other trigger, and where a
-// schedule has no next time for a reason the state of the workflow tells. The trigger may be the editor's, not yet
+// when a published "once" ran; that a draft runs once it is published; that the schedule of a published workflow that
+// runs stopped, because its job gave up, and publishing it again plans it anew. Null for every other trigger, and where
+// a schedule has no next time for a reason the state of the workflow tells. The trigger may be the editor's, not yet
 // saved; the times are those of the saved workflow.
-export type ScheduleNote = { kind: "next"; at: string } | { kind: "ran"; at: string } | { kind: "draft" };
+export type ScheduleNote =
+  | { kind: "next"; at: string }
+  | { kind: "ran"; at: string }
+  | { kind: "draft" }
+  | { kind: "stopped" };
 
 export function scheduleNote(
-  workflow: Pick<Workflow, "trigger" | "state" | "nextRunAt" | "lastScheduledAt">,
+  workflow: Pick<Workflow, "trigger" | "state" | "nextRunAt" | "lastScheduledAt"> &
+    Partial<Pick<Workflow, "inactiveReason">>,
 ): ScheduleNote | null {
   const { trigger } = workflow;
   if (trigger.kind !== "schedule") {
@@ -1037,9 +1065,30 @@ export function scheduleNote(
   if (workflow.state === "draft") {
     return { kind: "draft" };
   }
-  return workflow.state === "published" && trigger.repeat === "once" && last !== null
-    ? { kind: "ran", at: last }
-    : null;
+  if (workflow.state !== "published") {
+    return null;
+  }
+  if (trigger.repeat === "once" && last !== null) {
+    return { kind: "ran", at: last };
+  }
+  // Null, not absent: a pod of this release says there is no next time although the workflow runs.
+  return workflow.nextRunAt === null && workflow.inactiveReason == null ? { kind: "stopped" } : null;
+}
+
+// When a view of workflows loads again for the next runs it shows (`nextRunAt`): the job of a schedule moves it on
+// without an event. Shortly after the earliest of them, so that the job has run, and every half minute while that
+// time has passed, for a job that runs late; false without one. At most a day ahead, which a timer can wait.
+export const SCHEDULE_REFRESH_AFTER_MS = 5_000;
+export const SCHEDULE_LATE_REFRESH_MS = 30_000;
+const SCHEDULE_REFRESH_MAX_MS = 86_400_000;
+
+export function scheduleRefresh(times: readonly (string | null | undefined)[], now: number): number | false {
+  const due = times.flatMap((time) => (time == null ? [] : [Date.parse(time)])).filter(Number.isFinite);
+  if (due.length === 0) {
+    return false;
+  }
+  const wait = Math.min(...due) + SCHEDULE_REFRESH_AFTER_MS - now;
+  return wait > 0 ? Math.min(wait, SCHEDULE_REFRESH_MAX_MS) : SCHEDULE_LATE_REFRESH_MS;
 }
 
 // The words a summary is built from; the language catalogs hold them.

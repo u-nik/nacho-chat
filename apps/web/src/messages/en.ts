@@ -2237,6 +2237,7 @@ export const en: Messages = {
         date: "Date",
         dateRequired: "Please choose a date.",
         datePassed: "This time has passed. Please choose one in the future.",
+        dateInvalid: "Please choose a date the calendar has.",
         weekdays: "Weekdays",
         weekdaysRequired: "Please choose at least one weekday.",
         weekday: {
@@ -2258,6 +2259,8 @@ export const en: Messages = {
         nextRun: (when, zone) => `Next run: ${when} (your time, ${zone})`,
         ran: (when) => `Its time was ${when}. It does not run again.`,
         draft: "It runs on this schedule once it is published.",
+        stopped:
+          "The schedule stopped after repeated errors. Make the workflow a draft and publish it again to plan its next run.",
         unsaved: "Saving works out the next run anew.",
       },
       steps: {

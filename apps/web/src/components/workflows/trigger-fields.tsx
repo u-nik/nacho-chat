@@ -11,7 +11,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS, TRIGGER_KEYWORD_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { LAST_DAY_OF_MONTH, SCHEDULE_REPEATS, WEEKDAYS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import { type FieldProblem, problemAt, withRepeat, withWeekday } from "@/lib/workflows";
+import { type FieldProblem, isDate, problemAt, todayIn, withRepeat, withWeekday } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowTrigger } from "@/types";
 
@@ -327,7 +327,12 @@ function ScheduleFields({
       {trigger.repeat === "once" && (
         <FormField
           label={texts.date}
-          error={text(dateError, texts.dateRequired, texts.datePassed)}
+          error={text(
+            dateError,
+            texts.dateRequired,
+            // The server refuses a day of the calendar whose time has passed; a stored date may be none at all.
+            isDate(trigger.date ?? "") ? texts.datePassed : texts.dateInvalid,
+          )}
           errorCode={dateError}
           testId="trigger-date"
         >
@@ -335,6 +340,7 @@ function ScheduleFields({
             <Input
               {...control}
               type="date"
+              min={todayIn(timeZone, new Date())}
               value={trigger.date ?? ""}
               onChange={(event) => onChange({ ...trigger, date: event.target.value })}
               className="w-48"

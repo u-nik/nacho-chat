@@ -302,7 +302,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
 }
 
 // Below the schedule: when the saved workflow runs next, in the reader's own time zone, when the time of a published
-// "once" was, or that a draft runs once it is published, also before the schedule is saved. A published workflow shows
+// "once" was, that a draft runs once it is published, also before the schedule is saved, or that the schedule stopped. A published workflow shows
 // what is saved: another schedule or time zone counts only once it is saved, and a line says so.
 function ScheduleNoteLine({
   workflow,
@@ -322,12 +322,14 @@ function ScheduleNoteLine({
   const now = new Date();
   return (
     <div className="flex flex-col gap-1" data-testid="workflow-schedule-note" data-kind={note.kind}>
-      <p role="status" className="text-label" data-at={note.kind === "draft" ? undefined : note.at}>
+      <p role="status" className="text-label" data-at={"at" in note ? note.at : undefined}>
         {note.kind === "next"
           ? texts.nextRun(formatDue(locale, note.at, now), timeZoneName())
           : note.kind === "ran"
             ? texts.ran(formatDue(locale, note.at, now))
-            : texts.draft}
+            : note.kind === "stopped"
+              ? texts.stopped
+              : texts.draft}
       </p>
       {unsaved && workflow.state === "published" && (
         <p className="text-caption text-muted" data-testid="workflow-schedule-unsaved">
