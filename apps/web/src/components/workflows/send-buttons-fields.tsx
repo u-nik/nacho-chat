@@ -334,7 +334,8 @@ interface ChoosersProps {
 
 // Who may choose: everybody in the conversation, whoever started the run, or members the step names and those member
 // variables hold that are available at the step, together up to the most a message names. A direct message goes to
-// one person, who chooses: there it asks nothing.
+// one person, who chooses: there it asks nothing. Nobody starts the run of a schedule: "whoever started the run" is
+// offered only where the trigger has somebody, or where the step names it already, so that it can be changed.
 function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendButtons;
@@ -347,6 +348,12 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const full = count >= LIMITS.choosersPerMessage;
   const memberVariables = variablesAt(context.trigger, context.root, step.id).filter(
     (variable) => variable.type === "member",
+  );
+  const kinds = CHOOSER_KINDS.filter(
+    (kind) =>
+      kind !== "starter" ||
+      choosers.kind === "starter" ||
+      memberVariables.some((variable) => variable.name === "trigger.member"),
   );
   // Variables a step named that are not available here (any more) stay listed, so that they can be taken out.
   const offeredVariables = [
@@ -411,7 +418,7 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
               }}
               data-testid="step-choosers-kind"
             >
-              {CHOOSER_KINDS.map((kind) => (
+              {kinds.map((kind) => (
                 <option key={kind} value={kind}>
                   {kind === "starter" ? starter : texts.chooserKinds[kind]}
                 </option>

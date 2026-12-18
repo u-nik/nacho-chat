@@ -293,6 +293,15 @@ function ScheduleFields({
   const weekdays = trigger.weekdays ?? [];
   const text = (code: FieldErrorCode | null, required: string, invalid: string) =>
     code === null ? null : code === "required" ? required : code === "invalid" ? invalid : messages.fieldErrors[code];
+  // Why the server refuses a date: a day of the calendar up to today, in the workflow's time zone, has passed; a stored
+  // one may be no day at all; a later one lies beyond what can be planned (after the year 9999 in UTC).
+  const today = todayIn(timeZone, new Date());
+  const dateInvalidText = (date: string) =>
+    !isDate(date)
+      ? texts.dateInvalid
+      : today === undefined || date <= today
+        ? texts.datePassed
+        : messages.fieldErrors.invalid;
 
   return (
     <div className="flex flex-col gap-6" data-testid="trigger-schedule">
@@ -327,12 +336,7 @@ function ScheduleFields({
       {trigger.repeat === "once" && (
         <FormField
           label={texts.date}
-          error={text(
-            dateError,
-            texts.dateRequired,
-            // The server refuses a day of the calendar whose time has passed; a stored date may be none at all.
-            isDate(trigger.date ?? "") ? texts.datePassed : texts.dateInvalid,
-          )}
+          error={text(dateError, texts.dateRequired, dateInvalidText(trigger.date ?? ""))}
           errorCode={dateError}
           testId="trigger-date"
         >
@@ -340,7 +344,7 @@ function ScheduleFields({
             <Input
               {...control}
               type="date"
-              min={todayIn(timeZone, new Date())}
+              min={today}
               value={trigger.date ?? ""}
               onChange={(event) => onChange({ ...trigger, date: event.target.value })}
               className="w-48"

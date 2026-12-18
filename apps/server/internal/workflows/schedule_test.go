@@ -291,6 +291,27 @@ func TestAScheduleHasNoMember(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("problems %q, want %q", got, want)
 	}
+
+	// The steps that came after the schedule refuse what needs somebody or a message the same way: whoever started the
+	// run choosing a button, adding them to a channel, comparing them, and reacting to the message of the trigger.
+	member, channel := id(7).String(), id(8).String()
+	_, got = read(t, true, trigger,
+		ask(1, `,"key":"k","to":{"kind":"run_channel"},"text":"Approve?","buttons":[{"label":"Yes"}],"choosers":{"kind":"starter"}`),
+		adding(2, `,"member":{"kind":"variable","variable":"trigger.member"},"channel":{"kind":"channel","conversationId":"`+channel+`"}`),
+		condition(3, `{"variable":"trigger.member","operator":"is","memberId":"`+member+`"}`),
+		reaction(4, `,"emoji":"👀"`),
+		// What a step before provides does: who chose a button.
+		adding(5, `,"member":{"kind":"variable","variable":"steps.k.member"},"channel":{"kind":"run_channel"}`),
+	)
+	want = []string{
+		"steps[0].choosers.kind: invalid",
+		"steps[1].member.variable: invalid",
+		"steps[2].conditions[0].variable: invalid",
+		"steps[3].type: invalid",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the later steps: problems %q, want %q", got, want)
+	}
 }
 
 // What is stored is what was checked: the weekdays each once and Monday first, and each repetition with its field.

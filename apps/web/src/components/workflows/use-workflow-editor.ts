@@ -55,8 +55,10 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
   useUnsavedGuard(form.dirty);
 
-  // The record changed: the editor, the list and its count of channels show it.
+  // The record changed: the editor, the list and its count of channels show it. A load still in flight, such as the one
+  // after a next run came (scheduleRefresh), started before and would bring back the record from before.
   const adopt = (saved: Workflow) => {
+    void queryClient.cancelQueries({ queryKey: detail.queryKey, exact: true });
     queryClient.setQueryData(detail.queryKey, saved);
     queryClient.setQueryData(workflowQueries.list(space.id).queryKey, (list) => replaceListItem(list, saved));
     void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
