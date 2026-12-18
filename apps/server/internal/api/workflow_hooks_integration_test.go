@@ -712,35 +712,53 @@ func TestARunFromAWebhookSwitchesNothingOff(t *testing.T) {
 	a.callHook(t, address, object{"who": "ada@example.com", "note": "hi"})
 }
 
-// An attempt that comes again at a first step whose message an attempt before it sent does not refuse the run because
-// a member it was handed has left since: the check passed then, and what is sent stays sent. Here the message is sent
-// as the first attempt would have sent it, before the worker takes the run.
+// An attempt that comes again at a first step whose message an attempt before it sent goes on with that message, also
+// when a member it was handed has left since: the check passed then, and what is sent stays sent. It does not send
+// again, which a direct message to the member who left could not. Here the message is sent as the first attempt
+// would have sent it, before the worker takes the run.
 func TestAFirstStepThatSentItsMessageIsNotRefusedLater(t *testing.T) {
-	a := newApp(t)
-	ada, mia := a.person(t, "ada"), a.person(t, "mia")
-	acme := a.space(t, ada, "acme")
-	member := a.join(t, ada, acme, mia, "member")
-	general := a.mainChannel(t, ada, acme)
-	sent, address := a.hooked(t, ada, acme, general.Id, "Sent", object{
-		"trigger": fromHook(variable("who", "member", true)),
-		"steps":   []object{sendStep("Build failed", nil)},
-	})
-	started := a.callHook(t, address, object{"who": member.Id.String()})
-	stored := a.getWorkflow(t, ada, acme, sent.Id)
-	first := uuid.MustParse(stepID(t, stored.Steps[0]))
-	clientID := uuid.NewSHA1(started.Id, first[:])
-	_, _, err := a.chat(t).Send(context.Background(), tenant.Bot(stored.Bot.Id), acme.Id, general.Id, chat.Post{
-		ClientID: clientID, Body: "Build failed",
-	})
-	if err != nil {
-		t.Fatalf("send as the first attempt: %v", err)
-	}
-	a.setStatus(t, ada, acme, member.Id, "deactivated")
-	a.startWorker(t)
-	if run := a.hookRun(t, ada, acme, sent.Id, started); run.State != "succeeded" {
-		t.Errorf("run %+v, want it to go on with the message the attempt before sent", run)
-	}
-	if n := a.count(t, "select count(*) from messages where conversation_id = $1 and client_id = $2", general.Id, clientID); n != 1 {
-		t.Errorf("%d messages of the step, want the one sent before", n)
+	for _, to := range []struct {
+		name string
+		to   object
+	}{
+		{"into the channel", nil},
+		{"to the member", object{"kind": "variable", "variable": "trigger.data.who"}},
+	} {
+		t.Run(to.name, func(t *testing.T) {
+			a := newApp(t)
+			ada, mia := a.person(t, "ada"), a.person(t, "mia")
+			acme := a.space(t, ada, "acme")
+			member := a.join(t, ada, acme, mia, "member")
+			general := a.mainChannel(t, ada, acme)
+			sent, address := a.hooked(t, ada, acme, general.Id, "Sent", object{
+				"trigger": fromHook(variable("who", "member", true)),
+				"steps":   []object{sendStep("Build failed", to.to)},
+			})
+			started := a.callHook(t, address, object{"who": member.Id.String()})
+			stored := a.getWorkflow(t, ada, acme, sent.Id)
+			first := uuid.MustParse(stepID(t, stored.Steps[0]))
+			clientID := uuid.NewSHA1(started.Id, first[:])
+			service, bot := a.chat(t), tenant.Bot(stored.Bot.Id)
+			into := general.Id
+			if to.to != nil {
+				direct, _, err := service.OpenDirectConversation(context.Background(), bot, acme.Id,
+					openapi.DirectConversationOpen{MemberIds: []uuid.UUID{member.Id}})
+				if err != nil {
+					t.Fatalf("open the direct conversation: %v", err)
+				}
+				into = direct.Id
+			}
+			if _, _, err := service.Send(context.Background(), bot, acme.Id, into, chat.Post{ClientID: clientID, Body: "Build failed"}); err != nil {
+				t.Fatalf("send as the first attempt: %v", err)
+			}
+			a.setStatus(t, ada, acme, member.Id, "deactivated")
+			a.startWorker(t)
+			if run := a.hookRun(t, ada, acme, sent.Id, started); run.State != "succeeded" {
+				t.Errorf("run %+v, want it to go on with the message the attempt before sent", run)
+			}
+			if n := a.count(t, "select count(*) from messages where client_id = $1", clientID); n != 1 {
+				t.Errorf("%d messages of the step, want the one sent before", n)
+			}
+		})
 	}
 }

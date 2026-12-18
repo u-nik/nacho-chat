@@ -147,16 +147,15 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 		if err != nil || next == nil {
 			return err
 		}
-		if next.refused != "" {
-			if next.refused, err = s.refusedLate(ctx, args.SpaceID, *next); err != nil {
+		var done acted
+		switch {
+		case next.refused != "":
+			if done, err = s.refusedLate(ctx, args.SpaceID, *next); err != nil {
 				return err
 			}
-		}
-		done := acted{failure: next.refused}
-		if done.failure == "" {
-			if next.step.kind == stepWebRequest {
-				return s.handOff(ctx, args, jobID, next.step)
-			}
+		case next.step.kind == stepWebRequest:
+			return s.handOff(ctx, args, jobID, next.step)
+		default:
 			if done, err = s.act(ctx, args.SpaceID, *next); err != nil {
 				return err
 			}
@@ -168,20 +167,22 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 	}
 }
 
-// refusedLate is what becomes of the refusal of a first step that sends a message: none if an attempt before this
-// one sent the message already. The check passed then; only what changed since, a member who left in between, makes
-// it fail now, and what is sent stays sent. The step then goes on as on any attempt that comes again. Every other
-// refusal stays.
-func (s *Service) refusedLate(ctx context.Context, spaceID uuid.UUID, next due) (openapi.WorkflowRunFailure, error) {
+// refusedLate is what a first step that the check of a call's values refused comes to: the message an attempt before
+// this one sent, if it is a step that sends one and that attempt did, and otherwise the refusal. The check passed for
+// that attempt; only what changed since, a member who left in between, makes it fail now, and what is sent stays
+// sent. The run goes on with that message, as sentBefore finds it, without sending again: a direct message to a
+// member who left would fail as recipient_gone.
+func (s *Service) refusedLate(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	refused := acted{failure: next.refused}
 	to := next.step.destination()
 	if to == nil || (next.step.kind != stepSendMessage && next.step.kind != stepSendButtons) {
-		return next.refused, nil
+		return refused, nil
 	}
 	sent, err := s.sentBefore(ctx, spaceID, next, *to)
 	if err != nil || sent.failure != "" {
-		return next.refused, err
+		return refused, err
 	}
-	return "", nil
+	return sent, nil
 }
 
 // handOff gives the step that is due to a job of its own: the call of a web request step, in the queue of the calls
