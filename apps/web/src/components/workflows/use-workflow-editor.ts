@@ -250,7 +250,26 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     },
     removing: removal.isPending,
     secret,
-    closeSecret: () => setSecret(null),
+    closeSecret: () => {
+      setSecret(null);
+      // The answers that carried it go as well: the mutation cache keeps a result for as long as it keeps the mutation.
+      // A save that failed keeps its errors, which the form still shows.
+      if (save.isSuccess) {
+        save.reset();
+      }
+      if (reissue.isSuccess) {
+        reissue.reset();
+      }
+      const mutations = queryClient.getMutationCache();
+      for (const key of [
+        ["put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}"],
+        ["post", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets"],
+      ]) {
+        for (const done of mutations.findAll({ mutationKey: key, status: "success" })) {
+          mutations.remove(done);
+        }
+      }
+    },
     reissue: async () => {
       if (busy) {
         return;

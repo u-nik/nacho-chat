@@ -140,8 +140,9 @@ const (
 	webhookWorkers = 20
 	// requestWorkers is how many web request steps of workflows a pod calls at once (workflows.QueueRequests):
 	// each waits at most five seconds for an address outside and holds little memory, as a call of an event
-	// subscription does. A space that keeps a system which never answers busy takes at most five of them (60 calls a
-	// minute), and a slow one holds up no run without a call.
+	// subscription does. A space makes at most 60 calls in its minute; since that minute is a fixed window, up to 120
+	// can come one after another where two meet, and a system which never answers then holds all slots of one pod for
+	// about 30 seconds. A slow system so holds up other calls, never a run without a call.
 	requestWorkers = 20
 )
 

@@ -52,11 +52,20 @@ func (a *app) requestReceiver(t *testing.T) *requestReceiver {
 			return
 		}
 		var call openapi.WorkflowRequestCall
-		_ = json.Unmarshal(body, &call)
+		decoded := json.Unmarshal(body, &call)
 		r.mu.Lock()
 		r.calls = append(r.calls, requestReceived{header: req.Header.Clone(), body: body, call: call})
 		answer, hold, arrived := r.answer, r.hold, r.arrived
 		r.mu.Unlock()
+		// Every attempt is noted above; one that is no POST of JSON is refused, so the step fails and the test sees it.
+		if req.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if decoded != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		if hold != nil {
 			select {
 			case arrived <- struct{}{}:
@@ -126,7 +135,7 @@ func (a *app) withSecret(t *testing.T, who *person, space openapi.Space, name st
 	}
 	created, secret := savedWithSecret(t, a.call(t, who, http.MethodPost, spacePath(space, "/workflows"), request), http.StatusCreated)
 	if secret == nil || *secret == "" || !created.HasSecret {
-		t.Fatalf("created workflow with a call: secret %v, hasSecret %v", secret, created.HasSecret)
+		t.Fatalf("created workflow with a call: secret shown %v, hasSecret %v", secret != nil && *secret != "", created.HasSecret)
 	}
 	return created, *secret
 }
@@ -175,11 +184,11 @@ func TestAWebRequestStepCallsItsSystemAndTheAnswerFillsTheNextStep(t *testing.T)
 	}})
 	// The secret is shown once: neither reading the workflow nor saving it again shows it.
 	if got := a.call(t, ada, http.MethodGet, workflowPath(acme, created.Id), nil); strings.Contains(string(got.body), secret) || strings.Contains(string(got.body), `"secret"`) {
-		t.Errorf("the workflow shows its secret: %s", got.body)
+		t.Errorf("the workflow shows its secret (body of %d bytes)", len(got.body))
 	}
 	again, shown := savedWithSecret(t, a.call(t, ada, http.MethodPut, workflowPath(acme, created.Id), saved(created, object{"name": "Tickets!"}), ifMatch(created.Etag)), http.StatusOK)
 	if shown != nil || !again.HasSecret {
-		t.Errorf("saving again: secret %v, hasSecret %v", shown, again.HasSecret)
+		t.Errorf("saving again: secret shown %v, hasSecret %v", shown != nil, again.HasSecret)
 	}
 	if n := a.count(t, "select count(*) from workflows where id = $1 and position($2::bytea in secret) = 0", created.Id, []byte(secret)); n != 1 {
 		t.Error("the database keeps the secret as it is, unsealed")
@@ -439,7 +448,7 @@ func TestANewSecretEndsTheOldOne(t *testing.T) {
 	with, first := savedWithSecret(t, a.call(t, ada, http.MethodPut, workflowPath(acme, plain.Id),
 		saved(plain, object{"steps": []object{requestStep(receiver.url, nil)}}), ifMatch(plain.Etag)), http.StatusOK)
 	if first == nil || !with.HasSecret {
-		t.Fatalf("saving the first call: secret %v, hasSecret %v", first, with.HasSecret)
+		t.Fatalf("saving the first call: secret shown %v, hasSecret %v", first != nil, with.HasSecret)
 	}
 	a.activate(t, ada, acme, with.Id, general.Id)
 	a.publish(t, ada, acme, with.Id)
@@ -447,11 +456,11 @@ func TestANewSecretEndsTheOldOne(t *testing.T) {
 
 	path := workflowPath(acme, with.Id, "/secrets")
 	if got := a.call(t, mia, http.MethodPost, path, nil); !got.failed(t, http.StatusForbidden, "forbidden") {
-		t.Errorf("a new secret for a member: status %d, body %q", got.status, got.body)
+		t.Errorf("a new secret for a member: status %d", got.status)
 	}
 	second := into[openapi.WorkflowSecret](t, a.call(t, ada, http.MethodPost, path, nil), http.StatusOK)
 	if second.Secret == *first || len(second.Secret) != 43 {
-		t.Errorf("new secret = %q", second.Secret)
+		t.Errorf("new secret: same as the old %v, length %d", second.Secret == *first, len(second.Secret))
 	}
 	if after := a.getWorkflow(t, ada, acme, with.Id); after.Etag != before.Etag || !after.HasSecret {
 		t.Errorf("a new secret changed the version: %s, was %s", after.Etag, before.Etag)

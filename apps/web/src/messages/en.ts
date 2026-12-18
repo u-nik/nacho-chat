@@ -2515,7 +2515,7 @@ export const en: Messages = {
           "Store the secret now with the systems the workflow calls. It cannot be shown again later; then only a new one helps.",
         reissuedWarning: "Store the new secret now with the systems the workflow calls. The old one no longer counts.",
         signature:
-          "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Request-Id and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off, and drop a request ID that came before: an attempt that comes again carries the same one.",
+          "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Request-Id and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off. An attempt that comes again carries the same run and step in the body, and the same request ID: do what it asks only once, and answer it as you answered the first time.",
         label: "Secret",
         copy: "Copy",
         copied: "Secret copied",

@@ -825,8 +825,8 @@ func (s *Service) setState(ctx context.Context, scope *tenant.Scope, row dbgen.W
 }
 
 // ReissueSecret gives a workflow a new secret, shown in the answer and nowhere else. Every call of its web request
-// steps from now on is signed with it; the old one signs nothing more. The secret is no field of the form: the
-// version stays.
+// steps prepared from now on is signed with it; one prepared before may go out once with the old one, and a refusal
+// of it is tried again with the new one (secretReplaced). The secret is no field of the form: the version stays.
 func (s *Service) ReissueSecret(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) (openapi.WorkflowSecret, error) {
 	signing, sealed, err := s.newSecret()
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -28,8 +29,8 @@ import (
 // that a system that is slow holds up other calls at most, never a run without a call. It reads what the call
 // needs in one transaction, calls the address outside of every transaction through the guard (internal/outbound),
 // and notes the answer and moves the run on in a transaction of its own (note). The call is signed like that of a
-// custom command, and its request ID is the same for every attempt of one step of one run: the receiver drops a
-// repetition by it.
+// custom command, and its request ID is the same for every attempt of one step of one run, as are run.id and step.id
+// in the signed body, by which the receiver drops a repetition.
 
 const (
 	// QueueRequests is the queue of the calls of web request steps.
@@ -496,12 +497,21 @@ func outputs(request webRequest, body []byte) map[string]value {
 	return values
 }
 
-// hostOf is the host of an address as the guard connects to it (outbound): lower case, without a final dot, and a
-// name outside ASCII in its ASCII form, so that a look-alike letter shows as what it is. Empty if it has none. Lists,
+// hostOf is the host of an address as the guard connects to it (outbound): lower case, without a final dot, a name
+// outside ASCII in its ASCII form, so that a look-alike letter shows as what it is, and an IPv6 address in the one
+// spelling the web client reads from it too. Empty if it has none. Lists,
 // the audit log and log lines name it, never the path or the query.
 func hostOf(address *url.URL) string {
 	if address == nil {
 		return ""
+	}
+	// An IPv6 address in one spelling, as browsers write it: [2001:db8:0:0:0:0:0:1] and [2001:db8::1] are one host.
+	if ip, err := netip.ParseAddr(address.Hostname()); err == nil && ip.Is6() && ip.Zone() == "" {
+		if ip.Is4In6() {
+			b := ip.As16()
+			return fmt.Sprintf("::ffff:%x:%x", uint16(b[12])<<8|uint16(b[13]), uint16(b[14])<<8|uint16(b[15]))
+		}
+		return ip.String()
 	}
 	host, ok := outbound.ASCIIHost(address.Hostname())
 	if !ok {

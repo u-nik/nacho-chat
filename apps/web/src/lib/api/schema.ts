@@ -1049,9 +1049,10 @@ export interface paths {
         put?: never;
         /**
          * Give a workflow a new secret
-         * @description For those who may manage bots. Every call of its web request steps from now on is signed with the new
-         *     secret, also a retry of one that is under way; the old one signs nothing more. The response is the only
-         *     time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
+         * @description For those who may manage bots. Every call of its web request steps prepared from now on is signed with the
+         *     new secret, also a retry of one that is under way. A call prepared before may still go out once signed with
+         *     the old one; where the receiver refuses it, it is tried again with the new secret, unless that was its last
+         *     attempt. The response is the only time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
          */
         post: operations["createWorkflowSecret"];
         delete?: never;

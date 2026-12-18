@@ -137,9 +137,10 @@ func TestAWorkflowCallsAtMostFiveTimes(t *testing.T) {
 	if _, got := read(t, false, manual, steps...); got != nil {
 		t.Errorf("%d calls: fields %q", len(steps), got)
 	}
-	more := append(slices.Clone(steps), call(100, ""), call(101, ""))
-	if _, got := read(t, false, manual, more...); !slices.Equal(got, []string{"steps: too_long"}) {
-		t.Errorf("%d calls: fields %q, want steps: too_long once", len(more), got)
+	for _, more := range [][]string{append(slices.Clone(steps), call(100, "")), append(slices.Clone(steps), call(100, ""), call(101, ""))} {
+		if _, got := read(t, false, manual, more...); !slices.Equal(got, []string{"steps: too_long"}) {
+			t.Errorf("%d calls: fields %q, want steps: too_long once", len(more), got)
+		}
 	}
 }
 
@@ -191,13 +192,16 @@ func TestAWebRequestIsStoredAsItWasChecked(t *testing.T) {
 // The channel list names every host a workflow calls, each once, and whether a call sends the text of a message,
 // also for steps stored next to one that only a later release knows.
 func TestWhatAWorkflowSendsOut(t *testing.T) {
-	stored := `[` + call(1, `,"url":"https://Hooks.Example.com/a"`) + `,{"id":"` + id(2).String() + `","type":"delay"},` +
+	stored := `[` + call(1, `,"url":"https://Hooks.Example.com/a"`) + `,{"id":"` + id(2).String() + `","type":"form"},` +
 		call(3, `,"url":"https://hooks.example.com/b","data":[{"key":"m","text":"said: {{ trigger.message.text }}"}]`) + `,` +
 		call(4, `,"url":"http://other.example.org:8080/c"`) + `,` + call(5, `,"url":""`) + `,` +
-		call(6, `,"url":"https://hooks.example.com./d"`) + `,` + call(7, `,"url":"https://Bücher.example/e"`) + `]`
+		call(6, `,"url":"https://hooks.example.com./d"`) + `,` + call(7, `,"url":"https://Bücher.example/e"`) + `,` +
+		call(8, `,"url":"https://[2606:4700:4700:0:0:0:0:1111]/f"`) + `,` + call(9, `,"url":"https://[2606:4700:4700::1111]:8443/g"`) + `,` +
+		call(10, `,"url":"http://[::FFFF:10.0.0.1]/h"`) + `]`
 	found := requestsOf([]byte(stored))
-	// As the guard connects: a final dot is the same host, and a name outside ASCII shows in its ASCII form.
-	if got := hostsCalled(found); !slices.Equal(got, []string{"hooks.example.com", "other.example.org", "xn--bcher-kva.example"}) {
+	// As the guard connects: a final dot is the same host, and a name outside ASCII shows in its ASCII form. An IPv6
+	// address has one spelling, the one the web client reads from it as well.
+	if got := hostsCalled(found); !slices.Equal(got, []string{"hooks.example.com", "other.example.org", "xn--bcher-kva.example", "2606:4700:4700::1111", "::ffff:a00:1"}) {
 		t.Errorf("hosts = %q", got)
 	}
 	if !sendsMessageText(found) {
@@ -235,6 +239,15 @@ func TestTheDataOfACallHoldsTheValuesAsTheyAre(t *testing.T) {
 	long, ok := renderData("ä{{steps.t.text}}", map[string]value{"steps.t.text": {Type: typeText, Value: strings.Repeat("ö", MaxWebRequestTextLength)}})
 	if !ok || len([]rune(long)) != MaxWebRequestTextLength || !strings.HasPrefix(long, "äö") {
 		t.Errorf("a long value is %d characters, want %d", len([]rune(long)), MaxWebRequestTextLength)
+	}
+	// A field that repeats a long text is cut while it is written, and a placeholder after the cut is still checked.
+	repeated := strings.Repeat("{{steps.t.text}}", 100)
+	big := map[string]value{"steps.t.text": {Type: typeText, Value: strings.Repeat("x", 10000)}}
+	if got, ok := renderData(repeated, big); !ok || len(got) != MaxWebRequestTextLength {
+		t.Errorf("a repeated long text is %d characters, %v; want %d", len(got), ok, MaxWebRequestTextLength)
+	}
+	if _, ok := renderData(repeated+"{{steps.t.missing}}", big); ok {
+		t.Error("a placeholder after the cut goes unchecked")
 	}
 }
 

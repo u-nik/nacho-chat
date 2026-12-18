@@ -75,8 +75,9 @@ info:
 
     A workflow's step `web_request` (tag `workflows`) calls the address it names: `POST` with a JSON body as
     `WorkflowRequestCall`, signed with the workflow's secret like the call of a custom command (`X-Nacho-Signature`,
-    `X-Nacho-Timestamp`); `X-Nacho-Request-Id` is the same for every attempt of one step of one run, so that the
-    receiver drops a repetition by it. Any status from 200 to 299 within `webRequestTimeoutSeconds` counts; the server
+    `X-Nacho-Timestamp`); `X-Nacho-Request-Id` is the same for every attempt of one step of one run. The signature
+    covers the body, not that header: a receiver drops a repetition by `run.id` and `step.id` of the signed body, which
+    the request ID stands for, and answers it as it answered the first attempt, with what the step reads. Any status from 200 to 299 within `webRequestTimeoutSeconds` counts; the server
     follows no redirect and reads no more than `webRequestAnswerKiB` KiB of the answer. If the answer is a JSON object,
     each output the step names that it holds as a string, a number or a boolean becomes a text variable of the run.
     A timeout, a broken connection, `429` and a status from 500 on are tried again, three times within about a
@@ -2158,9 +2159,10 @@ paths:
       tags: [workflows]
       summary: Give a workflow a new secret
       description: |
-        For those who may manage bots. Every call of its web request steps from now on is signed with the new
-        secret, also a retry of one that is under way; the old one signs nothing more. The response is the only
-        time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
+        For those who may manage bots. Every call of its web request steps prepared from now on is signed with the
+        new secret, also a retry of one that is under way. A call prepared before may still go out once signed with
+        the old one; where the receiver refuses it, it is tried again with the new secret, unless that was its last
+        attempt. The response is the only time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
       responses:

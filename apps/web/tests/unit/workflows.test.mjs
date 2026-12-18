@@ -913,8 +913,18 @@ test("the hosts a workflow calls, each once as the server names them, and whethe
     // As the server names them: a final dot is the same host, a name outside ASCII in its ASCII form.
     call("00000000-0000-4000-8000-00000000000f", { url: "https://hooks.example.com./c" }),
     call("00000000-0000-4000-8000-000000000010", { url: "https://Bücher.example/d" }),
+    // An IPv6 address in one spelling, as the server names it too.
+    call("00000000-0000-4000-8000-000000000011", { url: "https://[2606:4700:4700:0:0:0:0:1111]/e" }),
+    call("00000000-0000-4000-8000-000000000012", { url: "https://[2606:4700:4700::1111]:8443/f" }),
+    call("00000000-0000-4000-8000-000000000013", { url: "http://[::FFFF:10.0.0.1]/g" }),
   ];
-  assert.deepEqual(hostsCalled(steps), ["hooks.example.com", "::1", "xn--bcher-kva.example"]);
+  assert.deepEqual(hostsCalled(steps), [
+    "hooks.example.com",
+    "::1",
+    "xn--bcher-kva.example",
+    "2606:4700:4700::1111",
+    "::ffff:a00:1",
+  ]);
   assert.equal(sendsMessageText(steps), false);
   const said = [call(STEP_A, { data: [{ key: "m", text: "said {{ trigger.message.text }}" }] })];
   assert.equal(sendsMessageText(said), true);
