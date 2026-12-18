@@ -4,6 +4,7 @@ import { confirmAlert, openView, type SpaceSeed } from "./support/app.ts";
 import {
   type Conversation,
   call,
+  conversationLink,
   createChannel,
   joinChannel,
   openChannelMenu,
@@ -264,15 +265,56 @@ test("a service calls the address of a workflow, and the run posts what the call
     });
   }).toPass();
 
-  // "New address" asks first; the old one stops at once.
+  // "New address" asks first; the old one stops at once. While the answer is on its way, leaving the page asks first:
+  // the new address is in that answer only.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(
+    "**/addresses",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await row.getByTestId("workflow-channel-readdress").click();
   await confirmAlert(page);
+  await conversationLink(page, main.name).click();
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  await page.getByTestId("alert-cancel").click();
+  answer();
   const replaced = await notice.getByTestId("workflow-address-url").inputValue();
   expect(replaced).not.toBe(address);
+  // A copy that finishes only after "Done" confirms nothing: the address after it still has to be copied or confirmed.
+  await page.evaluate(() => {
+    let finish = () => {};
+    // Resolves the copy, then gives the page a moment to show what came of it.
+    const finishCopy = () => {
+      finish();
+      return new Promise((settled) => setTimeout(settled, 200));
+    };
+    Object.assign(window, { finishCopy });
+    navigator.clipboard.writeText = () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+  });
+  await notice.getByTestId("workflow-address-copy").click();
+  await notice.getByTestId("workflow-address-done").click();
+  await expect(row.getByTestId("workflow-channel-readdress")).toBeFocused();
+  await row.getByTestId("workflow-channel-readdress").click();
+  await confirmAlert(page);
+  const latest = await notice.getByTestId("workflow-address-url").inputValue();
+  expect(latest).not.toBe(replaced);
+  await page.evaluate(() => (window as unknown as { finishCopy: () => Promise<void> }).finishCopy());
+  await expect(notice.locator("[data-unsaved]")).toHaveCount(1);
   await notice.getByTestId("workflow-address-done").click();
   await expect(row.getByTestId("workflow-channel-readdress")).toBeFocused();
   expect((await call(address, { who: ben.email })).status()).toBe(404);
-  expect((await call(replaced, { who: ben.email, what: "wieder grün" })).status()).toBe(202);
+  expect((await call(replaced, { who: ben.email })).status()).toBe(404);
+  expect((await call(latest, { who: ben.email, what: "wieder grün" })).status()).toBe(202);
   await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: wieder grün" })).toBeVisible();
 
   // In the channel's "Workflows" dialog, switching on shows the address in place of the list; closing asks first, and
@@ -291,14 +333,14 @@ test("a service calls the address of a workflow, and the run posts what the call
   await expect(inDialog.getByTestId("workflow-address-url")).toBeFocused();
   await expect(dialog.getByTestId("channel-workflows")).toHaveCount(0);
   const fromDialog = await inDialog.getByTestId("workflow-address-url").inputValue();
-  expect(fromDialog).not.toBe(replaced);
+  expect(fromDialog).not.toBe(latest);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("alert-dialog")).toBeVisible();
   await page.getByTestId("alert-cancel").click();
   await expect(inDialog).toBeVisible();
   await inDialog.getByTestId("workflow-address-done").click();
   await expect(listed.getByTestId("channel-workflow-edit")).toBeFocused();
-  expect((await call(replaced, { who: ben.email })).status()).toBe(404);
+  expect((await call(latest, { who: ben.email })).status()).toBe(404);
   expect((await call(fromDialog, { who: ben.email, what: "aus dem Dialog" })).status()).toBe(202);
   await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: aus dem Dialog" })).toBeVisible();
   await service.dispose();
