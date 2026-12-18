@@ -4336,10 +4336,11 @@ export interface components {
         };
         /**
          * @description One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
-         *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
-         *     own, and a field error names a step by its path, such as `steps[2].text`.
+         *     edited, unique in the whole tree: a run names the step that is due by it. Steps form a tree: a `branch` holds
+         *     lists of steps of its own, and a field error names a step by its path, such as `steps[2].text`, inside a
+         *     branch `steps[2].branches[0].steps[1].text` and in its otherwise `steps[2].otherwise[0].text`.
          */
-        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepDelay"] | components["schemas"]["WorkflowStepCondition"] | components["schemas"]["WorkflowStepAddReaction"] | components["schemas"]["WorkflowStepAddToChannel"] | components["schemas"]["WorkflowStepWebRequest"];
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepDelay"] | components["schemas"]["WorkflowStepCondition"] | components["schemas"]["WorkflowStepAddReaction"] | components["schemas"]["WorkflowStepAddToChannel"] | components["schemas"]["WorkflowStepWebRequest"] | components["schemas"]["WorkflowStepBranch"];
         /**
          * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
          *     may leave `to` and `text` out; publishing wants both.
@@ -4668,6 +4669,48 @@ export interface components {
             conversationId?: string;
         };
         /**
+         * @description Takes one of several ways: the first branch, in their order, whose comparisons all hold runs its steps; if
+         *     none holds, `otherwise` runs. After that the run goes on with the step that follows this one, also after an
+         *     empty `otherwise`. The comparisons are those of `condition`. A step in a list of this one sees the variables
+         *     of the trigger and of the steps that certainly ran before it: those before it in its own list, and those
+         *     before this step in the lists around it; what a step inside a branch provides is not available after this
+         *     step, since the run may have taken another way. A `condition` inside a branch stops the whole run, and a
+         *     step that waits works inside a branch as outside. A branch step stands in the list of the workflow or in a
+         *     list of one that does, not deeper (`branchLevels`): one deeper is `invalid` at its `type`, on every save.
+         *     Every step in every list counts toward `stepsPerWorkflow`. The history names the way a run took
+         *     (`WorkflowRunStep.branch`). A draft may have fewer branches, and a branch without a name or comparisons;
+         *     publishing wants `branchesMinPerStep` to `branchesPerStep` branches (`too_short` below), each with its name and 1 to
+         *     `conditionsPerStep` complete comparisons.
+         */
+        WorkflowStepBranch: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "branch";
+            /** @description The branches in the order in which they are tried. */
+            branches: components["schemas"]["WorkflowBranch"][];
+            /** @description The steps that run when no branch holds, in their order; it may be empty. */
+            otherwise: components["schemas"]["WorkflowStep"][];
+        };
+        /** @description One way of a `branch` step. */
+        WorkflowBranch: {
+            /** @description 1 to `branchNameLength` characters on one line; a draft may leave it empty. */
+            name: string;
+            /**
+             * @description 1 to `conditionsPerStep` comparisons, as `WorkflowStepCondition.conditions`, all of which must hold, in
+             *     this order; a draft may have none.
+             */
+            conditions: components["schemas"]["WorkflowComparison"][];
+            /** @description The steps of the branch, in their order; a draft may have none. */
+            steps: components["schemas"]["WorkflowStep"][];
+        };
+        /**
          * @description A trigger and steps that a Space sets up without code and switches on in the channels where they should
          *     run (specification 3.25).
          */
@@ -4905,8 +4948,25 @@ export interface components {
             status: number | null;
             /** @description For a step `web_request`, how long its last call took; `null` for other steps. */
             durationMs: number | null;
+            /**
+             * @description For a `branch` step, the way the run took; `null` for every other step. Missing in the answers of a pod of
+             *     an earlier release.
+             */
+            branch?: components["schemas"]["WorkflowRunBranch"] | null;
             /** Format: date-time */
             at: string;
+        };
+        /**
+         * @description The way a `branch` step of a run took: one of its branches (`branch`, with `index` and `name`) or its
+         *     `otherwise`.
+         */
+        WorkflowRunBranch: {
+            /** @enum {string} */
+            kind: "branch" | "otherwise";
+            /** @description The position of the branch among the `branches` of the step, from 0. */
+            index?: number;
+            /** @description The name the branch had when the run took it, which editing the workflow later does not change. */
+            name?: string;
         };
         WorkflowRunDetail: components["schemas"]["WorkflowRun"] & {
             /** @description The executed steps, in the order of execution. */

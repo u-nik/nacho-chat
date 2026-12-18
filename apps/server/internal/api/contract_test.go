@@ -261,6 +261,10 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"webRequestTimeoutSeconds":       int(workflows.RequestTimeout / time.Second),
 		"webRequestAnswerKiB":            workflows.MaxRequestAnswerBytes / 1024,
 		"webRequestsPerMinute":           workflows.MaxRequestsPerMinute,
+		"branchesMinPerStep":             workflows.MinBranchesPerStep,
+		"branchesPerStep":                workflows.MaxBranchesPerStep,
+		"branchNameLength":               workflows.MaxBranchNameLength,
+		"branchLevels":                   workflows.MaxBranchLevels,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

@@ -16,6 +16,7 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "add_reaction",
   "add_to_channel",
   "web_request",
+  "branch",
 ];
 
 // Where a step that sends a message sends it, in the order the editor offers it.

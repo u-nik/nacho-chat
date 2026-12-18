@@ -762,6 +762,16 @@ that starts by hand does not start through an `api` pod of the release before (`
 queue `workflow_requests` for a `worker` of the new release, and a run that a `worker` of the release before takes up is
 put off for five minutes (specification, section 9).
 
+The release that brings workflow branches (its release notes say "workflow branches"; specification 3.25) needs the
+same precaution. A `worker` of the release before starts no run of a workflow with a step "Branch" on what happens in a
+channel, and nothing starts that run later. Let the rollout of `api` and `worker` finish (`kubectl rollout status
+deployment/<name>`) before a workflow that starts on a message, a reaction or a person joining gets such a step, by
+publishing it or by saving it while it is published. A rollback to the release before has the same effect for as long
+as it lasts. A workflow with such a step that starts by hand does not start through an `api` pod of the release before
+(`500 internal`); during the rollout, starting it again may reach a new pod. A run with such a step that a `worker` of
+the release before takes up is put off for five minutes, also after a choice or at the end of a wait inside a branch,
+and goes on with a new `worker` (specification, section 9).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so

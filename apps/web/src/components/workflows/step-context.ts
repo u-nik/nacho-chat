@@ -13,4 +13,10 @@ export interface StepContext {
   total: number;
   // Whether the workflow may address everybody: `@channel` in a step's text then stands for it.
   mentionChannel: boolean;
+  // Changes the whole tree as it stands when the change happens: "Move to …" takes a step from one list into another.
+  change: (edit: (steps: readonly WorkflowStep[]) => WorkflowStep[]) => void;
+  // The step "Move to …" took into another list just now: the step branch that holds it opens, and the step, rendered
+  // anew there, takes focus on its menu's button and clears this.
+  moved: string | null;
+  setMoved: (id: string | null) => void;
 }

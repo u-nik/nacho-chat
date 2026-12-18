@@ -318,8 +318,8 @@ func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, name
 
 // acted is what acting on a step came to: why it refused, nothing if it went through, for a step that sent buttons
 // the message whose buttons the run waits for now, for a step delay that begins to wait when the wait ends, for a
-// step condition whether it stopped the run, and for a call the status of its answer, how long it took and the
-// variables it provides to the steps after it.
+// step condition whether it stopped the run, for a call the status of its answer, how long it took and the variables
+// it provides to the steps after it, and for a step branch the way it took (a branch by its position, or otherwise).
 type acted struct {
 	failure    openapi.WorkflowRunFailure
 	waitFor    uuid.UUID
@@ -328,16 +328,19 @@ type acted struct {
 	status     *int32
 	durationMs *int32
 	values     map[string]value
+	way        *int
 }
 
 // act executes a step as the bot of the workflow, with every check as it stands now: it sends a message, waits,
-// compares, reacts or adds somebody to a channel. An error is one that another attempt may get past.
+// compares, takes a way, reacts or adds somebody to a channel. An error is one that another attempt may get past.
 func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
 	switch next.step.kind {
 	case stepDelay:
 		return s.waitStep(next), nil
 	case stepCondition:
 		return s.checkStep(ctx, spaceID, next)
+	case stepBranch:
+		return s.branchStep(ctx, spaceID, next)
 	case stepAddReaction:
 		return s.reactStep(ctx, spaceID, next)
 	case stepAddToChannel:
@@ -375,20 +378,68 @@ func (s *Service) checkStep(ctx context.Context, spaceID uuid.UUID, next due) (a
 	if err != nil || failure != "" {
 		return acted{failure: failure}, err
 	}
-	for _, comparison := range comparisons {
-		held, ok := values[comparison.Variable]
-		if !ok {
+	holds, ok := holdAll(comparisons, values)
+	switch {
+	case !ok:
+		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+	case !holds:
+		return acted{stopped: true}, nil
+	}
+	return acted{}, nil
+}
+
+// branchStep is a step branch: it takes the first branch whose comparisons all hold, in the order of the branches,
+// for the values of the run as they are now, and otherwise its otherwise. The branches behind the one it takes are not
+// compared. A comparison its variable does not fit is invalid, as in a condition. The values are read once for all
+// branches, as for the comparisons of a condition: every branch compares the same text of the message.
+func (s *Service) branchStep(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	branches := branchesOf(next.step)
+	if len(branches) == 0 {
+		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+	}
+	var names []string
+	for _, branch := range branches {
+		if len(branch.Conditions) == 0 {
 			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 		}
-		holds, ok := compare(comparison, held)
+		for _, comparison := range branch.Conditions {
+			names = append(names, comparison.Variable)
+		}
+	}
+	values, failure, err := s.resolve(ctx, spaceID, next, names)
+	if err != nil || failure != "" {
+		return acted{failure: failure}, err
+	}
+	for i, branch := range branches {
+		holds, ok := holdAll(branch.Conditions, values)
 		switch {
 		case !ok:
 			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
-		case !holds:
-			return acted{stopped: true}, nil
+		case holds:
+			return acted{way: &i}, nil
 		}
 	}
-	return acted{}, nil
+	taken := otherwise
+	return acted{way: &taken}, nil
+}
+
+// holdAll reports whether every comparison holds for the values of a run, in their order, up to the first that does
+// not; ok is false for one whose variable the run does not have or whose value does not fit it.
+func holdAll(comparisons []openapi.WorkflowComparison, values map[string]value) (holds, ok bool) {
+	for _, comparison := range comparisons {
+		held, found := values[comparison.Variable]
+		if !found {
+			return false, false
+		}
+		holds, fits := compare(comparison, held)
+		switch {
+		case !fits:
+			return false, false
+		case !holds:
+			return false, true
+		}
+	}
+	return true, true
 }
 
 // reactStep is a step add_reaction: the bot reacts to the message that started the run, as a member of the channel
@@ -734,8 +785,9 @@ func failureOf(err error) (openapi.WorkflowRunFailure, error) {
 	return openapi.WorkflowRunFailureInvalid, nil
 }
 
-// note notes what the step that is due came to and moves the run on: to the next step, or to its end. With a
-// failure the run fails at that step, and a condition that did not hold stops it there; done is nil for a failure
+// note notes what the step that is due came to and moves the run on: to the next step, into the way a step branch
+// took, or to its end. With a failure the run fails at that step, and a condition that did not hold stops it there;
+// done is nil for a failure
 // that is no step's own, after the last attempt of the job. A step that sent buttons makes the run wait for them
 // instead, unless what became of them is known already, and a step delay makes it wait for the job this queues for
 // the end of the wait. The variables the step provides join those of the run. handBack says that the job noting it
@@ -830,11 +882,19 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			executed.Outcome, executed.Failure = stepFailed, &reason
 		case stopped:
 			executed.Outcome = stepStopped
+		case result.way != nil:
+			// A position among at most MaxBranchesPerStep branches, or otherwise; the history keeps the name the
+			// branch has now, since the run's copy of its steps goes when it ends.
+			taken := int16(*result.way)
+			executed.Branch = &taken
+			if branches := branchesOf(current); *result.way >= 0 && *result.way < len(branches) {
+				executed.BranchName = &branches[*result.way].Name
+			}
 		}
 		if err := scope.Queries.AddWorkflowRunStep(ctx, executed); err != nil {
 			return fmt.Errorf("note step of run: %w", err)
 		}
-		following, more := next(made.steps, current.id)
+		following, more := dueAfter(made.steps, current, result.way)
 		if failure == "" && !stopped && more {
 			ended = false
 			variables, err := withValues(run.Variables, result.values)

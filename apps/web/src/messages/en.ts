@@ -2235,6 +2235,7 @@ export const en: Messages = {
         text: (max) => `They run one after another, in this order. At most ${max} steps.`,
         list: "Steps",
         empty: "No steps yet. Add the first one.",
+        emptyList: "No steps here yet.",
         add: "Add step",
         type: {
           send_message: "Send a message",
@@ -2244,21 +2245,86 @@ export const en: Messages = {
           add_reaction: "React to the message",
           add_to_channel: "Add to a channel",
           web_request: "Send a web request",
+          branch: "Branch",
         },
-        notAllowed: { needs_message: "Only for a trigger with a message" },
+        notAllowed: {
+          needs_message: "Only for a trigger with a message",
+          too_deep: "A branch inside a branch holds no further branch",
+        },
         requestsFull: (max) => `A workflow sends at most ${max} web requests.`,
         number: (position) => `Step ${position}`,
         actions: (position) => `Actions for step ${position}`,
         moveUp: "Move up",
         moveDown: "Move down",
+        moveTo: "Move to …",
+        moveTargets: {
+          branch: (name, step) => (step === null ? `Branch “${name}”` : `Branch “${name}” of step ${step}`),
+          otherwise: (step) => (step === null ? "Otherwise" : `Otherwise of step ${step}`),
+          around: (step) => `Out of the branch, after step ${step}`,
+        },
         remove: "Remove",
         removeConfirm: {
           title: (position) => `Remove step ${position}?`,
           text: "It is gone once you save.",
+          branchText: (count) =>
+            count === 0
+              ? "It holds no steps. It is gone once you save."
+              : plural.select(count) === "one"
+                ? `The ${count} step it holds goes with it. Both are gone once you save.`
+                : `The ${count} steps it holds go with it. They are gone once you save.`,
           confirm: "Remove",
         },
         problem: "Incomplete or wrong. Open it to see what is missing.",
+        misplaced: (variables) => `Uses what is not available at this place: ${list.format(variables)}.`,
+        tooDeep: "A branch inside a branch holds no further branch. Move this step out.",
         limitReached: (max) => `A workflow has at most ${max} steps.`,
+        inBranch: (name) => `Steps of “${name}”`,
+        inOtherwise: "Steps of otherwise",
+      },
+      branch: {
+        label: "Branches",
+        hint: (max) =>
+          `The first branch whose conditions all hold runs its steps; if none does, otherwise runs. Then the run goes on after this step. At most ${max} branches.`,
+        heading: (position, name) => (name === "" ? `Branch ${position}` : name),
+        defaultName: (position) => `Branch ${position}`,
+        name: (position) => `Name of branch ${position}`,
+        nameRequired: "Give the branch a name.",
+        tooLong: (max) => `At most ${max} characters.`,
+        conditions: "If all of these hold",
+        conditionsHint: (max) =>
+          `The branch runs only if all of them hold; if not, the next branch is tried. At most ${max}. Texts are compared without regard to case.`,
+        conditionList: (name) => `Conditions of “${name}”`,
+        conditionsFull: (max) => `A branch has at most ${max} conditions.`,
+        actions: (position) => `Actions for branch ${position}`,
+        moveUp: "Move up",
+        moveDown: "Move down",
+        remove: "Remove branch",
+        removeConfirm: {
+          title: (name) => `Remove the branch “${name}”?`,
+          text: (count) =>
+            count === 0
+              ? "It holds no steps. It is gone once you save."
+              : plural.select(count) === "one"
+                ? `The ${count} step it holds goes with it. Both are gone once you save.`
+                : `The ${count} steps it holds go with it. They are gone once you save.`,
+          confirm: "Remove",
+        },
+        add: "Add branch",
+        full: (max) => `A step has at most ${max} branches.`,
+        tooFew: (min) => `A branch step needs at least ${min} branches.`,
+        otherwise: "Otherwise",
+        otherwiseHint: "Runs when no branch holds. It may stay empty.",
+        summary: {
+          comparison: (variable, operator, value) =>
+            value === null ? `${variable} ${operator}` : `${variable} ${operator} ${value}`,
+          text: (value) => `“${value}”`,
+          channel: (name) => `#${name}`,
+          someChannel: "a channel",
+          someMember: "a member",
+          someVariable: "a variable",
+          all: (comparisons) => `If ${list.format(comparisons)}`,
+          none: "No condition yet",
+        },
       },
       sendMessage: {
         to: "Send to",
@@ -2444,6 +2510,10 @@ export const en: Messages = {
             : plural.select(count) === "one"
               ? "Continue only if a condition holds"
               : `Continue only if ${count} conditions hold`,
+        branch: (count) =>
+          plural.select(count) === "one"
+            ? `Branch: ${count} branch and otherwise`
+            : `Branch: ${count} branches and otherwise`,
         reaction: (emoji) => `React with ${emoji}`,
         reactionUnset: "React to the message",
         add: (member, channel) => `Add ${member} to ${channel}`,
@@ -2640,7 +2710,7 @@ export const en: Messages = {
       waiting: "Waits for a choice",
       waitingUntil: (time) => `Waits until ${time}`,
       stopped: "Stopped at a condition that did not hold",
-      stoppedAt: (position) => `Stopped at step ${position}: its condition did not hold`,
+      stoppedAt: (step) => `Stopped at ${step}: its condition did not hold`,
       waitingLink: "Go to the message",
       hiddenChannel: "A private channel",
       unknownChannel: "A channel",
@@ -2651,6 +2721,16 @@ export const en: Messages = {
       steps: "Steps of the run",
       noSteps: "No step has run yet.",
       stepRemoved: "A step the workflow no longer has",
+      step: (position, within) => (within === null ? `step ${position}` : `step ${position} ${within}`),
+      stepTitle: (position, within) => (within === null ? `Step ${position}` : `Step ${position} ${within}`),
+      within: {
+        branch: (name) => `in “${name}”`,
+        numbered: (position) => `in branch ${position}`,
+        otherwise: "in otherwise",
+      },
+      took: (name) => `Took “${name}”`,
+      tookNumbered: (position) => `Took branch ${position}`,
+      tookOtherwise: "Took otherwise",
       outcome: { succeeded: "Done", failed: "Failed", expired: "Expired", stopped: "Did not hold" },
       failure: {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
@@ -2668,7 +2748,7 @@ export const en: Messages = {
       },
       call: (status, duration) => `Answer ${status} after ${duration}`,
       noAnswer: (duration) => `No answer after ${duration}`,
-      failedAt: (position, reason) => `Step ${position} failed: ${reason}`,
+      failedAt: (step, reason) => `${step} failed: ${reason}`,
       failedStep: (reason) => `A step failed: ${reason}`,
       cancel: "Cancel",
       cancelConfirm: {

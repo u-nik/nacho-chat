@@ -10,9 +10,9 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
-import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
-import { useLocale, useMessages } from "@/messages";
-import type { Space, Workflow, WorkflowRun } from "@/types";
+import { labelFor, locateStep, runFailure, runOpen, runState, type StepLocation, stepSummary } from "@/lib/workflows";
+import { type Messages, useLocale, useMessages } from "@/messages";
+import type { Space, Workflow, WorkflowRun, WorkflowRunBranch } from "@/types";
 import { useStepNames } from "./use-step-names";
 import { useSummaryTexts } from "./use-summary-texts";
 
@@ -37,10 +37,29 @@ interface RunRowProps {
   busy: boolean;
 }
 
+// Where a step stands, in words: its position in its list and, inside a step branch, in which branch. The ways the
+// run's step branches took name a branch as the run took it, as the line under the step branch does.
+function withinText(
+  texts: Messages["workflows"]["runs"],
+  location: StepLocation,
+  ways: ReadonlyMap<string, WorkflowRunBranch> = new Map(),
+): string | null {
+  const within = location.within;
+  if (within === null) {
+    return null;
+  }
+  if (within.kind === "otherwise") {
+    return texts.within.otherwise;
+  }
+  const way = ways.get(within.holder);
+  const name = way?.kind === "branch" && way.index === within.position - 1 ? (way.name ?? within.name) : within.name;
+  return name === "" ? texts.within.numbered(within.position) : texts.within.branch(name);
+}
+
 // A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence, a stopped
 // one at which step, a waiting one that it waits for a choice, with the way to its message where the person sees it, or
-// until when it waits. The row opens to the steps the run executed, with their outcome. One that has not ended can be
-// cancelled.
+// until when it waits. The row opens to the steps the run executed, with their outcome and, for a step branch, the way
+// the run took. One that has not ended can be cancelled.
 export function RunRow({ space, workflow, run, channelName, onCancel, busy }: RunRowProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -50,10 +69,10 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
   const state = runState(run.state);
   const failure = runFailure(run.failure);
   // The step the run failed at, as the workflow has it now; a run copies its steps, so it may be gone since.
-  const failedAt = run.failedStepId === null ? -1 : workflow.steps.findIndex((step) => step.id === run.failedStepId);
+  const failedAt = run.failedStepId === null ? null : locateStep(workflow.steps, run.failedStepId);
   // A pod of an earlier release does not say where a run stopped (undefined).
   const stoppedStep = run.state === "stopped" ? run.stoppedStepId : null;
-  const stoppedAt = stoppedStep == null ? -1 : workflow.steps.findIndex((step) => step.id === stoppedStep);
+  const stoppedAt = stoppedStep == null ? null : locateStep(workflow.steps, stoppedStep);
   const waitingUntil = run.state === "waiting" ? (run.waitingUntil ?? null) : null;
   const channel =
     run.conversationId === null || channelName === null
@@ -68,8 +87,8 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
   const reason =
     failure === null
       ? null
-      : failedAt >= 0
-        ? texts.failedAt(failedAt + 1, texts.failure[failure])
+      : failedAt !== null
+        ? texts.failedAt(texts.stepTitle(failedAt.position, withinText(texts, failedAt)), texts.failure[failure])
         : texts.failedStep(texts.failure[failure]);
 
   return (
@@ -109,8 +128,15 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
               </span>
             )}
             {run.state === "stopped" && (
-              <span className="text-caption" data-testid="workflow-run-stopped" data-position={stoppedAt + 1}>
-                {stoppedAt >= 0 ? texts.stoppedAt(stoppedAt + 1) : texts.stopped}
+              <span
+                className="text-caption"
+                data-testid="workflow-run-stopped"
+                data-position={stoppedAt?.position ?? 0}
+                data-within={stoppedAt?.within?.kind}
+              >
+                {stoppedAt !== null
+                  ? texts.stoppedAt(texts.step(stoppedAt.position, withinText(texts, stoppedAt)))
+                  : texts.stopped}
               </span>
             )}
             {run.state === "waiting" && (
@@ -172,6 +198,8 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
   const steps = query.data.steps;
+  // The way each step branch took, by its ID; a pod of an earlier release does not say (undefined).
+  const ways = new Map(steps.flatMap((entry) => (entry.branch == null ? [] : [[entry.stepId, entry.branch] as const])));
   // A reload that failed leaves the steps that were read, with the error.
   const failure = query.isError && (
     <div className="flex flex-col items-start gap-2">
@@ -196,9 +224,10 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
       {failure}
       <ol aria-label={texts.steps} className="flex flex-col gap-2" data-testid="workflow-run-steps">
         {steps.map((entry) => {
-          const position = workflow.steps.findIndex((step) => step.id === entry.stepId);
-          const step = workflow.steps[position];
+          const location = locateStep(workflow.steps, entry.stepId);
           const failure = runFailure(entry.failure);
+          // A pod of an earlier release does not say which way a step branch took (undefined).
+          const way = entry.branch ?? null;
           return (
             <li
               key={`${entry.stepId}-${entry.at}`}
@@ -206,12 +235,13 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
               data-testid="workflow-run-step"
               data-step-id={entry.stepId}
               data-outcome={entry.outcome}
+              data-branch={way === null ? undefined : way.kind === "otherwise" ? "otherwise" : way.index}
             >
               <p className="flex flex-wrap items-center gap-2 text-label">
                 <span>
-                  {step === undefined
+                  {location === null
                     ? texts.stepRemoved
-                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
+                    : `${texts.stepTitle(location.position, withinText(texts, location, ways))}: ${stepSummary(location.step, summaryTexts, names)}`}
                 </span>
                 <Badge
                   variant={
@@ -225,6 +255,15 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                   {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
                 </Badge>
               </p>
+              {way !== null && (
+                <p className="text-caption" data-testid="workflow-run-step-branch">
+                  {way.kind === "otherwise"
+                    ? texts.tookOtherwise
+                    : way.name === undefined || way.name === ""
+                      ? texts.tookNumbered((way.index ?? 0) + 1)
+                      : texts.took(way.name)}
+                </p>
+              )}
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
               {/* Only a call has a duration; a pod of the previous release names none. */}
               {entry.durationMs != null && (

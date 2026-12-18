@@ -518,7 +518,8 @@ func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
 // it: its bot is still a member of the space; every member a step names is an active member, and not the bot itself
 // where the bot sends to them, lets them choose a button or adds them to a channel, nor a guest where it adds them;
 // every channel a step sends into or adds somebody to is one the bot may act in (chat.AdmitBot), which lets the bot
-// in; and every channel a condition compares with is one whoever saves it sees. It locks the channels the bot acts in
+// in; and every channel a condition or a branch compares with is one whoever saves it sees. It looks at every step of
+// the tree. It locks the channels the bot acts in
 // in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
 func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
 	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
@@ -564,8 +565,8 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 			guests[memberID] = ok && ref.Guest
 		}
 	}
-	for i, one := range made.steps {
-		path := fmt.Sprintf("steps[%d].", i)
+	walk(made.steps, "steps", func(one step, at string) {
+		path := at + "."
 		for k, memberID := range choosersNamed(one) {
 			if gone[memberID] {
 				fields.Add(fmt.Sprintf("%schoosers.memberIds[%d]", path, k), apierror.FieldInvalid)
@@ -577,18 +578,24 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 		if id := addedTo(one); id != nil && missing[*id] {
 			fields.Add(path+"channel.conversationId", apierror.FieldInvalid)
 		}
-		for j, comparison := range comparisonsOf(one) {
-			at := fmt.Sprintf("%sconditions[%d].", path, j)
-			if comparison.MemberId != nil && absent[*comparison.MemberId] {
-				fields.Add(at+"memberId", apierror.FieldInvalid)
+		compared := func(prefix string, comparisons []openapi.WorkflowComparison) {
+			for j, comparison := range comparisons {
+				at := fmt.Sprintf("%sconditions[%d].", prefix, j)
+				if comparison.MemberId != nil && absent[*comparison.MemberId] {
+					fields.Add(at+"memberId", apierror.FieldInvalid)
+				}
+				if comparison.ConversationId != nil && unseen[*comparison.ConversationId] {
+					fields.Add(at+"conversationId", apierror.FieldInvalid)
+				}
 			}
-			if comparison.ConversationId != nil && unseen[*comparison.ConversationId] {
-				fields.Add(at+"conversationId", apierror.FieldInvalid)
-			}
+		}
+		compared(path, comparisonsOf(one))
+		for b, branch := range branchesOf(one) {
+			compared(fmt.Sprintf("%sbranches[%d].", path, b), branch.Conditions)
 		}
 		to := one.destination()
 		if to == nil {
-			continue
+			return
 		}
 		if to.ConversationId != nil && missing[*to.ConversationId] {
 			fields.Add(path+"to.conversationId", apierror.FieldInvalid)
@@ -596,7 +603,7 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 		if to.MemberId != nil && gone[*to.MemberId] {
 			fields.Add(path+"to.memberId", apierror.FieldInvalid)
 		}
-	}
+	})
 	return fields.Err()
 }
 

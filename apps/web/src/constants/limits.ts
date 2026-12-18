@@ -88,6 +88,10 @@ export const LIMITS = {
   webRequestOutputNameLength: 32,
   stepKeyLength: 32,
   webRequestTimeoutSeconds: 5,
+  branchesMinPerStep: 2,
+  branchesPerStep: 5,
+  branchNameLength: 40,
+  branchLevels: 2,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -119,6 +123,7 @@ export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
 export const COMPARISON_VALUE_INPUT_MAX_LENGTH = LIMITS.comparisonValueLength * 2;
 export const WEB_REQUEST_URL_INPUT_MAX_LENGTH = LIMITS.webRequestUrlLength * 2;
 export const WEB_REQUEST_TEXT_INPUT_MAX_LENGTH = LIMITS.webRequestTextLength * 2;
+export const BRANCH_NAME_INPUT_MAX_LENGTH = LIMITS.branchNameLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

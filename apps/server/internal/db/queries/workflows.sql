@@ -290,7 +290,7 @@ limit @max_rows;
 
 -- name: ListWorkflowRunSteps :many
 -- The executed steps of a run, in the order of execution.
-select step_id, type, outcome, failure, status, duration_ms, at
+select step_id, type, outcome, failure, status, duration_ms, branch, branch_name, at
 from workflow_run_steps
 where space_id = @space_id
   and run_id = @run_id
@@ -312,12 +312,14 @@ where space_id = @space_id
 for update;
 
 -- name: AddWorkflowRunStep :exec
--- What a step of a run came to; for a call, the status of the answer and how long it took. A repeated attempt of the
--- job notes it once.
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms)
+-- What a step of a run came to; for a call, the status of the answer and how long it took, and for a step branch the
+-- way it took and the name of that branch. A repeated attempt of the job notes it once.
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms, branch,
+                                branch_name)
 select @space_id, @run_id, @step_id,
        (select count(*) from workflow_run_steps s where s.space_id = @space_id and s.run_id = @run_id),
-       @type, @outcome, sqlc.narg('failure'), sqlc.narg('status'), sqlc.narg('duration_ms')
+       @type, @outcome, sqlc.narg('failure'), sqlc.narg('status'), sqlc.narg('duration_ms'),
+       sqlc.narg('branch')::smallint, sqlc.narg('branch_name')
 on conflict do nothing;
 
 -- name: AdvanceWorkflowRun :exec

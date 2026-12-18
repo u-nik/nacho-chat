@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
@@ -23,7 +23,7 @@ import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
 import { allSteps, hasMessage, newTrigger, problemAt, timeZoneOptions, withMentionChannel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { Space, Workflow } from "@/types";
+import type { Space, Workflow, WorkflowStep } from "@/types";
 import { StepList } from "./step-list";
 import { TriggerFields } from "./trigger-fields";
 import { useStepNames } from "./use-step-names";
@@ -54,6 +54,10 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   const triggerError = problemAt(problems, "trigger.kind");
   const stepsError = problemAt(problems, "steps");
   const draftOnly = workflow.state === "draft";
+  // Every list of the tree changes through the whole tree: "Move to …" takes a step from one list into another.
+  const changeSteps = (edit: (steps: readonly WorkflowStep[]) => WorkflowStep[]) =>
+    form.change((current) => ({ ...current, steps: edit(current.steps) }));
+  const [moved, setMoved] = useState<string | null>(null);
 
   return (
     <form
@@ -236,7 +240,8 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
           <StepList
             steps={draft.steps}
             path="steps"
-            onChange={(edit) => form.change((current) => ({ ...current, steps: edit(current.steps) }))}
+            level={0}
+            onChange={changeSteps}
             context={{
               space,
               trigger: draft.trigger,
@@ -245,6 +250,9 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
               names,
               total: allSteps(draft.steps).length,
               mentionChannel: draft.mentionChannel,
+              change: changeSteps,
+              moved,
+              setMoved,
             }}
           />
         </Section>

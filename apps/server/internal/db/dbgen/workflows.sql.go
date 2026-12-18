@@ -13,10 +13,12 @@ import (
 )
 
 const addWorkflowRunStep = `-- name: AddWorkflowRunStep :exec
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms)
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms, branch,
+                                branch_name)
 select $1, $2, $3,
        (select count(*) from workflow_run_steps s where s.space_id = $1 and s.run_id = $2),
-       $4, $5, $6, $7, $8
+       $4, $5, $6, $7, $8,
+       $9::smallint, $10
 on conflict do nothing
 `
 
@@ -29,10 +31,12 @@ type AddWorkflowRunStepParams struct {
 	Failure    *string
 	Status     *int32
 	DurationMs *int32
+	Branch     *int16
+	BranchName *string
 }
 
-// What a step of a run came to; for a call, the status of the answer and how long it took. A repeated attempt of the
-// job notes it once.
+// What a step of a run came to; for a call, the status of the answer and how long it took, and for a step branch the
+// way it took and the name of that branch. A repeated attempt of the job notes it once.
 func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStepParams) error {
 	_, err := q.db.Exec(ctx, addWorkflowRunStep,
 		arg.SpaceID,
@@ -43,6 +47,8 @@ func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStep
 		arg.Failure,
 		arg.Status,
 		arg.DurationMs,
+		arg.Branch,
+		arg.BranchName,
 	)
 	return err
 }
@@ -1516,7 +1522,7 @@ func (q *Queries) ListWorkflowChannelsForExport(ctx context.Context, arg ListWor
 }
 
 const listWorkflowRunSteps = `-- name: ListWorkflowRunSteps :many
-select step_id, type, outcome, failure, status, duration_ms, at
+select step_id, type, outcome, failure, status, duration_ms, branch, branch_name, at
 from workflow_run_steps
 where space_id = $1
   and run_id = $2
@@ -1535,6 +1541,8 @@ type ListWorkflowRunStepsRow struct {
 	Failure    *string
 	Status     *int32
 	DurationMs *int32
+	Branch     *int16
+	BranchName *string
 	At         time.Time
 }
 
@@ -1555,6 +1563,8 @@ func (q *Queries) ListWorkflowRunSteps(ctx context.Context, arg ListWorkflowRunS
 			&i.Failure,
 			&i.Status,
 			&i.DurationMs,
+			&i.Branch,
+			&i.BranchName,
 			&i.At,
 		); err != nil {
 			return nil, err

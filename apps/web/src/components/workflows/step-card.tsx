@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, CornerDownRight, Ellipsis, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -6,15 +6,31 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
 import { cn } from "@/lib/utils";
-import { hasProblemUnder, stepSummary } from "@/lib/workflows";
-import { useMessages } from "@/messages";
+import {
+  allSteps,
+  canHoldBranch,
+  hasProblemUnder,
+  innerLists,
+  type MoveTarget,
+  misplacedVariables,
+  moveStep,
+  moveTargets,
+  stepSummary,
+  variableLabel,
+  variableLabels,
+} from "@/lib/workflows";
+import { type Messages, useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { AddReactionFields } from "./add-reaction-fields";
 import { AddToChannelFields } from "./add-to-channel-fields";
+import { BranchFields } from "./branch-fields";
 import { ConditionFields } from "./condition-fields";
 import { DelayFields } from "./delay-fields";
 import { SendButtonsFields } from "./send-buttons-fields";
@@ -28,24 +44,46 @@ interface StepCardProps {
   index: number;
   count: number;
   path: string;
+  // How deep the step's list stands: 0 for the list of the workflow.
+  level: number;
   context: StepContext;
   initiallyOpen: boolean;
   onChange: (step: WorkflowStep) => void;
+  // Changes the step as it stands when the change happens: the lists of a step branch change after a confirmation.
+  onEdit: (edit: (step: WorkflowStep) => WorkflowStep) => void;
   // One place up (-1) or down (1).
   onMove: (offset: -1 | 1) => void;
   onRemove: () => void;
 }
 
-// One step: its summary in one line, which opens the step in place to edit, and its menu with "Move up", "Move down"
-// and "Remove". A step with a problem says so in its summary line, also while it is closed.
+// What "Move to …" calls a list it offers.
+function targetLabel(texts: Messages["workflows"]["editor"], target: MoveTarget): string {
+  switch (target.kind) {
+    case "branch":
+      return texts.steps.moveTargets.branch(
+        target.name === "" ? texts.branch.defaultName(target.branch + 1) : target.name,
+        target.step,
+      );
+    case "otherwise":
+      return texts.steps.moveTargets.otherwise(target.step);
+    case "around":
+      return texts.steps.moveTargets.around(target.step);
+  }
+}
+
+// One step: its summary in one line, which opens the step in place to edit, and its menu with "Move up", "Move down",
+// "Move to …" with the lists next to its own, and "Remove". A step with a problem says so in its summary line, also
+// while it is closed; one that uses a variable not available where it stands now says which, at once.
 export function StepCard({
   step,
   index,
   count,
   path,
+  level,
   context,
   initiallyOpen,
   onChange,
+  onEdit,
   onMove,
   onRemove,
 }: StepCardProps) {
@@ -58,7 +96,42 @@ export function StepCard({
   const shownAt = useRef(index);
   const position = index + 1;
   const summary = stepSummary(step, useSummaryTexts(context.trigger.kind), context.names);
-  const problem = hasProblemUnder(context.problems, path);
+  const editor = messages.workflows.editor;
+  const labels = variableLabels(context.trigger.kind, editor.variableNames, editor.triggerMemberNames);
+  const misplaced = [
+    ...new Set(
+      misplacedVariables(context.trigger, context.root, step).map(({ name }) =>
+        variableLabel(name, labels, editor.stepVariableNames),
+      ),
+    ),
+  ];
+  const tooDeep = step.type === "branch" && !canHoldBranch(level);
+  // A step inside that uses what is not available where it stands shows on this card too, also while it is closed.
+  const holdsMisplaced = innerLists(step).some((list) =>
+    allSteps(list).some((one) => misplacedVariables(context.trigger, context.root, one).length > 0),
+  );
+  const problem = hasProblemUnder(context.problems, path) || misplaced.length > 0 || tooDeep || holdsMisplaced;
+  const targets = moveTargets(context.root, step.id);
+  const { moved, setMoved } = context;
+  // A step moved into one of the lists of this step branch shows there: the card opens.
+  const holdsMoved =
+    moved !== null &&
+    moved !== step.id &&
+    innerLists(step).some((list) => allSteps(list).some((one) => one.id === moved));
+
+  useEffect(() => {
+    if (holdsMoved) {
+      setOpen(true);
+    }
+  }, [holdsMoved]);
+
+  useEffect(() => {
+    // Moved into another list, the step is rendered anew there: its menu's button takes focus again.
+    if (moved === step.id) {
+      setMoved(null);
+      menuButton.current?.focus();
+    }
+  }, [moved, setMoved, step.id]);
 
   useEffect(() => {
     // Moving takes the card out of the document and puts it back, which takes focus from its menu's button: once the step
@@ -74,11 +147,17 @@ export function StepCard({
     movedByMenu.current = true;
     onMove(offset);
   };
+  const moveTo = (target: MoveTarget) => {
+    setMoved(step.id);
+    context.change((root) => moveStep(root, step.id, target.to, target.index));
+  };
   const remove = async () => {
     const confirm = texts.removeConfirm;
+    // A step branch takes the steps of its lists with it.
+    const inner = innerLists(step).reduce((total, list) => total + allSteps(list).length, 0);
     const confirmed = await alert({
       title: confirm.title(position),
-      description: confirm.text,
+      description: step.type === "branch" ? confirm.branchText(inner) : confirm.text,
       confirm: confirm.confirm,
       tone: "danger",
     });
@@ -96,6 +175,7 @@ export function StepCard({
       data-type={step.type}
       data-open={open}
       data-problem={problem}
+      data-level={level}
     >
       <div className="flex items-center gap-2 px-3">
         <button
@@ -114,10 +194,20 @@ export function StepCard({
             <span className="truncate text-label" data-testid="workflow-step-summary">
               {summary}
             </span>
-            {problem && (
-              <span className="text-caption text-danger" data-testid="workflow-step-problem">
-                {texts.problem}
+            {misplaced.length > 0 ? (
+              <span className="text-caption text-danger" data-testid="workflow-step-misplaced">
+                {texts.misplaced(misplaced)}
               </span>
+            ) : tooDeep ? (
+              <span className="text-caption text-danger" data-testid="workflow-step-too-deep">
+                {texts.tooDeep}
+              </span>
+            ) : (
+              problem && (
+                <span className="text-caption text-danger" data-testid="workflow-step-problem">
+                  {texts.problem}
+                </span>
+              )
             )}
           </span>
           <ChevronDown
@@ -143,6 +233,26 @@ export function StepCard({
               <ArrowDown aria-hidden="true" />
               {texts.moveDown}
             </DropdownMenuItem>
+            {targets.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger data-testid="workflow-step-move-to">
+                  <CornerDownRight aria-hidden="true" />
+                  {texts.moveTo}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent data-testid="workflow-step-move-targets">
+                  {targets.map((target) => (
+                    <DropdownMenuItem
+                      key={`${target.to.holder}-${target.to.list}`}
+                      onSelect={() => moveTo(target)}
+                      data-testid="workflow-step-move-target"
+                      data-kind={target.kind}
+                    >
+                      {targetLabel(editor, target)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="danger" onSelect={() => void remove()} data-testid="workflow-step-remove">
               <Trash2 aria-hidden="true" />
@@ -151,8 +261,10 @@ export function StepCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div id={bodyId} hidden={!open} className="border-t border-border p-4">
-        {open && <StepFields step={step} path={path} context={context} onChange={onChange} />}
+      <div id={bodyId} hidden={!open} className="border-t border-border p-3 sm:p-4">
+        {open && (
+          <StepFields step={step} path={path} level={level} context={context} onChange={onChange} onEdit={onEdit} />
+        )}
       </div>
     </li>
   );
@@ -161,12 +273,14 @@ export function StepCard({
 interface StepFieldsProps {
   step: WorkflowStep;
   path: string;
+  level: number;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
+  onEdit: (edit: (step: WorkflowStep) => WorkflowStep) => void;
 }
 
 // The fields of a step by its type; each later type brings its own.
-function StepFields({ step, path, context, onChange }: StepFieldsProps) {
+function StepFields({ step, path, level, context, onChange, onEdit }: StepFieldsProps) {
   switch (step.type) {
     case "send_message":
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
@@ -182,5 +296,9 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
       return <AddToChannelFields step={step} path={path} context={context} onChange={onChange} />;
     case "web_request":
       return <WebRequestFields step={step} path={path} context={context} onChange={onChange} />;
+    case "branch":
+      return (
+        <BranchFields step={step} path={path} level={level} context={context} onChange={onChange} onEdit={onEdit} />
+      );
   }
 }

@@ -463,7 +463,10 @@ test("a thread over a conversation with unread messages reads none of them", asy
   await expect.poll(() => readState(page, main)).toEqual({ lastReadSeq: 1, unreadCount: 0 });
   const reported: number[] = [];
   page.on("request", (request) => {
-    if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith(`/conversations/${main.id}/read-state`)) {
+    if (
+      request.method() === "PUT" &&
+      new URL(request.url()).pathname.endsWith(`/conversations/${main.id}/read-state`)
+    ) {
       reported.push((request.postDataJSON() as { lastReadSeq: number }).lastReadSeq);
     }
   });
@@ -597,6 +600,57 @@ test("on a phone, the workflows, their editor and the start menu fit the window 
   await expect(editor.getByTestId("workflow-run")).toHaveCount(1);
   await expectNoSidewaysScroll(page);
   await expectTouchTargets(editor);
+});
+
+test("on a phone, a step branch with another inside fits the window and opens by touch", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  const send = (text: string) => ({ id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text });
+  const always = [{ variable: "workflow.name", operator: "is_not_empty" }];
+  const inner = {
+    id: randomUUID(),
+    type: "branch",
+    branches: [
+      { name: "Eilig", conditions: always, steps: [send("Sofort ansehen")] },
+      { name: "Später", conditions: always, steps: [] },
+    ],
+    otherwise: [],
+  };
+  const outer = {
+    id: randomUUID(),
+    type: "branch",
+    branches: [
+      { name: "Genehmigt mit einem langen Namen", conditions: always, steps: [send("Freigegeben"), inner] },
+      { name: "Abgelehnt", conditions: always, steps: [send("Abgelehnt")] },
+    ],
+    otherwise: [send("Keiner traf zu")],
+  };
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/workflows`, {
+    name: "Weiche",
+    trigger: { kind: "manual" },
+    bot: { name: "Weichensteller" },
+    steps: [outer],
+  });
+
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("space-menu").tap();
+  await page.getByTestId("nav-workflows").tap();
+  await page.locator('[data-testid="workflow-row"][data-name="Weiche"]').getByTestId("workflow-link").tap();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-form")).toBeVisible();
+  // Both step branches open in place, the inner one a step further in; nothing leaves the window.
+  const outerCard = editor.locator(`[data-testid="workflow-step"][data-step-id="${outer.id}"]`);
+  await outerCard.getByTestId("workflow-step-toggle").first().tap();
+  const innerCard = editor.locator(`[data-testid="workflow-step"][data-step-id="${inner.id}"]`);
+  await expect(innerCard).toHaveAttribute("data-level", "1");
+  await innerCard.getByTestId("workflow-step-toggle").first().tap();
+  await expect(innerCard.getByTestId("branch")).toHaveCount(2);
+  const outerBox = await outerCard.boundingBox();
+  const innerBox = await innerCard.boundingBox();
+  expect(innerBox?.x ?? 0).toBeGreaterThan(outerBox?.x ?? 0);
+  await expectNoSidewaysScroll(page);
+  await expectTouchTargets(editor.getByTestId("workflow-steps"));
 });
 
 test("on a phone, the buttons of a message take a finger and choose by touch", async ({ page }) => {

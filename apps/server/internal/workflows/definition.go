@@ -25,8 +25,8 @@ import (
 // API carries them, checked and without anything the description does not name. The triggers are the start by hand
 // and what happens in a channel (a message with a keyword, a reaction, a person joining); the steps send a message
 // (send_message, send_buttons), wait (delay), go on only if (condition), react to the message of the trigger
-// (add_reaction), add somebody to a channel (add_to_channel) and call a system outside (web_request). Every later
-// part adds a kind here.
+// (add_reaction), add somebody to a channel (add_to_channel), call a system outside (web_request) and take one of
+// several ways (branch), the one step that holds lists of steps of its own. Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
@@ -40,6 +40,7 @@ const (
 	stepCondition        = string(openapi.StepCondition)
 	stepAddReaction      = string(openapi.StepAddReaction)
 	stepAddToChannel     = string(openapi.StepAddToChannel)
+	stepBranch           = string(openapi.StepBranch)
 
 	// variableWorkflowName is the one variable every trigger provides.
 	variableWorkflowName = "workflow.name"
@@ -76,6 +77,17 @@ const (
 	// MaxConditionsPerStep and MaxComparisonValueLength bound the comparisons of a step condition.
 	MaxConditionsPerStep     = 5
 	MaxComparisonValueLength = 200
+
+	// MinBranchesPerStep and MaxBranchesPerStep bound the branches of a published step branch, MaxBranchNameLength
+	// the name of one. MaxBranchLevels is how many steps branch nest: one in the list of the workflow, and one more in
+	// a list of it.
+	MinBranchesPerStep  = 2
+	MaxBranchesPerStep  = 5
+	MaxBranchNameLength = 40
+	MaxBranchLevels     = 2
+
+	// otherwise is the way of a step branch when none of its branches holds, where a branch is its position.
+	otherwise = -1
 )
 
 // stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>. The name of an
@@ -202,9 +214,34 @@ type step struct {
 	add openapi.WorkflowStepAddToChannel
 	// request is what a step of the type web_request calls and reads.
 	request webRequest
-	// branches are the lists of steps a step holds itself. No type has any yet; whatever looks for a step or for
-	// the one that is due next follows them all the same, so that the stored format is a tree from the start.
+	// split holds the names and the comparisons of the branches of a step of the type branch; their steps are in
+	// branches, not here.
+	split openapi.WorkflowStepBranch
+	// branches are the lists of steps a step holds itself: for a step branch the steps of each branch, in their
+	// order, and behind them those of otherwise. Whatever looks for a step or for the one that is due next follows
+	// them, whatever the type.
 	branches [][]step
+}
+
+// way returns the steps of a way of a step branch: of the branch at that position, or of otherwise.
+func (s step) way(taken int) []step {
+	at := taken
+	if taken == otherwise {
+		at = len(s.split.Branches)
+	}
+	if at < 0 || at >= len(s.branches) {
+		return nil
+	}
+	return s.branches[at]
+}
+
+// listPath is the path of a list a step holds, by its position in branches, as a field error names it: the steps of a
+// branch, and behind them otherwise.
+func (s step) listPath(at string, list int) string {
+	if list < len(s.split.Branches) {
+		return at + ".branches[" + strconv.Itoa(list) + "].steps"
+	}
+	return at + ".otherwise"
 }
 
 // destination is where a step that sends a message sends it; nil where it does not say yet, and for a step that
@@ -248,10 +285,42 @@ func (s step) api() (openapi.WorkflowStep, error) {
 		err = stored.FromWorkflowStepAddToChannel(s.add)
 	case stepWebRequest:
 		err = stored.FromWorkflowStepWebRequest(s.request.api(s.id))
+	case stepBranch:
+		var split openapi.WorkflowStepBranch
+		if split, err = s.splitAPI(); err == nil {
+			err = stored.FromWorkflowStepBranch(split)
+		}
 	default:
 		err = stored.FromWorkflowStepSendMessage(s.send)
 	}
 	return stored, err
+}
+
+// splitAPI returns a step branch as the API carries it, with the steps it holds.
+func (s step) splitAPI() (openapi.WorkflowStepBranch, error) {
+	split := openapi.WorkflowStepBranch{Id: s.id, Type: openapi.StepBranch, Branches: make([]openapi.WorkflowBranch, 0, len(s.split.Branches))}
+	for i, one := range s.split.Branches {
+		steps, err := listAPI(s.way(i))
+		if err != nil {
+			return split, err
+		}
+		split.Branches = append(split.Branches, openapi.WorkflowBranch{Name: one.Name, Conditions: one.Conditions, Steps: steps})
+	}
+	var err error
+	split.Otherwise, err = listAPI(s.way(otherwise))
+	return split, err
+}
+
+// listAPI returns a list of steps as the API carries it.
+func listAPI(steps []step) ([]openapi.WorkflowStep, error) {
+	list := make([]openapi.WorkflowStep, len(steps))
+	for i, one := range steps {
+		var err error
+		if list[i], err = one.api(); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 // provides returns the variables a step provides to the steps that certainly run after it, with their types.
@@ -322,11 +391,9 @@ func (d definition) stored() (trigger, steps []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	list := make([]openapi.WorkflowStep, len(d.steps))
-	for i, one := range d.steps {
-		if list[i], err = one.api(); err != nil {
-			return nil, nil, err
-		}
+	list, err := listAPI(d.steps)
+	if err != nil {
+		return nil, nil, err
 	}
 	if trigger, err = json.Marshal(kind); err != nil {
 		return nil, nil, err
@@ -368,13 +435,15 @@ func triggerOf(trigger []byte) (string, error) {
 }
 
 // readDefinition checks the trigger and the steps of a request as far as that goes without the database and
-// collects what is wrong in fields, each step by its path (steps[2].text). A draft may be incomplete: it needs no
-// step, a step none of what it takes, and a trigger neither its keywords nor its emoji. With complete, everything a
-// published workflow needs is checked: the trigger with what its kind takes, at least one step, every step with what
-// its type takes (a destination and a text, a key and buttons, a wait, comparisons, an emoji, a member and a
-// channel, an address and a key where it has outputs), a reaction only under a trigger with a message, and every
-// placeholder and every variable a step names available at its step. guard checks the addresses of web request
-// steps as the installation sees them now; nil leaves that to the call, for what was checked when it was saved.
+// collects what is wrong in fields, each step by its path (steps[2].text, steps[2].branches[0].steps[1].text). A draft
+// may be incomplete: it needs no step, a step none of what it takes, and a trigger neither its keywords nor its emoji.
+// With complete, everything a published workflow needs is checked: the trigger with what its kind takes, at least one
+// step, every step with what its type takes (a destination and a text, a key and buttons, a wait, comparisons, an
+// emoji, a member and a channel, an address and a key where it has outputs, branches with their names and
+// comparisons), a reaction only under a trigger with a message, and every placeholder and every variable a step names
+// available at its step. The number of steps in the whole tree, of web request steps among them, and how deep steps
+// branch nest are checked on every save. guard checks the addresses of web request steps as the installation sees them
+// now; nil leaves that to the call, for what was checked when it was saved.
 func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool, guard URLGuard) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
@@ -395,41 +464,78 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 	}
 	// What a step names must be available at it: the trigger's variables and those of the steps before it.
 	available := maps.Clone(triggerVariables[found.trigger.kind])
-	withMessage := hasMessage(found.trigger.kind)
 	if available == nil {
 		available = map[string]varType{}
 	}
-	seen := map[uuid.UUID]bool{}
-	keys := map[string]bool{}
-	requests := 0
-	for i, raw := range steps {
-		path := "steps[" + strconv.Itoa(i) + "]"
+	tree := &treeReader{
+		fields: fields, withMessage: hasMessage(found.trigger.kind), complete: complete, guard: guard,
+		seen: map[uuid.UUID]bool{}, keys: map[string]bool{},
+	}
+	found.steps = tree.list("steps", steps, available, 0)
+	return found
+}
+
+// treeReader reads the steps of a workflow, list by list: what holds for the whole tree, it keeps.
+type treeReader struct {
+	fields *validate.Fields
+	// withMessage says whether the trigger starts a run on a message.
+	withMessage bool
+	complete    bool
+	// guard checks the addresses of web request steps, as for readDefinition.
+	guard URLGuard
+	// seen are the IDs of the steps read so far and keys their keys: each is unique in the whole tree.
+	seen map[uuid.UUID]bool
+	keys map[string]bool
+	// count is how many steps it met, in every list; over says that they were too many, which it noted once.
+	count int
+	over  bool
+	// requests is how many web request steps it met, in every list.
+	requests int
+}
+
+// list reads a list of steps at its path (steps, steps[2].branches[0].steps, steps[2].otherwise). available are the
+// variables at its first step; what a step of the list provides, the steps after it in the list see, and nothing
+// outside it does. level is how many steps branch hold the list. It stops once the tree has more than
+// MaxStepsPerWorkflow steps.
+func (r *treeReader) list(path string, raws []openapi.WorkflowStep, available map[string]varType, level int) []step {
+	available = maps.Clone(available)
+	var made []step
+	for i, raw := range raws {
+		r.count++
+		if r.count > MaxStepsPerWorkflow {
+			if !r.over {
+				r.fields.Add("steps", apierror.FieldTooLong)
+				r.over = true
+			}
+			return made
+		}
+		at := path + "[" + strconv.Itoa(i) + "]"
 		kind, err := raw.Discriminator()
 		if err != nil || kind == "" {
-			fields.Add(path+".type", apierror.FieldRequired)
+			r.fields.Add(at+".type", apierror.FieldRequired)
 			continue
 		}
-		made, ok := readStep(fields, path, kind, raw, available, keys, withMessage, complete, guard)
+		one, ok := r.step(at, kind, raw, available, level)
 		if !ok {
 			continue
 		}
-		if made.kind == stepWebRequest {
-			requests++
-			if requests == MaxWebRequestStepsPerWorkflow+1 {
-				fields.Add("steps", apierror.FieldTooLong)
+		if one.kind == stepWebRequest {
+			r.requests++
+			if r.requests == MaxWebRequestStepsPerWorkflow+1 {
+				r.fields.Add("steps", apierror.FieldTooLong)
 			}
 		}
 		switch {
-		case made.id == uuid.Nil:
-			fields.Add(path+".id", apierror.FieldRequired)
-		case seen[made.id]:
-			fields.Add(path+".id", apierror.FieldInvalid)
+		case one.id == uuid.Nil:
+			r.fields.Add(at+".id", apierror.FieldRequired)
+		case r.seen[one.id]:
+			r.fields.Add(at+".id", apierror.FieldInvalid)
 		}
-		seen[made.id] = true
-		found.steps = append(found.steps, made)
-		maps.Copy(available, made.provides())
+		r.seen[one.id] = true
+		made = append(made, one)
+		maps.Copy(available, one.provides())
 	}
-	return found
+	return made
 }
 
 // readWebRequest checks a step that calls a system outside and returns it the way it is stored. keys are the keys of
@@ -518,10 +624,10 @@ func readWebRequest(fields *validate.Fields, path string, given openapi.Workflow
 	return found
 }
 
-// readStep checks one step of a known type by its type and returns it the way it is stored; ok is false for a type
-// this version does not know and a step that is no object of its type, both noted in fields. guard is that of
-// readDefinition.
-func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowStep, available map[string]varType, keys map[string]bool, withMessage, complete bool, guard URLGuard) (step, bool) {
+// step checks one step of a known type by its type and returns it the way it is stored; ok is false for a type this
+// version does not know and a step that is no object of its type, both noted in fields.
+func (r *treeReader) step(path, kind string, raw openapi.WorkflowStep, available map[string]varType, level int) (step, bool) {
+	fields, withMessage, complete := r.fields, r.withMessage, r.complete
 	made := step{kind: kind}
 	var err error
 	switch kind {
@@ -533,7 +639,7 @@ func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowSt
 	case stepSendButtons:
 		var ask openapi.WorkflowStepSendButtons
 		if ask, err = raw.AsWorkflowStepSendButtons(); err == nil {
-			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, withMessage, complete)
+			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, r.keys, withMessage, complete)
 		}
 	case stepDelay:
 		var wait openapi.WorkflowStepDelay
@@ -558,7 +664,13 @@ func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowSt
 	case stepWebRequest:
 		var request openapi.WorkflowStepWebRequest
 		if request, err = raw.AsWorkflowStepWebRequest(); err == nil {
-			made.id, made.request = request.Id, readWebRequest(fields, path, request, available, keys, complete, guard)
+			made.id, made.request = request.Id, readWebRequest(fields, path, request, available, r.keys, complete, r.guard)
+		}
+	case stepBranch:
+		var split openapi.WorkflowStepBranch
+		if split, err = raw.AsWorkflowStepBranch(); err == nil {
+			made.id = split.Id
+			made.split, made.branches = r.branch(path, split, available, level)
 		}
 	default:
 		fields.Add(path+".type", apierror.FieldInvalid)
@@ -569,6 +681,45 @@ func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowSt
 		return made, false
 	}
 	return made, true
+}
+
+// branch checks a step that takes one of several ways: at most MaxBranchesPerStep branches, each with a name of at
+// most MaxBranchNameLength characters on one line, at most MaxConditionsPerStep comparisons, each as readComparison
+// checks it, and its steps; then the steps of otherwise. Each of its lists starts with the variables available at the
+// step itself. It stands in the list of the workflow or in a list of a step branch there; one deeper is invalid, also
+// in a draft. A published one has at least MinBranchesPerStep branches, each with its name and a comparison. It
+// returns the names and comparisons of the branches, and its lists of steps in the order of branches with otherwise
+// behind them, also where it is refused.
+func (r *treeReader) branch(path string, split openapi.WorkflowStepBranch, available map[string]varType, level int) (openapi.WorkflowStepBranch, [][]step) {
+	fields, complete := r.fields, r.complete
+	checked := openapi.WorkflowStepBranch{Id: split.Id, Type: openapi.StepBranch, Branches: []openapi.WorkflowBranch{}, Otherwise: []openapi.WorkflowStep{}}
+	if level+1 > MaxBranchLevels {
+		fields.Add(path+".type", apierror.FieldInvalid)
+		return checked, [][]step{nil}
+	}
+	minLength := 0
+	if complete {
+		minLength = 1
+	}
+	given := split.Branches
+	switch {
+	case len(given) > MaxBranchesPerStep:
+		fields.Add(path+".branches", apierror.FieldTooLong)
+		given = given[:MaxBranchesPerStep]
+	case len(given) < MinBranchesPerStep && complete:
+		fields.Add(path+".branches", apierror.FieldTooShort)
+	}
+	lists := make([][]step, 0, len(given)+1)
+	for i, one := range given {
+		at := path + ".branches[" + strconv.Itoa(i) + "]"
+		name := fields.Line(at+".name", one.Name, minLength, MaxBranchNameLength)
+		// The comparisons as those of a condition, at the place of the branch.
+		compared := readCondition(fields, at, openapi.WorkflowStepCondition{Conditions: &one.Conditions}, available, complete)
+		checked.Branches = append(checked.Branches, openapi.WorkflowBranch{Name: name, Conditions: *compared.Conditions, Steps: []openapi.WorkflowStep{}})
+		lists = append(lists, r.list(at+".steps", one.Steps, available, level+1))
+	}
+	lists = append(lists, r.list(path+".otherwise", split.Otherwise, available, level+1))
+	return checked, lists
 }
 
 // takes checks that a part of a step that comes in kinds holds the one field its kind takes: a field of another kind
@@ -1019,6 +1170,30 @@ func after(steps []step, id uuid.UUID) (uuid.UUID, bool) {
 	return uuid.Nil, false
 }
 
+// dueAfter returns the step that is due after a step that came to its end: after a step branch the first step of
+// the way it took, and after another step, or after a way without steps, the one next returns. It reports false
+// when the run is through.
+func dueAfter(steps []step, current step, taken *int) (uuid.UUID, bool) {
+	if current.kind == stepBranch && taken != nil {
+		if way := current.way(*taken); len(way) > 0 {
+			return way[0].id, true
+		}
+	}
+	return next(steps, current.id)
+}
+
+// walk calls visit for every step of the tree, a step before the steps it holds, with its path as a field error names
+// it: steps[2], steps[2].branches[0].steps[1], steps[2].otherwise[0].
+func walk(steps []step, path string, visit func(one step, at string)) {
+	for i, one := range steps {
+		at := path + "[" + strconv.Itoa(i) + "]"
+		visit(one, at)
+		for list, inner := range one.branches {
+			walk(inner, one.listPath(at, list), visit)
+		}
+	}
+}
+
 // all returns every step of the tree, a step before the steps it holds.
 func all(steps []step) []step {
 	var flat []step
@@ -1049,23 +1224,40 @@ func requestsOf(steps []byte) []step {
 	if err != nil {
 		return nil
 	}
+	return requestsIn(list)
+}
+
+// requestsIn reads the web request steps of a list and of the lists of each step branch in it, a step branch's before
+// the steps behind it, as all orders them.
+func requestsIn(list []openapi.WorkflowStep) []step {
 	var found []step
 	for _, raw := range list {
-		if kind, err := raw.Discriminator(); err != nil || kind != stepWebRequest {
-			continue
+		kind, err := raw.Discriminator()
+		switch {
+		case err != nil:
+		case kind == stepBranch:
+			split, err := raw.AsWorkflowStepBranch()
+			if err != nil {
+				continue
+			}
+			for _, branch := range split.Branches {
+				found = append(found, requestsIn(branch.Steps)...)
+			}
+			found = append(found, requestsIn(split.Otherwise)...)
+		case kind == stepWebRequest:
+			given, err := raw.AsWorkflowStepWebRequest()
+			if err != nil {
+				continue
+			}
+			read := webRequest{}
+			if given.Url != nil {
+				read.url = *given.Url
+			}
+			if given.Data != nil {
+				read.data = *given.Data
+			}
+			found = append(found, step{id: given.Id, kind: stepWebRequest, request: read})
 		}
-		given, err := raw.AsWorkflowStepWebRequest()
-		if err != nil {
-			continue
-		}
-		read := webRequest{}
-		if given.Url != nil {
-			read.url = *given.Url
-		}
-		if given.Data != nil {
-			read.data = *given.Data
-		}
-		found = append(found, step{id: given.Id, kind: stepWebRequest, request: read})
 	}
 	return found
 }
@@ -1138,7 +1330,7 @@ func addedMember(one step) *uuid.UUID {
 }
 
 // membersNamed returns the members the steps name, each once: as the recipient of a direct message, as somebody
-// who may choose a button, as whom a step adds to a channel, and as whom a condition compares with.
+// who may choose a button, as whom a step adds to a channel, and as whom a condition or a branch compares with.
 func membersNamed(steps []step) []uuid.UUID {
 	var ids []uuid.UUID
 	add := func(id uuid.UUID) {
@@ -1156,7 +1348,7 @@ func membersNamed(steps []step) []uuid.UUID {
 		if id := addedMember(one); id != nil {
 			add(*id)
 		}
-		for _, comparison := range comparisonsOf(one) {
+		for _, comparison := range comparedIn(one) {
 			if comparison.MemberId != nil {
 				add(*comparison.MemberId)
 			}
@@ -1165,12 +1357,12 @@ func membersNamed(steps []step) []uuid.UUID {
 	return ids
 }
 
-// channelsCompared returns the channels the conditions of the steps compare with, each once and in the order of
-// their ID. The bot joins none of them.
+// channelsCompared returns the channels the conditions and the branches of the steps compare with, each once and in
+// the order of their ID. The bot joins none of them.
 func channelsCompared(steps []step) []uuid.UUID {
 	var ids []uuid.UUID
 	for _, one := range all(steps) {
-		for _, comparison := range comparisonsOf(one) {
+		for _, comparison := range comparedIn(one) {
 			if comparison.ConversationId != nil {
 				ids = append(ids, *comparison.ConversationId)
 			}
@@ -1185,6 +1377,23 @@ func comparisonsOf(one step) []openapi.WorkflowComparison {
 		return nil
 	}
 	return *one.check.Conditions
+}
+
+// branchesOf returns the branches of a step branch with their names and comparisons; none for any other step.
+func branchesOf(one step) []openapi.WorkflowBranch {
+	if one.kind != stepBranch {
+		return nil
+	}
+	return one.split.Branches
+}
+
+// comparedIn returns every comparison of a step: those of a condition, and those of every branch of a step branch.
+func comparedIn(one step) []openapi.WorkflowComparison {
+	compared := slices.Clone(comparisonsOf(one))
+	for _, branch := range branchesOf(one) {
+		compared = append(compared, branch.Conditions...)
+	}
+	return compared
 }
 
 // choosersNamed returns the members a step names as those who may choose a button.

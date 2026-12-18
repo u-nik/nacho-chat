@@ -639,4 +639,6 @@ type WorkflowRunStep struct {
 	At         time.Time
 	Status     *int32
 	DurationMs *int32
+	Branch     *int16
+	BranchName *string
 }
