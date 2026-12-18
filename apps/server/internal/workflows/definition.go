@@ -834,7 +834,7 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 }
 
 // readVariables checks the variables of the trigger webhook: at most MaxTriggerVariables, each with a key of its own
-// in the spelling of variableKey and a type this version knows. A draft may leave a key empty.
+// in the spelling of stepKey and a type this version knows. A draft may leave a key empty.
 func readVariables(fields *validate.Fields, given []openapi.WorkflowTriggerVariable, complete bool) []openapi.WorkflowTriggerVariable {
 	if len(given) > MaxTriggerVariables {
 		fields.Add("trigger.variables", apierror.FieldTooLong)

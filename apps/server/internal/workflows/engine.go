@@ -921,6 +921,12 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			// No failure: the workflow did what it says. It counts neither as a failure in a row nor as a success.
 			return nil
 		}
+		if failure == openapi.WorkflowRunFailureInvalidInput {
+			// What a call of a webhook handed over decides it, not the workflow: such runs switch nothing off, so whoever
+			// holds the address cannot tell from a 404 after a row of them whether a member exists (docs/specification.md
+			// 3.25). It counts neither as a failure in a row nor as a success.
+			return nil
+		}
 		return s.count(ctx, scope, workflow, failure != "")
 	})
 	// The space went for good and took the run with it.

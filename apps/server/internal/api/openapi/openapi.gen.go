@@ -5762,7 +5762,9 @@ type WorkflowTriggerVariable struct {
 
 	// Required Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
 	// that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
-	// direct message to such a member fails the run (`invalid_input`).
+	// step that needs such a member (a direct message, a chooser of buttons, whom a step adds to a channel)
+	// fails the run (`invalid_input`), and a comparison `is` holds it as none of those it names, `is_not` as all
+	// of them.
 	Required bool `json:"required"`
 
 	// Type What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a

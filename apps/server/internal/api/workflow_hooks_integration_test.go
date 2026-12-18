@@ -654,3 +654,30 @@ func TestTheInputIsCheckedOnceBeforeAFirstWait(t *testing.T) {
 		t.Errorf("run %+v, want it to go on after the wait without checking the call again", run)
 	}
 }
+
+// A run that fails with invalid_input does not count toward switching a workflow off: what the call handed over
+// decided it, and otherwise the 404 after a row of them would tell whoever holds the address whether a member exists.
+func TestAValueThatLeadsNowhereSwitchesNothingOff(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	probe, address := a.hooked(t, ada, acme, general.Id, "Probe", object{
+		"trigger": fromHook(variable("mail", "member_email", true)),
+		"steps":   []object{sendStep("hi {{trigger.data.mail}}", nil)},
+	})
+	a.sql(t, "update workflows set failed_runs = $2 where id = $1", probe.Id, workflows.MaxFailedRunsInARow-1)
+	run := a.hookRun(t, ada, acme, probe.Id, a.callHook(t, address, object{"mail": "nobody@example.com"}))
+	if failure(run) != "invalid_input" {
+		t.Fatalf("run %+v, want it to fail with invalid_input", run)
+	}
+	if n := a.count(t, "select failed_runs from workflows where id = $1", probe.Id); n != workflows.MaxFailedRunsInARow-1 {
+		t.Errorf("%d failed runs in a row, want the count untouched", n)
+	}
+	if got := a.getWorkflow(t, ada, acme, probe.Id); got.State != openapi.WorkflowStatePublished {
+		t.Errorf("workflow %+v, want it still published", got)
+	}
+	// The address still starts runs.
+	a.callHook(t, address, object{"mail": "ada@example.com"})
+}

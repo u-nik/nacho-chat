@@ -209,11 +209,12 @@ test("a service calls the address of a workflow, and the run posts what the call
   const text = card.getByTestId("step-text");
   await text.fill("Build kaputt: ");
   await card.getByTestId("step-insert-variable").click();
-  await expect(page.locator('[data-testid="step-variable"][data-name="trigger.member"]')).toHaveCount(0);
+  // The menu is there with the declared variables before the absence of `trigger.member` says anything.
   await expect(page.locator('[data-testid="step-variable"][data-name="trigger.data.who"]')).toHaveAttribute(
     "data-type",
     "member",
   );
+  await expect(page.locator('[data-testid="step-variable"][data-name="trigger.member"]')).toHaveCount(0);
   await page.locator('[data-testid="step-variable"][data-name="trigger.data.what"]').click();
   await expect(text).toHaveValue("Build kaputt: {{trigger.data.what}}");
   await text.fill("{{trigger.data.who}}, Build kaputt: {{trigger.data.what}}");

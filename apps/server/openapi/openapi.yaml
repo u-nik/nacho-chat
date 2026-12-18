@@ -48,8 +48,9 @@ info:
     activation gets a new address (`WorkflowChannel.url`). The object's keys are the variables the trigger declares
     and its values strings; keys it does not declare are ignored. It answers `202` with `WorkflowHookStarted`, or an
     error in the uniform format: `not_found` alike for an unknown activation, a wrong secret, a malformed address and
-    an activation that does not run (the workflow a draft, switched off or no longer started from a webhook, its bot
-    out of the channel or removed, the channel deleted); `invalid_request` for a body that is no JSON object or is
+    an activation that does not run (the workflow a draft, switched off or no longer started from a webhook, with a
+    step `web_request` where the installation switched outbound integrations off, its bot out of the channel or
+    removed, the channel deleted); `invalid_request` for a body that is no JSON object or is
     larger than 64 KiB, and with `fields`, named by the keys, for a required variable that is missing or empty, a
     value that is no string, too long or not of its type's form; `conversation_archived`; and `rate_limited` with
     `Retry-After` beyond `workflowHookBurst` calls at once and one per second after that, per address, and beyond the
@@ -7707,7 +7708,9 @@ components:
           description: |
             Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
             that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
-            direct message to such a member fails the run (`invalid_input`).
+            step that needs such a member (a direct message, a chooser of buttons, whom a step adds to a channel)
+            fails the run (`invalid_input`), and a comparison `is` holds it as none of those it names, `is_not` as all
+            of them.
     WorkflowTriggerVariableType:
       type: string
       x-enum-varnames: [VariableText, VariableMember, VariableMemberEmail, VariableChannel]
