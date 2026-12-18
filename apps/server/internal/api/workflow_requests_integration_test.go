@@ -356,6 +356,28 @@ func TestWhatAnAnswerComesTo(t *testing.T) {
 	if got := len(elsewhere.received()); got != 0 {
 		t.Errorf("the redirect was followed: %d calls elsewhere", got)
 	}
+
+	// A connection that breaks before an answer is tried again too, and the next attempt's answer counts.
+	receiver.mu.Lock()
+	receiver.answer = func(w http.ResponseWriter, _ openapi.WorkflowRequestCall) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
+	receiver.mu.Unlock()
+	broken := a.start(t, ada, acme, general.Id, created.Id)
+	eventually(t, "a broken connection to be tried again", func() bool { return a.requestJobs(t, "retryable") == 1 })
+	if state := a.runState(t, broken); state != "running" {
+		t.Errorf("the run after a broken connection is %s", state)
+	}
+	receiver.answers(http.StatusOK, `{"n":"again"}`)
+	a.moveOn(t)
+	if detail := a.ended(t, ada, acme, broken); detail.State != "succeeded" || detail.Steps[0].Status == nil || *detail.Steps[0].Status != http.StatusOK {
+		t.Fatalf("run after a broken connection = %+v", detail)
+	}
+	if message := a.last(t, ada, acme, general.Id); message.Body != "n=again." {
+		t.Errorf("message after a broken connection = %q", message.Body)
+	}
 }
 
 // A system that does not answer within five seconds holds up no run without a call: another workflow runs meanwhile. After
@@ -703,5 +725,41 @@ func TestTheCallOfABotThatLeftFailsWithBotGone(t *testing.T) {
 	}
 	if n := len(receiver.received()); n != 1 {
 		t.Errorf("%d calls, want only the one before the bot left", n)
+	}
+}
+
+// What a call answered is text for the steps after it, a condition included: the run goes on where the answer holds
+// and stops at the condition where it does not (docs/specification.md 3.25).
+func TestAConditionComparesWhatACallAnswered(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	receiver := a.requestReceiver(t)
+
+	check := conditionStep(object{"variable": "steps.ticket.status", "operator": "equals", "value": "OPEN"})
+	created, _ := a.withSecret(t, ada, acme, "Tickets", object{"steps": []object{
+		requestStep(receiver.url, object{"key": "ticket", "outputs": []string{"status"}}), check, sendStep("Ticket is {{steps.ticket.status}}", nil),
+	}})
+	a.activate(t, ada, acme, created.Id, general.Id)
+	a.publish(t, ada, acme, created.Id)
+
+	receiver.answers(http.StatusOK, `{"status": "open"}`)
+	if done := a.ended(t, ada, acme, a.start(t, mia, acme, general.Id, created.Id)); done.State != "succeeded" || len(done.Steps) != 3 {
+		t.Fatalf("run with an open ticket = %+v", done)
+	}
+	if message := a.last(t, mia, acme, general.Id); message.Body != "Ticket is open" {
+		t.Errorf("message = %q", message.Body)
+	}
+
+	receiver.answers(http.StatusOK, `{"status": "closed"}`)
+	stopped := a.ended(t, ada, acme, a.start(t, mia, acme, general.Id, created.Id))
+	if stopped.State != "stopped" || stopped.StoppedStepId == nil || stopped.StoppedStepId.String() != check["id"] || len(stopped.Steps) != 2 {
+		t.Fatalf("run with a closed ticket = %+v", stopped)
+	}
+	if n := a.count(t, "select count(*) from messages where conversation_id = $1 and body like 'Ticket is%'", general.Id); n != 1 {
+		t.Errorf("%d messages of the workflow, want only the one of the open ticket", n)
 	}
 }

@@ -517,7 +517,7 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 ## Web requests of workflows
 
 The step "Send a web request" of a workflow calls an address of the team's systems and reads what it answers
-(specification 3.25). `worker` makes these calls, in a queue of its own (`workflow_requests`, 2 at once per pod),
+(specification 3.25). `worker` makes these calls, in a queue of its own (`workflow_requests`, 20 at once per pod),
 through the same client, guard and `outbound` values as the event subscriptions above; `api` only checks an address
 with the guard when a workflow is saved. The chart needs nothing of its own: `worker` has the `outbound` values with
 `outboundIntegrations.enabled`.

@@ -109,6 +109,18 @@ func TestAWebRequestThatRunsIsComplete(t *testing.T) {
 			[]string{call(1, address+`,"key":"t","outputs":["who"]`), send(2, `,"text":"Hi","to":{"kind":"variable","variable":"steps.t.who"}`)},
 			[]string{"steps[1].to.variable: invalid"},
 		},
+		// An output is text for the steps that wait, compare, react and add too.
+		"an output in a condition": {
+			[]string{call(1, address+`,"key":"t","outputs":["status"]`), condition(2, `{"variable":"steps.t.status","operator":"equals","value":"open"}`)}, nil,
+		},
+		"an output in a condition before the call": {
+			[]string{condition(1, `{"variable":"steps.t.status","operator":"is_empty"}`), call(2, address+`,"key":"t","outputs":["status"]`)},
+			[]string{"steps[0].conditions[0].variable: invalid"},
+		},
+		"an output as whom a step adds": {
+			[]string{call(1, address+`,"key":"t","outputs":["who"]`), adding(2, `,"member":{"kind":"variable","variable":"steps.t.who"},"channel":{"kind":"run_channel"}`)},
+			[]string{"steps[1].member.variable: invalid"},
+		},
 	} {
 		if _, got := read(t, true, manual, test.steps...); !slices.Equal(got, test.want) {
 			t.Errorf("%s: fields %q, want %q", name, got, test.want)
