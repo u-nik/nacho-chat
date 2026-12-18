@@ -120,9 +120,10 @@ export async function adoptCancellingRead(
   response: unknown,
 ): Promise<void> {
   const cancelled = queryClient.cancelQueries({ queryKey, exact: true });
-  queryClient.setQueryData(queryKey, response);
+  // What the cache stores: the record, or the one it held if equal (structural sharing).
+  const written = queryClient.setQueryData(queryKey, response);
   await cancelled;
-  if (queryClient.getQueryData(queryKey) !== response) {
+  if (queryClient.getQueryData(queryKey) !== written) {
     queryClient.setQueryData(queryKey, response);
   }
 }

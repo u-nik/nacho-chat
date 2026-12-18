@@ -357,9 +357,10 @@ function ScheduleFields({
           <p id={weekdaysLegend} className="text-label">
             {texts.weekdays}
           </p>
+          {/* On a touch screen each row is a touch target high, so that the areas of two wrapped rows do not overlap. */}
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {WEEKDAYS.map((day) => (
-              <li key={day} className="flex items-center gap-2">
+              <li key={day} className="flex items-center gap-2 pointer-coarse:min-h-touch">
                 <Checkbox
                   id={`${weekdaysLegend}-${day}`}
                   checked={weekdays.includes(day)}

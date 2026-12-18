@@ -4721,8 +4721,8 @@ export interface components {
             /**
              * Format: date-time
              * @description The time its schedule last came due, the time it was planned for, whether or not a run started then;
-             *     `null` if it never did since it was planned: publishing, and saving another schedule or time zone, start it
-             *     afresh.
+             *     `null` if it never did since it was planned: a schedule planned anew, by publishing it or by saving a
+             *     published one with another schedule or time zone, starts without it.
              */
             lastScheduledAt: string | null;
             /** @description 1 to `workflowNameLength` characters on one line; the label of what a run sends. */
