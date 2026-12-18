@@ -454,6 +454,29 @@ export function isDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// Why the server refuses the date of a "once" (`trigger.date` invalid): a day of the calendar up to today in the
+// workflow's time zone has passed, a stored one may be no day at all, and a later one lies beyond what can be planned,
+// after the year 9999 in UTC. Without today, as for a zone the browser does not know, it has passed.
+export function dateRefusal(date: string, today: string | undefined): "passed" | "not_a_date" | "beyond" {
+  if (!isDate(date)) {
+    return "not_a_date";
+  }
+  return today === undefined || date <= today ? "passed" : "beyond";
+}
+
+// Who may choose that "Who may choose" offers, given the member variables available at the step: "whoever started the
+// run" only where the trigger has somebody, `trigger.member`, or while the step names it still, so that it can be
+// changed. Nobody starts the run of a schedule.
+export function chooserKindsOffered(
+  memberVariables: readonly Variable[],
+  current: WorkflowChoosers["kind"],
+): WorkflowChoosers["kind"][] {
+  return CHOOSER_KINDS.filter(
+    (kind) =>
+      kind !== "starter" || current === "starter" || memberVariables.some((known) => known.name === "trigger.member"),
+  );
+}
+
 // The day it is in a time zone, as `YYYY-MM-DD`, the earliest a date of "once" proposes; undefined for a zone the
 // browser does not know.
 export function todayIn(timeZone: string, now: Date): string | undefined {

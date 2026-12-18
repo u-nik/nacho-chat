@@ -11,7 +11,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS, TRIGGER_KEYWORD_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { LAST_DAY_OF_MONTH, SCHEDULE_REPEATS, WEEKDAYS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import { type FieldProblem, isDate, problemAt, todayIn, withRepeat, withWeekday } from "@/lib/workflows";
+import { dateRefusal, type FieldProblem, problemAt, todayIn, withRepeat, withWeekday } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowTrigger } from "@/types";
 
@@ -293,15 +293,9 @@ function ScheduleFields({
   const weekdays = trigger.weekdays ?? [];
   const text = (code: FieldErrorCode | null, required: string, invalid: string) =>
     code === null ? null : code === "required" ? required : code === "invalid" ? invalid : messages.fieldErrors[code];
-  // Why the server refuses a date: a day of the calendar up to today, in the workflow's time zone, has passed; a stored
-  // one may be no day at all; a later one lies beyond what can be planned (after the year 9999 in UTC).
   const today = todayIn(timeZone, new Date());
-  const dateInvalidText = (date: string) =>
-    !isDate(date)
-      ? texts.dateInvalid
-      : today === undefined || date <= today
-        ? texts.datePassed
-        : messages.fieldErrors.invalid;
+  const refusals = { passed: texts.datePassed, not_a_date: texts.dateInvalid, beyond: messages.fieldErrors.invalid };
+  const dateInvalidText = (date: string) => refusals[dateRefusal(date, today)];
 
   return (
     <div className="flex flex-col gap-6" data-testid="trigger-schedule">

@@ -7,9 +7,11 @@ import {
   cancellationOutcome,
   channelEntry,
   channelWorkflowRights,
+  chooserKindsOffered,
   choosersOf,
   createDraftChanged,
   createProblems,
+  dateRefusal,
   delayMaxAmount,
   destinationOf,
   draftProblems,
@@ -732,6 +734,24 @@ test("the earliest date of a once is today in the workflow's time zone", () => {
   assert.equal(todayIn("Nowhere/Never", now), undefined);
   assert.equal(isDate("2027-02-29"), false);
   assert.equal(isDate("2028-02-29"), true);
+});
+
+test("a refused date of a once has passed up to today, is no day, or lies beyond what can be planned", () => {
+  assert.equal(dateRefusal("2027-01-17", "2027-01-18"), "passed");
+  // Today: its time has passed.
+  assert.equal(dateRefusal("2027-01-18", "2027-01-18"), "passed");
+  assert.equal(dateRefusal("9999-12-31", "2027-01-18"), "beyond");
+  assert.equal(dateRefusal("2027-02-30", "2027-01-18"), "not_a_date");
+  assert.equal(dateRefusal("9999-12-31", undefined), "passed");
+});
+
+test("whoever started the run may choose only where the trigger has somebody, or while a step names it", () => {
+  const at = (trigger, steps = []) => variablesAt(trigger, steps, STEP_A).filter((one) => one.type === "member");
+  const schedule = { kind: "schedule", repeat: "daily", time: "09:00" };
+  assert.deepEqual(chooserKindsOffered(at(MANUAL), "everyone"), ["everyone", "starter", "members"]);
+  assert.deepEqual(chooserKindsOffered(at(schedule), "everyone"), ["everyone", "members"]);
+  // A draft switched to a schedule keeps it on offer, so that it can be changed.
+  assert.deepEqual(chooserKindsOffered(at(schedule), "starter"), ["everyone", "starter", "members"]);
 });
 
 test("a view of workflows loads again shortly after a next run it shows, and often while that run is late", () => {

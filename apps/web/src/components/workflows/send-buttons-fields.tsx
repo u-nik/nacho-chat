@@ -21,6 +21,7 @@ import { BUTTON_EXPIRY_HOURS, BUTTON_STYLES, CHOOSER_KINDS } from "@/constants/w
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { memberQueries } from "@/lib/queries/members";
 import {
+  chooserKindsOffered,
   choosersOf,
   type FieldProblem,
   moveItem,
@@ -349,12 +350,7 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const memberVariables = variablesAt(context.trigger, context.root, step.id).filter(
     (variable) => variable.type === "member",
   );
-  const kinds = CHOOSER_KINDS.filter(
-    (kind) =>
-      kind !== "starter" ||
-      choosers.kind === "starter" ||
-      memberVariables.some((variable) => variable.name === "trigger.member"),
-  );
+  const kinds = chooserKindsOffered(memberVariables, choosers.kind);
   // Variables a step named that are not available here (any more) stay listed, so that they can be taken out.
   const offeredVariables = [
     ...memberVariables.map((variable) => variable.name),

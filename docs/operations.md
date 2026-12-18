@@ -733,16 +733,19 @@ starts by hand does not start through an `api` pod of the release before (`500 i
 it again may reach a new pod. A run with one of these steps that a `worker` of the release before takes up is put off
 for five minutes, also at the end of a wait, and goes on with a new `worker` (specification, section 9).
 
-The release that brings workflows starting on a schedule (its release notes say "workflow trigger on a schedule";
+The release that brings workflows starting on a schedule (its release notes say "workflows start on a schedule";
 specification 3.25) runs the job of a schedule, `workflow_schedule`, in the queue `workflows`, which a `worker` of the
-release before works as well. Such a `worker` fails the job as unknown and logs that; the queue tries it again later,
-one of its 25 attempts, until a new `worker` takes it, so a time that comes due during the rollout runs that much later.
-A run that a schedule started and such a `worker` takes up is put off for five minutes. An `api` pod of the release
-before refuses a schedule when saving or publishing, and one that unpublishes or removes such a workflow leaves its job,
-which then ends the schedule itself. Nothing needs to be observed for a rollout of minutes. A rollback to the release
-before that lasts for weeks can use up the attempts of a job: the queue then discards it while the workflow still shows
-its time as the next run, and nothing runs until the workflow is made a draft and published again (specification,
-section 9).
+release before works as well. Such a `worker` fails the job as unknown and logs that ("Unhandled job kind"); the queue
+tries it again later, one of its 25 attempts, with pauses that grow from seconds to hours (the fifth try about 16
+minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time that comes due
+during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour can delay it by
+over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day or more after
+rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five minutes. An `api`
+pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or removes such a
+workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up the attempts of
+a job: the queue then discards it while the workflow still shows its time as the next run, and nothing runs until the
+workflow is planned anew, by making it a draft and publishing it again or by saving it with another time or time zone
+(specification, section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
