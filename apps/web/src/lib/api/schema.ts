@@ -4714,13 +4714,14 @@ export interface components {
             /**
              * Format: date-time
              * @description When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-             *     draft, for one that is switched off or whose bot is gone, and once a `once` has run.
+             *     draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+             *     the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
              */
             nextRunAt: string | null;
             /**
              * Format: date-time
-             * @description The time its schedule last came due, the time it was planned for; `null` if it never did. For a `once`,
-             *     when it ran.
+             * @description The time its schedule last came due, the time it was planned for, whether or not a run started then;
+             *     `null` if it never did.
              */
             lastScheduledAt: string | null;
             /** @description 1 to `workflowNameLength` characters on one line; the label of what a run sends. */

@@ -4521,8 +4521,8 @@ type SavedWorkflow struct {
 	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
-	// LastScheduledAt The time its schedule last came due, the time it was planned for; `null` if it never did. For a `once`,
-	// when it ran.
+	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
+	// `null` if it never did.
 	LastScheduledAt *time.Time `json:"lastScheduledAt"`
 
 	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
@@ -4532,7 +4532,8 @@ type SavedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off or whose bot is gone, and once a `once` has run.
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -5132,8 +5133,8 @@ type Workflow struct {
 	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
-	// LastScheduledAt The time its schedule last came due, the time it was planned for; `null` if it never did. For a `once`,
-	// when it ran.
+	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
+	// `null` if it never did.
 	LastScheduledAt *time.Time `json:"lastScheduledAt"`
 
 	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
@@ -5143,7 +5144,8 @@ type Workflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off or whose bot is gone, and once a `once` has run.
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is

@@ -15,6 +15,8 @@ PR in parentheses.
 - Only the normal case: the same key twice, empty, volumes at the target values instead of test data
 - Test does not fail without the change, can pass vacuously, uses old code as its oracle
 - Docs, comment, or PR text promises more than the code does
+- New path that starts runs or calls out misses a rule `main` gained meanwhile (`integrations_off`); a mechanical
+  merge compiles (#134)
 
 ## Backend
 

@@ -440,7 +440,9 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 			return fmt.Errorf("load time zone of workflow: %w", err)
 		}
 		due := args.At.UTC()
-		if current.BotActive && space.DeletedAt == nil && !s.switchedOff(row.Steps) && len(made.steps) > 0 {
+		// The steps as read, nested ones too, as the other starts check them (Service.starts).
+		calls := !s.requests.enabled && len(webRequests(made.steps)) > 0
+		if current.BotActive && space.DeletedAt == nil && !calls && len(made.steps) > 0 {
 			if capped, err = s.startScheduled(ctx, scope, row, made.steps[0].id, held, due); err != nil {
 				return err
 			}
