@@ -7,6 +7,10 @@
 alter table workflow_channels add column secret_hash bytea;
 alter table workflow_channels add column reissued_at timestamptz;
 
+-- The lookup of an address names the activation by its ID alone, before anybody knows its Space; the primary key
+-- begins with space_id. Only an activation with an address is looked up.
+create index workflow_channels_hook_idx on workflow_channels (id) where secret_hash is not null;
+
 -- Only the address changes: secret_hash and reissued_at. Everything else of an activation stays as it was created.
 create policy workflow_channels_update on workflow_channels for update
     using (space_id = nacho_space()) with check (space_id = nacho_space());
@@ -41,5 +45,6 @@ grant execute on function nacho_workflow_hook(uuid) to nacho_app;
 drop function nacho_workflow_hook(uuid);
 revoke update (secret_hash, reissued_at) on workflow_channels from nacho_app;
 drop policy workflow_channels_update on workflow_channels;
+drop index workflow_channels_hook_idx;
 alter table workflow_channels drop column reissued_at;
 alter table workflow_channels drop column secret_hash;

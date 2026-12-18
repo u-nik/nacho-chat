@@ -95,7 +95,8 @@ type HookCall struct {
 }
 
 // StartFromHook starts a run of the workflow of a verified activation in its channel, with the values the call hands
-// over. A call that comes again with the same Idempotency-Key returns the run of the first and starts nothing. An
+// over. A call that comes again with the same Idempotency-Key returns the run of the first and starts nothing, before
+// its values are checked against the variables as they are now. An
 // activation whose workflow does not run there, or no longer starts from a webhook, is not_found like one that does
 // not exist; an archived channel is conversation_archived; beyond the caps of unfinished runs the call is
 // rate_limited, and the history of the workflow counts it.
@@ -191,13 +192,10 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 			// A published workflow has a step; this would be a row nobody checked.
 			return fmt.Errorf("published workflow %s has no step", row.ID)
 		}
-		values, err := hookValues(ctx, scope, made.trigger.variables, call.Body)
-		if err != nil {
-			return err
-		}
 		var key *uuid.UUID
 		if call.IdempotencyKey != nil {
-			// From the activation and the key: two activations of one workflow keep their keys apart.
+			// From the activation and the key: two activations of one workflow keep their keys apart. Before the values
+			// are checked: a call that comes again gets its first run, also after the variables of the trigger changed.
 			named := uuid.NewSHA1(hook.id, []byte(*call.IdempotencyKey))
 			existing, err := scope.Queries.GetWorkflowRunByTriggerKey(ctx, dbgen.GetWorkflowRunByTriggerKeyParams{
 				SpaceID: spaceID, WorkflowID: row.ID, TriggerKey: &named,
@@ -210,6 +208,10 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 				return fmt.Errorf("look up run of key: %w", err)
 			}
 			key = &named
+		}
+		values, err := hookValues(ctx, scope, made.trigger.variables, call.Body)
+		if err != nil {
+			return err
 		}
 		if !channel.ChannelOpen {
 			return apierror.ConversationArchived()

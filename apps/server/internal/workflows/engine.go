@@ -147,6 +147,11 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 		if err != nil || next == nil {
 			return err
 		}
+		if next.refused != "" {
+			if next.refused, err = s.refusedLate(ctx, args.SpaceID, *next); err != nil {
+				return err
+			}
+		}
 		done := acted{failure: next.refused}
 		if done.failure == "" {
 			if next.step.kind == stepWebRequest {
@@ -161,6 +166,22 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 			return err
 		}
 	}
+}
+
+// refusedLate is what becomes of the refusal of a first step that sends a message: none if an attempt before this
+// one sent the message already. The check passed then; only what changed since, a member who left in between, makes
+// it fail now, and what is sent stays sent. The step then goes on as on any attempt that comes again. Every other
+// refusal stays.
+func (s *Service) refusedLate(ctx context.Context, spaceID uuid.UUID, next due) (openapi.WorkflowRunFailure, error) {
+	to := next.step.destination()
+	if to == nil || (next.step.kind != stepSendMessage && next.step.kind != stepSendButtons) {
+		return next.refused, nil
+	}
+	sent, err := s.sentBefore(ctx, spaceID, next, *to)
+	if err != nil || sent.failure != "" {
+		return next.refused, err
+	}
+	return "", nil
 }
 
 // handOff gives the step that is due to a job of its own: the call of a web request step, in the queue of the calls
@@ -921,13 +942,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			// No failure: the workflow did what it says. It counts neither as a failure in a row nor as a success.
 			return nil
 		}
-		if failure == openapi.WorkflowRunFailureInvalidInput {
-			// What a call of a webhook handed over decides it, not the workflow: such runs switch nothing off, so whoever
-			// holds the address cannot tell from a 404 after a row of them whether a member exists (docs/specification.md
-			// 3.25). It counts neither as a failure in a row nor as a success.
-			return nil
-		}
-		return s.count(ctx, scope, workflow, failure != "")
+		return s.count(ctx, scope, workflow, trigger, failure != "")
 	})
 	// The space went for good and took the run with it.
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -1000,7 +1015,7 @@ func (s *Service) resume(ctx context.Context, scope *tenant.Scope, workflow dbge
 		if err := scope.Queries.EndWorkflowRun(ctx, dbgen.EndWorkflowRunParams{SpaceID: spaceID, ID: run.ID, State: runSucceeded}); err != nil {
 			return true, "", fmt.Errorf("end run: %w", err)
 		}
-		return true, runSucceeded, s.count(ctx, scope, workflow, false)
+		return true, runSucceeded, s.count(ctx, scope, workflow, made.trigger.kind, false)
 	}
 	if jobID != nil {
 		err := scope.Queries.AdvanceWorkflowRun(ctx, dbgen.AdvanceWorkflowRunParams{SpaceID: spaceID, ID: run.ID, Position: &following, Variables: variables})
@@ -1102,7 +1117,7 @@ func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs)
 			if err != nil {
 				return fmt.Errorf("end run: %w", err)
 			}
-			if err := s.count(ctx, scope, workflow, true); err != nil {
+			if err := s.count(ctx, scope, workflow, trigger, true); err != nil {
 				return err
 			}
 			triggers = append(triggers, trigger)
@@ -1189,8 +1204,15 @@ func withValues(variables []byte, provided map[string]value) ([]byte, error) {
 }
 
 // count counts the runs of a locked workflow that failed in a row, and switches a published workflow off once
-// there are MaxFailedRunsInARow of them: the audit log says so, and the channels it is switched on in hear it.
-func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, failed bool) error {
+// there are MaxFailedRunsInARow of them: the audit log says so, and the channels it is switched on in hear it. A run
+// that a call of a webhook started (kind is the trigger of the run) counts neither as a failure in a row nor as a
+// success: what the call hands over decides whether it fails, and which way it fails can depend on whether an
+// address belongs to a member. A row of them that switched the workflow off would tell whoever holds the address so
+// through the 404 that follows (docs/specification.md 3.25).
+func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, kind string, failed bool) error {
+	if kind == triggerWebhook {
+		return nil
+	}
 	inARow, err := scope.Queries.NoteWorkflowRunEnded(ctx, dbgen.NoteWorkflowRunEndedParams{SpaceID: workflow.SpaceID, ID: workflow.ID, Failed: failed})
 	if err != nil {
 		return fmt.Errorf("count failed runs of workflow: %w", err)

@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,7 +13,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
@@ -485,6 +488,21 @@ func TestARepeatedIdempotencyKeyReturnsTheFirstRun(t *testing.T) {
 	if n := a.runsOf(t, once.Id); n != 4 {
 		t.Errorf("%d runs, want 4", n)
 	}
+	// Also once the trigger requires one more variable: the call that comes again gets its first run, a new one is
+	// checked against the variables as they are now.
+	a.save(t, ada, acme, a.getWorkflow(t, ada, acme, once.Id), object{
+		"trigger": fromHook(variable("text", "text", true), variable("more", "text", true)),
+	})
+	again := into[openapi.WorkflowHookStarted](t, a.hook(t, address, object{"text": "a"}, key), http.StatusAccepted)
+	if again.RunId != first.RunId {
+		t.Errorf("the same key after a new required variable returned %s, want the first run %s", again.RunId, first.RunId)
+	}
+	if got := a.hook(t, address, object{"text": "a"}, map[string]string{"Idempotency-Key": "build-44"}); got.status != http.StatusBadRequest {
+		t.Errorf("a new key without the new variable: status %d, want 400", got.status)
+	}
+	if n := a.runsOf(t, once.Id); n != 4 {
+		t.Errorf("%d runs, want still 4", n)
+	}
 }
 
 // A text a call hands over mentions nobody, whatever it holds: <@channel> reaches nobody.
@@ -655,29 +673,74 @@ func TestTheInputIsCheckedOnceBeforeAFirstWait(t *testing.T) {
 	}
 }
 
-// A run that fails with invalid_input does not count toward switching a workflow off: what the call handed over
-// decided it, and otherwise the 404 after a row of them would tell whoever holds the address whether a member exists.
-func TestAValueThatLeadsNowhereSwitchesNothingOff(t *testing.T) {
+// A run that a call started counts neither as a failure in a row nor as a success. What the call handed over decides
+// whether it fails, and which way: a run for an address no member has fails with invalid_input before its first step,
+// a member's run can fail at a step, here with an empty text. If only the second counted, the 404 after a row of them
+// would tell whoever holds the address that the address is a member's (docs/specification.md 3.25).
+func TestARunFromAWebhookSwitchesNothingOff(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	general := a.mainChannel(t, ada, acme)
 	probe, address := a.hooked(t, ada, acme, general.Id, "Probe", object{
-		"trigger": fromHook(variable("mail", "member_email", true)),
-		"steps":   []object{sendStep("hi {{trigger.data.mail}}", nil)},
+		"trigger": fromHook(variable("who", "member_email", true), variable("note", "text", false)),
+		"steps":   []object{sendStep("{{trigger.data.note}}", nil)},
 	})
 	a.sql(t, "update workflows set failed_runs = $2 where id = $1", probe.Id, workflows.MaxFailedRunsInARow-1)
-	run := a.hookRun(t, ada, acme, probe.Id, a.callHook(t, address, object{"mail": "nobody@example.com"}))
-	if failure(run) != "invalid_input" {
-		t.Fatalf("run %+v, want it to fail with invalid_input", run)
-	}
-	if n := a.count(t, "select failed_runs from workflows where id = $1", probe.Id); n != workflows.MaxFailedRunsInARow-1 {
-		t.Errorf("%d failed runs in a row, want the count untouched", n)
+	for _, call := range []struct {
+		name    string
+		body    object
+		failure string
+	}{
+		{"an address no member has", object{"who": "nobody@example.com"}, "invalid_input"},
+		{"a member's address and no text", object{"who": "ada@example.com"}, "invalid"},
+		{"a member's address and a text", object{"who": "ada@example.com", "note": "hi"}, ""},
+	} {
+		run := a.hookRun(t, ada, acme, probe.Id, a.callHook(t, address, call.body))
+		if failure(run) != call.failure {
+			t.Errorf("%s: run %+v, want the failure %q", call.name, run, call.failure)
+		}
+		if n := a.count(t, "select failed_runs from workflows where id = $1", probe.Id); n != workflows.MaxFailedRunsInARow-1 {
+			t.Errorf("%s: %d failed runs in a row, want the count untouched", call.name, n)
+		}
 	}
 	if got := a.getWorkflow(t, ada, acme, probe.Id); got.State != openapi.WorkflowStatePublished {
 		t.Errorf("workflow %+v, want it still published", got)
 	}
 	// The address still starts runs.
-	a.callHook(t, address, object{"mail": "ada@example.com"})
+	a.callHook(t, address, object{"who": "ada@example.com", "note": "hi"})
+}
+
+// An attempt that comes again at a first step whose message an attempt before it sent does not refuse the run because
+// a member it was handed has left since: the check passed then, and what is sent stays sent. Here the message is sent
+// as the first attempt would have sent it, before the worker takes the run.
+func TestAFirstStepThatSentItsMessageIsNotRefusedLater(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	sent, address := a.hooked(t, ada, acme, general.Id, "Sent", object{
+		"trigger": fromHook(variable("who", "member", true)),
+		"steps":   []object{sendStep("Build failed", nil)},
+	})
+	started := a.callHook(t, address, object{"who": member.Id.String()})
+	stored := a.getWorkflow(t, ada, acme, sent.Id)
+	first := uuid.MustParse(stepID(t, stored.Steps[0]))
+	clientID := uuid.NewSHA1(started.Id, first[:])
+	_, _, err := a.chat(t).Send(context.Background(), tenant.Bot(stored.Bot.Id), acme.Id, general.Id, chat.Post{
+		ClientID: clientID, Body: "Build failed",
+	})
+	if err != nil {
+		t.Fatalf("send as the first attempt: %v", err)
+	}
+	a.setStatus(t, ada, acme, member.Id, "deactivated")
+	a.startWorker(t)
+	if run := a.hookRun(t, ada, acme, sent.Id, started); run.State != "succeeded" {
+		t.Errorf("run %+v, want it to go on with the message the attempt before sent", run)
+	}
+	if n := a.count(t, "select count(*) from messages where conversation_id = $1 and client_id = $2", general.Id, clientID); n != 1 {
+		t.Errorf("%d messages of the step, want the one sent before", n)
+	}
 }

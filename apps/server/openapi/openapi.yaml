@@ -56,10 +56,12 @@ info:
     `Retry-After` beyond `workflowHookBurst` calls at once and one per second after that, per address, and beyond the
     caps of unfinished runs (`unfinishedRunsPerWorkflow`, `unfinishedRunsPerSpace`). Whether a member or a channel
     the call names exists, by ID or by email address, the answer does not say: an email address is looked up when the
-    call arrives, and the run fails with `invalid_input` before its first step where a value leads nowhere. A header
+    call arrives, and the run fails with `invalid_input` before its first step where a value leads nowhere. A run a
+    call started counts neither as a failure in a row nor as a success toward switching the workflow off. A header
     `Idempotency-Key` of 1 to `webhookIdempotencyKeyLength` visible ASCII characters names the run: the same key again
     at the same activation returns the run the first call started, instead of starting another, as long as that run
-    is kept (30 days after it ended).
+    is kept (30 days after it ended), also after the variables of the trigger changed: the key is looked up before
+    the variables are checked.
 
     A custom slash command of a Space (tag `commands`) calls the address it names: `POST` with a JSON body as
     `CustomCommandCall`, signed with the command's secret. The header `X-Nacho-Signature` is `v1=` and the hex
