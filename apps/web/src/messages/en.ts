@@ -138,6 +138,7 @@ export const en: Messages = {
       "The system behind this command gave no usable answer. Try again later or ask whoever set up the command.",
     command_name_taken: "There is already a command with this name.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
+    action_closed: "These buttons take no choice any more: somebody chose already, or they expired or closed.",
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
@@ -744,6 +745,17 @@ export const en: Messages = {
           : `Comes in several skin tones: ${keys} or a right click shows them.`,
     },
   },
+  messageButtons: {
+    label: "Buttons of the message",
+    choose: (label) => `Choose ${label}`,
+    chose: (name, label) => `${name} chose ${label}`,
+    choseGone: (name) => `${name} chose`,
+    expired: "These buttons expired before anybody chose.",
+    closed: "These buttons are no longer open.",
+    onlyChoosers: (names) => `Only ${list.format(names)} can choose.`,
+    onlyNamed: "Only the members named can choose.",
+    chooseFailed: "Your choice was not saved",
+  },
   reactions: {
     label: "Reactions",
     add: "React",
@@ -996,7 +1008,7 @@ export const en: Messages = {
   },
   hotkeys: {
     title: "Keyboard shortcuts",
-    description: "Every shortcut can be reassigned. Your assignments apply on this device.",
+    description: "Every shortcut can be reassigned, also to two keys one after the other.",
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
@@ -1022,11 +1034,27 @@ export const en: Messages = {
     reset: "Reset",
     resetFor: (name) => `Reset the shortcut for “${name}”`,
     cancel: "Cancel",
-    recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
+    recording:
+      "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
+    sequenceStep: "then",
     conflict: (name) => `Already in use: ${name}`,
     needsModifier:
-      "A shortcut needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+      "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+    operatesPage:
+      "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
+    outsideText: "Works only while no text field has focus.",
     rejected: "This key combination cannot be used.",
+    sync: {
+      label: "Use my shortcuts on all my devices",
+      hint: "Your assignments are kept with your account, separately for macOS and all other systems. Without this setting they apply only on this device.",
+      confirmTitle: "Use your account's assignments?",
+      confirmText: "Your account already keeps assignments of its own. They replace the ones you made on this device.",
+      confirm: "Use them",
+      saving: "Saving with your account …",
+      recording: "Stays as it is while a shortcut is being recorded.",
+      failed:
+        "Your shortcuts could not be saved with your account. They may have been changed on another device; try again.",
+    },
   },
   switcher: {
     title: "Quick switcher",
@@ -2175,7 +2203,7 @@ export const en: Messages = {
           reaction_added:
             "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
           member_joined:
-            "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. Bots start nothing.",
+            "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
           schedule:
             "Starts at the chosen time in every channel it is switched on in, with one run per channel. A time missed because the server was down runs once when it is back.",
         },
@@ -2238,7 +2266,15 @@ export const en: Messages = {
         list: "Steps",
         empty: "No steps yet. Add the first one.",
         add: "Add step",
-        type: { send_message: "Send a message" },
+        type: {
+          send_message: "Send a message",
+          send_buttons: "Send a message with buttons",
+          delay: "Wait",
+          condition: "Continue only if",
+          add_reaction: "React to the message",
+          add_to_channel: "Add to a channel",
+        },
+        notAllowed: { needs_message: "Only for a trigger with a message" },
         number: (position) => `Step ${position}`,
         actions: (position) => `Actions for step ${position}`,
         moveUp: "Move up",
@@ -2278,6 +2314,124 @@ export const en: Messages = {
         threadInvalid: "This trigger has no message whose thread a reply could go into.",
         tooLong: (max) => `At most ${max} characters.`,
       },
+      sendButtons: {
+        key: "Key",
+        keyHint: (button, member) => `Names the step's variables for the steps after it: ${button} and ${member}.`,
+        keyInvalid:
+          "Lower case letters, digits and underscores, starting with a letter; each key only once in the workflow.",
+        buttons: "Buttons",
+        buttonsHint: (max) => `At most ${max}, in this order. The first choice decides.`,
+        buttonsList: "Buttons of the step",
+        buttonLabel: (position) => `Label of button ${position}`,
+        buttonStyle: (position) => `Look of button ${position}`,
+        buttonActions: (position) => `Actions for button ${position}`,
+        styles: { plain: "Plain", primary: "Primary", danger: "Danger" },
+        add: "Add button",
+        moveUp: "Move up",
+        moveDown: "Move down",
+        remove: "Remove",
+        full: (max) => `A step has at most ${max} buttons.`,
+        buttonsRequired: "At least one button.",
+        labelInvalid: "Each label only once.",
+        tooLong: (max) => `At most ${max} characters.`,
+        choosers: "Who may choose",
+        chooserKinds: {
+          everyone: "Everybody in the conversation",
+          starter: "Whoever started the run",
+          members: "Certain members",
+        },
+        chooserDirect: "In a direct message, the person it goes to chooses.",
+        chooserMembers: "Members",
+        chooserVariables: "Members from variables",
+        noVariables: "No variable with a member is available at this step.",
+        choosersCount: (count, max) => `${count} of ${max} chosen`,
+        choosersFull: (max) => `At most ${max} members and variables together.`,
+        choosersRequired: "Choose at least one member or variable.",
+        choosersInvalid: "A member is no longer active, or a variable holds no member.",
+        starterInvalid: "With this trigger, no person starts the run.",
+        directInvalid: "In a direct message, the person it goes to chooses.",
+        expiry: "Open for",
+        expiryHint: "Then the buttons expire, and the run ends as expired.",
+        expiryInvalid: "Between one hour and 30 days.",
+        hours: (hours) =>
+          hours % 24 !== 0
+            ? plural.select(hours) === "one"
+              ? `${hours} hour`
+              : `${hours} hours`
+            : plural.select(hours / 24) === "one"
+              ? `${hours / 24} day`
+              : `${hours / 24} days`,
+      },
+      delay: {
+        label: "Wait for",
+        amount: "Number",
+        unit: "Unit",
+        chooseUnit: "Choose a unit",
+        units: { minutes: "Minutes", hours: "Hours", days: "Days" },
+        hint: (max) =>
+          `From one minute to ${max} days. The run then goes on with the next step, which checks what it needs at that moment.`,
+        invalid: (max) => `Between one minute and ${max} days.`,
+      },
+      condition: {
+        label: "Conditions",
+        hint: (max) =>
+          `All of them must hold, or the run stops here. At most ${max}. Texts are compared without regard to case.`,
+        list: "Conditions of the step",
+        empty: "No condition yet.",
+        add: "Add condition",
+        full: (max) => `A step has at most ${max} conditions.`,
+        required: "Add at least one condition.",
+        variable: (position) => `Variable of condition ${position}`,
+        operator: (position) => `Comparison of condition ${position}`,
+        value: (position) => `Value of condition ${position}`,
+        channel: (position) => `Channel of condition ${position}`,
+        member: (position) => `Member of condition ${position}`,
+        remove: (position) => `Remove condition ${position}`,
+        chooseVariable: "Choose a variable",
+        chooseChannel: "Choose a channel",
+        operators: {
+          equals: "equals",
+          not_equals: "does not equal",
+          contains: "contains",
+          not_contains: "does not contain",
+          starts_with: "starts with",
+          ends_with: "ends with",
+          is_empty: "is empty",
+          is_not_empty: "is not empty",
+          is: "is",
+          is_not: "is not",
+        },
+        variableInvalid: "This variable is not available at this step, or it cannot be compared.",
+        operatorInvalid: "This comparison does not fit the variable.",
+        memberInvalid: "This member is no longer active.",
+        channelInvalid: "This channel no longer exists, or you cannot see it.",
+        tooLong: (max) => `At most ${max} characters.`,
+      },
+      reaction: {
+        emoji: "Emoji",
+        hint: "The bot reacts with it to the message that started the run.",
+        noEmoji: "No emoji chosen yet.",
+        chooseEmoji: "Choose emoji",
+        changeEmoji: "Change emoji",
+        emojiInvalid: "Please choose exactly one emoji.",
+        needsMessage:
+          "Only a trigger with a message has a message to react to: a message with a keyword or a reaction.",
+      },
+      addToChannel: {
+        who: "Whom",
+        chooseWho: "Choose whom",
+        member: "A member",
+        memberLabel: "Member",
+        memberInvalid: "This member is no longer active, is a guest or is the bot itself.",
+        variableInvalid: "This variable holds no member.",
+        where: "To",
+        whereHint: "The bot joins another channel when the workflow is published.",
+        chooseWhere: "Choose the channel",
+        runChannel: "The channel the run starts in",
+        channel: "Another channel",
+        channelLabel: "Channel",
+        chooseChannel: "Choose a channel",
+      },
       summary: {
         runChannel: "Send a message to the channel of the run",
         thread: "Reply in the thread of the message",
@@ -2287,6 +2441,52 @@ export const en: Messages = {
         someMember: "Send a direct message",
         variable: (label) => `Send a direct message to ${label}`,
         nowhere: "Send a message",
+      },
+      summaryButtons: {
+        runChannel: "Ask with buttons in the channel of the run",
+        thread: "Ask with buttons in the thread of the message",
+        channel: (name) => `Ask with buttons in #${name}`,
+        someChannel: "Ask with buttons in another channel",
+        member: (name) => `Ask ${name} with buttons in a direct message`,
+        someMember: "Ask with buttons in a direct message",
+        variable: (label) => `Ask ${label} with buttons in a direct message`,
+        nowhere: "Send a message with buttons",
+      },
+      summaryOther: {
+        delay: (amount, unit) =>
+          unit === "minutes"
+            ? plural.select(amount) === "one"
+              ? `Wait ${amount} minute`
+              : `Wait ${amount} minutes`
+            : unit === "hours"
+              ? plural.select(amount) === "one"
+                ? `Wait ${amount} hour`
+                : `Wait ${amount} hours`
+              : plural.select(amount) === "one"
+                ? `Wait ${amount} day`
+                : `Wait ${amount} days`,
+        delayUnset: "Wait",
+        condition: (count) =>
+          count === 0
+            ? "Continue only if"
+            : plural.select(count) === "one"
+              ? "Continue only if a condition holds"
+              : `Continue only if ${count} conditions hold`,
+        reaction: (emoji) => `React with ${emoji}`,
+        reactionUnset: "React to the message",
+        add: (member, channel) => `Add ${member} to ${channel}`,
+        someMember: "a member",
+        runChannel: "the channel of the run",
+        channel: (name) => `#${name}`,
+        someChannel: "another channel",
+      },
+      stepVariables: {
+        button: (key) => `the button chosen in “${key}”`,
+        member: (key) => `whoever chose in “${key}”`,
+      },
+      stepVariableNames: {
+        button: (key) => `Chosen button (${key})`,
+        member: (key) => `Who chose (${key})`,
       },
       variables: {
         "trigger.member": "whoever started the run",
@@ -2401,7 +2601,14 @@ export const en: Messages = {
         succeeded: "Succeeded",
         failed: "Failed",
         cancelled: "Cancelled",
+        expired: "Expired",
+        stopped: "Stopped",
       },
+      waiting: "Waits for a choice",
+      waitingUntil: (time) => `Waits until ${time}`,
+      stopped: "Stopped at a condition that did not hold",
+      stoppedAt: (position) => `Stopped at step ${position}: its condition did not hold`,
+      waitingLink: "Go to the message",
       hiddenChannel: "A private channel",
       unknownChannel: "A channel",
       startedBy: (name) => `Started by ${name}`,
@@ -2411,14 +2618,15 @@ export const en: Messages = {
       steps: "Steps of the run",
       noSteps: "No step has run yet.",
       stepRemoved: "A step the workflow no longer has",
-      outcome: { succeeded: "Done", failed: "Failed" },
+      outcome: { succeeded: "Done", failed: "Failed", expired: "Expired", stopped: "Did not hold" },
       failure: {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
         no_access: "The bot did not belong to the conversation, or it was gone.",
         archived: "The channel was archived.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
-        recipient_gone: "The member the direct message was for was no longer active.",
+        recipient_gone: "The member the direct message was for, or who was to be added, was no longer active.",
         thread_gone: "The message whose thread the reply was for was gone.",
+        message_gone: "The message to react to had been deleted.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
         error: "The server could not run the step.",
@@ -2428,7 +2636,7 @@ export const en: Messages = {
       cancel: "Cancel",
       cancelConfirm: {
         title: "Cancel this run?",
-        text: "It starts no further step. What it has sent stays, and a step under way can still send.",
+        text: "It starts no further step. What it has done stays, and a step under way can still send, react or add somebody.",
         confirm: "Cancel run",
         cancel: "Keep it running",
       },

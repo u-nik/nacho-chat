@@ -311,35 +311,94 @@ select @space_id, @run_id, @step_id,
 on conflict do nothing;
 
 -- name: AdvanceWorkflowRun :exec
--- The run goes on with the step that is due next.
+-- The run goes on with the step that is due next, also after the wait of a delay.
 update workflow_runs
-set state     = 'running',
-    position  = @position,
-    variables = @variables
+set state         = 'running',
+    position      = @position,
+    variables     = @variables,
+    waiting_until = null
 where space_id = @space_id
   and id = @id;
 
--- name: EndWorkflowRun :exec
--- The run has ended: succeeded, failed with its reason and step, or cancelled. Its variables and its copy of the
--- steps go with it: the history holds no content.
+-- name: DelayWorkflowRun :exec
+-- The step that is due is a delay: the run waits until @until, when the job @job_id goes on with it.
 update workflow_runs
-set state       = @state,
-    failure     = sqlc.narg('failure'),
-    failed_step = sqlc.narg('failed_step'),
-    position    = null,
-    variables   = null,
-    steps       = '[]',
-    job_id      = null,
-    ended_at    = now()
+set state         = 'waiting',
+    waiting_until = @until,
+    job_id        = @job_id
+where space_id = @space_id
+  and id = @id;
+
+-- name: WaitWorkflowRun :exec
+-- The step that is due sent its buttons: the run waits for them, and no job is due for it meanwhile.
+update workflow_runs
+set state              = 'waiting',
+    waiting_message_id = @message_id,
+    job_id             = null
+where space_id = @space_id
+  and id = @id;
+
+-- name: ResumeWorkflowRun :exec
+-- Somebody chose: the run goes on with the step that is due next, by the job that is due for it now.
+update workflow_runs
+set state              = 'running',
+    position           = @position,
+    variables          = @variables,
+    job_id             = @job_id,
+    waiting_message_id = null
+where space_id = @space_id
+  and id = @id;
+
+-- name: FindRunWaitingFor :many
+-- The run that waits for the buttons of a message, without a lock.
+select id, workflow_id
+from workflow_runs
+where space_id = @space_id
+  and waiting_message_id = @message_id
+order by id;
+
+-- name: ListWaitingMessages :many
+-- Of the messages @message_ids that runs wait for, those not deleted in a conversation @member_id sees: a public
+-- channel, or one they belong to; with the conversation, for the history.
+select m.id, m.conversation_id
+from messages m
+join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+where m.space_id = @space_id
+  and m.id = any (@message_ids::uuid[])
+  and m.deleted_at is null
+  and c.deleted_at is null
+  and (c.kind = 'public' or exists (
+      select 1
+      from conversation_members own
+      where own.space_id = m.space_id
+        and own.conversation_id = m.conversation_id
+        and own.member_id = @member_id));
+
+-- name: EndWorkflowRun :exec
+-- The run has ended: succeeded, failed with its reason and step, cancelled, expired, or stopped at its step. Its
+-- variables and its copy of the steps go with it: the history holds no content.
+update workflow_runs
+set state              = @state,
+    failure            = sqlc.narg('failure'),
+    failed_step        = sqlc.narg('failed_step'),
+    stopped_step       = sqlc.narg('stopped_step'),
+    position           = null,
+    variables          = null,
+    steps              = '[]',
+    job_id             = null,
+    waiting_message_id = null,
+    waiting_until      = null,
+    ended_at           = now()
 where space_id = @space_id
   and id = @id
   and ended_at is null;
 
 -- name: CancelWorkflowRuns :many
--- Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it. The caller
--- holds the lock of the workflow.
+-- Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it, also the one
+-- queued for the end of a delay, and the message whose buttons it waited for. The caller holds the lock of the
+-- workflow.
 with unfinished as (
-    select r.space_id, r.id, r.job_id
+    select r.space_id, r.id, r.job_id, r.waiting_message_id
     from workflow_runs r
     where r.space_id = @space_id
       and r.workflow_id = @workflow_id
@@ -348,17 +407,19 @@ with unfinished as (
     for update),
 cancelled as (
     update workflow_runs r
-    set state     = 'cancelled',
-        position  = null,
-        variables = null,
-        steps     = '[]',
-        job_id    = null,
-        ended_at  = now()
+    set state              = 'cancelled',
+        position           = null,
+        variables          = null,
+        steps              = '[]',
+        job_id             = null,
+        waiting_message_id = null,
+        waiting_until      = null,
+        ended_at           = now()
     from unfinished
     where r.space_id = unfinished.space_id
       and r.id = unfinished.id
     returning r.id)
-select unfinished.job_id
+select unfinished.job_id, unfinished.waiting_message_id
 from unfinished
 join cancelled on cancelled.id = unfinished.id;
 
@@ -410,12 +471,18 @@ where space_id = @space_id
 
 -- name: ListListeningWorkflows :many
 -- The published workflows with one of the triggers @kinds that are switched on in one of the conversations
--- @conversation_ids, in the order of their ID, with their trigger and the moment of the transaction, which is when its
--- members joined. The hook asks this in the transaction of every change that can start a workflow: one read by the
--- index of the activations of a conversation, which finds nothing in a channel without workflows.
+-- @conversation_ids and run there now: their bot an active member and in the channel, the channel neither archived nor
+-- deleted. In the order of their ID, with their trigger and the moment of the transaction, which is when its members
+-- joined. The hook asks this in the transaction of every change that can start a workflow: one read by the index of the
+-- activations of a conversation, which finds nothing in a channel without workflows.
 select wc.conversation_id, w.id as workflow_id, w.trigger, now()::timestamptz as at
 from workflow_channels wc
 join workflows w on w.space_id = wc.space_id and w.id = wc.workflow_id
+join memberships m on m.space_id = w.space_id and m.id = w.member_id and m.status = 'active'
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+                    and c.archived_at is null and c.deleted_at is null
+join conversation_members cm on cm.space_id = wc.space_id and cm.conversation_id = wc.conversation_id
+                            and cm.member_id = w.member_id
 where wc.space_id = @space_id
   and wc.conversation_id = any (@conversation_ids::uuid[])
   and w.state = 'published'
@@ -457,14 +524,24 @@ where msg.space_id = @space_id
   and msg.deleted_at is null;
 
 -- name: GetTriggerReaction :one
--- Whether the reaction of a trigger is still there, and whether it is a person's.
-select (m.kind = 'person')::boolean as by_person
+-- Whether the reaction of a trigger is still there, whether it is a person's, and the spelling the message carries
+-- it under now.
+select (m.kind = 'person')::boolean as by_person, r.emoji
 from reactions r
 join memberships m on m.space_id = r.space_id and m.id = r.member_id
 where r.space_id = @space_id
   and r.message_id = @message_id
   and r.member_id = @member_id
   and r.emoji_key = @emoji_key::text;
+
+-- name: ListPeopleIn :many
+-- Which of the members @ids of the Space are people, whatever their status: a bot and the stand-in of another Space
+-- choose nothing, so buttons name only people as those who may choose.
+select id
+from memberships
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+  and kind = 'person';
 
 -- name: ListJoinedPeople :many
 -- The people who joined a channel at one moment, the moment of the transaction that let them in, and are still in

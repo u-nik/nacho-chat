@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
@@ -133,6 +134,11 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 	filled := out.String()
 	if len(foreign) == 0 {
 		return filled, true
+	}
+	// Breaking a token only adds a character: a text over the length of a message stays over it, and is refused
+	// before the work of breaking every token of a long quote in a long text.
+	if utf8.RuneCountInString(filled) > chat.MaxMessageLength {
+		return "", false
 	}
 	// From the back, so that the indexes in front stay true.
 	tokens := chat.Tokens(filled)

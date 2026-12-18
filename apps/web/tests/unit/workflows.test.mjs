@@ -7,8 +7,10 @@ import {
   cancellationOutcome,
   channelEntry,
   channelWorkflowRights,
+  choosersOf,
   createDraftChanged,
   createProblems,
+  delayMaxAmount,
   destinationOf,
   draftProblems,
   EMPTY_WORKFLOW_CREATE,
@@ -23,6 +25,7 @@ import {
   placeholderFor,
   placeholders,
   problemAt,
+  proposedKey,
   proposedTimeZone,
   reasonOf,
   runFailure,
@@ -31,13 +34,17 @@ import {
   scheduleNote,
   startableWorkflows,
   startListProblem,
+  stepNotAllowed,
   stepSummary,
   stepTextField,
+  stepVariable,
   storedStepText,
   timeZoneOptions,
   triggerDetail,
+  variableLabel,
   variableLabels,
   variablesAt,
+  withDestination,
   withMentionChannel,
   withRepeat,
   withWeekday,
@@ -250,7 +257,29 @@ const TEXTS = {
     variable: (label) => `Direktnachricht an ${label}`,
     nowhere: "Nachricht senden",
   },
+  sendButtons: {
+    runChannel: "Buttons in diesen Channel",
+    channel: (name) => `Buttons an #${name}`,
+    someChannel: "Buttons an einen Channel",
+    member: (name) => `Buttons an ${name}`,
+    someMember: "Buttons als Direktnachricht",
+    variable: (label) => `Buttons an ${label}`,
+    nowhere: "Buttons senden",
+  },
+  other: {
+    delay: (amount, unit) => `${amount} ${unit} warten`,
+    delayUnset: "Warten",
+    condition: (count) => `Nur weiter bei ${count}`,
+    reaction: (emoji) => `Mit ${emoji} reagieren`,
+    reactionUnset: "Reagieren",
+    add: (member, channel) => `${member} zu ${channel}`,
+    someMember: "jemand",
+    runChannel: "diesem Channel",
+    channel: (name) => `#${name}`,
+    someChannel: "einem Channel",
+  },
   variables: { "trigger.member": "wer den Lauf startet" },
+  stepVariables: { button: (key) => `der Button aus ${key}`, member: (key) => `wer in ${key} wählte` },
 };
 const NAMES = {
   channel: (id) => (id === CHANNEL ? "general" : null),
@@ -302,6 +331,9 @@ test("the state of a workflow and why it does not run", () => {
 test("runs: known states, the reason of a failure, and whether one can be cancelled", () => {
   assert.equal(runState("succeeded"), "succeeded");
   assert.equal(runState("paused"), null);
+  assert.equal(runState("expired"), "expired");
+  assert.equal(runState("stopped"), "stopped");
+  assert.equal(runFailure("message_gone"), "message_gone");
   assert.equal(runFailure(null), null);
   assert.equal(runFailure("recipient_gone"), "recipient_gone");
   assert.equal(runFailure("timeout"), "error");
@@ -676,4 +708,327 @@ test("a schedule says when it runs next, when a once ran, and that a draft runs 
   assert.equal(scheduleNote(of({ trigger: MANUAL, nextRunAt: at })), null);
   // Next to a pod of the previous release the fields are absent.
   assert.deepEqual(scheduleNote({ trigger: WEEKLY, state: "draft" }), { kind: "draft" });
+});
+
+function buttons(id, extra = {}) {
+  return {
+    id,
+    type: "send_buttons",
+    key: "choice",
+    to: { kind: "run_channel" },
+    text: "Freigeben?",
+    buttons: [
+      { label: "Approve", style: "primary" },
+      { label: "Decline", style: "danger" },
+    ],
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+    ...extra,
+  };
+}
+
+test("a step with buttons provides the chosen button and who chose to the steps after it, by its key", () => {
+  const steps = [buttons(STEP_A), send(STEP_B, { kind: "run_channel" }, "{{steps.choice.button}}")];
+  assert.deepEqual(variablesAt(MANUAL, steps, STEP_B).slice(-2), [
+    { name: "steps.choice.button", type: "text" },
+    { name: "steps.choice.member", type: "member" },
+  ]);
+  // Not to itself, and not under a key the server would not take.
+  assert.equal(variablesAt(MANUAL, steps, STEP_A).length, 4);
+  const odd = [buttons(STEP_A, { key: "Wahl" }), send(STEP_B)];
+  assert.equal(variablesAt(MANUAL, odd, STEP_B).length, 4);
+  assert.deepEqual(draftProblems(draft(steps), true), []);
+});
+
+test("a step with buttons asks in the thread of a trigger's message, and whom the trigger names chooses", () => {
+  const problems = (trigger, extra) => draftProblems(draft([buttons(STEP_A, extra)], { trigger }), true);
+  const thread = { to: { kind: "thread" } };
+  assert.deepEqual(problems(POSTED, thread), []);
+  assert.deepEqual(problems(REACTED, thread), []);
+  assert.deepEqual(problems(JOINED, thread), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  const author = { choosers: { kind: "members", memberIds: [], variables: ["trigger.message.author"] } };
+  assert.deepEqual(problems(REACTED, author), []);
+  assert.deepEqual(problems(POSTED, author), [{ field: "steps[0].choosers.variables[0]", code: "invalid" }]);
+  assert.deepEqual(problems(JOINED, { choosers: { kind: "starter" } }), []);
+  assert.deepEqual(problems(REACTED, { ...thread, choosers: { kind: "starter" } }), []);
+});
+
+test("a new step with buttons proposes a key no other step has, one button and everybody", () => {
+  assert.deepEqual(newStep("send_buttons", STEP_A), {
+    id: STEP_A,
+    type: "send_buttons",
+    key: "choice",
+    to: { kind: "run_channel" },
+    text: "",
+    buttons: [{ label: "", style: "plain" }],
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+  });
+  assert.equal(newStep("send_buttons", STEP_B, [buttons(STEP_A)]).key, "choice_2");
+  assert.equal(proposedKey([buttons(STEP_A), buttons(STEP_B, { key: "choice_2" })]), "choice_3");
+  assert.equal(proposedKey([send(STEP_A)]), "choice");
+  // A new step is a draft: it saves, and publishing names what it lacks.
+  const fresh = newStep("send_buttons", STEP_A);
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(
+    draftProblems(draft([fresh]), true).map((problem) => problem.field),
+    ["steps[0].text", "steps[0].buttons[0].label"],
+  );
+});
+
+test("every save checks the key, the buttons, who may choose and the time; publishing what is missing", () => {
+  const fields = (step, complete) => draftProblems(draft([step]), complete).map((p) => `${p.field}:${p.code}`);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "Wahl" }), false), ["steps[0].key:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "a".repeat(33) }), false), ["steps[0].key:too_long"]);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "" }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { key: "" }), true), ["steps[0].key:required"]);
+  const six = Array.from({ length: 6 }, (_, index) => ({ label: `B${index}` }));
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: six }), false), ["steps[0].buttons:too_long"]);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [] }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [] }), true), ["steps[0].buttons:required"]);
+  // Labels count in characters after trimming, as the server counts; each once.
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: ` ${"😀".repeat(40)} ` }] }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: "x".repeat(41) }] }), false), [
+    "steps[0].buttons[0].label:too_long",
+  ]);
+  assert.deepEqual(fields(buttons(STEP_A, { buttons: [{ label: "Ja" }, { label: " Ja " }] }), false), [
+    "steps[0].buttons[1].label:invalid",
+  ]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 0 }), false), ["steps[0].expiresInHours:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 721 }), false), ["steps[0].expiresInHours:invalid"]);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: 1 }), false), []);
+  assert.deepEqual(fields(buttons(STEP_A, { expiresInHours: undefined }), true), []);
+  assert.deepEqual(fields(buttons(STEP_A, { to: undefined, text: undefined }), true), [
+    "steps[0].text:required",
+    "steps[0].to:required",
+  ]);
+});
+
+test("who may choose takes only the fields of its kind, at most 20, and only everybody in a direct message", () => {
+  const fields = (choosers, complete, extra = {}) =>
+    draftProblems(draft([buttons(STEP_A, { choosers, ...extra })]), complete).map((p) => `${p.field}:${p.code}`);
+  assert.deepEqual(fields({ kind: "everyone", memberIds: [MEMBER] }, false), [
+    "steps[0].choosers.memberIds:not_allowed",
+  ]);
+  assert.deepEqual(fields({ kind: "starter", variables: ["trigger.member"] }, false), [
+    "steps[0].choosers.variables:not_allowed",
+  ]);
+  assert.deepEqual(fields({ kind: "starter" }, true), []);
+  assert.deepEqual(fields({ kind: "members", memberIds: [], variables: [] }, false), []);
+  assert.deepEqual(fields({ kind: "members", memberIds: [], variables: [] }, true), [
+    "steps[0].choosers.memberIds:required",
+  ]);
+  const many = Array.from({ length: 21 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+  assert.deepEqual(fields({ kind: "members", memberIds: many }, false), ["steps[0].choosers.memberIds:too_long"]);
+  assert.deepEqual(fields({ kind: "members", memberIds: [MEMBER], variables: ["trigger.member"] }, true), []);
+  // Only a variable that holds a member and is available at the step names somebody who may choose.
+  assert.deepEqual(fields({ kind: "members", variables: ["trigger.channel", "steps.choice.member"] }, true), [
+    "steps[0].choosers.variables[0]:invalid",
+    "steps[0].choosers.variables[1]:invalid",
+  ]);
+  const direct = { to: { kind: "member", memberId: MEMBER } };
+  assert.deepEqual(fields({ kind: "starter" }, false, direct), ["steps[0].choosers.kind:not_allowed"]);
+  assert.deepEqual(fields({ kind: "everyone" }, true, direct), []);
+});
+
+test("a key names its variables once: a later step with the same key is wrong", () => {
+  const steps = [buttons(STEP_A), buttons(STEP_B)];
+  assert.deepEqual(draftProblems(draft(steps), false), [{ field: "steps[1].key", code: "invalid" }]);
+});
+
+test("a direct message lets the person it goes to choose; another kind of choosers starts empty", () => {
+  const step = buttons(STEP_A, { choosers: { kind: "members", memberIds: [MEMBER] } });
+  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" });
+  assert.deepEqual(direct.choosers, { kind: "everyone" });
+  assert.deepEqual(direct.to, { kind: "variable", variable: "trigger.member" });
+  assert.equal(withDestination(step, { kind: "channel" }).choosers, step.choosers);
+  const message = send(STEP_B);
+  assert.deepEqual(withDestination(message, { kind: "member" }), { ...message, to: { kind: "member" } });
+  assert.deepEqual(choosersOf("members", { kind: "everyone" }), { kind: "members", memberIds: [], variables: [] });
+  assert.deepEqual(choosersOf("starter", step.choosers), { kind: "starter" });
+  assert.equal(choosersOf("members", step.choosers), step.choosers);
+});
+
+test("a step with buttons sums itself up by where it asks; its variables are named by its key", () => {
+  assert.equal(stepSummary(buttons(STEP_A), TEXTS, NAMES), "Buttons in diesen Channel");
+  assert.equal(
+    stepSummary(buttons(STEP_A, { to: { kind: "channel", conversationId: CHANNEL } }), TEXTS, NAMES),
+    "Buttons an #general",
+  );
+  assert.equal(
+    stepSummary(send(STEP_B, { kind: "variable", variable: "steps.choice.member" }), TEXTS, NAMES),
+    "Direktnachricht an wer in choice wählte",
+  );
+  assert.deepEqual(stepVariable("steps.choice.button"), { key: "choice", field: "button" });
+  assert.equal(stepVariable("trigger.member"), null);
+  assert.equal(variableLabel("steps.choice.button", {}, TEXTS.stepVariables), "der Button aus choice");
+  assert.equal(variableLabel("steps.choice.other", {}, TEXTS.stepVariables), "steps.choice.other");
+  assert.equal(variableLabel("steps.choice.button", {}), "steps.choice.button");
+});
+
+const DELAY = "00000000-0000-4000-8000-0000000000e1";
+
+test("a wait takes a whole number of minutes, hours or days, from a minute to 30 days", () => {
+  const problems = (step, complete) => draftProblems(draft([step]), complete);
+  assert.deepEqual(newStep("delay", DELAY), { id: DELAY, type: "delay", amount: 1, unit: "days" });
+  assert.deepEqual(problems({ id: DELAY, type: "delay" }, false), []);
+  assert.deepEqual(problems({ id: DELAY, type: "delay" }, true), [
+    { field: "steps[0].unit", code: "required" },
+    { field: "steps[0].amount", code: "required" },
+  ]);
+  for (const [amount, unit] of [
+    [1, "minutes"],
+    [43200, "minutes"],
+    [720, "hours"],
+    [30, "days"],
+  ]) {
+    assert.deepEqual(problems({ id: DELAY, type: "delay", amount, unit }, true), [], `${amount} ${unit}`);
+  }
+  for (const [amount, unit] of [
+    [0, "minutes"],
+    [43201, "minutes"],
+    [721, "hours"],
+    [31, "days"],
+    [1.5, "hours"],
+  ]) {
+    assert.deepEqual(
+      problems({ id: DELAY, type: "delay", amount, unit }, false),
+      [{ field: "steps[0].amount", code: "invalid" }],
+      `${amount} ${unit}`,
+    );
+  }
+  assert.deepEqual(problems({ id: DELAY, type: "delay", amount: 1, unit: "seconds" }, false), [
+    { field: "steps[0].unit", code: "invalid" },
+  ]);
+  assert.equal(delayMaxAmount("minutes"), 43200);
+  assert.equal(delayMaxAmount("hours"), 720);
+  assert.equal(delayMaxAmount("days"), 30);
+});
+
+test("a reaction needs a trigger with a message: the editor offers it disabled otherwise, and publishing refuses it", () => {
+  const reaction = { id: STEP_A, type: "add_reaction", emoji: "👀" };
+  assert.equal(stepNotAllowed("add_reaction", "manual"), "needs_message");
+  assert.equal(stepNotAllowed("add_reaction", "member_joined"), "needs_message");
+  assert.equal(stepNotAllowed("add_reaction", "message_posted"), null);
+  assert.equal(stepNotAllowed("add_reaction", "reaction_added"), null);
+  for (const type of ["send_message", "send_buttons", "delay", "condition", "add_to_channel"]) {
+    assert.equal(stepNotAllowed(type, "manual"), null, type);
+  }
+  // A draft may have it under any trigger, since its trigger changes while it is a draft.
+  assert.deepEqual(draftProblems(draft([reaction]), false), []);
+  assert.deepEqual(draftProblems(draft([reaction]), true), [{ field: "steps[0].type", code: "invalid" }]);
+  assert.deepEqual(draftProblems(draft([reaction], { trigger: POSTED }), true), []);
+  assert.deepEqual(draftProblems(draft([{ ...reaction, emoji: " " }], { trigger: POSTED }), true), [
+    { field: "steps[0].emoji", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([{ ...reaction, emoji: "eyes" }], { trigger: POSTED }), false), [
+    { field: "steps[0].emoji", code: "invalid" },
+  ]);
+  assert.deepEqual(newStep("add_reaction", STEP_A), { id: STEP_A, type: "add_reaction", emoji: "" });
+});
+
+test("adding to a channel names whom and where; publishing wants both, each with the field of its kind", () => {
+  const adding = (member, channel) => ({ id: STEP_A, type: "add_to_channel", member, channel });
+  const fresh = newStep("add_to_channel", STEP_A, [], variablesAt({ kind: "manual" }, [], ""));
+  assert.deepEqual(fresh, adding({ kind: "variable", variable: "trigger.member" }, { kind: "channel" }));
+  // Nobody starts the run of a schedule: the step starts with a member still to choose.
+  const scheduled = variablesAt({ kind: "schedule", repeat: "daily", time: "09:00" }, [], "");
+  assert.deepEqual(newStep("add_to_channel", STEP_A, [], scheduled), adding({ kind: "member" }, { kind: "channel" }));
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(draftProblems(draft([fresh]), true), [
+    { field: "steps[0].channel.conversationId", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([{ id: STEP_A, type: "add_to_channel" }]), true), [
+    { field: "steps[0].member", code: "required" },
+    { field: "steps[0].channel", code: "required" },
+  ]);
+  assert.deepEqual(
+    draftProblems(draft([adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" })]), true),
+    [],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([adding({ kind: "variable", variable: "trigger.message.author" }, { kind: "run_channel" })]),
+      true,
+    ),
+    [{ field: "steps[0].member.variable", code: "invalid" }],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([adding({ kind: "variable", variable: "trigger.message.author" }, { kind: "run_channel" })], {
+        trigger: REACTED,
+      }),
+      true,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    draftProblems(
+      draft([
+        adding(
+          { kind: "variable", variable: "trigger.member", memberId: MEMBER },
+          { kind: "run_channel", conversationId: CHANNEL },
+        ),
+      ]),
+      false,
+    ),
+    [
+      { field: "steps[0].member.memberId", code: "not_allowed" },
+      { field: "steps[0].channel.conversationId", code: "not_allowed" },
+    ],
+  );
+});
+
+test("a condition holds 1 to 5 comparisons, each checked by the type of its variable", () => {
+  const condition = (conditions) => ({ id: STEP_A, type: "condition", conditions });
+  const fresh = newStep("condition", STEP_A, [], variablesAt(MANUAL, [], ""));
+  assert.deepEqual(fresh, condition([{ variable: "trigger.member", operator: "is" }]));
+  assert.deepEqual(draftProblems(draft([fresh]), false), []);
+  assert.deepEqual(draftProblems(draft([fresh]), true), [
+    { field: "steps[0].conditions[0].memberId", code: "required" },
+  ]);
+  assert.deepEqual(draftProblems(draft([condition([])]), true), [{ field: "steps[0].conditions", code: "required" }]);
+  const six = Array.from({ length: 6 }, () => ({ variable: "workflow.name", operator: "is_empty" }));
+  assert.deepEqual(draftProblems(draft([condition(six)]), false), [{ field: "steps[0].conditions", code: "too_long" }]);
+  assert.deepEqual(
+    draftProblems(
+      draft([
+        condition([
+          { variable: "trigger.member", operator: "is", memberId: MEMBER },
+          { variable: "trigger.channel", operator: "is_not", conversationId: CHANNEL },
+          { variable: "workflow.name", operator: "contains", value: "Onboarding" },
+        ]),
+      ]),
+      true,
+    ),
+    [],
+  );
+});
+
+test("the summaries of the steps that wait, compare, react and add", () => {
+  const summary = (step) => stepSummary(step, TEXTS, NAMES);
+  assert.equal(summary({ id: STEP_A, type: "delay", amount: 2, unit: "hours" }), "2 hours warten");
+  assert.equal(summary({ id: STEP_A, type: "delay" }), "Warten");
+  assert.equal(
+    summary({ id: STEP_A, type: "condition", conditions: [{ variable: "x.y", operator: "is" }] }),
+    "Nur weiter bei 1",
+  );
+  assert.equal(summary({ id: STEP_A, type: "condition" }), "Nur weiter bei 0");
+  assert.equal(summary({ id: STEP_A, type: "add_reaction", emoji: " 👀 " }), "Mit 👀 reagieren");
+  assert.equal(summary({ id: STEP_A, type: "add_reaction", emoji: "" }), "Reagieren");
+  const adding = (member, channel) => summary({ id: STEP_A, type: "add_to_channel", member, channel });
+  assert.equal(
+    adding({ kind: "variable", variable: "trigger.member" }, { kind: "channel", conversationId: CHANNEL }),
+    "wer den Lauf startet zu #general",
+  );
+  assert.equal(adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" }), "Ben zu diesem Channel");
+  assert.equal(adding({ kind: "member" }, { kind: "channel", conversationId: MEMBER }), "jemand zu einem Channel");
+  assert.equal(adding(undefined, undefined), "jemand zu einem Channel");
+});
+
+test('the texts of the steps that send follow "May address everybody"; the other steps stay as they are', () => {
+  const wait = { id: STEP_B, type: "delay", amount: 1, unit: "days" };
+  const changed = withMentionChannel(draft([send(STEP_A, { kind: "run_channel" }, "@here"), wait]), true);
+  assert.equal(changed.steps[0].text, "<@here>");
+  assert.deepEqual(changed.steps[1], wait);
 });

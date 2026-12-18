@@ -99,6 +99,14 @@ type ChannelInvitation struct {
 	AcceptedBySpace *uuid.UUID
 }
 
+type ClientSetting struct {
+	AccountID uuid.UUID
+	Key       string
+	Value     []byte
+	Version   int32
+	UpdatedAt time.Time
+}
+
 type CommandResponse struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID
@@ -350,6 +358,20 @@ type Message struct {
 	PeerMessageID  *uuid.UUID
 }
 
+type MessageAction struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Buttons   []byte
+	Choosers  []uuid.UUID
+	State     string
+	ButtonID  *uuid.UUID
+	ChosenBy  *uuid.UUID
+	ChosenAt  *time.Time
+	ExpiresAt time.Time
+	JobID     *int64
+	CreatedAt time.Time
+}
+
 type MessageCopy struct {
 	SpaceID        uuid.UUID
 	ConversationID uuid.UUID
@@ -579,24 +601,27 @@ type WorkflowChannel struct {
 }
 
 type WorkflowRun struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	WorkflowID      uuid.UUID
-	WorkflowVersion int32
-	ConversationID  uuid.UUID
-	Trigger         []byte
-	Steps           []byte
-	StartedBy       *uuid.UUID
-	ClientID        *uuid.UUID
-	State           string
-	Position        *uuid.UUID
-	Variables       []byte
-	Failure         *string
-	FailedStep      *uuid.UUID
-	JobID           *int64
-	StartedAt       time.Time
-	EndedAt         *time.Time
-	TriggerKey      *uuid.UUID
+	SpaceID          uuid.UUID
+	ID               uuid.UUID
+	WorkflowID       uuid.UUID
+	WorkflowVersion  int32
+	ConversationID   uuid.UUID
+	Trigger          []byte
+	Steps            []byte
+	StartedBy        *uuid.UUID
+	ClientID         *uuid.UUID
+	State            string
+	Position         *uuid.UUID
+	Variables        []byte
+	Failure          *string
+	FailedStep       *uuid.UUID
+	JobID            *int64
+	StartedAt        time.Time
+	EndedAt          *time.Time
+	WaitingMessageID *uuid.UUID
+	TriggerKey       *uuid.UUID
+	WaitingUntil     *time.Time
+	StoppedStep      *uuid.UUID
 }
 
 type WorkflowRunStep struct {

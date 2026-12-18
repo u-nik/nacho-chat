@@ -1,33 +1,34 @@
 import {
+  DEFAULT_SEQUENCE_TIMEOUT,
+  detectPlatform,
   type RegisteredAppHotkeyListItem,
   useCustomHotkeys,
-  useFormatForDisplay,
   useHotkeyRecorder,
 } from "@tanstack/react-hotkeys";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HOTKEYS, isHotkeyId } from "@/constants/hotkeys";
-import { activates, needsModifier } from "@/lib/shortcuts";
+import { onlyOutsideText } from "@/lib/hotkeys";
+import { activates, recordingProblem } from "@/lib/shortcuts";
 import { useMessages } from "@/messages";
-
-// Not a text: the marker that the recording does not reject but ends.
-const CANCELLED = "\u0000cancelled";
+import { useHotkeyFormat } from "./use-hotkey-label";
 
 interface ShortcutRowProps {
   item: RegisteredAppHotkeyListItem;
-  // Another row is recording a key combination right now.
+  // Another row is recording a key combination right now, or the bindings cannot be changed at the moment.
   locked: boolean;
   // This row is recording or has just stopped: during that time the keyboard belongs to it, Escape included.
   onRecording: (recording: boolean) => void;
 }
 
 // A keyboard shortcut in the shortcuts dialog: its name, its binding and the way to change it. The next key combination
-// is recorded; whatever is already taken or would fire while typing (`needsModifier`) is rejected. The default also
-// comes back only if it is still free.
+// is recorded, or two one after the other ("G then T"), the second within the time in which a sequence also fires;
+// whatever is already taken, would fire while typing or operates the page (`recordingProblem`) is rejected. The default
+// also comes back only if it is still free.
 export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const texts = useMessages().hotkeys;
-  const format = useFormatForDisplay();
+  const format = useHotkeyFormat();
   const { findConflicts, setCustomHotkey, resetCustomHotkey } = useCustomHotkeys();
   const [problem, setProblem] = useState<string | null>(null);
   const { id, hotkey } = item.appHotkey;
@@ -40,19 +41,25 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const taken = (conflict: { id: string }) =>
     isHotkeyId(conflict.id) ? texts.conflict(texts.names[conflict.id]) : texts.rejected;
   const recorder = useHotkeyRecorder({
+    maxSteps: 2,
+    idleTimeoutMs: DEFAULT_SEQUENCE_TIMEOUT,
+    // Enter is a step like any other key.
+    commitKeys: "none",
     validate: (recorded, context) => {
-      if (needsModifier(context.event)) {
-        // The recording intercepts every key, including the one with which someone operates "Cancel".
-        return activates(context.event) && context.event.target === cancelRef.current ? CANCELLED : texts.needsModifier;
+      const unusable = recordingProblem(context.kind === "chord" ? [context.event] : context.events);
+      if (unusable !== null) {
+        return texts[unusable];
       }
+      // Also whatever begins with this binding or with which it begins: one of the two would never fire.
       const [conflict] = findConflicts(id, recorded, context);
       return conflict === undefined ? true : taken(conflict);
     },
     onReject: (rejection) => {
-      if (rejection.message === CANCELLED) {
-        recorder.cancelRecording();
-      } else {
-        setProblem(rejection.message ?? texts.rejected);
+      setProblem(rejection.message ?? texts.rejected);
+      if (rejection.reason === "validation") {
+        // A rejected recording keeps its steps: the next key would become a third one.
+        recorder.stopRecording();
+        recorder.startRecording();
       }
     },
     onRecord: (recorded, context) => {
@@ -66,7 +73,22 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
     },
     onCancel: stop,
   });
-  const { isRecording } = recorder;
+  const { isRecording, steps } = recorder;
+  useEffect(() => {
+    if (!isRecording) {
+      return;
+    }
+    // The recording intercepts every key, including the one with which someone operates "Cancel": that one is left to
+    // the button. Listening on the window comes before the recording, which listens on the document.
+    const leaveToCancel = (event: KeyboardEvent) => {
+      if (activates(event) && event.target === cancelRef.current) {
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", leaveToCancel, true);
+    return () => window.removeEventListener("keydown", leaveToCancel, true);
+  }, [isRecording]);
+  const shown = isRecording && steps.length > 0 ? steps : hotkey;
   return (
     <li
       className="flex flex-col gap-2 py-3"
@@ -79,7 +101,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-40 flex-1 text-label">{name}</span>
         {item.isCustom && <Badge variant="muted">{texts.custom}</Badge>}
-        {hotkey === null ? (
+        {shown === null ? (
           <span className="text-caption text-muted" data-testid="shortcut-keys">
             {texts.unbound}
           </span>
@@ -88,7 +110,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
             className="rounded-control border border-border bg-surface-raised px-2 font-mono text-code"
             data-testid="shortcut-keys"
           >
-            {format(hotkey)}
+            {format(shown)}
           </kbd>
         )}
         {isRecording ? (
@@ -142,6 +164,11 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
       {isRecording && (
         <p role="status" className="text-caption text-muted" data-testid="shortcut-recording">
           {texts.recording}
+        </p>
+      )}
+      {!isRecording && onlyOutsideText(hotkey, detectPlatform()) && (
+        <p className="text-caption text-muted" data-testid="shortcut-outside-text">
+          {texts.outsideText}
         </p>
       )}
       {problem !== null && (

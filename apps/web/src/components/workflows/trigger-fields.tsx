@@ -114,8 +114,7 @@ function KeywordFields({
               const error = entryError(code);
               const errorId = `${legend}-${index}-error`;
               return (
-                // The entries have no identity of their own; their place is what the server names them by.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                // The entries have no identity of their own; their place is what the server names them by (biome.json).
                 <li key={index} className="flex flex-col gap-1" data-testid="trigger-keyword">
                   <div className="flex max-w-sm items-center gap-2">
                     <Input

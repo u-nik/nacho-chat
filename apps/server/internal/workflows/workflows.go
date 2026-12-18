@@ -1,8 +1,8 @@
 // Package workflows holds the workflows of a space (docs/specification.md 3.25): a trigger and steps that a space
 // sets up without code and switches on in the channels where they should run, the runs that execute them and the
 // history of those runs. Every entry point checks the right of the acting member itself. The package calls
-// internal/chat to send as the bot of a workflow and to let the bot into channels, and internal/spaces for the
-// bots themselves; neither calls it.
+// internal/chat to send, react and add people to channels as the bot of a workflow and to let the bot into channels,
+// and internal/spaces for the bots themselves; neither calls it.
 //
 // Locks are taken in the order space, then the conversations in the order of their ID, then the workflow. A run is
 // locked last. Creating, changing, publishing, switching on and removing a workflow wait behind the lock of the
@@ -99,7 +99,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Ser
 	}, []string{"trigger", "result"})
 	// Every series from the start: a rate over a counter that appears late misses its first increase.
 	for trigger := range triggerVariables {
-		for _, result := range []string{runSucceeded, runFailed, runCancelled, runCapped} {
+		for _, result := range []string{runSucceeded, runFailed, runCancelled, runExpired, runStopped, runCapped} {
 			ended.WithLabelValues(trigger, result)
 		}
 	}
@@ -475,9 +475,11 @@ func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
 }
 
 // complete checks what only the database knows of a workflow that is to run, for the member who publishes or saves
-// it: its bot is still a member of the space, every member a step names is an active member and not the bot itself,
-// and every channel a step names is one the bot may post into (chat.AdmitBot), which lets the bot in. It locks those
-// channels in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
+// it: its bot is still a member of the space; every member a step names is an active member, and not the bot itself
+// where the bot sends to them, lets them choose a button or adds them to a channel, nor a guest where it adds them;
+// every channel a step sends into or adds somebody to is one the bot may act in (chat.AdmitBot), which lets the bot
+// in; and every channel a condition compares with is one whoever saves it sees. It locks the channels the bot acts in
+// in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
 func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
 	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
 	if !workflow.botActive {
@@ -496,29 +498,63 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 			return err
 		}
 	}
-	gone := map[uuid.UUID]bool{}
+	// A condition only compares with a channel: the bot joins none of them, and they need no lock.
+	unseen := map[uuid.UUID]bool{}
+	for _, conversationID := range channelsCompared(made.steps) {
+		err := chat.CheckChannel(ctx, scope, conversationID)
+		if errors.Is(err, chat.ErrNoSuchChannel) {
+			unseen[conversationID] = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// gone is who is no active member, absent who is not even there for a comparison; guests a bot adds nowhere.
+	gone, absent, guests := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
 	if named := membersNamed(made.steps); len(named) > 0 {
 		refs, err := chat.MemberRefs(ctx, scope, named)
 		if err != nil {
 			return err
 		}
 		for _, memberID := range named {
-			if ref, ok := refs[memberID]; !ok || ref.Status != openapi.MemberStatusActive || memberID == botID {
-				gone[memberID] = true
-			}
+			ref, ok := refs[memberID]
+			absent[memberID] = !ok || ref.Status != openapi.MemberStatusActive
+			gone[memberID] = absent[memberID] || memberID == botID
+			guests[memberID] = ok && ref.Guest
 		}
 	}
 	for i, one := range made.steps {
-		to := one.send.To
+		path := fmt.Sprintf("steps[%d].", i)
+		for k, memberID := range choosersNamed(one) {
+			if gone[memberID] {
+				fields.Add(fmt.Sprintf("%schoosers.memberIds[%d]", path, k), apierror.FieldInvalid)
+			}
+		}
+		if id := addedMember(one); id != nil && (gone[*id] || guests[*id]) {
+			fields.Add(path+"member.memberId", apierror.FieldInvalid)
+		}
+		if id := addedTo(one); id != nil && missing[*id] {
+			fields.Add(path+"channel.conversationId", apierror.FieldInvalid)
+		}
+		for j, comparison := range comparisonsOf(one) {
+			at := fmt.Sprintf("%sconditions[%d].", path, j)
+			if comparison.MemberId != nil && absent[*comparison.MemberId] {
+				fields.Add(at+"memberId", apierror.FieldInvalid)
+			}
+			if comparison.ConversationId != nil && unseen[*comparison.ConversationId] {
+				fields.Add(at+"conversationId", apierror.FieldInvalid)
+			}
+		}
+		to := one.destination()
 		if to == nil {
 			continue
 		}
-		path := fmt.Sprintf("steps[%d].to.", i)
 		if to.ConversationId != nil && missing[*to.ConversationId] {
-			fields.Add(path+"conversationId", apierror.FieldInvalid)
+			fields.Add(path+"to.conversationId", apierror.FieldInvalid)
 		}
 		if to.MemberId != nil && gone[*to.MemberId] {
-			fields.Add(path+"memberId", apierror.FieldInvalid)
+			fields.Add(path+"to.memberId", apierror.FieldInvalid)
 		}
 	}
 	return fields.Err()
@@ -760,8 +796,12 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err != nil {
 			return fmt.Errorf("cancel runs of removed workflow: %w", err)
 		}
-		for _, jobID := range jobs {
-			if err := s.dropJob(ctx, scope, jobID); err != nil {
+		for _, run := range jobs {
+			if err := s.dropJob(ctx, scope, run.JobID); err != nil {
+				return err
+			}
+			// Buttons a run waited for take no choice any more.
+			if err := s.closeButtons(ctx, scope, run.WaitingMessageID); err != nil {
 				return err
 			}
 		}
@@ -776,6 +816,18 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		s.ended.WithLabelValues(trigger, runCancelled).Add(float64(cancelled))
 	}
 	return err
+}
+
+// closeButtons queues the job that closes the buttons a cancelled run waited for, if it waited for any. A job and not
+// the lock of the message here: the message comes before the run and the workflow, which the caller holds already.
+func (s *Service) closeButtons(ctx context.Context, scope *tenant.Scope, messageID *uuid.UUID) error {
+	if messageID == nil {
+		return nil
+	}
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, chat.ActionsCloseArgs{SpaceID: scope.Space.ID, MessageID: *messageID}, nil); err != nil {
+		return fmt.Errorf("queue closing of buttons: %w", err)
+	}
+	return nil
 }
 
 // dropJob deletes the job a run or a schedule no longer needs. One that is running right now stays: it finds that it

@@ -1,8 +1,12 @@
 # Values of the Nacho chart, for every installation: locally, the hosted service and self-hosted ones
-# (docs/specification.md 7.6). Required and not part of the chart: an ingress controller or a Gateway, an SMTP
-# server, the Secrets under `secrets` and, for what is switched on by default, the CloudNativePG operator with
-# the Barman Cloud plugin (docs/specification.md 7.1). Locally, `task up` sets all of this up and layers
-# dev/values.local.yaml on top. values.schema.json checks the values before anything is installed.
+# (docs/specification.md 7.6). The defaults are a minimal setup that runs on a single node: one pod per component,
+# no backup, no virus scan, no NetworkPolicies and no limit before sign-in. values-production.yaml next to this file
+# switches on what production needs (availability, backup, virus scan, NetworkPolicies, the limit before sign-in);
+# layer the values of the environment over it. Required and not part of the chart: an ingress controller or a
+# Gateway, an SMTP server, the Secrets under `secrets` that the chart does not generate and, for the bundled
+# PostgreSQL, the CloudNativePG operator (docs/specification.md 7.1). Locally, `task up` sets all of this up and
+# layers values-production.yaml and dev/values.local.yaml on top. values.schema.json checks the values before
+# anything is installed.
 
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
 # characters.
@@ -28,37 +32,46 @@ publicPort: ""
 # its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
 imageRegistry: ""
 
+# Every image but postgres takes a digest as well (sha256:…): the runtime then pulls exactly that image, and the tag
+# only names it. postgres is one reference, which may end in @sha256:… itself.
 image:
   server:
     repository: ghcr.io/u-nik/nacho-chat/server
     # Empty: the chart's appVersion.
     tag: ""
+    digest: ""
     pullPolicy: IfNotPresent
   keycloak:
     repository: ghcr.io/u-nik/nacho-chat/keycloak
     tag: ""
+    digest: ""
     pullPolicy: IfNotPresent
   keycloakConfigCli:
     repository: docker.io/adorsys/keycloak-config-cli
     tag: 6.6.0-26.8.1
+    digest: ""
   postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
   objectStore:
     repository: docker.io/rustfs/rustfs
     tag: 1.0.7
+    digest: ""
   # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
   # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
   # clamav.signatures=test.
   clamav:
     repository: docker.io/clamav/clamav-debian
     tag: 1.5.5
+    digest: ""
   # Syncs files and backups between S3 storages (backup).
   rclone:
     repository: docker.io/rclone/rclone
     tag: 1.71.2
+    digest: ""
   # Only the kubectl program from it, for the rehearsed restore (backup.restoreCheck).
   kubectl:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
+    digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
 # check); NATS lists them as nats.global.image.pullSecretNames.
@@ -69,7 +82,9 @@ imagePullSecrets: []
 # under nats.podTemplate.
 serviceAccount:
   # One service account for the pods of the chart, named like the prefix; its token stays out of the pods. Off: the
-  # one named here, or the namespace's `default`. The restore check has its own, with the right to create its copy.
+  # one named here, or the namespace's `default`. The restore check has its own, with the right to create its copy,
+  # and so has the job of secrets.generate, with the right to create Secrets (switch that off where the chart may
+  # create no service account).
   create: true
   name: ""
   annotations: {}
@@ -78,19 +93,62 @@ nodeSelector: {}
 tolerations: []
 podAnnotations: {}
 podLabels: {}
+# Labels on every resource of the chart (not on those NATS and CloudNativePG create themselves), for example a team or
+# a cost center. Not under app.kubernetes.io/ or helm.sh/: those belong to the chart. Nor the label ArgoCD tracks its
+# applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
+commonLabels: {}
+
+# The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store and
+# postgres) also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
+#   nodeSelector               wins key by key over the one for every pod.
+#   tolerations                in addition to those for every pod.
+#   affinity                   Kubernetes' affinity of the pod. A key (nodeAffinity, podAffinity, podAntiAffinity)
+#                              replaces what the chart sets under it: the pods of a distributed setup on different
+#                              nodes (separateNodes). postgres: CloudNativePG's affinity (for example
+#                              podAntiAffinityType: required), without nodeSelector and tolerations.
+#   topologySpreadConstraints  replace the chart's spread across nodes (api, realtime, worker, keycloak, clamav); an
+#                              empty list keeps it. One without labelSelector selects the component's pods.
+#   priorityClassName          replaces the one for every pod.
+#   podAnnotations, podLabels  win key by key over those for every pod; the chart's own labels win over both.
+# api, realtime, worker and keycloak also take what their pods need in addition, for example an agent of a secret
+# store, a proxy for outgoing calls or a log shipper:
+#   extraEnv, extraEnvFrom     variables of the main container, as in Kubernetes; not for what the chart sets
+#                              itself, which the values here configure. api's also go to the pod of helm test
+#                              (without api's volumes and containers).
+#   extraVolumes, extraVolumeMounts
+#   extraContainers            further containers of the pod.
+#   extraInitContainers        before the chart's own (api, realtime, worker: the migration), so that a sidecar with
+#                              restartPolicy Always, such as a proxy to an external database, already runs then.
+#   serviceAnnotations         on the Service (api, realtime, keycloak).
 
 logLevel: info
 
-# The three roles of the server. Each runs as its own Deployment from the same image.
+# The three roles of the server. Each runs as its own Deployment from the same image; with one pod, draining or losing
+# its node interrupts it briefly (production: 2).
 api:
-  replicas: 2
+  replicas: 1
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
   # Multiplies the rate limits of the frequent actions per account (burst and refill); 1 in production.
   rateLimitFactor: 1
+  # Pod settings and additions (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraContainers: []
+  extraInitContainers: []
+  serviceAnnotations: {}
 realtime:
-  replicas: 2
+  replicas: 1
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 1Gi }
@@ -99,11 +157,44 @@ realtime:
   # 600 MB and leave room under the limit of 1 GiB. Whoever changes the limit changes this as well.
   # 0: no limit.
   maxConnections: 5000
+  # Pod settings and additions (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraContainers: []
+  extraInitContainers: []
+  serviceAnnotations: {}
 worker:
-  replicas: 2
+  replicas: 1
+  # Besides worker, the container holds the process that decodes an image whose header does not bound what
+  # decoding takes, one at a time and with 256 MiB of its own (docs/specification.md 3.11): both the request and
+  # the limit count it, and worker keeps its runtime below nine tenths of the limit without it. Below 512 MiB,
+  # worker keeps nine tenths of half the limit and warns at its start.
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  # Pod settings and additions (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraContainers: []
+  extraInitContainers: []
 
 # Autoscaling of the three roles (docs/specification.md 7.1). When enabled, the HorizontalPodAutoscaler
 # determines the number of pods, and the role's `replicas` no longer applies. The cluster needs
@@ -154,8 +245,20 @@ autoscaling:
 # connections (/ws) stay open and let uploads of up to 100 MB through for 15 minutes (objectStore).
 ingress:
   enabled: true
-  className: traefik
+  # Empty: the cluster's default IngressClass.
+  className: ""
+  # On every Ingress of the chart.
   annotations: {}
+  # In addition on the Ingresses of one host name, for example a larger request size and a longer timeout only for
+  # files. A key here wins over the same key in annotations.
+  hostAnnotations:
+    app: {}
+    auth: {}
+    files: {}
+  # In addition on the Ingresses of what is reachable before sign-in: the application's /auth/ and /hooks/ and the
+  # pages of the bundled Keycloak, not what api and worker fetch from Keycloak themselves. The place for the limit per
+  # IP address of a controller other than Traefik (signInRateLimit.enabled=false). Wins over hostAnnotations.
+  signInAnnotations: {}
   # Secret with the certificate per host name. Empty: the ingress controller's default certificate.
   tlsSecrets:
     app: ""
@@ -176,9 +279,10 @@ gateway:
 # (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
 # HTTPRoutes as an ExtensionRef filter; with any other controller or Gateway, switch it off and set it up there.
 # Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many people can
-# be behind one address (office, mobile network).
+# be behind one address (office, mobile network). Off by default, because it needs Traefik; Keycloak's protection
+# against guessing passwords applies either way (production: on).
 signInRateLimit:
-  enabled: true
+  enabled: false
   average: 20
   burst: 100
   # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
@@ -191,7 +295,9 @@ signInRateLimit:
 # (apps/server/internal/db).
 postgres:
   enabled: true
-  instances: 2
+  # 2 or more: a standby on another node takes over within seconds if the primary fails (production: 2). With one,
+  # the chart leaves out CloudNativePG's PodDisruptionBudget, which would otherwise block draining its node.
+  instances: 1
   storage:
     size: 20Gi
     storageClass: ""
@@ -199,6 +305,15 @@ postgres:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
   sslmode: require
+  # Pod settings of the instances (above); CloudNativePG passes labels and annotations to everything it creates for
+  # the cluster.
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
   # Only to rebuild a lost cluster (docs/operations.md): it is then created from the backup instead of empty,
   # with everything up to a point in time. This takes effect only at creation; afterwards the values may stay.
   recovery:
@@ -221,7 +336,8 @@ postgres:
 # bundled one.
 keycloak:
   enabled: true
-  replicas: 2
+  # Bundled only (production: 2).
+  replicas: 1
   realm: nacho
   # Only with enabled=false.
   external:
@@ -274,6 +390,21 @@ keycloak:
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { memory: 1536Mi }
+  # Pod settings and additions of the bundled one (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraContainers: []
+  extraInitContainers: []
+  serviceAnnotations: {}
 
 # Settings of the installation (docs/specification.md 3.17).
 registration:
@@ -377,8 +508,8 @@ objectStore:
   # a distributed setup does not become a larger one (docs/operations.md).
   replicas: 1
   # The pods of a distributed setup run on different nodes: required enforces that, preferred only attempts it
-  # (locally, with one node).
-  separateNodes: required
+  # (production: required).
+  separateNodes: preferred
   # Per pod. In a distributed setup RustFS provides the redundancy itself; it does not need a volume that the
   # cluster replicates once more.
   storage:
@@ -387,6 +518,14 @@ objectStore:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
+  # Pod settings (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
   external:
     # How api and worker reach the service, for example https://s3.example.com. Over https, unless the service
     # runs in this cluster: api serves the web client's files of other builds from there as scripts (specification
@@ -395,12 +534,12 @@ objectStore:
     # How browsers reach it (https only). Empty: same as endpoint.
     publicURL: ""
 
-# NATS (subchart). Three nodes without volumes; everything on them is ephemeral.
+# NATS (subchart). One node without volumes, or three as a cluster (production); everything on them is ephemeral.
 nats:
   enabled: true
   config:
     cluster:
-      enabled: true
+      enabled: false
       # 1, 3 or 5: who is online is also stored on this many nodes.
       replicas: 3
     # JetStream only in memory and only for the members' status (presence, specification 5.8): a key-value
@@ -471,10 +610,12 @@ externalNats:
   replicas: 1
 
 # Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
-# hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone.
+# hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone. Off by default:
+# clamd needs 2 GiB of memory and a connection to ClamAV's signature servers. Without it and without
+# external.address, worker clears every file and shows it as "not scanned" (production: on, 2 replicas).
 clamav:
-  enabled: true
-  replicas: 2
+  enabled: false
+  replicas: 1
   # official: the ClamAV signatures. freshclam in the same pod fetches new ones several times a day from
   # database.clamav.net; for this, the pod needs a connection to the outside. If the signatures are older than
   # two days, the instance no longer reports ready.
@@ -495,6 +636,14 @@ clamav:
   # (autoscaling.worker.maxReplicas, 6 pods × 4 scans × 101 MiB) and 4 × 400 MiB, with headroom.
   # If it overflows, Kubernetes terminates the pod, and worker retries the scans in it.
   tmpSize: 5Gi
+  # Pod settings (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
   # Only with clamav.enabled=false: a clamd outside the chart, for example clamd.example:3310, with the same
   # settings (files/clamd.conf). Empty: worker clears every file and shows it as "not scanned".
   external:
@@ -503,9 +652,10 @@ clamav:
 # Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
 # files. The write-ahead log goes there continuously, along with a daily full backup of the database
 # (CloudNativePG's Barman Cloud plugin) and a daily sync of the files; the restore is rehearsed weekly.
-# The cluster needs cert-manager and the plugin for this (task platform).
+# The cluster needs cert-manager and the plugin for this (task platform). Off by default: without it, nothing
+# outside the volumes of the database and the files keeps the data (production: on).
 backup:
-  enabled: true
+  enabled: false
   # The database can be restored to any point in time this many days back, and a file stays in the backup this
   # long after it has disappeared from the file storage. At most 85: worker keeps track of which accounts were
   # deleted for this long and a little longer, so that a rebuild does not bring any back
@@ -528,15 +678,23 @@ backup:
     databaseBucket: nacho-db
     filesBucket: nacho-files
     # The storage does not run on the node of the database or of the file storage: required enforces that,
-    # preferred only attempts it (locally, with one node). It may run next to a pod of a distributed setup
+    # preferred only attempts it (production: required). It may run next to a pod of a distributed setup
     # (objectStore.replicas > 1): the distributed setup survives the loss of a node by itself.
-    separateNodes: required
+    separateNodes: preferred
     storage:
       size: 100Gi
       storageClass: ""
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 1Gi }
+    # Pod settings (above).
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    topologySpreadConstraints: []
+    priorityClassName: ""
+    podAnnotations: {}
+    podLabels: {}
     # Only with backup.store.enabled=false: an S3 service outside the chart, for example https://s3.example.com.
     # The syncs and the plugin for WAL and full backups get the region (Secret <prefix>-backup-region).
     external:
@@ -561,27 +719,40 @@ backup:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }
 
-# Names of the Secrets that must exist before the installation (production: External Secrets with OpenBao).
-# Empty: <prefix>-<name>, for example nacho-app, nacho-db-app, nacho-identity-providers.
-#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
+# The Secrets of the installation, by name. Empty: <prefix>-<name>, for example nacho-app, nacho-db-app,
+# nacho-identity-providers. Those marked "generated" the job of secrets.generate creates when they are missing; all
+# others must exist before the installation (production: External Secrets with OpenBao, externalSecrets).
+#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET (generated)
 #   dbApp, dbMigrate, dbKeycloak: username, password (type kubernetes.io/basic-auth). `username` is always
 #                  nacho_app in dbApp; with CloudNativePG also nacho_migrate and keycloak, because the
 #                  chart creates the roles under these names. dbKeycloak only with the bundled Keycloak.
+#                  Generated with the bundled PostgreSQL.
 #   keycloakAdmin: username, password; with an existing Keycloak, an admin account of its realm master for
-#                  keycloak-config-cli
-#   objectStore:   accessKey, secretKey
-#   backupStore:   accessKey, secretKey (only with backup.enabled)
+#                  keycloak-config-cli. Generated with the bundled Keycloak, as the user admin.
+#   objectStore:   accessKey, secretKey (generated with the bundled storage)
+#   backupStore:   accessKey, secretKey (only with backup.enabled; generated with the bundled storage)
 #   backupOffsite: accessKey, secretKey of the offsite target and cryptPassword, cryptSalt, two long random
 #                  strings for rclone crypt (only with backup.offsite.enabled). Without both, the copies
 #                  outside cannot be read: they belong in a place outside the cluster as well.
 #   smtp:          username, password (only with smtp.auth)
-#   push:          vapidPrivateKey (only with push.enabled): the 32 bytes of a private key on P-256 in
-#                  base64url, for example from
+#   push:          vapidPrivateKey (only with push.enabled; generated): the 32 bytes of a private key on P-256
+#                  in base64url, for example from
 #                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
 #                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
-#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled)
+#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled; generated)
 #   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
 secrets:
+  # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
+  # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
+  # changes a Secret that exists, so under ArgoCD, which runs it on every sync, a value once in use stays. The
+  # Secrets do not belong to the release: helm uninstall leaves them. Off with externalSecrets.enabled. The job
+  # needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace. The values exist only
+  # in the cluster: keep a copy of the generated Secrets outside it, and never delete one to rotate it. Secrets
+  # that arrive with the chart itself (extraObjects, Sealed Secrets) come after the job: switch it off for them.
+  # Several names below may point to one Secret: the job creates it with the fields of all of them, but adds none
+  # to it later, when another switch needs one (docs/operations.md, Secrets). Not objectStore and backupStore: the
+  # application must not hold the backup storage's keys.
+  generate: true
   app: ""
   dbApp: ""
   dbMigrate: ""
@@ -613,6 +784,18 @@ externalSecrets:
 extraCA:
   configMap: ""
 
+# Further manifests the chart deploys along with everything else, for example the certificates of cert-manager for
+# the host names (docs/operations.md) or a SecretStore. Each entry is a manifest, as a map or as a string, and passes
+# through tpl: it can use the values and the chart's names, for example
+#   - apiVersion: cert-manager.io/v1
+#     kind: Certificate
+#     metadata: { name: '{{ include "nacho.fullname" . }}-app-tls' }
+#     spec:
+#       secretName: '{{ include "nacho.fullname" . }}-app-tls'
+#       dnsNames: ['{{ .Values.hosts.app }}']
+#       issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+extraObjects: []
+
 # For the existing observability stack with Prometheus Operator, kube-state-metrics and Grafana
 # (specification 4.4). None of it runs locally; that is why everything is off.
 observability:
@@ -638,9 +821,11 @@ observability:
 
 # NetworkPolicies (specification 4.2, 7.1): only what a rule allows gets into the namespace, and every component
 # accepts connections only from those that need it. Only clamd is restricted for outgoing traffic. The cluster's
-# network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way.
+# network plugin must enforce NetworkPolicies; otherwise they have no effect, without getting in the way. Off by
+# default: with a selector below that does not match where the ingress controller runs, no browser gets through
+# (production: on, with the selectors set for the cluster).
 networkPolicies:
-  enabled: true
+  enabled: false
   # Where the ingress controller or the Gateway's proxy runs; podSelector narrows it down there if it shares the
   # namespace.
   ingressController:

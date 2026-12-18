@@ -42,7 +42,7 @@ spec:
         - port: 8089
 {{- /*
 The three roles: HTTP from the ingress controller (not worker), the internal port for metrics and, for api,
-for Keycloak.
+for Keycloak and the pod of helm test.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 ---
@@ -67,6 +67,10 @@ spec:
     - from:
         - {{ toYaml $monitoring | nindent 10 | trim }}
         {{- if eq $role "api" }}
+        # helm test asks whether api is ready (templates/tests/probe.yaml).
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "test") | nindent 14 }}
         # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3).
         {{- if $.Values.keycloak.enabled }}
         - podSelector:

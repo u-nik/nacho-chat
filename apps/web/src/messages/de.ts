@@ -173,6 +173,8 @@ export const de = {
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
     command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
+    action_closed:
+      "Diese Buttons nehmen keine Wahl mehr an: Jemand hat schon gewählt, oder sie sind abgelaufen oder geschlossen.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
@@ -796,6 +798,18 @@ export const de = {
           : `Gibt es in mehreren Hautfarben: ${keys} oder ein Rechtsklick zeigt sie.`,
     },
   },
+  messageButtons: {
+    label: "Buttons der Nachricht",
+    choose: (label: string) => `${label} wählen`,
+    chose: (name: string, label: string) => `${name} hat „${label}“ gewählt`,
+    choseGone: (name: string) => `${name} hat gewählt`,
+    expired: "Diese Buttons sind abgelaufen, ohne dass jemand gewählt hat.",
+    closed: "Diese Buttons sind nicht mehr offen.",
+    onlyChoosers: (names: string[]) =>
+      names.length === 1 ? `Nur ${list.format(names)} kann wählen.` : `Nur ${list.format(names)} können wählen.`,
+    onlyNamed: "Nur die genannten Mitglieder können wählen.",
+    chooseFailed: "Deine Wahl wurde nicht gespeichert",
+  },
   reactions: {
     label: "Reaktionen",
     add: "Reagieren",
@@ -1055,7 +1069,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen. Die Belegung gilt an diesem Gerät.",
+    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1081,11 +1095,29 @@ export const de = {
     reset: "Zurücksetzen",
     resetFor: (name: string) => `Kürzel für „${name}“ zurücksetzen`,
     cancel: "Abbrechen",
-    recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    recording:
+      "Drücke die neue Tastenkombination oder zwei Tasten nacheinander, die zweite innerhalb einer Sekunde. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    // Steht zwischen den beiden Tasten einer Folge: „G dann T“.
+    sequenceStep: "dann",
     conflict: (name: string) => `Schon belegt: ${name}`,
     needsModifier:
-      "Ein Kürzel braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+      "Ein Kürzel aus einer Taste braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+    operatesPage:
+      "Jede Taste einer Folge muss ein Zeichen schreiben oder mit Strg, Alt oder der Befehlstaste gedrückt werden. Enter, Leertaste und Pfeile bedienen die Seite.",
+    outsideText: "Wirkt nur, solange kein Textfeld den Fokus hat.",
     rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
+    sync: {
+      label: "Meine Kürzel auf allen meinen Geräten verwenden",
+      hint: "Deine Belegungen werden mit deinem Konto gespeichert, getrennt für macOS und alle anderen Systeme. Ohne diese Einstellung gelten sie nur an diesem Gerät.",
+      confirmTitle: "Belegungen des Kontos übernehmen?",
+      confirmText:
+        "Dein Konto hat schon eigene Belegungen. Sie ersetzen die Belegungen, die du an diesem Gerät vorgenommen hast.",
+      confirm: "Übernehmen",
+      saving: "Wird mit deinem Konto gespeichert …",
+      recording: "Bleibt so, solange ein Kürzel aufgenommen wird.",
+      failed:
+        "Die Kürzel ließen sich nicht mit deinem Konto speichern. Vielleicht wurden sie an einem anderen Gerät geändert; versuche es noch einmal.",
+    },
   },
   switcher: {
     title: "Schnellwechsler",
@@ -2273,7 +2305,7 @@ export const de = {
           reaction_added:
             "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, solange der Lauf aufbewahrt wird, in jedem Hautton. Reaktionen von Bots starten nichts.",
           member_joined:
-            "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Bots starten nichts.",
+            "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Ein Bot, der dazukommt, startet nichts.",
           schedule:
             "Startet zur gewählten Zeit in jedem Channel, in dem er eingeschaltet ist, mit einem Lauf je Channel. Was ausfällt, weil der Server nicht läuft, wird einmal nachgeholt, sobald er wieder läuft.",
         },
@@ -2338,7 +2370,15 @@ export const de = {
         list: "Schritte",
         empty: "Noch keine Schritte. Füge den ersten hinzu.",
         add: "Schritt hinzufügen",
-        type: { send_message: "Nachricht senden" },
+        type: {
+          send_message: "Nachricht senden",
+          send_buttons: "Nachricht mit Buttons senden",
+          delay: "Warten",
+          condition: "Nur weiter, wenn",
+          add_reaction: "Auf die Nachricht reagieren",
+          add_to_channel: "Zu einem Channel hinzufügen",
+        },
+        notAllowed: { needs_message: "Nur für einen Auslöser mit Nachricht" },
         number: (position: number) => `Schritt ${position}`,
         actions: (position: number) => `Aktionen für Schritt ${position}`,
         moveUp: "Nach oben",
@@ -2379,6 +2419,125 @@ export const de = {
         threadInvalid: "Dieser Auslöser hat keine Nachricht, in deren Thread eine Antwort gehen könnte.",
         tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       },
+      sendButtons: {
+        key: "Schlüssel",
+        keyHint: (button: string, member: string) =>
+          `Benennt die Variablen des Schritts für die Schritte danach: ${button} und ${member}.`,
+        keyInvalid:
+          "Kleinbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben; jeder Schlüssel nur einmal im Workflow.",
+        buttons: "Buttons",
+        buttonsHint: (max: number) => `Höchstens ${max}, in dieser Reihenfolge. Die erste Wahl entscheidet.`,
+        buttonsList: "Buttons des Schritts",
+        buttonLabel: (position: number) => `Beschriftung von Button ${position}`,
+        buttonStyle: (position: number) => `Aussehen von Button ${position}`,
+        buttonActions: (position: number) => `Aktionen für Button ${position}`,
+        styles: { plain: "Schlicht", primary: "Hervorgehoben", danger: "Warnend" },
+        add: "Button hinzufügen",
+        moveUp: "Nach oben",
+        moveDown: "Nach unten",
+        remove: "Entfernen",
+        full: (max: number) => `Ein Schritt hat höchstens ${max} Buttons.`,
+        buttonsRequired: "Mindestens ein Button.",
+        labelInvalid: "Jede Beschriftung nur einmal.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        choosers: "Wer wählen darf",
+        chooserKinds: {
+          everyone: "Alle in der Unterhaltung",
+          starter: "Wer den Lauf gestartet hat",
+          members: "Bestimmte Mitglieder",
+        },
+        chooserDirect: "In einer Direktnachricht wählt die Person, an die sie geht.",
+        chooserMembers: "Mitglieder",
+        chooserVariables: "Mitglieder aus Variablen",
+        noVariables: "An diesem Schritt ist keine Variable mit einem Mitglied verfügbar.",
+        choosersCount: (count: number, max: number) => `${count} von ${max} gewählt`,
+        choosersFull: (max: number) => `Höchstens ${max} Mitglieder und Variablen zusammen.`,
+        choosersRequired: "Wähle mindestens ein Mitglied oder eine Variable.",
+        choosersInvalid: "Ein Mitglied ist nicht mehr aktiv, oder eine Variable enthält kein Mitglied.",
+        starterInvalid: "Bei diesem Auslöser startet keine Person den Lauf.",
+        directInvalid: "In einer Direktnachricht wählt die Person, an die sie geht.",
+        expiry: "Offen für",
+        expiryHint: "Danach sind die Buttons abgelaufen, und der Lauf endet als abgelaufen.",
+        expiryInvalid: "Zwischen einer Stunde und 30 Tagen.",
+        hours: (hours: number) =>
+          hours % 24 !== 0
+            ? plural.select(hours) === "one"
+              ? `${hours} Stunde`
+              : `${hours} Stunden`
+            : plural.select(hours / 24) === "one"
+              ? `${hours / 24} Tag`
+              : `${hours / 24} Tage`,
+      },
+      delay: {
+        label: "Warten für",
+        amount: "Anzahl",
+        unit: "Einheit",
+        chooseUnit: "Einheit wählen",
+        units: { minutes: "Minuten", hours: "Stunden", days: "Tage" },
+        hint: (max: number) =>
+          `Von einer Minute bis zu ${max} Tagen. Dann geht der Lauf mit dem nächsten Schritt weiter, der in dem Moment prüft, was er braucht.`,
+        invalid: (max: number) => `Zwischen einer Minute und ${max} Tagen.`,
+      },
+      condition: {
+        label: "Bedingungen",
+        hint: (max: number) =>
+          `Alle müssen zutreffen, sonst endet der Lauf hier. Höchstens ${max}. Texte werden ohne Rücksicht auf Groß- und Kleinschreibung verglichen.`,
+        list: "Bedingungen des Schritts",
+        empty: "Noch keine Bedingung.",
+        add: "Bedingung hinzufügen",
+        full: (max: number) => `Ein Schritt hat höchstens ${max} Bedingungen.`,
+        required: "Füge mindestens eine Bedingung hinzu.",
+        variable: (position: number) => `Variable von Bedingung ${position}`,
+        operator: (position: number) => `Vergleich von Bedingung ${position}`,
+        value: (position: number) => `Wert von Bedingung ${position}`,
+        channel: (position: number) => `Channel von Bedingung ${position}`,
+        member: (position: number) => `Mitglied von Bedingung ${position}`,
+        remove: (position: number) => `Bedingung ${position} entfernen`,
+        chooseVariable: "Variable wählen",
+        chooseChannel: "Channel wählen",
+        operators: {
+          equals: "ist gleich",
+          not_equals: "ist nicht gleich",
+          contains: "enthält",
+          not_contains: "enthält nicht",
+          starts_with: "beginnt mit",
+          ends_with: "endet mit",
+          is_empty: "ist leer",
+          is_not_empty: "ist nicht leer",
+          is: "ist",
+          is_not: "ist nicht",
+        },
+        variableInvalid: "Diese Variable gibt es an diesem Schritt nicht, oder sie lässt sich nicht vergleichen.",
+        operatorInvalid: "Dieser Vergleich passt nicht zur Variable.",
+        memberInvalid: "Dieses Mitglied ist nicht mehr aktiv.",
+        channelInvalid: "Diesen Channel gibt es nicht mehr, oder du siehst ihn nicht.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      },
+      reaction: {
+        emoji: "Emoji",
+        hint: "Damit reagiert der Bot auf die Nachricht, die den Lauf gestartet hat.",
+        noEmoji: "Noch kein Emoji gewählt.",
+        chooseEmoji: "Emoji wählen",
+        changeEmoji: "Emoji ändern",
+        emojiInvalid: "Bitte wähle genau ein Emoji.",
+        needsMessage:
+          "Nur ein Auslöser mit Nachricht hat eine Nachricht, auf die reagiert werden kann: eine Nachricht mit Stichwort oder eine Reaktion.",
+      },
+      addToChannel: {
+        who: "Wen",
+        chooseWho: "Wählen, wen",
+        member: "Ein Mitglied",
+        memberLabel: "Mitglied",
+        memberInvalid: "Dieses Mitglied ist nicht mehr aktiv, ist ein Gast oder ist der Bot selbst.",
+        variableInvalid: "Diese Variable enthält kein Mitglied.",
+        where: "In",
+        whereHint: "Den anderen Channel betritt der Bot, wenn der Workflow veröffentlicht wird.",
+        chooseWhere: "Channel wählen",
+        runChannel: "Den Channel, in dem der Lauf startet",
+        channel: "Einen anderen Channel",
+        channelLabel: "Channel",
+        chooseChannel: "Channel wählen",
+      },
       summary: {
         runChannel: "Nachricht in den Channel des Laufs",
         thread: "Antwort im Thread der Nachricht",
@@ -2388,6 +2547,52 @@ export const de = {
         someMember: "Direktnachricht",
         variable: (label: string) => `Direktnachricht an ${label}`,
         nowhere: "Nachricht senden",
+      },
+      summaryButtons: {
+        runChannel: "Buttons in den Channel des Laufs",
+        thread: "Buttons im Thread der Nachricht",
+        channel: (name: string) => `Buttons an #${name}`,
+        someChannel: "Buttons an einen anderen Channel",
+        member: (name: string) => `Buttons als Direktnachricht an ${name}`,
+        someMember: "Buttons als Direktnachricht",
+        variable: (label: string) => `Buttons als Direktnachricht an ${label}`,
+        nowhere: "Nachricht mit Buttons senden",
+      },
+      summaryOther: {
+        delay: (amount: number, unit: "minutes" | "hours" | "days") =>
+          unit === "minutes"
+            ? amount === 1
+              ? "1 Minute warten"
+              : `${amount} Minuten warten`
+            : unit === "hours"
+              ? amount === 1
+                ? "1 Stunde warten"
+                : `${amount} Stunden warten`
+              : amount === 1
+                ? "1 Tag warten"
+                : `${amount} Tage warten`,
+        delayUnset: "Warten",
+        condition: (count: number) =>
+          count === 0
+            ? "Nur weiter, wenn"
+            : count === 1
+              ? "Nur weiter, wenn eine Bedingung zutrifft"
+              : `Nur weiter, wenn ${count} Bedingungen zutreffen`,
+        reaction: (emoji: string) => `Mit ${emoji} reagieren`,
+        reactionUnset: "Auf die Nachricht reagieren",
+        add: (member: string, channel: string) => `${channel} hinzufügen: ${member}`,
+        someMember: "ein Mitglied",
+        runChannel: "Zum Channel des Laufs",
+        channel: (name: string) => `Zu #${name}`,
+        someChannel: "Zu einem anderen Channel",
+      },
+      stepVariables: {
+        button: (key: string) => `den in „${key}“ gewählten Button`,
+        member: (key: string) => `die Person, die in „${key}“ gewählt hat`,
+      },
+      stepVariableNames: {
+        button: (key: string) => `Gewählter Button (${key})`,
+        member: (key: string) => `Wer gewählt hat (${key})`,
       },
       variables: {
         "trigger.member": "die Person, die den Lauf gestartet hat",
@@ -2504,7 +2709,14 @@ export const de = {
         succeeded: "Erfolgreich",
         failed: "Fehlgeschlagen",
         cancelled: "Abgebrochen",
+        expired: "Abgelaufen",
+        stopped: "Angehalten",
       },
+      waiting: "Wartet auf eine Wahl",
+      waitingUntil: (time: string) => `Wartet bis ${time}`,
+      stopped: "Angehalten an einer Bedingung, die nicht zutraf",
+      stoppedAt: (position: number) => `Angehalten bei Schritt ${position}: Seine Bedingung traf nicht zu`,
+      waitingLink: "Zur Nachricht",
       hiddenChannel: "Ein privater Channel",
       unknownChannel: "Ein Channel",
       startedBy: (name: string) => `Gestartet von ${name}`,
@@ -2514,14 +2726,16 @@ export const de = {
       steps: "Schritte des Laufs",
       noSteps: "Noch ist kein Schritt gelaufen.",
       stepRemoved: "Ein Schritt, den der Workflow nicht mehr hat",
-      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen" },
+      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen", expired: "Abgelaufen", stopped: "Traf nicht zu" },
       failure: {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
         no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
         archived: "Der Channel war archiviert.",
         mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
-        recipient_gone: "Das Mitglied, für das die Direktnachricht war, war nicht mehr aktiv.",
+        recipient_gone:
+          "Das Mitglied, für das die Direktnachricht war oder das hinzugefügt werden sollte, war nicht mehr aktiv.",
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
+        message_gone: "Die Nachricht, auf die reagiert werden sollte, war gelöscht.",
         invalid:
           "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
         error: "Der Server konnte den Schritt nicht ausführen.",
@@ -2531,7 +2745,7 @@ export const de = {
       cancel: "Abbrechen",
       cancelConfirm: {
         title: "Diesen Lauf abbrechen?",
-        text: "Er beginnt keinen weiteren Schritt. Was er schon gesendet hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden.",
+        text: "Er beginnt keinen weiteren Schritt. Was er schon getan hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden, reagieren oder jemanden hinzufügen.",
         confirm: "Lauf abbrechen",
         cancel: "Weiterlaufen lassen",
       },

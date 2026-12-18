@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
@@ -20,16 +22,20 @@ import (
 )
 
 // Workflows that start by themselves (docs/specification.md 3.25, 5.9): on a message with a keyword, a reaction with
-// an emoji, a person joining a channel they are switched on in. internal/chat notes what happened next to the
-// events of a change (tenant.Outbox.Occur), the same note the event subscriptions of bots hear (3.26); right before
-// the change commits, Enqueue asks which workflows listen in the conversation and compares their keywords and emoji
-// with what happened, then and there: an edit that adds a keyword before the job runs starts nothing. For those that
-// match it queues one job, conversation_event, in the change's transaction. The text of a message it reads there itself:
-// the note carries none. The job checks what may have changed
-// since (the message deleted, the reaction taken back, whoever joined gone again, the workflow unpublished) and a bot
-// as the author, and starts the runs, each with a key that keeps a repeated job from starting a run twice.
+// an emoji, a person joining a channel they are switched on in. internal/chat notes what happened next to the events
+// of a change (tenant.Outbox.Occur), the same note the event subscriptions of bots hear (3.26). Right before the change
+// commits, Enqueue asks which workflows listen in the conversation and compares their keywords and emoji with what
+// happened, then and there: an edit that adds a keyword before the job runs starts nothing. The text of a message it
+// reads there itself; the note carries none. For the workflows that match it queues one job, conversation_event, in
+// the change's transaction. The job checks what may have changed since (the message deleted, the reaction taken back,
+// whoever joined gone again, the workflow unpublished) and a bot as the author, and starts the runs, each with a key
+// that keeps a repeated job from starting a run twice.
 
 const (
+	// QueueTriggers is the queue of conversation_event: a backlog of what happened in busy channels holds up no run
+	// that is under way, and a worker of a release before it, which does not work the queue, takes none of its jobs.
+	QueueTriggers = "triggers"
+
 	// eventAttempts is how often the job tries when the database fails it; a run it starts is never started twice.
 	eventAttempts = 10
 	// eventTimeout bounds an attempt: a user group that brings hundreds of people into a channel starts a run for
@@ -76,7 +82,7 @@ type EventArgs struct {
 func (EventArgs) Kind() string { return "conversation_event" }
 
 func (EventArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueRuns, MaxAttempts: eventAttempts}
+	return river.InsertOpts{Queue: QueueTriggers, MaxAttempts: eventAttempts}
 }
 
 // Enqueue queues the job that starts workflows for what a transaction let happen, in that transaction
@@ -115,6 +121,25 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	if len(rows) == 0 {
 		return nil
 	}
+	// Each trigger read once, by the conversation and the kind it listens to, in the order of the workflows: one
+	// change can let somebody into every default channel of the space.
+	type place struct {
+		conversationID uuid.UUID
+		kind           string
+	}
+	type listener struct {
+		id      uuid.UUID
+		trigger trigger
+		at      time.Time
+	}
+	listening := map[place][]listener{}
+	for _, row := range rows {
+		// A trigger a later release wrote is left to its pods; this one does not know what it matches.
+		if t, ok := storedTrigger(row.Trigger); ok {
+			at := place{row.ConversationID, t.kind}
+			listening[at] = append(listening[at], listener{id: row.WorkflowID, trigger: t, at: row.At})
+		}
+	}
 	var jobs []river.InsertManyParams
 	joined := map[uuid.UUID]bool{}
 	for _, o := range occurred {
@@ -122,18 +147,7 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		if kind == "" || (kind == triggerMemberJoined && joined[o.ConversationID]) {
 			continue
 		}
-		type listener struct {
-			id      uuid.UUID
-			trigger trigger
-			at      time.Time
-		}
-		var listeners []listener
-		for _, row := range rows {
-			// A trigger a later release wrote is left to its pods; this one does not know what it matches.
-			if t, ok := storedTrigger(row.Trigger); ok && row.ConversationID == o.ConversationID && t.kind == kind {
-				listeners = append(listeners, listener{id: row.WorkflowID, trigger: t, at: row.At})
-			}
-		}
+		listeners := listening[place{o.ConversationID, kind}]
 		if len(listeners) == 0 {
 			continue
 		}
@@ -211,7 +225,12 @@ func (w *EventWorker) Timeout(*river.Job[EventArgs]) time.Duration {
 }
 
 func (w *EventWorker) Work(ctx context.Context, job *river.Job[EventArgs]) error {
-	capped, err := w.service.startTriggered(ctx, job.Args)
+	capped, err := w.service.startTriggered(ctx, job.Args, func(ctx context.Context, tx pgx.Tx) error {
+		// What the job came to and that it is done commit together: a job worked again after its commit, when its
+		// pod died before the queue noted it, counts no run kept from starting twice.
+		_, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, tx, job)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -278,16 +297,17 @@ func readHappening(ctx context.Context, scope *tenant.Scope, args EventArgs) (*h
 		if args.MemberID == nil {
 			return nil, nil
 		}
-		byPerson, err := scope.Queries.GetTriggerReaction(ctx, dbgen.GetTriggerReactionParams{
+		reaction, err := scope.Queries.GetTriggerReaction(ctx, dbgen.GetTriggerReactionParams{
 			SpaceID: spaceID, MessageID: message.ID, MemberID: *args.MemberID, EmojiKey: validate.EmojiKey(args.Emoji),
 		})
-		if isNoRows(err) || (err == nil && !byPerson) {
+		if isNoRows(err) || (err == nil && !reaction.ByPerson) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read reaction of trigger: %w", err)
 		}
-		found.reactor, found.emoji = *args.MemberID, args.Emoji
+		// The spelling the message carries it under now: one given again under another spelling meanwhile.
+		found.reactor, found.emoji = *args.MemberID, reaction.Emoji
 	default:
 		return nil, nil
 	}
@@ -304,17 +324,17 @@ type event struct {
 }
 
 // matches reports whether what happened starts a workflow with this trigger: a message whose text contains one of
-// the keywords, without regard to case and also inside a word, in the channel or, where the trigger includes them,
-// in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
+// the keywords, without regard to case (folded) and also inside a word, in the channel or, where the trigger includes
+// them, in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
 func matches(t trigger, what event) bool {
 	switch t.kind {
 	case triggerMessagePosted:
 		if what.reply && !t.includeReplies {
 			return false
 		}
-		text := strings.ToLower(what.text)
+		text := folded(what.text)
 		return slices.ContainsFunc(t.keywords, func(keyword string) bool {
-			return keyword != "" && strings.Contains(text, strings.ToLower(keyword))
+			return keyword != "" && strings.Contains(text, folded(keyword))
 		})
 	case triggerReactionAdded:
 		return t.emoji != "" && what.emoji != "" && validate.EmojiWithoutSkinTone(t.emoji) == validate.EmojiWithoutSkinTone(what.emoji)
@@ -322,6 +342,19 @@ func matches(t trigger, what event) bool {
 		return what.joined
 	}
 	return false
+}
+
+// folded returns a text with every character as the least of those it equals without regard to case, by Unicode's
+// simple case folding: "Σ", "σ" and "ς" become one, and so do "Μ", "μ" and the micro sign "µ". What folds only into
+// several characters stays apart: "ß" does not match "ss" (docs/specification.md 3.25).
+func folded(text string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			least = min(least, other)
+		}
+		return least
+	}, text)
 }
 
 // start is one run a trigger starts: for whom, and the key that keeps a repetition from starting it twice.
@@ -419,7 +452,7 @@ type pendingRun struct {
 // notifications do, and then the workflows it starts shared, in the order of their ID, so that removing, unpublishing
 // or switching one off waits for it. What happened is read again under these locks: a message deleted in the meantime
 // starts nothing.
-func (s *Service) startTriggered(ctx context.Context, args EventArgs) (int, error) {
+func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(context.Context, pgx.Tx) error) (int, error) {
 	capped := 0
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		capped = 0
@@ -516,7 +549,14 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs) (int, erro
 			}
 			startedInSpace += len(wanted)
 		}
-		return s.store(ctx, scope, pending)
+		if err := s.store(ctx, scope, pending); err != nil {
+			return err
+		}
+		if capped == 0 {
+			// Runs carry their keys: a job worked again starts none twice.
+			return nil
+		}
+		return done(ctx, scope.Tx)
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return 0, nil

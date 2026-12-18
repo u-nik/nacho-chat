@@ -72,8 +72,11 @@ test("a workflow that welcomes whoever joins greets a colleague by name", async 
   await text.fill("Willkommen, !");
   await text.press("ArrowLeft");
   await card.getByTestId("step-insert-variable").click();
+  // The menu is open once it lists whoever joined; only then does it say something that the message is not in it.
+  const member = page.locator('[data-testid="step-variable"][data-name="trigger.member"]');
+  await expect(member).toBeVisible();
   await expect(page.locator('[data-testid="step-variable"][data-name="trigger.message.text"]')).toHaveCount(0);
-  await page.locator('[data-testid="step-variable"][data-name="trigger.member"]').click();
+  await member.click();
   await expect(text).toHaveValue("Willkommen, {{trigger.member}}!");
   await saveAndSwitchOn(page, editor, onboarding);
 
@@ -129,9 +132,13 @@ test("a message with a keyword gets its answer in the thread", async ({ page, ne
   await expect(listed.getByTestId("channel-workflow-trigger")).toContainText("Störung");
   await expect(listed.getByTestId("channel-workflow-reads-messages")).toBeVisible();
 
-  // The history shows the run, started on its own.
-  await editor.getByTestId("workflow-runs-refresh").click();
-  await expect(editor.locator('[data-testid="workflow-run"][data-state="succeeded"]')).toHaveCount(1);
+  // The history shows the run, started on its own, once it has ended: nothing keeps the history current.
+  await expect(async () => {
+    await editor.getByTestId("workflow-runs-refresh").click();
+    await expect(editor.locator('[data-testid="workflow-run"][data-state="succeeded"]')).toHaveCount(1, {
+      timeout: 1000,
+    });
+  }).toPass();
 });
 
 test("the emoji of a reaction trigger comes from the emoji picker, and publishing asks for it", async ({
