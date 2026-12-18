@@ -247,6 +247,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"buttonsMaxHours":                chat.ButtonsMaxHours,
 		"triggerKeywords":                workflows.MaxTriggerKeywords,
 		"triggerKeywordLength":           workflows.MaxTriggerKeywordLength,
+		"delayMaxDays":                   workflows.MaxDelayDays,
+		"conditionsPerStep":              workflows.MaxConditionsPerStep,
+		"comparisonValueLength":          workflows.MaxComparisonValueLength,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

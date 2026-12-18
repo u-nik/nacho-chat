@@ -617,6 +617,8 @@ type WorkflowRun struct {
 	EndedAt          *time.Time
 	WaitingMessageID *uuid.UUID
 	TriggerKey       *uuid.UUID
+	WaitingUntil     *time.Time
+	StoppedStep      *uuid.UUID
 }
 
 type WorkflowRunStep struct {

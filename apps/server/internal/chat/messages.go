@@ -586,14 +586,33 @@ func refusedAs(failure openapi.ScheduledMessageFailure, err error) error {
 }
 
 // Refusal says why sending refused a message, in the words a scheduled message fails with at its time
-// (docs/specification.md 3.19); a step of a workflow reads the same (3.25). It reports false for an error that
-// is no refusal of sending itself: one that came before the conversation was looked at, or one of the database.
+// (docs/specification.md 3.19); a step of a workflow reads the same (3.25), also of reacting and of adding somebody
+// to a channel. It reports false for an error that is no such refusal: one that came before the conversation was
+// looked at, or one of the database.
 func Refusal(err error) (openapi.ScheduledMessageFailure, bool) {
 	var refusal *sendRefusal
 	if !errors.As(err, &refusal) {
 		return "", false
 	}
 	return refusal.failure, true
+}
+
+// ErrMessageGone means that the message to react to does not exist or is deleted, and ErrMemberGone that the member
+// to add to a channel is no active member of the space: a step of a workflow fails with message_gone and
+// recipient_gone (docs/specification.md 3.25). For a request each is not_found, as it was before.
+var (
+	ErrMessageGone = errors.New("chat: the message is gone")
+	ErrMemberGone  = errors.New("chat: the member is no active member")
+)
+
+// messageGone is not_found for a message that is gone, which a workflow tells apart (ErrMessageGone).
+func messageGone() error {
+	return fmt.Errorf("%w: %w", ErrMessageGone, apierror.NotFound())
+}
+
+// memberGone is not_found for a member who is no active member, which a workflow tells apart (ErrMemberGone).
+func memberGone() error {
+	return fmt.Errorf("%w: %w", ErrMemberGone, apierror.NotFound())
 }
 
 // send is Send within a transaction of the member who sends: for a request, and for a scheduled message at its

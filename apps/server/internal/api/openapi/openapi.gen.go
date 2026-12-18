@@ -1420,6 +1420,48 @@ func (e WorkflowChoosersKind) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowComparisonOperator.
+const (
+	CompareContains    WorkflowComparisonOperator = "contains"
+	CompareEndsWith    WorkflowComparisonOperator = "ends_with"
+	CompareEquals      WorkflowComparisonOperator = "equals"
+	CompareIs          WorkflowComparisonOperator = "is"
+	CompareIsEmpty     WorkflowComparisonOperator = "is_empty"
+	CompareIsNot       WorkflowComparisonOperator = "is_not"
+	CompareIsNotEmpty  WorkflowComparisonOperator = "is_not_empty"
+	CompareNotContains WorkflowComparisonOperator = "not_contains"
+	CompareNotEquals   WorkflowComparisonOperator = "not_equals"
+	CompareStartsWith  WorkflowComparisonOperator = "starts_with"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowComparisonOperator enum.
+func (e WorkflowComparisonOperator) Valid() bool {
+	switch e {
+	case CompareContains:
+		return true
+	case CompareEndsWith:
+		return true
+	case CompareEquals:
+		return true
+	case CompareIs:
+		return true
+	case CompareIsEmpty:
+		return true
+	case CompareIsNot:
+		return true
+	case CompareIsNotEmpty:
+		return true
+	case CompareNotContains:
+		return true
+	case CompareNotEquals:
+		return true
+	case CompareStartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowDestinationKind.
 const (
 	WorkflowDestinationKindChannel    WorkflowDestinationKind = "channel"
@@ -1481,6 +1523,7 @@ const (
 	WorkflowRunFailureError             WorkflowRunFailure = "error"
 	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
+	WorkflowRunFailureMessageGone       WorkflowRunFailure = "message_gone"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
 	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
 	WorkflowRunFailureThreadGone        WorkflowRunFailure = "thread_gone"
@@ -1498,6 +1541,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureInvalid:
 		return true
 	case WorkflowRunFailureMentionNotAllowed:
+		return true
+	case WorkflowRunFailureMessageGone:
 		return true
 	case WorkflowRunFailureNoAccess:
 		return true
@@ -1525,6 +1570,123 @@ func (e WorkflowState) Valid() bool {
 	case WorkflowStateDraft:
 		return true
 	case WorkflowStatePublished:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepAddReactionType.
+const (
+	StepAddReaction WorkflowStepAddReactionType = "add_reaction"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepAddReactionType enum.
+func (e WorkflowStepAddReactionType) Valid() bool {
+	switch e {
+	case StepAddReaction:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepAddToChannelType.
+const (
+	StepAddToChannel WorkflowStepAddToChannelType = "add_to_channel"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepAddToChannelType enum.
+func (e WorkflowStepAddToChannelType) Valid() bool {
+	switch e {
+	case StepAddToChannel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepChannelKind.
+const (
+	StepChannelNamed WorkflowStepChannelKind = "channel"
+	StepChannelRun   WorkflowStepChannelKind = "run_channel"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepChannelKind enum.
+func (e WorkflowStepChannelKind) Valid() bool {
+	switch e {
+	case StepChannelNamed:
+		return true
+	case StepChannelRun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepConditionType.
+const (
+	StepCondition WorkflowStepConditionType = "condition"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepConditionType enum.
+func (e WorkflowStepConditionType) Valid() bool {
+	switch e {
+	case StepCondition:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepDelayType.
+const (
+	StepDelay WorkflowStepDelayType = "delay"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepDelayType enum.
+func (e WorkflowStepDelayType) Valid() bool {
+	switch e {
+	case StepDelay:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepDelayUnit.
+const (
+	DelayDays    WorkflowStepDelayUnit = "days"
+	DelayHours   WorkflowStepDelayUnit = "hours"
+	DelayMinutes WorkflowStepDelayUnit = "minutes"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepDelayUnit enum.
+func (e WorkflowStepDelayUnit) Valid() bool {
+	switch e {
+	case DelayDays:
+		return true
+	case DelayHours:
+		return true
+	case DelayMinutes:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepMemberKind.
+const (
+	StepMemberNamed    WorkflowStepMemberKind = "member"
+	StepMemberVariable WorkflowStepMemberKind = "variable"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepMemberKind enum.
+func (e WorkflowStepMemberKind) Valid() bool {
+	switch e {
+	case StepMemberNamed:
+		return true
+	case StepMemberVariable:
 		return true
 	default:
 		return false
@@ -4858,6 +5020,34 @@ type WorkflowChoosers struct {
 // WorkflowChoosersKind defines model for WorkflowChoosers.Kind.
 type WorkflowChoosersKind string
 
+// WorkflowComparison Compares a variable available at the step with a value the step names; the type of the variable decides the
+// comparisons. A text: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `ends_with` with
+// `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger, and
+// without the space around the text. A
+// member: `is` and `is_not` with `memberId`. A channel: `is` and `is_not` with `conversationId`. A time is
+// compared with nothing. The text of a message is compared as it stands when the step runs, with its mentions
+// as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,
+// a comparison the type of the variable does not have `invalid` at `operator`.
+type WorkflowComparison struct {
+	// ConversationId For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+	// direct message of their own (`invalid`).
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
+
+	// MemberId For a member.
+	MemberId *openapi_types.UUID        `json:"memberId,omitempty"`
+	Operator WorkflowComparisonOperator `json:"operator"`
+
+	// Value For a text: 1 to `comparisonValueLength` characters on one line, without the space around them, as text
+	// without placeholders; a draft may leave it empty.
+	Value *string `json:"value,omitempty"`
+
+	// Variable The name of the variable, such as `trigger.member`; a draft may leave it empty.
+	Variable string `json:"variable"`
+}
+
+// WorkflowComparisonOperator defines model for WorkflowComparison.Operator.
+type WorkflowComparisonOperator string
+
 // WorkflowCreate Exactly one of `botId` and `bot`.
 type WorkflowCreate struct {
 	// Bot A bot created with the workflow, an ordinary bot of the Space from then on.
@@ -4930,16 +5120,25 @@ type WorkflowRun struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
-	// `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
-	// later versions add states: a client shows one it does not know by its code.
+	// somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
+	// `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
+	// not hold) are the end. A string and no enumeration, because later versions add states: a client shows
+	// one it does not know by its code.
 	State string `json:"state"`
+
+	// StoppedStepId For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
+	// of a pod of an earlier release.
+	StoppedStepId *openapi_types.UUID `json:"stoppedStepId"`
 
 	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
 	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
 	// earlier release.
 	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
-	WorkflowId openapi_types.UUID  `json:"workflowId"`
+
+	// WaitingUntil While the run is `waiting` at a `delay`, when it goes on; `null` otherwise. Missing in the answers of a
+	// pod of an earlier release.
+	WaitingUntil *time.Time         `json:"waitingUntil"`
+	WorkflowId   openapi_types.UUID `json:"workflowId"`
 }
 
 // WorkflowRunDetail defines model for WorkflowRunDetail.
@@ -4961,30 +5160,40 @@ type WorkflowRunDetail struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
-	// `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
-	// later versions add states: a client shows one it does not know by its code.
+	// somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
+	// `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
+	// not hold) are the end. A string and no enumeration, because later versions add states: a client shows
+	// one it does not know by its code.
 	State string `json:"state"`
 
 	// Steps The executed steps, in the order of execution.
 	Steps []WorkflowRunStep `json:"steps"`
 
+	// StoppedStepId For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
+	// of a pod of an earlier release.
+	StoppedStepId *openapi_types.UUID `json:"stoppedStepId"`
+
 	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
 	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
 	// earlier release.
 	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
-	WorkflowId openapi_types.UUID  `json:"workflowId"`
+
+	// WaitingUntil While the run is `waiting` at a `delay`, when it goes on; `null` otherwise. Missing in the answers of a
+	// pod of an earlier release.
+	WaitingUntil *time.Time         `json:"waitingUntil"`
+	WorkflowId   openapi_types.UUID `json:"workflowId"`
 }
 
 // WorkflowRunFailure Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
-// `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
-// `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
-// large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-// was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-// no reply any more. `invalid`: the step could not be executed as it stands, for example a text
-// that is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could
-// not execute the step for another reason, after several attempts. A client that does not know a value shows
-// it like `error`.
+// `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
+// conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+// `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
+// direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
+// message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
+// step reacts to was deleted. `invalid`: the step could not be executed as it stands, for example a text that
+// is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could not
+// execute the step for another reason, after several attempts. A client that does not know a value shows it
+// like `error`.
 type WorkflowRunFailure string
 
 // WorkflowRunList defines model for WorkflowRunList.
@@ -5009,9 +5218,9 @@ type WorkflowRunStep struct {
 	At      time.Time           `json:"at"`
 	Failure *WorkflowRunFailure `json:"failure"`
 
-	// Outcome `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
-	// and no enumeration, because later versions add outcomes: a client shows one it does not know by its
-	// code.
+	// Outcome `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
+	// for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
+	// client shows one it does not know by its code.
 	Outcome string `json:"outcome"`
 
 	// StepId The `id` of the step in the workflow as it was when the run started.
@@ -5038,6 +5247,107 @@ type WorkflowState string
 type WorkflowStep struct {
 	union json.RawMessage
 }
+
+// WorkflowStepAddReaction The bot of the workflow reacts with the emoji to the message that started the run, as a member of the
+// channel does (specification 3.9). Only the triggers with a message have one (`message_posted`,
+// `reaction_added`): publishing refuses the step under another trigger (`type`, `invalid`). A reaction the bot
+// has given already is no error; a message deleted by then fails the run with `message_gone`. The reaction of
+// a bot starts no workflow. A draft may leave `emoji` empty; publishing wants it.
+type WorkflowStepAddReaction struct {
+	// Emoji Exactly one emoji, as a reaction takes it.
+	Emoji *string `json:"emoji,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id   openapi_types.UUID          `json:"id"`
+	Type WorkflowStepAddReactionType `json:"type"`
+}
+
+// WorkflowStepAddReactionType defines model for WorkflowStepAddReaction.Type.
+type WorkflowStepAddReactionType string
+
+// WorkflowStepAddToChannel The bot of the workflow adds a member to a channel, as a member of that channel adds somebody
+// (specification 3.5). The bot joins a channel the step names when the workflow is published, under the rule
+// for another channel in a step: whoever publishes must see it and be able to add others to it. Somebody who
+// is in the channel already is no error; somebody who is no longer an active member fails the run with
+// `recipient_gone`, a guest with `invalid`, since only whoever manages the Space adds a guest. Joining this way
+// counts as joining and can start a workflow there; somebody who is in a channel does not join it again. A
+// draft may leave out `member` and `channel`; publishing wants both.
+type WorkflowStepAddToChannel struct {
+	// Channel Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
+	// (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
+	Channel *WorkflowStepChannel `json:"channel,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Member Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
+	// the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
+	// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+	Member *WorkflowStepMember          `json:"member,omitempty"`
+	Type   WorkflowStepAddToChannelType `json:"type"`
+}
+
+// WorkflowStepAddToChannelType defines model for WorkflowStepAddToChannel.Type.
+type WorkflowStepAddToChannelType string
+
+// WorkflowStepChannel Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
+// (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
+type WorkflowStepChannel struct {
+	ConversationId *openapi_types.UUID     `json:"conversationId,omitempty"`
+	Kind           WorkflowStepChannelKind `json:"kind"`
+}
+
+// WorkflowStepChannelKind defines model for WorkflowStepChannel.Kind.
+type WorkflowStepChannelKind string
+
+// WorkflowStepCondition Goes on only if every comparison holds. If one does not, the run ends there as `stopped`, which is no
+// failure: it counts neither as a failure in a row nor as a success, and the run names the step
+// (`WorkflowRun.stoppedStepId`). A draft may leave out the comparisons and their parts; publishing wants 1 to
+// `conditionsPerStep`, each complete.
+type WorkflowStepCondition struct {
+	// Conditions All of them must hold, in this order.
+	Conditions *[]WorkflowComparison `json:"conditions,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id   openapi_types.UUID        `json:"id"`
+	Type WorkflowStepConditionType `json:"type"`
+}
+
+// WorkflowStepConditionType defines model for WorkflowStepCondition.Type.
+type WorkflowStepConditionType string
+
+// WorkflowStepDelay Waits before the step that follows it: `amount` minutes, hours or days, at least one minute and at most
+// `delayMaxDays` days. The run is `waiting` meanwhile and says until when (`WorkflowRun.waitingUntil`); it
+// counts toward the caps of unfinished runs, and cancelling it ends the wait. The steps after it check what
+// they need when they run, after the wait: the bot's membership, the archive, the recipients. A draft may
+// leave out `amount` and `unit`; publishing wants both.
+type WorkflowStepDelay struct {
+	// Amount How many of `unit`; together at most `delayMaxDays` days.
+	Amount *int `json:"amount,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id   openapi_types.UUID     `json:"id"`
+	Type WorkflowStepDelayType  `json:"type"`
+	Unit *WorkflowStepDelayUnit `json:"unit,omitempty"`
+}
+
+// WorkflowStepDelayType defines model for WorkflowStepDelay.Type.
+type WorkflowStepDelayType string
+
+// WorkflowStepDelayUnit defines model for WorkflowStepDelay.Unit.
+type WorkflowStepDelayUnit string
+
+// WorkflowStepMember Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
+// the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
+// `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+type WorkflowStepMember struct {
+	Kind     WorkflowStepMemberKind `json:"kind"`
+	MemberId *openapi_types.UUID    `json:"memberId,omitempty"`
+	Variable *string                `json:"variable,omitempty"`
+}
+
+// WorkflowStepMemberKind defines model for WorkflowStepMember.Kind.
+type WorkflowStepMemberKind string
 
 // WorkflowStepSendButtons Sends a message with buttons as the bot of the workflow, like `send_message`, and waits until somebody
 // chooses one (`createMessageChoice`); the run is `waiting` meanwhile. Then it goes on with the variables
@@ -5878,6 +6188,142 @@ func (t *WorkflowStep) MergeWorkflowStepSendButtons(v WorkflowStepSendButtons) e
 	return err
 }
 
+// AsWorkflowStepDelay returns the union data inside the WorkflowStep as a WorkflowStepDelay
+func (t WorkflowStep) AsWorkflowStepDelay() (WorkflowStepDelay, error) {
+	var body WorkflowStepDelay
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepDelay overwrites any union data inside the WorkflowStep as the provided WorkflowStepDelay
+func (t *WorkflowStep) FromWorkflowStepDelay(v WorkflowStepDelay) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"delay"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepDelay performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepDelay
+func (t *WorkflowStep) MergeWorkflowStepDelay(v WorkflowStepDelay) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"delay"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowStepCondition returns the union data inside the WorkflowStep as a WorkflowStepCondition
+func (t WorkflowStep) AsWorkflowStepCondition() (WorkflowStepCondition, error) {
+	var body WorkflowStepCondition
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepCondition overwrites any union data inside the WorkflowStep as the provided WorkflowStepCondition
+func (t *WorkflowStep) FromWorkflowStepCondition(v WorkflowStepCondition) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"condition"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepCondition performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepCondition
+func (t *WorkflowStep) MergeWorkflowStepCondition(v WorkflowStepCondition) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"condition"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowStepAddReaction returns the union data inside the WorkflowStep as a WorkflowStepAddReaction
+func (t WorkflowStep) AsWorkflowStepAddReaction() (WorkflowStepAddReaction, error) {
+	var body WorkflowStepAddReaction
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepAddReaction overwrites any union data inside the WorkflowStep as the provided WorkflowStepAddReaction
+func (t *WorkflowStep) FromWorkflowStepAddReaction(v WorkflowStepAddReaction) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"add_reaction"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepAddReaction performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepAddReaction
+func (t *WorkflowStep) MergeWorkflowStepAddReaction(v WorkflowStepAddReaction) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"add_reaction"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowStepAddToChannel returns the union data inside the WorkflowStep as a WorkflowStepAddToChannel
+func (t WorkflowStep) AsWorkflowStepAddToChannel() (WorkflowStepAddToChannel, error) {
+	var body WorkflowStepAddToChannel
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepAddToChannel overwrites any union data inside the WorkflowStep as the provided WorkflowStepAddToChannel
+func (t *WorkflowStep) FromWorkflowStepAddToChannel(v WorkflowStepAddToChannel) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"add_to_channel"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepAddToChannel performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepAddToChannel
+func (t *WorkflowStep) MergeWorkflowStepAddToChannel(v WorkflowStepAddToChannel) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"add_to_channel"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowStep) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -5892,6 +6338,14 @@ func (t WorkflowStep) ValueByDiscriminator() (any, error) {
 		return nil, err
 	}
 	switch discriminator {
+	case "add_reaction":
+		return t.AsWorkflowStepAddReaction()
+	case "add_to_channel":
+		return t.AsWorkflowStepAddToChannel()
+	case "condition":
+		return t.AsWorkflowStepCondition()
+	case "delay":
+		return t.AsWorkflowStepDelay()
 	case "send_buttons":
 		return t.AsWorkflowStepSendButtons()
 	case "send_message":

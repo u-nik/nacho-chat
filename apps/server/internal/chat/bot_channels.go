@@ -52,7 +52,7 @@ func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uui
 }
 
 // ErrNoSuchChannel means that a step of a workflow names no channel its bot could post into for whoever saves it
-// (AdmitBot).
+// (AdmitBot), or no channel a condition could compare with (CheckChannel).
 var ErrNoSuchChannel = errors.New("chat: no such channel")
 
 // AdmitBot makes sure the bot of a workflow belongs to a channel one of its steps names, and locks the channel. A
@@ -91,6 +91,23 @@ func (s *Service) AdmitBot(ctx context.Context, scope *tenant.Scope, conversatio
 		return err
 	}
 	return s.LetBotIn(ctx, scope, channel, botID)
+}
+
+// CheckChannel makes sure a channel a condition of a workflow compares with is a channel the acting member sees.
+// ErrNoSuchChannel is one that does not exist, one they do not see, and a direct message, also one of their own: a
+// run's channel is never one (docs/specification.md 3.25). It locks nothing, and the bot joins nothing.
+func CheckChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID) error {
+	conversation, _, err := find(ctx, scope, conversationID)
+	if isNotFound(err) {
+		return ErrNoSuchChannel
+	}
+	if err != nil {
+		return err
+	}
+	if !isChannel(conversation) {
+		return ErrNoSuchChannel
+	}
+	return nil
 }
 
 // Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for

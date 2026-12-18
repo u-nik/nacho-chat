@@ -16,7 +16,6 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import { conversationQueries } from "@/lib/queries/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import {
   destinationOf,
@@ -24,6 +23,7 @@ import {
   insertText,
   placeholderFor,
   problemAt,
+  type SendStep,
   stepTextField,
   storedStepText,
   variableLabel,
@@ -32,27 +32,18 @@ import {
   withDestination,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { ConversationList, WorkflowDestination, WorkflowStep } from "@/types";
+import type { WorkflowDestination, WorkflowStep } from "@/types";
 import type { StepContext } from "./step-context";
+import { useOwnChannels } from "./use-own-channels";
 
 interface SendMessageFieldsProps {
-  step: WorkflowStep;
+  step: SendStep;
   path: string;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
 }
 
 const VARIABLE = "variable:";
-
-// The person's channels that can take the bot: those they belong to, not archived (3.25).
-const selectChannels = (list: ConversationList) =>
-  list.items
-    .filter(
-      (entry) =>
-        (entry.kind === "public" || entry.kind === "private") && entry.membership !== null && entry.archivedAt === null,
-    )
-    .map((entry) => ({ id: entry.id, name: entry.name ?? "" }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 
 // The destination as one choice: a kind, or a variable that holds a member.
 function choiceOf(to: WorkflowDestination | undefined): string {
@@ -87,11 +78,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const [caret, setCaret] = useState<number | null>(null);
   const variables = variablesAt(context.trigger, context.root, step.id);
   const memberVariables = variables.filter((variable) => variable.type === "member");
-  const { data: channels } = useQuery({
-    ...conversationQueries.list(space.id),
-    enabled: false,
-    select: selectChannels,
-  });
+  const channels = useOwnChannels(space);
   const memberId = to?.kind === "member" ? to.memberId : undefined;
   const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
 
