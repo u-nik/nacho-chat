@@ -11,7 +11,7 @@ import {
 import { LIMITS } from "@/constants/limits";
 import { STEP_TYPES } from "@/constants/workflows";
 import { publicConfig } from "@/lib/public-config";
-import { moveItem, newStep, offeredStepTypes, webRequests } from "@/lib/workflows";
+import { moveItem, newStep, offeredStepTypes, stepNotAllowed, variablesAt, webRequests } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { StepCard } from "./step-card";
@@ -27,9 +27,9 @@ interface StepListProps {
   context: StepContext;
 }
 
-// The steps of a list in their order, each a card, and "Add step" with the kinds of step. A step's menu moves and
-// removes it: the way that always works, also without a pointer. A later kind of step holds lists of its own and renders
-// this list again inside its card.
+// The steps of a list in their order, each a card, and "Add step" with the kinds of step; one the trigger does not take
+// is offered disabled, with the reason. A step's menu moves and removes it: the way that always works, also without a
+// pointer. A later kind of step holds lists of its own and renders this list again inside its card.
 export function StepList({ steps, path, onChange, context }: StepListProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.steps;
@@ -81,21 +81,29 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
             {texts.add}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" data-testid="workflow-step-add-content">
-            {offeredStepTypes(STEP_TYPES, context.root, publicConfig.outboundIntegrations).map(({ type, full }) => (
-              <DropdownMenuItem
-                key={type}
-                disabled={full}
-                onSelect={() => {
-                  const step = newStep(type, crypto.randomUUID(), context.root);
-                  setAdded(step.id);
-                  onChange((list) => [...list, step]);
-                }}
-                data-testid="workflow-step-type"
-                data-type={type}
-              >
-                {texts.type[type]}
-              </DropdownMenuItem>
-            ))}
+            {offeredStepTypes(STEP_TYPES, context.root, publicConfig.outboundIntegrations).map(({ type, full }) => {
+              const reason = stepNotAllowed(type, context.trigger.kind);
+              return (
+                <DropdownMenuItem
+                  key={type}
+                  disabled={full || reason !== null}
+                  onSelect={() => {
+                    // A comparison begins with a variable of the trigger: those of the steps come with the step's place.
+                    const step = newStep(type, crypto.randomUUID(), context.root, variablesAt(context.trigger, [], ""));
+                    setAdded(step.id);
+                    onChange((list) => [...list, step]);
+                  }}
+                  data-testid="workflow-step-type"
+                  data-type={type}
+                  data-disabled-reason={reason ?? undefined}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span>{texts.type[type]}</span>
+                    {reason !== null && <span className="text-caption text-muted">{texts.notAllowed[reason]}</span>}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
         {full && (

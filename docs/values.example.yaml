@@ -1,7 +1,10 @@
-# Example of the values for a production environment (docs/operations.md). The real file belongs in the repository of
-# the environment from which ArgoCD rolls out (docs/specification.md 7.4, 7.5). This file holds what every environment
-# must or should set; everything else comes from .infra/values.yaml. `task chart:check` also checks the chart with
-# this file. Whatever contains `example` is a placeholder.
+# Example of the values of a production environment (docs/operations.md), layered over the chart's production profile
+# (.infra/values-production.yaml). The real file belongs in the repository of the environment from which ArgoCD rolls
+# out (docs/specification.md 7.4, 7.5). This file holds what depends on the environment: host names, certificates,
+# SMTP, the copy outside the cluster, sizes, the distributed setup of the file storage, External Secrets, the
+# observability stack and autoscaling; everything else comes from the profile and .infra/values.yaml.
+# `task chart:check` also checks the chart with both files.
+# Whatever contains `example` is a placeholder.
 
 hosts:
   app: app.nacho.example
@@ -9,7 +12,6 @@ hosts:
   files: files.nacho.example
 
 ingress:
-  className: traefik
   # One certificate per hostname, created by a cert-manager Certificate in the namespace (docs/operations.md).
   tlsSecrets:
     app: nacho-app-tls
@@ -88,9 +90,3 @@ observability:
   traces:
     endpoint: http://tempo.monitoring:4318
     sampleRatio: "0.1"
-
-# Where Prometheus runs; the NetworkPolicies allow metrics queries only from there.
-networkPolicies:
-  monitoring:
-    namespaceSelector:
-      matchLabels: { kubernetes.io/metadata.name: monitoring }

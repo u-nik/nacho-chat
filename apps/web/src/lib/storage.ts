@@ -43,7 +43,11 @@ export type AccountKey =
   | `draft:${string}`
   | `panels:${string}`
   | "hotkeys"
+  // Whether this device syncs its keyboard shortcuts with the account (hotkeys.ts).
+  | "hotkeys-sync"
   | "notification-prompt"
+  // The sidebar's width in pixels (sidebar-width.ts).
+  | "sidebar-width"
   // The colors applied last, which index.html applies before the first paint (appearance.ts).
   | "theme";
 

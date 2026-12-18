@@ -321,11 +321,21 @@ select @space_id, @run_id, @step_id,
 on conflict do nothing;
 
 -- name: AdvanceWorkflowRun :exec
--- The run goes on with the step that is due next.
+-- The run goes on with the step that is due next, also after the wait of a delay.
 update workflow_runs
-set state     = 'running',
-    position  = @position,
-    variables = @variables
+set state         = 'running',
+    position      = @position,
+    variables     = @variables,
+    waiting_until = null
+where space_id = @space_id
+  and id = @id;
+
+-- name: DelayWorkflowRun :exec
+-- The step that is due is a delay: the run waits until @until, when the job @job_id goes on with it.
+update workflow_runs
+set state         = 'waiting',
+    waiting_until = @until,
+    job_id        = @job_id
 where space_id = @space_id
   and id = @id;
 
@@ -398,25 +408,28 @@ where m.space_id = @space_id
         and own.member_id = @member_id));
 
 -- name: EndWorkflowRun :exec
--- The run has ended: succeeded, failed with its reason and step, cancelled or expired. Its variables and its copy of
--- the steps go with it: the history holds no content.
+-- The run has ended: succeeded, failed with its reason and step, cancelled, expired, or stopped at its step. Its
+-- variables and its copy of the steps go with it: the history holds no content.
 update workflow_runs
 set state              = @state,
     failure            = sqlc.narg('failure'),
     failed_step        = sqlc.narg('failed_step'),
+    stopped_step       = sqlc.narg('stopped_step'),
     position           = null,
     variables          = null,
     steps              = '[]',
     job_id             = null,
     waiting_message_id = null,
+    waiting_until      = null,
     ended_at           = now()
 where space_id = @space_id
   and id = @id
   and ended_at is null;
 
 -- name: CancelWorkflowRuns :many
--- Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it and the
--- message whose buttons it waited for. The caller holds the lock of the workflow.
+-- Cancels the runs of a workflow that have not ended and returns, for each, the job that was due for it, also the one
+-- queued for the end of a delay, and the message whose buttons it waited for. The caller holds the lock of the
+-- workflow.
 with unfinished as (
     select r.space_id, r.id, r.job_id, r.waiting_message_id
     from workflow_runs r
@@ -433,6 +446,7 @@ cancelled as (
         steps              = '[]',
         job_id             = null,
         waiting_message_id = null,
+        waiting_until      = null,
         ended_at           = now()
     from unfinished
     where r.space_id = unfinished.space_id

@@ -30,7 +30,9 @@ import (
 //
 // A step that sends buttons makes the run wait: no job is due for it then, and nothing holds it. internal/chat queues
 // chat.ActionsSettledArgs once the buttons are decided, expire or go with their message; ActionsSettledWorker goes on
-// with the run from there, with a job of its own for the steps that follow.
+// with the run from there, with a job of its own for the steps that follow. A step delay makes the run wait as well,
+// for a job of its own that the transaction which lets the run wait queues for the end of the wait: that job is the
+// one due, and it goes on with the run from the step delay on.
 //
 // A web request step goes on in a job of its own, workflow_request in the queue workflow_requests (requests.go): the
 // run stays running while the call is out, and that job hands the run back to a new job workflow_run once it has
@@ -121,6 +123,8 @@ type due struct {
 	conversationID uuid.UUID
 	step           step
 	values         map[string]value
+	// waitingUntil is when the wait of a step delay that is due ends; nil while it has not begun.
+	waitingUntil   *time.Time
 	botID          uuid.UUID
 	label          chat.Label
 	mentionChannel bool
@@ -226,8 +230,9 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 			return fmt.Errorf("load time zone of workflow: %w", err)
 		}
 		found = &due{
-			runID: run.ID, conversationID: run.ConversationID, step: current, values: values, botID: workflow.MemberID,
-			label: chat.Label{Name: &workflow.Name}, mentionChannel: workflow.MentionChannel, zone: zone, slug: scope.Space.Slug,
+			runID: run.ID, conversationID: run.ConversationID, step: current, values: values, waitingUntil: run.WaitingUntil,
+			botID: workflow.MemberID, label: chat.Label{Name: &workflow.Name}, mentionChannel: workflow.MentionChannel,
+			zone: zone, slug: scope.Space.Slug,
 		}
 		if workflow.Emoji != "" {
 			found.label.Emoji = &workflow.Emoji
@@ -280,13 +285,13 @@ func heldMessage(held value) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-// resolve returns the values of a run with what a step's text asks of the message of its trigger read now: its text
-// as the bot reads it, empty once it is deleted, and its link. A run keeps the message, never its text
-// (docs/specification.md 3.25). It returns why the step refused, as act does.
-func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, text string) (map[string]value, openapi.WorkflowRunFailure, error) {
+// resolve returns the values of a run with what a step asks of the message of its trigger, by the names of the
+// variables, read now: its text as the bot reads it, empty once it is deleted, and its link. A run keeps the message,
+// never its text (docs/specification.md 3.25). It returns why the step refused, as act does.
+func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, names []string) (map[string]value, openapi.WorkflowRunFailure, error) {
 	values := maps.Clone(next.values)
 	var quoted *string
-	for _, name := range placeholders(text) {
+	for _, name := range names {
 		held, ok := next.values[name]
 		if !ok || (held.Type != typeMessageText && held.Type != typeMessageLink) {
 			continue
@@ -311,25 +316,148 @@ func (s *Service) resolve(ctx context.Context, spaceID uuid.UUID, next due, text
 	return values, "", nil
 }
 
-// acted is what acting on a step came to: why it refused, nothing if it went through; for a step that sent buttons
-// the message whose buttons the run waits for now; for a call, the status of its answer, how long it took and the
+// acted is what acting on a step came to: why it refused, nothing if it went through, for a step that sent buttons
+// the message whose buttons the run waits for now, for a step delay that begins to wait when the wait ends, for a
+// step condition whether it stopped the run, and for a call the status of its answer, how long it took and the
 // variables it provides to the steps after it.
 type acted struct {
 	failure    openapi.WorkflowRunFailure
 	waitFor    uuid.UUID
+	waitUntil  time.Time
+	stopped    bool
 	status     *int32
 	durationMs *int32
 	values     map[string]value
 }
 
-// act executes a step: it sends its message as the bot of the workflow, with every check of sending as it stands
-// now. An error is one that another attempt may get past.
+// act executes a step as the bot of the workflow, with every check as it stands now: it sends a message, waits,
+// compares, reacts or adds somebody to a channel. An error is one that another attempt may get past.
 func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	switch next.step.kind {
+	case stepDelay:
+		return s.waitStep(next), nil
+	case stepCondition:
+		return s.checkStep(ctx, spaceID, next)
+	case stepAddReaction:
+		return s.reactStep(ctx, spaceID, next)
+	case stepAddToChannel:
+		return s.addStep(ctx, spaceID, next)
+	}
+	return s.sendStep(ctx, spaceID, next)
+}
+
+// waitStep is a step delay: it begins to wait until a moment from now, or, for the job queued for that moment, has
+// waited. Nothing is checked while the run waits; the steps after it check what they need when they run.
+func (s *Service) waitStep(next due) acted {
+	if next.waitingUntil != nil {
+		return acted{}
+	}
+	wait, ok := delayOf(next.step.wait)
+	if !ok {
+		return acted{failure: openapi.WorkflowRunFailureInvalid}
+	}
+	// As the database keeps it: the job, the run and the history then name the same moment.
+	return acted{waitUntil: s.now().Add(wait).Truncate(time.Microsecond)}
+}
+
+// checkStep is a step condition: it stops the run unless every comparison holds, in their order, for the values of
+// the run as they are now. A comparison its variable does not fit is invalid.
+func (s *Service) checkStep(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	comparisons := comparisonsOf(next.step)
+	if len(comparisons) == 0 {
+		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+	}
+	names := make([]string, 0, len(comparisons))
+	for _, comparison := range comparisons {
+		names = append(names, comparison.Variable)
+	}
+	values, failure, err := s.resolve(ctx, spaceID, next, names)
+	if err != nil || failure != "" {
+		return acted{failure: failure}, err
+	}
+	for _, comparison := range comparisons {
+		held, ok := values[comparison.Variable]
+		if !ok {
+			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+		}
+		holds, ok := compare(comparison, held)
+		switch {
+		case !ok:
+			return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+		case !holds:
+			return acted{stopped: true}, nil
+		}
+	}
+	return acted{}, nil
+}
+
+// reactStep is a step add_reaction: the bot reacts to the message that started the run, as a member of the channel
+// does. A reaction it has given already is no error; a message deleted by then is message_gone.
+func (s *Service) reactStep(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	held, ok := next.values[variableMessage]
+	emoji := next.step.react.Emoji
+	if !ok || held.Type != typeMessage || emoji == nil || *emoji == "" {
+		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+	}
+	messageID, ok := heldMessage(held)
+	if !ok {
+		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
+	}
+	_, err := s.channels.AddReaction(ctx, tenant.Bot(next.botID), spaceID, next.conversationID, messageID, *emoji)
+	if errors.Is(err, chat.ErrMessageGone) {
+		return acted{failure: openapi.WorkflowRunFailureMessageGone}, nil
+	}
+	failure, err := failureOf(err)
+	return acted{failure: failure}, err
+}
+
+// addStep is a step add_to_channel: the bot adds a member to the channel of the run or the one the step names, as a
+// member of that channel adds somebody. Somebody who is in it already is no error; somebody who is no longer an
+// active member is recipient_gone. The bot does not add itself: it joins a channel only when a workflow is
+// published or switched on, by whoever may let it in.
+func (s *Service) addStep(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	invalid := acted{failure: openapi.WorkflowRunFailureInvalid}
+	who, into := next.step.add.Member, next.step.add.Channel
+	if who == nil || into == nil {
+		return invalid, nil
+	}
+	member, ok := uuid.Nil, false
+	switch who.Kind {
+	case openapi.StepMemberNamed:
+		if who.MemberId != nil {
+			member, ok = *who.MemberId, true
+		}
+	case openapi.StepMemberVariable:
+		if who.Variable != nil {
+			member, ok = memberIn(next.values, *who.Variable)
+		}
+	}
+	if !ok || member == next.botID {
+		return invalid, nil
+	}
+	conversationID := next.conversationID
+	if into.Kind == openapi.StepChannelNamed {
+		if into.ConversationId == nil {
+			return invalid, nil
+		}
+		conversationID = *into.ConversationId
+	}
+	_, _, err := s.channels.AddConversationMember(ctx, tenant.Bot(next.botID), spaceID, conversationID, member)
+	if errors.Is(err, chat.ErrMemberGone) {
+		return acted{failure: openapi.WorkflowRunFailureRecipientGone}, nil
+	}
+	failure, err := failureOf(err)
+	return acted{failure: failure}, err
+}
+
+// sendStep is a step that sends a message: it sends it as the bot of the workflow, with every check of sending as it
+// stands now.
+func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
 	to, body := next.step.destination(), next.step.text()
 	if to == nil || body == nil {
 		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 	}
-	values, failure, err := s.resolve(ctx, spaceID, next, *body)
+	values, failure, err := s.resolve(ctx, spaceID, next, placeholders(*body))
 	if err != nil || failure != "" {
 		return acted{failure: failure}, err
 	}
@@ -607,11 +735,13 @@ func failureOf(err error) (openapi.WorkflowRunFailure, error) {
 }
 
 // note notes what the step that is due came to and moves the run on: to the next step, or to its end. With a
-// failure the run fails at that step; done is nil for a failure that is no step's own, after the last attempt of
-// the job. A step that sent buttons makes the run wait for them instead, unless what became of them is known
-// already. The variables the step provides join those of the run. handBack says that the job noting it is not the
-// job of the run but that of a call: a run that goes on gets a new job workflow_run then. It reports whether the run
-// has ended or is no longer this job's. It locks the workflow and then the run, and holds them only for this.
+// failure the run fails at that step, and a condition that did not hold stops it there; done is nil for a failure
+// that is no step's own, after the last attempt of the job. A step that sent buttons makes the run wait for them
+// instead, unless what became of them is known already, and a step delay makes it wait for the job this queues for
+// the end of the wait. The variables the step provides join those of the run. handBack says that the job noting it
+// is not the job of the run but that of a call: a run that goes on gets a new job workflow_run then. It reports
+// whether the run has ended or is no longer this job's. It locks the workflow and then the run, and holds them only
+// for this.
 func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *step, result acted, handBack bool) (bool, error) {
 	failure := result.failure
 	ended, outcome, trigger := true, "", ""
@@ -676,19 +806,36 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			ended, outcome, err = s.resume(ctx, scope, workflow, run, made, current, settled, &jobID)
 			return err
 		}
+		if failure == "" && !result.waitUntil.IsZero() {
+			// The job for the end of the wait is the one due from now on: queued with the wait, it is there for as long
+			// as the run waits, and cancelling the run takes it back.
+			queued, err := s.jobs.InsertTx(ctx, scope.Tx, RunArgs{SpaceID: args.SpaceID, RunID: run.ID}, &river.InsertOpts{ScheduledAt: result.waitUntil})
+			if err != nil {
+				return fmt.Errorf("queue end of wait: %w", err)
+			}
+			err = scope.Queries.DelayWorkflowRun(ctx, dbgen.DelayWorkflowRunParams{SpaceID: args.SpaceID, ID: run.ID, Until: &result.waitUntil, JobID: &queued.Job.ID})
+			if err != nil {
+				return fmt.Errorf("let run wait: %w", err)
+			}
+			return nil
+		}
 		executed := dbgen.AddWorkflowRunStepParams{
 			SpaceID: args.SpaceID, RunID: run.ID, StepID: current.id, Type: current.kind, Outcome: stepSucceeded,
 			Status: result.status, DurationMs: result.durationMs,
 		}
-		if failure != "" {
+		stopped := failure == "" && result.stopped
+		switch {
+		case failure != "":
 			reason := string(failure)
 			executed.Outcome, executed.Failure = stepFailed, &reason
+		case stopped:
+			executed.Outcome = stepStopped
 		}
 		if err := scope.Queries.AddWorkflowRunStep(ctx, executed); err != nil {
 			return fmt.Errorf("note step of run: %w", err)
 		}
 		following, more := next(made.steps, current.id)
-		if failure == "" && more {
+		if failure == "" && !stopped && more {
 			ended = false
 			variables, err := withValues(run.Variables, result.values)
 			if err != nil {
@@ -714,13 +861,20 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			return nil
 		}
 		end := dbgen.EndWorkflowRunParams{SpaceID: args.SpaceID, ID: run.ID, State: runSucceeded}
-		if failure != "" {
+		switch {
+		case failure != "":
 			end.State, end.Failure, end.FailedStep = runFailed, executed.Failure, &current.id
+		case stopped:
+			end.State, end.StoppedStep = runStopped, &current.id
 		}
 		if err := scope.Queries.EndWorkflowRun(ctx, end); err != nil {
 			return fmt.Errorf("end run: %w", err)
 		}
 		outcome = end.State
+		if stopped {
+			// No failure: the workflow did what it says. It counts neither as a failure in a row nor as a success.
+			return nil
+		}
 		return s.count(ctx, scope, workflow, failure != "")
 	})
 	// The space went for good and took the run with it.

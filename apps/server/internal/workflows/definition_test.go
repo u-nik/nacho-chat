@@ -103,7 +103,7 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
 		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
-		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"delay"}`}, []string{"steps[0].type: invalid"}},
+		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"form"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
 		"the same ID twice":        {manual, []string{send(1, ""), send(2, ""), send(1, "")}, []string{"steps[2].id: invalid"}},
@@ -212,7 +212,7 @@ func TestTheChannelsOfStepsComeInTheOrderOfTheirID(t *testing.T) {
 // What a later release stores, this one does not skip: a step it does not know stops whoever reads the workflow, so
 // that no run leaves a step out during a rollout.
 func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
-	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"delay","seconds":60},` +
+	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"form","fields":[]},` +
 		send(3, `,"text":"B","to":{"kind":"run_channel"}`) + `]`
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)

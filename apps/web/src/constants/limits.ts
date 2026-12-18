@@ -76,6 +76,9 @@ export const LIMITS = {
   buttonsMaxHours: 720,
   triggerKeywords: 10,
   triggerKeywordLength: 50,
+  delayMaxDays: 30,
+  conditionsPerStep: 5,
+  comparisonValueLength: 200,
   webRequestStepsPerWorkflow: 5,
   webRequestUrlLength: 2000,
   webRequestDataKeys: 20,
@@ -113,6 +116,7 @@ export const BUTTON_LABEL_INPUT_MAX_LENGTH = LIMITS.buttonLabelLength * 2;
 // The key of a step that provides variables (specification 3.25).
 export const STEP_KEY_MAX_LENGTH = LIMITS.stepKeyLength;
 export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
+export const COMPARISON_VALUE_INPUT_MAX_LENGTH = LIMITS.comparisonValueLength * 2;
 export const WEB_REQUEST_URL_INPUT_MAX_LENGTH = LIMITS.webRequestUrlLength * 2;
 export const WEB_REQUEST_TEXT_INPUT_MAX_LENGTH = LIMITS.webRequestTextLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.

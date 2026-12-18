@@ -83,7 +83,8 @@ export interface paths {
         /**
          * Export of what is stored about the account
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-         *     sessions and the Web Push registrations without tokens and addresses, and for each Space in which the
+         *     sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
+         *     with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -136,6 +137,42 @@ export interface paths {
          * @description Afterwards clients show the initials again. Without a picture the call changes nothing.
          */
         delete: operations["deleteAccountAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/client-settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A setting of the web client, kept with the account
+         * @description What the web client keeps under `key` with the account for the person's other devices: their own keyboard
+         *     shortcuts once they sync them, one key for macOS (`hotkeys-mac`) and one for every other system
+         *     (`hotkeys-other`), because Command and Ctrl do not translate (specification 3.16). The server stores the
+         *     value without reading it. A key under which nothing is stored answers with `value` `null` and without `etag`
+         *     and `updatedAt`; a key that is not of the form of `ClientSettingKey` is `invalid_request`.
+         */
+        get: operations["getClientSetting"];
+        /**
+         * Keep a setting of the web client with the account
+         * @description Stores `value`, any JSON value of at most `clientSettingBytes` bytes once written without spaces, under the
+         *     key; a larger one is `invalid_request` with the field `value` (`too_long`). The first value of a key comes
+         *     without `If-Match`. After that a change needs the `etag` that was read: without it `precondition_required`,
+         *     with an outdated one `precondition_failed`, as for a key under which nothing is stored yet. A value equal
+         *     to the stored one once written without spaces keeps the version and the time. An account keeps at most
+         *     `clientSettingsPerAccount` keys; another one is `limit_reached`. The other devices learn of a change the
+         *     next time they ask.
+         */
+        put: operations["putClientSetting"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -934,7 +971,7 @@ export interface paths {
          * Save a workflow
          * @description Saves the whole record, based on the state that was read (`If-Match`). A draft may be incomplete; a
          *     workflow that is published or switched off must pass the checks of publishing (`putWorkflowPublication`),
-         *     and its bot joins every channel a step newly names. The kind of the trigger changes only while the workflow
+         *     and its bot joins every channel a step newly sends into or adds somebody to. The kind of the trigger changes only while the workflow
          *     is a draft (`invalid_request` on `trigger.kind`). Only whoever may use `<@channel>` themselves sets
          *     `mentionChannel` (`forbidden`); leaving it set needs no permission. The channels a published workflow is
          *     switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
@@ -974,10 +1011,11 @@ export interface paths {
          * Publish a workflow
          * @description A published workflow runs in the channels it is switched on in. Publishing checks everything
          *     (`invalid_request`, each field by its path, such as `steps[2].text`): at least one step (`steps`), every
-         *     step complete, every channel and member a step names there for whoever publishes, and every placeholder
-         *     the name of a variable that is available at its step. The bot joins every channel a step names, so whoever
-         *     publishes must be able to add others there (`forbidden`), and an archived channel takes it not
-         *     (`conversation_archived`). Publishing a workflow the system switched off switches it on again; publishing
+         *     step complete, every channel and member a step names there for whoever publishes, every placeholder and
+         *     every variable a step names available at its step, and a step that reacts only under a trigger with a
+         *     message. The bot joins every channel a step sends into or adds somebody to, so whoever publishes must be
+         *     able to add others there (`forbidden`), and an archived channel takes it not (`conversation_archived`); a
+         *     channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
          *     a published one changes nothing. A workflow whose bot was removed from the Space is published no more
          *     (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
          *     integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
@@ -1140,8 +1178,9 @@ export interface paths {
         get?: never;
         /**
          * Cancel a run
-         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has sent
-         *     stays. A run that has ended comes back unchanged.
+         * @description For those who may manage bots. A run that has not ended executes no further step; what a step has done
+         *     stays, and a step under way still acts, also one that adds somebody to a channel. A run that has ended comes
+         *     back unchanged.
          */
         put: operations["putWorkflowRunCancellation"];
         post?: never;
@@ -3434,6 +3473,8 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
+            /** @description What the web client keeps with the account (`putClientSetting`), by key. */
+            clientSettings: components["schemas"]["ExportedClientSetting"][];
             /**
              * @description The Spaces in which the account is an active member, by name; including deleted ones as long as
              *     they can be restored.
@@ -3485,6 +3526,14 @@ export interface components {
             service: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description A setting of the web client as the account keeps it (`ClientSetting`). */
+        ExportedClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description The value as the web client stored it. */
+            value: unknown;
+            /** Format: date-time */
+            updatedAt: string;
         };
         /** @description What the account is and wrote in a Space. */
         AccountExportSpace: {
@@ -4289,7 +4338,7 @@ export interface components {
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
          *     own, and a field error names a step by its path, such as `steps[2].text`.
          */
-        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepWebRequest"];
+        WorkflowStep: components["schemas"]["WorkflowStepSendMessage"] | components["schemas"]["WorkflowStepSendButtons"] | components["schemas"]["WorkflowStepDelay"] | components["schemas"]["WorkflowStepCondition"] | components["schemas"]["WorkflowStepAddReaction"] | components["schemas"]["WorkflowStepAddToChannel"] | components["schemas"]["WorkflowStepWebRequest"];
         /**
          * @description Sends a message as the bot of the workflow, labeled with the name and the emoji of the workflow. A draft
          *     may leave `to` and `text` out; publishing wants both.
@@ -4477,6 +4526,147 @@ export interface components {
             variables?: string[];
         };
         /**
+         * @description Waits before the step that follows it: `amount` minutes, hours or days, at least one minute and at most
+         *     `delayMaxDays` days. The run is `waiting` meanwhile and says until when (`WorkflowRun.waitingUntil`); it
+         *     counts toward the caps of unfinished runs, and cancelling it ends the wait. The steps after it check what
+         *     they need when they run, after the wait: the bot's membership, the archive, the recipients. A draft may
+         *     leave out `amount` and `unit`; publishing wants both.
+         */
+        WorkflowStepDelay: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "delay";
+            /** @description How many of `unit`; together at most `delayMaxDays` days. */
+            amount?: number;
+            /** @enum {string} */
+            unit?: "minutes" | "hours" | "days";
+        };
+        /**
+         * @description Goes on only if every comparison holds. If one does not, the run ends there as `stopped`, which is no
+         *     failure: it counts neither as a failure in a row nor as a success, and the run names the step
+         *     (`WorkflowRun.stoppedStepId`). A draft may leave out the comparisons and their parts; publishing wants 1 to
+         *     `conditionsPerStep`, each complete.
+         */
+        WorkflowStepCondition: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "condition";
+            /** @description All of them must hold, in this order. */
+            conditions?: components["schemas"]["WorkflowComparison"][];
+        };
+        /**
+         * @description Compares a variable available at the step with a value the step names; the type of the variable decides the
+         *     comparisons. A text: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` and `ends_with` with
+         *     `value`, `is_empty` and `is_not_empty` without, all without regard to case, as the keywords of a trigger, and
+         *     without the space around the text. A
+         *     member: `is` and `is_not` with `memberId`. A channel: `is` and `is_not` with `conversationId`. A time is
+         *     compared with nothing. The text of a message is compared as it stands when the step runs, with its mentions
+         *     as tokens; once the message is deleted it is empty. A field the comparison does not take is `not_allowed`,
+         *     a comparison the type of the variable does not have `invalid` at `operator`.
+         */
+        WorkflowComparison: {
+            /** @description The name of the variable, such as `trigger.member`; a draft may leave it empty. */
+            variable: string;
+            /** @enum {string} */
+            operator: "equals" | "not_equals" | "contains" | "not_contains" | "starts_with" | "ends_with" | "is_empty" | "is_not_empty" | "is" | "is_not";
+            /**
+             * @description For a text: 1 to `comparisonValueLength` characters on one line, without the space around them, as text
+             *     without placeholders; a draft may leave it empty.
+             */
+            value?: string;
+            /**
+             * Format: uuid
+             * @description For a member.
+             */
+            memberId?: string;
+            /**
+             * Format: uuid
+             * @description For a channel: a public or private channel whoever publishes sees; publishing refuses another, also a
+             *     direct message of their own (`invalid`).
+             */
+            conversationId?: string;
+        };
+        /**
+         * @description The bot of the workflow reacts with the emoji to the message that started the run, as a member of the
+         *     channel does (specification 3.9). Only the triggers with a message have one (`message_posted`,
+         *     `reaction_added`): publishing refuses the step under another trigger (`type`, `invalid`). A reaction the bot
+         *     has given already is no error; a message deleted by then fails the run with `message_gone`. The reaction of
+         *     a bot starts no workflow. A draft may leave `emoji` empty; publishing wants it.
+         */
+        WorkflowStepAddReaction: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_reaction";
+            /** @description Exactly one emoji, as a reaction takes it. */
+            emoji?: string;
+        };
+        /**
+         * @description The bot of the workflow adds a member to a channel, as a member of that channel adds somebody
+         *     (specification 3.5). The bot joins a channel the step names when the workflow is published, under the rule
+         *     for another channel in a step: whoever publishes must see it and be able to add others to it. Somebody who
+         *     is in the channel already is no error; somebody who is no longer an active member fails the run with
+         *     `recipient_gone`, a guest with `invalid`, since only whoever manages the Space adds a guest. Joining this way
+         *     counts as joining and can start a workflow there; somebody who is in a channel does not join it again. A
+         *     draft may leave out `member` and `channel`; publishing wants both.
+         */
+        WorkflowStepAddToChannel: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client, unique within the workflow.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_to_channel";
+            member?: components["schemas"]["WorkflowStepMember"];
+            channel?: components["schemas"]["WorkflowStepChannel"];
+        };
+        /**
+         * @description Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
+         *     the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
+         *     `trigger.member`). A field that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowStepMember: {
+            /** @enum {string} */
+            kind: "member" | "variable";
+            /** Format: uuid */
+            memberId?: string;
+            variable?: string;
+        };
+        /**
+         * @description Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
+         *     (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
+         */
+        WorkflowStepChannel: {
+            /** @enum {string} */
+            kind: "run_channel" | "channel";
+            /** Format: uuid */
+            conversationId?: string;
+        };
+        /**
          * @description A trigger and steps that a Space sets up without code and switches on in the channels where they should
          *     run (specification 3.25).
          */
@@ -4609,20 +4799,20 @@ export interface components {
         };
         /**
          * @description Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
-         *     `no_access`: the bot did not belong to the conversation the step sends into, or the conversation was gone.
-         *     `archived`: the channel was archived. `mention_not_allowed`: the text addresses `@channel`, `@here` or a
-         *     large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a direct message goes to
-         *     was no longer an active member. `thread_gone`: the message whose thread a reply goes into was gone and took
-         *     no reply any more. `invalid`: the step could not be executed as it stands, for example a text
-         *     that is empty or longer than `messageLength` once its placeholders are filled. `request_failed`: the call of
-         *     a step `web_request` got no usable answer: a status other than 2xx, a refused address, or still a timeout,
-         *     a broken connection, `429` or a status from 500 on after its retries; also a secret that can no longer be
-         *     opened, until the workflow gets a new one. `error`: the server could
-         *     not execute the step for another reason, after several attempts. A client that does not know a value shows
-         *     it like `error`.
+         *     `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
+         *     conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+         *     `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
+         *     direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
+         *     message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
+         *     step reacts to was deleted. `invalid`: the step could not be executed as it stands, for example a text that
+         *     is empty or longer than `messageLength` once its placeholders are filled. `request_failed`: the call of a
+         *     step `web_request` got no usable answer: a status other than 2xx, a refused address, or still a timeout, a
+         *     broken connection, `429` or a status from 500 on after its retries; also a secret that can no longer be
+         *     opened, until the workflow gets a new one. `error`: the server could not execute the step for another
+         *     reason, after several attempts. A client that does not know a value shows it like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "invalid" | "request_failed" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid" | "request_failed" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -4641,9 +4831,10 @@ export interface components {
             startedBy: components["schemas"]["MemberRef"] | null;
             /**
              * @description `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-             *     somebody to choose a button of its message (`send_buttons`). `succeeded`, `failed`, `cancelled` and
-             *     `expired` (the buttons a step waited for expired) are the end. A string and no enumeration, because
-             *     later versions add states: a client shows one it does not know by its code.
+             *     somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
+             *     `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
+             *     not hold) are the end. A string and no enumeration, because later versions add states: a client shows
+             *     one it does not know by its code.
              */
             state: string;
             /** @description Set while `state` is `failed`. */
@@ -4659,6 +4850,18 @@ export interface components {
              *     earlier release.
              */
             waitingFor?: components["schemas"]["WorkflowRunWaiting"] | null;
+            /**
+             * Format: date-time
+             * @description While the run is `waiting` at a `delay`, when it goes on; `null` otherwise. Missing in the answers of a
+             *     pod of an earlier release.
+             */
+            waitingUntil?: string | null;
+            /**
+             * Format: uuid
+             * @description For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
+             *     of a pod of an earlier release.
+             */
+            stoppedStepId?: string | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -4691,9 +4894,9 @@ export interface components {
             /** @description The `type` of the step, such as `send_message`. */
             type: string;
             /**
-             * @description `succeeded`, `failed`, or `expired` for a step whose buttons expired before anybody chose. A string
-             *     and no enumeration, because later versions add outcomes: a client shows one it does not know by its
-             *     code.
+             * @description `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
+             *     for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
+             *     client shows one it does not know by its code.
              */
             outcome: string;
             failure: components["schemas"]["WorkflowRunFailure"] | null;
@@ -4956,6 +5159,30 @@ export interface components {
             collapsed?: boolean;
             /** @description The group's place among the member's groups, counted from 0; beyond the end, it goes last. */
             position?: number;
+        };
+        /**
+         * @description The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
+         *     hyphens, for example `hotkeys-mac`.
+         */
+        ClientSettingKey: string;
+        /**
+         * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
+         *     stores the value as it came, without spaces, and never reads it.
+         */
+        ClientSetting: {
+            key: components["schemas"]["ClientSettingKey"];
+            /** @description What the web client stored; `null` without `etag` while nothing is stored under the key. */
+            value: unknown;
+            etag?: components["schemas"]["ETag"];
+            /**
+             * Format: date-time
+             * @description When the value was last stored; missing while nothing is stored under the key.
+             */
+            updatedAt?: string;
+        };
+        ClientSettingUpdate: {
+            /** @description Any JSON value, at most `clientSettingBytes` bytes once written without spaces. */
+            value: unknown;
         };
         /**
          * @description A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
@@ -6614,6 +6841,7 @@ export interface components {
         MemberId: string;
         ChannelGroupId: string;
         Section: components["schemas"]["SidebarSectionName"];
+        ClientSettingKey: components["schemas"]["ClientSettingKey"];
         InvitationId: string;
         /** @description The member ID of the bot. */
         BotId: string;
@@ -6882,6 +7110,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getClientSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting, or that nothing is stored under the key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putClientSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                key: components["parameters"]["ClientSettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientSettingUpdate"];
+            };
+        };
+        responses: {
+            /** @description The setting as it is stored now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientSetting"];
                 };
             };
             default: components["responses"]["Error"];

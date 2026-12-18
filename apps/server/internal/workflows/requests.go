@@ -378,12 +378,11 @@ func (s *Service) signingKey(ctx context.Context, workflow dbgen.Workflow) []byt
 // call goes out.
 func (s *Service) compose(ctx context.Context, spaceID uuid.UUID, prepared *preparedRequest) (openapi.WorkflowRunFailure, error) {
 	fields := prepared.step.request.data
-	texts := make([]string, len(fields))
-	for i, field := range fields {
-		texts[i] = field.Text
+	var names []string
+	for _, field := range fields {
+		names = append(names, placeholders(field.Text)...)
 	}
-	// A placeholder stands on one line: joined by line feeds, the texts ask for what each of them asks for.
-	values, failure, err := s.resolve(ctx, spaceID, prepared.next, strings.Join(texts, "\n"))
+	values, failure, err := s.resolve(ctx, spaceID, prepared.next, names)
 	if err != nil || failure != "" {
 		return failure, err
 	}

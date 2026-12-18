@@ -1,8 +1,17 @@
 import { LIMITS, STEP_KEY_MAX_LENGTH } from "../constants/limits.ts";
-import { BUTTON_STYLES, CHOOSER_KINDS, INACTIVE_REASONS, RUN_FAILURES, RUN_STATES } from "../constants/workflows.ts";
+import {
+  BUTTON_STYLES,
+  CHOOSER_KINDS,
+  DELAY_UNIT_MINUTES,
+  DELAY_UNITS,
+  INACTIVE_REASONS,
+  RUN_FAILURES,
+  RUN_STATES,
+} from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
+import { comparisonProblems, newComparison } from "./comparisons.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
@@ -15,12 +24,15 @@ type ConversationKind = Schema<"ConversationKind">;
 type Workflow = Schema<"Workflow">;
 type WorkflowStep = Schema<"WorkflowStep">;
 type WebRequestStep = Schema<"WorkflowStepWebRequest">;
-// A step that sends a message: with or without buttons.
-type MessageStep = Exclude<WorkflowStep, WebRequestStep>;
 type WorkflowTrigger = Schema<"WorkflowTrigger">;
 type WorkflowDestination = Schema<"WorkflowDestination">;
 type WorkflowButton = Schema<"WorkflowButton">;
 type WorkflowChoosers = Schema<"WorkflowChoosers">;
+type WorkflowStepMember = Schema<"WorkflowStepMember">;
+type WorkflowStepChannel = Schema<"WorkflowStepChannel">;
+type DelayUnit = NonNullable<Schema<"WorkflowStepDelay">["unit"]>;
+// A step that sends a message: it has a destination and a text.
+export type SendStep = Extract<WorkflowStep, { type: "send_message" | "send_buttons" }>;
 type InactiveReason = Schema<"WorkflowInactiveReason">;
 type RunFailure = Schema<"WorkflowRunFailure">;
 
@@ -105,9 +117,24 @@ export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[
   switch (step.type) {
     case "send_message":
     case "send_buttons":
+    case "delay":
+    case "condition":
+    case "add_reaction":
+    case "add_to_channel":
     case "web_request":
       return [];
   }
+}
+
+// Whether a step sends a message, with a destination and a text.
+export function isSendStep(step: WorkflowStep): step is SendStep {
+  return step.type === "send_message" || step.type === "send_buttons";
+}
+
+// Why a trigger does not take a step of this type, null if it does: only a trigger with a message has a message to react
+// to. "Add step" offers such a step disabled, with the reason, and publishing refuses it.
+export function stepNotAllowed(type: WorkflowStep["type"], trigger: WorkflowTrigger["kind"]): "needs_message" | null {
+  return type === "add_reaction" && !hasMessage(trigger) ? "needs_message" : null;
 }
 
 // How the server spells the key of a step that provides variables (3.25).
@@ -120,14 +147,18 @@ export function isStepKey(key: string): boolean {
 // The key of a step, if it has one that names its variables.
 function keyOf(step: WorkflowStep): string | null {
   switch (step.type) {
-    case "send_message":
-      return null;
     case "send_buttons":
       return step.key !== undefined && isStepKey(step.key) ? step.key : null;
     case "web_request": {
       const key = trimSpace(step.key ?? "");
       return isStepKey(key) ? key : null;
     }
+    case "send_message":
+    case "delay":
+    case "condition":
+    case "add_reaction":
+    case "add_to_channel":
+      return null;
   }
 }
 
@@ -135,6 +166,10 @@ function keyOf(step: WorkflowStep): string | null {
 function writtenKey(step: WorkflowStep): string {
   switch (step.type) {
     case "send_message":
+    case "delay":
+    case "condition":
+    case "add_reaction":
+    case "add_to_channel":
       return "";
     case "send_buttons":
       return step.key ?? "";
@@ -181,8 +216,6 @@ function providedBy(step: WorkflowStep): readonly Variable[] {
     return [];
   }
   switch (step.type) {
-    case "send_message":
-      return [];
     case "send_buttons":
       return [
         { name: `steps.${key}.button`, type: "text" },
@@ -193,6 +226,12 @@ function providedBy(step: WorkflowStep): readonly Variable[] {
         .map(trimSpace)
         .filter((output) => STEP_KEY.test(output))
         .map((output) => ({ name: outputVariable(key, output), type: "text", output: true }));
+    case "send_message":
+    case "delay":
+    case "condition":
+    case "add_reaction":
+    case "add_to_channel":
+      return [];
   }
 }
 
@@ -305,7 +344,8 @@ export interface FieldProblem {
 
 // What the server would refuse of a draft without asking the database. Every save checks what a draft must be;
 // `complete` adds what publishing checks, and what a published workflow must be on every save: at least one step, each
-// with its destination and its text, and every placeholder the name of a variable that is available at its step.
+// with what its type takes, a reaction only under a trigger with a message, and every placeholder and every variable a
+// step names available at its step.
 export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldProblem[] {
   const problems: FieldProblem[] = [];
   const add = (field: string, code: FieldErrorCode) => problems.push({ field, code });
@@ -400,14 +440,49 @@ function stepProblems(
   complete: boolean,
   add: (field: string, code: FieldErrorCode) => void,
 ): void {
-  if (step.type === "web_request") {
-    webRequestProblems(step, path, available, complete, add);
-    return;
+  if (isSendStep(step)) {
+    textProblems(step.text, `${path}.text`, available, complete, add);
+    destinationProblems(step.to, `${path}.to`, available, withMessage, complete, add);
   }
-  textProblems(step.text, `${path}.text`, available, complete, add);
-  destinationProblems(step.to, `${path}.to`, available, withMessage, complete, add);
   switch (step.type) {
     case "send_message":
+      return;
+    case "delay":
+      delayProblems(step.amount, step.unit, path, complete, add);
+      return;
+    case "condition": {
+      const conditions = step.conditions ?? [];
+      if (conditions.length > LIMITS.conditionsPerStep) {
+        add(`${path}.conditions`, "too_long");
+      } else if (complete && conditions.length === 0) {
+        add(`${path}.conditions`, "required");
+      }
+      for (const [index, comparison] of conditions.slice(0, LIMITS.conditionsPerStep).entries()) {
+        comparisonProblems(comparison, `${path}.conditions[${index}]`, available, complete, add);
+      }
+      return;
+    }
+    case "add_reaction": {
+      const emoji = trimSpace(step.emoji ?? "");
+      if (emoji === "") {
+        if (complete) {
+          add(`${path}.emoji`, "required");
+        }
+      } else if (iconProblem(emoji) !== null) {
+        add(`${path}.emoji`, "invalid");
+      }
+      // A reaction goes on the message that started the run: a trigger without one has none.
+      if (complete && !withMessage) {
+        add(`${path}.type`, "invalid");
+      }
+      return;
+    }
+    case "add_to_channel":
+      stepMemberProblems(step.member, `${path}.member`, available, complete, add);
+      stepChannelProblems(step.channel, `${path}.channel`, complete, add);
+      return;
+    case "web_request":
+      webRequestProblems(step, path, available, complete, add);
       return;
     case "send_buttons": {
       const key = step.key ?? "";
@@ -529,6 +604,96 @@ function webRequestProblems(
   // The outputs are named `steps.<key>.<name>`: without a key, nothing names them.
   if (complete && key === "" && outputs.length > 0) {
     add(`${path}.key`, "required");
+  }
+}
+
+// How long a step waits: a whole amount of minutes, hours or days, at least a minute and at most `delayMaxDays` days. A
+// draft may leave both out.
+function delayProblems(
+  amount: number | undefined,
+  unit: DelayUnit | undefined,
+  path: string,
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  const known = unit !== undefined && DELAY_UNITS.includes(unit);
+  if (unit === undefined) {
+    if (complete) {
+      add(`${path}.unit`, "required");
+    }
+  } else if (!known) {
+    add(`${path}.unit`, "invalid");
+  }
+  if (amount === undefined) {
+    if (complete) {
+      add(`${path}.amount`, "required");
+    }
+  } else if (!Number.isInteger(amount) || amount < 1 || amount > delayMaxAmount(known ? unit : "minutes")) {
+    add(`${path}.amount`, "invalid");
+  }
+}
+
+// The most of a unit a step waits: 30 days in minutes, hours or days.
+export function delayMaxAmount(unit: DelayUnit): number {
+  return Math.floor((LIMITS.delayMaxDays * 24 * 60) / DELAY_UNIT_MINUTES[unit]);
+}
+
+// Whom a step means: a member it names or a variable of the type member available at the step.
+function stepMemberProblems(
+  member: WorkflowStepMember | undefined,
+  path: string,
+  available: readonly Variable[],
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  if (member === undefined) {
+    if (complete) {
+      add(path, "required");
+    }
+    return;
+  }
+  if (member.kind !== "member" && member.kind !== "variable") {
+    add(`${path}.kind`, "invalid");
+    return;
+  }
+  if (member.kind !== "member" && member.memberId !== undefined) {
+    add(`${path}.memberId`, "not_allowed");
+  } else if (member.kind === "member" && complete && member.memberId === undefined) {
+    add(`${path}.memberId`, "required");
+  }
+  const variable = member.variable ?? "";
+  if (member.kind !== "variable" && variable !== "") {
+    add(`${path}.variable`, "not_allowed");
+  } else if (member.kind === "variable" && complete) {
+    if (variable === "") {
+      add(`${path}.variable`, "required");
+    } else if (!available.some((known) => known.name === variable && known.type === "member")) {
+      add(`${path}.variable`, "invalid");
+    }
+  }
+}
+
+// Which channel a step means: the channel of the run, or one it names.
+function stepChannelProblems(
+  channel: WorkflowStepChannel | undefined,
+  path: string,
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  if (channel === undefined) {
+    if (complete) {
+      add(path, "required");
+    }
+    return;
+  }
+  if (channel.kind !== "run_channel" && channel.kind !== "channel") {
+    add(`${path}.kind`, "invalid");
+    return;
+  }
+  if (channel.kind === "run_channel" && channel.conversationId !== undefined) {
+    add(`${path}.conversationId`, "not_allowed");
+  } else if (channel.kind === "channel" && complete && channel.conversationId === undefined) {
+    add(`${path}.conversationId`, "required");
   }
 }
 
@@ -704,7 +869,7 @@ export function storedStepText(field: string, mentionChannel: boolean): string {
 // workflow may do.
 export function withMentionChannel(draft: WorkflowDraft, mentionChannel: boolean): WorkflowDraft {
   const recode = (step: WorkflowStep): WorkflowStep =>
-    step.type === "web_request" || step.text === undefined
+    !isSendStep(step) || step.text === undefined
       ? step
       : { ...step, text: storedStepText(stepTextField(step.text), mentionChannel) };
   return { ...draft, mentionChannel, steps: draft.steps.map(recode) };
@@ -737,12 +902,27 @@ export function mergeProblems(local: readonly FieldProblem[], server: readonly F
 
 // A new step of this type, with the ID the client chooses for it. A message goes to the run's channel until the person
 // chooses another destination. A step with buttons proposes a key that no other step of `steps` has, starts with one
-// button to name and lets everybody in the conversation choose, for as long as the server would unless set. A web
-// request proposes a key as well, which the person can change.
-export function newStep(type: WorkflowStep["type"], id: string, steps: readonly WorkflowStep[] = []): WorkflowStep {
+// button to name and lets everybody in the conversation choose, for as long as the server would unless set. A wait
+// starts at a day, a condition with one comparison of the first variable that is compared with something, and a step
+// that adds somebody with whoever started the run, into a channel still to choose. A web request proposes a key as
+// well, which the person can change.
+export function newStep(
+  type: WorkflowStep["type"],
+  id: string,
+  steps: readonly WorkflowStep[] = [],
+  available: readonly Variable[] = [],
+): WorkflowStep {
   switch (type) {
     case "send_message":
       return { id, type, to: { kind: "run_channel" }, text: "" };
+    case "delay":
+      return { id, type, amount: 1, unit: "days" };
+    case "condition":
+      return { id, type, conditions: [newComparison(available)] };
+    case "add_reaction":
+      return { id, type, emoji: "" };
+    case "add_to_channel":
+      return { id, type, member: { kind: "variable", variable: "trigger.member" }, channel: { kind: "channel" } };
     case "send_buttons":
       return {
         id,
@@ -819,7 +999,7 @@ export function sendsMessageText(steps: readonly WorkflowStep[]): boolean {
 
 // Another destination for a step with buttons: a direct message goes to one person, who chooses, so who may choose goes
 // back to everybody there.
-export function withDestination(step: MessageStep, to: WorkflowDestination): MessageStep {
+export function withDestination(step: SendStep, to: WorkflowDestination): SendStep {
   if (
     step.type === "send_buttons" &&
     sendsDirect(to) &&
@@ -910,6 +1090,20 @@ export interface StepVariableLabels {
   output: (key: string, name: string) => string;
 }
 
+// The words of the summaries of the steps that do not send a message; the language catalogs hold them.
+export interface OtherStepWords {
+  delay: (amount: number, unit: DelayUnit) => string;
+  delayUnset: string;
+  condition: (count: number) => string;
+  reaction: (emoji: string) => string;
+  reactionUnset: string;
+  add: (member: string, channel: string) => string;
+  someMember: string;
+  runChannel: string;
+  channel: (name: string) => string;
+  someChannel: string;
+}
+
 // The words a summary is built from; the language catalogs hold them.
 export interface SummaryTexts {
   webRequest: {
@@ -918,6 +1112,7 @@ export interface SummaryTexts {
   };
   sendMessage: DestinationWords;
   sendButtons: DestinationWords;
+  other: OtherStepWords;
   variables: Readonly<Record<string, string>>;
   stepVariables: StepVariableLabels;
 }
@@ -926,26 +1121,6 @@ export interface SummaryTexts {
 export interface SummaryNames {
   channel: (conversationId: string) => string | null;
   member: (memberId: string) => string | null;
-}
-
-// The channels and members the steps send to, by ID, for the names of their summaries: every step with a destination,
-// through the whole tree. A web request has none.
-export function stepDestinations(steps: readonly WorkflowStep[]): { channels: string[]; members: string[] } {
-  const channels: string[] = [];
-  const members: string[] = [];
-  for (const step of allSteps(steps)) {
-    if (step.type === "web_request") {
-      continue;
-    }
-    const to = step.to;
-    if (to?.kind === "channel" && to.conversationId !== undefined) {
-      channels.push(to.conversationId);
-    }
-    if (to?.kind === "member" && to.memberId !== undefined) {
-      members.push(to.memberId);
-    }
-  }
-  return { channels, members };
 }
 
 // The text for a value the API carries as a string that a later version may extend: null for one the catalog lacks.
@@ -980,12 +1155,54 @@ export function variableLabel(
   return name;
 }
 
-// A step in one line, as its card shows it closed: "Send a message to #general".
+// A step in one line, as its card shows it closed: "Send a message to #general", "Wait 1 day", "React with 👀".
 export function stepSummary(step: WorkflowStep, texts: SummaryTexts, names: SummaryNames): string {
-  if (step.type === "web_request") {
-    const host = hostOf(step.url ?? "");
-    return host === null ? texts.webRequest.nowhere : texts.webRequest.to(host);
+  const other = texts.other;
+  switch (step.type) {
+    case "send_message":
+    case "send_buttons":
+      return sendSummary(step, texts, names);
+    case "delay":
+      return step.amount === undefined || step.unit === undefined
+        ? other.delayUnset
+        : other.delay(step.amount, step.unit);
+    case "condition":
+      return other.condition(step.conditions?.length ?? 0);
+    case "add_reaction": {
+      const emoji = trimSpace(step.emoji ?? "");
+      return emoji === "" ? other.reactionUnset : other.reaction(emoji);
+    }
+    case "web_request": {
+      const host = hostOf(step.url ?? "");
+      return host === null ? texts.webRequest.nowhere : texts.webRequest.to(host);
+    }
+    case "add_to_channel":
+      return other.add(memberSummary(step.member, texts, names), channelSummary(step.channel, other, names));
   }
+}
+
+// Whom a step that adds somebody means, by name or by what the variable holds.
+function memberSummary(member: WorkflowStepMember | undefined, texts: SummaryTexts, names: SummaryNames): string {
+  if (member?.kind === "member" && member.memberId !== undefined) {
+    return names.member(member.memberId) ?? texts.other.someMember;
+  }
+  if (member?.kind === "variable" && member.variable !== undefined && member.variable !== "") {
+    return variableLabel(member.variable, texts.variables, texts.stepVariables);
+  }
+  return texts.other.someMember;
+}
+
+// Which channel a step that adds somebody means.
+function channelSummary(channel: WorkflowStepChannel | undefined, words: OtherStepWords, names: SummaryNames): string {
+  if (channel?.kind === "run_channel") {
+    return words.runChannel;
+  }
+  const name = channel?.conversationId === undefined ? null : names.channel(channel.conversationId);
+  return name === null ? words.someChannel : words.channel(name);
+}
+
+// A step that sends a message, by where it sends.
+function sendSummary(step: SendStep, texts: SummaryTexts, names: SummaryNames): string {
   const words = step.type === "send_buttons" ? texts.sendButtons : texts.sendMessage;
   const to = step.to;
   switch (to?.kind) {

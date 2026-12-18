@@ -171,8 +171,8 @@ findings:
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
-  the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
+  the other way around. `internal/workflows` calls `internal/chat` to send, react and add people to channels as the bot
+  of a workflow and to let the bot into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works

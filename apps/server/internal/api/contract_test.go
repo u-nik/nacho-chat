@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
@@ -236,6 +237,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"unfinishedRunsPerWorkflow":      workflows.MaxUnfinishedRunsPerWorkflow,
 		"unfinishedRunsPerSpace":         workflows.MaxUnfinishedRunsPerSpace,
 		"workflowRunBurst":               ratelimit.Defaults()[ratelimit.Workflows].Burst,
+		"clientSettingBytes":             accounts.MaxClientSettingBytes,
+		"clientSettingsPerAccount":       accounts.MaxClientSettingsPerAccount,
 		"buttonsPerMessage":              chat.MaxButtonsPerMessage,
 		"buttonLabelLength":              chat.MaxButtonLabelLength,
 		"choosersPerMessage":             chat.MaxChoosersPerMessage,
@@ -244,6 +247,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"buttonsMaxHours":                chat.ButtonsMaxHours,
 		"triggerKeywords":                workflows.MaxTriggerKeywords,
 		"triggerKeywordLength":           workflows.MaxTriggerKeywordLength,
+		"delayMaxDays":                   workflows.MaxDelayDays,
+		"conditionsPerStep":              workflows.MaxConditionsPerStep,
+		"comparisonValueLength":          workflows.MaxComparisonValueLength,
 		"webRequestStepsPerWorkflow":     workflows.MaxWebRequestStepsPerWorkflow,
 		"webRequestUrlLength":            workflows.MaxWebRequestURLLength,
 		"webRequestDataKeys":             workflows.MaxWebRequestDataKeys,

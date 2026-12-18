@@ -51,13 +51,14 @@ func (e *Export) WriteTo(ctx context.Context, w *jsonstream.Writer) error {
 	return w.Close()
 }
 
-// ExportAccount is what Nacho holds about the account: the profile, its sessions and push subscriptions,
-// and in every space where it is an active member, the membership and what it wrote there.
+// ExportAccount is what Nacho holds about the account: the profile, its sessions and push subscriptions, the
+// settings its web client keeps with it, and in every space where it is an active member, the membership and what it wrote there.
 func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Export, error) {
 	var (
 		account  openapi.ExportedAccount
 		sessions []openapi.ExportedSession
 		pushes   []openapi.ExportedPushSubscription
+		settings []openapi.ExportedClientSetting
 		spaces   []dbgen.ListSpacesForExportRow
 	)
 	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
@@ -101,6 +102,14 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		for _, push := range pushRows {
 			pushes = append(pushes, openapi.ExportedPushSubscription{Service: pushService(push.Endpoint), CreatedAt: push.CreatedAt})
 		}
+		settingRows, err := work.Queries.ListClientSettingsForExport(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list client settings: %w", err)
+		}
+		settings = make([]openapi.ExportedClientSetting, 0, len(settingRows))
+		for _, setting := range settingRows {
+			settings = append(settings, openapi.ExportedClientSetting{Key: setting.Key, Value: json.RawMessage(setting.Value), UpdatedAt: setting.UpdatedAt})
+		}
 		if spaces, err = work.Queries.ListSpacesForExport(ctx); err != nil {
 			return fmt.Errorf("list spaces: %w", err)
 		}
@@ -120,6 +129,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			w.Value("account", account)
 			w.Value("sessions", sessions)
 			w.Value("pushSubscriptions", pushes)
+			w.Value("clientSettings", settings)
 			w.Array("spaces")
 			for _, space := range spaces {
 				if err := s.exportOwnPart(ctx, accountID, space, w); err != nil {

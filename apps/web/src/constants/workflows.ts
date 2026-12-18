@@ -8,7 +8,15 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "reaction_added",
   "member_joined",
 ];
-export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = ["send_message", "send_buttons", "web_request"];
+export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
+  "send_message",
+  "send_buttons",
+  "delay",
+  "condition",
+  "add_reaction",
+  "add_to_channel",
+  "web_request",
+];
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
@@ -21,7 +29,16 @@ export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][]
 
 // The states of a run this client knows. The API carries the state as a string: later versions add states, and a state
 // that is not here shows by its code.
-export const RUN_STATES = ["queued", "running", "waiting", "succeeded", "failed", "cancelled", "expired"] as const;
+export const RUN_STATES = [
+  "queued",
+  "running",
+  "waiting",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "expired",
+  "stopped",
+] as const;
 
 // The reasons of a failed run this client knows; another one shows like `error`.
 export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
@@ -31,6 +48,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "mention_not_allowed",
   "recipient_gone",
   "thread_gone",
+  "message_gone",
   "invalid",
   "request_failed",
   "error",
@@ -55,3 +73,25 @@ export const CHOOSER_KINDS: readonly Schema<"WorkflowChoosers">["kind"][] = ["ev
 // How long the buttons of a step stay open, in hours, as the editor offers it: an hour, a day, three days, a week (the
 // server's default), two weeks and 30 days.
 export const BUTTON_EXPIRY_HOURS: readonly number[] = [1, 24, 72, 168, 336, 720];
+
+// The units of a step that waits, in the order the editor offers them, with how many minutes one of each is.
+export const DELAY_UNITS: readonly NonNullable<Schema<"WorkflowStepDelay">["unit"]>[] = ["minutes", "hours", "days"];
+export const DELAY_UNIT_MINUTES: Readonly<Record<NonNullable<Schema<"WorkflowStepDelay">["unit"]>, number>> = {
+  minutes: 1,
+  hours: 60,
+  days: 24 * 60,
+};
+
+// The comparisons of a step that goes on only if, by the type of the variable, in the order the editor offers them: a
+// text, without regard to case, and a member or a channel by who or which it is. A time is compared with nothing.
+export const TEXT_COMPARISONS: readonly Schema<"WorkflowComparison">["operator"][] = [
+  "equals",
+  "not_equals",
+  "contains",
+  "not_contains",
+  "starts_with",
+  "ends_with",
+  "is_empty",
+  "is_not_empty",
+];
+export const IDENTITY_COMPARISONS: readonly Schema<"WorkflowComparison">["operator"][] = ["is", "is_not"];

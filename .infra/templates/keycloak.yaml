@@ -27,23 +27,20 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "nacho.podLabels" (dict "root" . "component" "keycloak") | nindent 8 }}
-      {{- with .Values.podAnnotations }}
+        {{- include "nacho.podLabels" (dict "root" . "component" "keycloak" "values" .Values.keycloak) | nindent 8 }}
+      {{- with include "nacho.podAnnotations" (dict "root" . "values" .Values.keycloak) }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
     spec:
-      {{- include "nacho.podSpec" (dict "root" .) | nindent 6 }}
+      {{- include "nacho.podSpec" (dict "root" . "component" "keycloak" "values" .Values.keycloak "spread" true) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" . | nindent 8 }}
       terminationGracePeriodSeconds: 60
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
+      {{- with .Values.keycloak.extraInitContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: keycloak
           image: {{ include "nacho.keycloakImage" . | quote }}
@@ -93,6 +90,13 @@ spec:
                 fieldRef: { fieldPath: status.podIP }
             - name: KC_LOG_CONSOLE_OUTPUT
               value: json
+            {{- with .Values.keycloak.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.keycloak.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           # Keeps serving until the Ingress has removed the pod from its targets.
           lifecycle:
             preStop:
@@ -120,11 +124,20 @@ spec:
               mountPath: /opt/keycloak/data
             - name: tmp
               mountPath: /tmp
+            {{- with .Values.keycloak.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with .Values.keycloak.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       volumes:
         - name: data
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        {{- with .Values.keycloak.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -132,6 +145,10 @@ metadata:
   name: {{ $fullname }}-keycloak
   labels:
     {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+  {{- with .Values.keycloak.serviceAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   selector:
     {{- include "nacho.selectorLabels" (dict "root" . "component" "keycloak") | nindent 4 }}

@@ -2,6 +2,8 @@ export type {
   Account,
   AccountDeletionCheck,
   AccountInvitation,
+  ClientSetting,
+  ClientSettingKey,
   ColorScheme,
   EmojiSkinTone,
   LocaleSetting,
