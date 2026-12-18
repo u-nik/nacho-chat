@@ -15,6 +15,7 @@ import { WorkflowChannels } from "@/components/workflows/workflow-channels";
 import { WorkflowForm } from "@/components/workflows/workflow-form";
 import { WorkflowPublication } from "@/components/workflows/workflow-publication";
 import { WorkflowRuns } from "@/components/workflows/workflow-runs";
+import { WorkflowSecret } from "@/components/workflows/workflow-secret";
 import { LIMITS } from "@/constants/limits";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { workflowQueries } from "@/lib/queries/workflows";
@@ -131,6 +132,7 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
         </div>
       )}
       <WorkflowForm space={space} workflow={workflow} editor={editor} />
+      <WorkflowSecret workflow={workflow} editor={editor} />
       <Section
         title={texts.channels.title}
         description={texts.channels.text(LIMITS.channelsPerWorkflow)}

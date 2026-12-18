@@ -514,6 +514,26 @@ challenge, when a subscription is created, gets a new address or is enabled agai
   without end.
 - The log names the host and the status of a call, never its path, its query or its body.
 
+## Web requests of workflows
+
+The step "Send a web request" of a workflow calls an address of the team's systems and reads what it answers
+(specification 3.25). `worker` makes these calls, in a queue of its own (`workflow_requests`, 20 at once per pod),
+through the same client, guard and `outbound` values as the event subscriptions above; `api` only checks an address
+with the guard when a workflow is saved. The chart needs nothing of its own: `worker` has the `outbound` values with
+`outboundIntegrations.enabled`.
+
+- `outboundIntegrations.enabled: false` switches these steps off with the commands and subscriptions: a workflow with
+  such a step runs nowhere and its list says why (`integrations_off`), nobody publishes it, and a call under way fails
+  its run with `request_failed`. The workflows stay and run again once the switch is on.
+- A call takes at most 5 seconds and reads at most 64 KiB; a timeout, a failed connection, `429` and a status from
+  500 on are tried three times more within about a minute, then the run fails. A Space makes at most 60 calls a
+  minute; what goes beyond waits for the next minute. None of that concerns the operators: the history of the workflow
+  says what the system answered.
+- `nacho_outbound_requests_total` counts the calls with the purpose `workflow`. A backlog in the queue
+  `workflow_requests` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
+  calls, usually because many systems answer slowly; more pods help.
+- The log names the host and the status of a call, never its path, its query, its data or its answer.
+
 ## Sizing
 
 With the production profile and without autoscaling, the chart requests about 2.6 CPU and 9.6 GiB of memory, 0.3 CPU
@@ -733,19 +753,28 @@ starts by hand does not start through an `api` pod of the release before (`500 i
 it again may reach a new pod. A run with one of these steps that a `worker` of the release before takes up is put off
 for five minutes, also at the end of a wait, and goes on with a new `worker` (specification, section 9).
 
+The release that brings the workflow step "Send a web request" (its release notes say "a signed web request";
+specification 3.25) needs the same precaution. A `worker` of the release before starts no run of a workflow with this
+step on what happens in a channel, and nothing starts that run later. Let the rollout of `api` and `worker` finish before
+a workflow that starts on a message, a reaction or a person joining gets this step, by publishing it or by saving it
+while it is published; a rollback to the release before has the same effect for as long as it lasts. Such a workflow
+that starts by hand does not start through an `api` pod of the release before (`500 internal`). The calls wait in the
+queue `workflow_requests` for a `worker` of the new release, and a run that a `worker` of the release before takes up is
+put off for five minutes (specification, section 9).
+
 The release that brings workflows starting on a schedule (its release notes say "workflows start on a schedule";
 specification 3.25) runs the job of a schedule, `workflow_schedule`, in the queue `workflows`, which a `worker` of the
 release before works as well. Such a `worker` fails the job as unknown and logs that ("Unhandled job kind"); the queue
 tries it again later, one of its 25 attempts, with pauses that grow from seconds to hours (the fifth try about 16
-minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time that comes due
-during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour can delay it by
-over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day or more after
-rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five minutes. An `api`
-pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or removes such a
-workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up the attempts of
-a job: the queue then discards it while the workflow still shows its time as the next run, and nothing runs until the
-workflow is planned anew, by making it a draft and publishing it again or by saving it with another time or time zone
-(specification, section 9).
+minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time
+that comes due during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour
+can delay it by over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day
+or more after rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five
+minutes. An `api` pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or
+removes such a workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up
+the attempts of a job: the queue then discards it while the workflow still shows its time as the next run, and nothing
+runs until the workflow is planned anew, by making it a draft and publishing it again or by saving it with another time
+or time zone (specification, section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
@@ -806,7 +835,9 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
   whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
-  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it.
+  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
+  of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
   Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,

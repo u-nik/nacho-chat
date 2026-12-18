@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
 // weekly is the trigger of a workflow that runs on weekdays at a time.
@@ -488,8 +490,27 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	broken := a.running(t, ada, acme, team.Id, "Broken", object{"trigger": daily})
 	last := a.dueJob(t, broken.Id)
 	a.sql(t, "update workflows set time_zone = 'Nowhere/Never' where id = $1", broken.Id)
+	// Ending the schedule fails as well at first: the job is not discarded while the workflow shows its time, but
+	// comes again at its last attempt.
+	a.sql(t, `create function refuse_ending() returns trigger language plpgsql as $$
+		begin raise exception 'ending refused by the test'; end $$`)
+	a.sql(t, fmt.Sprintf(`create trigger refuse_ending before update on workflows for each row
+		when (old.id = '%s' and new.schedule_job_id is null) execute function refuse_ending()`, broken.Id))
+	t.Cleanup(func() {
+		a.sql(t, "drop trigger if exists refuse_ending on workflows")
+		a.sql(t, "drop function if exists refuse_ending()")
+	})
 	a.sql(t, `update river.river_job set state = 'available', scheduled_at = now(), attempt = 0, max_attempts = 1
 		where id = $1`, last.id)
+	eventually(t, "the job to come again", func() bool {
+		return a.count(t, `select count(*) from river.river_job where id = $1 and state = 'scheduled' and attempt = 0
+			and scheduled_at > now() and metadata ? 'snoozes'`, last.id) == 1
+	})
+	if ended(broken.Id) {
+		t.Errorf("the schedule ended although ending it was refused")
+	}
+	a.sql(t, "drop trigger refuse_ending on workflows")
+	a.sql(t, "update river.river_job set scheduled_at = now() where id = $1", last.id)
 	eventually(t, "the job to be given up", func() bool {
 		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'discarded'", last.id) == 1 && ended(broken.Id)
 	})
@@ -520,5 +541,47 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	a.fire(t, second.id)
 	if n := a.runsOf(t, standup.Id); n != 1 {
 		t.Errorf("%d runs once the space is restored, want 1", n)
+	}
+}
+
+// Where the installation switched outbound integrations off, a published schedule with a web request step runs
+// nowhere: its job starts nothing and the workflow shows no next run, but the job plans the next time, so that the
+// schedule runs on once integrations are on again (docs/specification.md 3.25).
+func TestAScheduleWaitsWhereIntegrationsAreOff(t *testing.T) {
+	a := newAppFrom(t, installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	}, false)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	team := a.channel(t, ada, acme, "team", nil)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": daily, "steps": []object{sendStep("Morning", nil)}})
+	first := a.dueJob(t, standup.Id)
+
+	// Published before the installation switched them off: it got its web request step then. A draft may hold
+	// one, and lends its steps as they are stored.
+	calls, _ := a.withSecret(t, ada, acme, "Calls", object{"steps": []object{sendStep("Morning", nil), requestStep("https://hooks.example.com/hook", nil)}})
+	a.sql(t, "update workflows set steps = (select steps from workflows where id = $1) where id = $2", calls.Id, standup.Id)
+	got := a.getWorkflow(t, ada, acme, standup.Id)
+	if reasonOf(got.InactiveReason) != "integrations_off" || got.NextRunAt != nil {
+		t.Errorf("published with a call where integrations are off: inactiveReason %q, nextRunAt %v, want integrations_off and none",
+			reasonOf(got.InactiveReason), got.NextRunAt)
+	}
+
+	a.fire(t, first.id)
+	if n := a.runsOf(t, standup.Id); n != 0 {
+		t.Errorf("%d runs where integrations are off, want none", n)
+	}
+	if said := a.byBot(t, ada, acme, team.Id, standup.Bot.Id); len(said) != 0 {
+		t.Errorf("the bot said %+v where integrations are off", said)
+	}
+	// Planned on, from the time it was due, and still not shown.
+	if next := a.dueJob(t, standup.Id); !next.at.Equal(first.at.AddDate(0, 0, 1)) {
+		t.Errorf("the next time is %v, want %v", next.at, first.at.AddDate(0, 0, 1))
+	}
+	if got := a.getWorkflow(t, ada, acme, standup.Id); got.NextRunAt != nil || got.LastScheduledAt == nil || !got.LastScheduledAt.Equal(first.at) {
+		t.Errorf("after its time: nextRunAt %v, lastScheduledAt %v, want none and %v", got.NextRunAt, got.LastScheduledAt, first.at)
 	}
 }

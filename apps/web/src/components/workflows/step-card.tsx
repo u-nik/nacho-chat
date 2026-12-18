@@ -21,6 +21,7 @@ import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
 import { useSummaryTexts } from "./use-summary-texts";
+import { WebRequestFields } from "./web-request-fields";
 
 interface StepCardProps {
   step: WorkflowStep;
@@ -179,5 +180,7 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
       return <AddReactionFields step={step} path={path} context={context} onChange={onChange} />;
     case "add_to_channel":
       return <AddToChannelFields step={step} path={path} context={context} onChange={onChange} />;
+    case "web_request":
+      return <WebRequestFields step={step} path={path} context={context} onChange={onChange} />;
   }
 }

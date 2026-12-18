@@ -150,3 +150,56 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 	}
 	return filled, true
 }
+
+// renderData fills the placeholders of a field of the call of a web request step: a member and a channel as their
+// ID, a time in RFC 3339 and a text as it is. Nobody reads mentions in what goes out, so nothing is escaped. What goes
+// beyond MaxWebRequestTextLength characters is cut while it is written, so that a field that repeats a long text builds
+// no more than it keeps; the placeholders after the cut are still checked. It reports false like render.
+func renderData(text string, values map[string]value) (string, bool) {
+	var out strings.Builder
+	room := MaxWebRequestTextLength
+	write := func(part string) {
+		if room == 0 {
+			return
+		}
+		if n := utf8.RuneCountInString(part); n <= room {
+			out.WriteString(part)
+			room -= n
+			return
+		}
+		out.WriteString(cut(part, room))
+		room = 0
+	}
+	for _, piece := range parts(text) {
+		if !piece.placeholder {
+			write(piece.text)
+			continue
+		}
+		held, ok := values[piece.text]
+		if !ok {
+			return "", false
+		}
+		switch held.Type {
+		case typeTime:
+			at, err := time.Parse(time.RFC3339Nano, held.Value)
+			if err != nil {
+				return "", false
+			}
+			write(at.UTC().Format(time.RFC3339))
+		case typeMember, typeChannel, typeText:
+			write(held.Value)
+		default:
+			// The message of a trigger that was not resolved: its ID is nothing to send.
+			return "", false
+		}
+	}
+	return out.String(), true
+}
+
+// cut returns at most limit characters of a text.
+func cut(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit])
+}

@@ -51,8 +51,10 @@ const (
 	// lastPlannableYear is the last year in UTC a schedule can come due in: the queue keeps the time of a job as JSON,
 	// which knows no later one. A "once" in its last hours in a zone west of UTC lies beyond it.
 	lastPlannableYear = 9999
-	// giveUpTimeout bounds the transaction that ends a schedule whose job gave up.
+	// giveUpTimeout bounds the transaction that ends a schedule whose job gave up; giveUpRetry is when a job whose
+	// schedule could not be ended comes again.
 	giveUpTimeout = 10 * time.Second
+	giveUpRetry   = 5 * time.Minute
 )
 
 // timeOfDay is how a schedule spells its time: HH:MM, 24 hours. dateOfOnce is the day of a schedule that runs once.
@@ -324,8 +326,10 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
 	if err != nil {
-		if job.Attempt >= job.MaxAttempts {
-			w.service.giveUpSchedule(ctx, job.Args, job.ID, err)
+		if job.Attempt >= job.MaxAttempts && w.service.giveUpSchedule(ctx, job.Args, job.ID, err) != nil {
+			// Ending the schedule failed as well: the queue would discard the job while the workflow still shows its
+			// time. A snooze counts no attempt: the job comes again at its last attempt and tries both once more.
+			return river.JobSnooze(giveUpRetry)
 		}
 		return err
 	}
@@ -337,9 +341,9 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 
 // giveUpSchedule ends the schedule of a workflow whose job failed its last attempt and is given up, if the workflow
 // still names that job: it no longer shows a next time that nothing will start, and its editor says that the schedule
-// stopped. Publishing it again plans it anew. It locks only the workflow, as taking a job back does; what fails here
-// only leaves the old time shown.
-func (s *Service) giveUpSchedule(ctx context.Context, args ScheduleArgs, jobID int64, cause error) {
+// stopped. Publishing it again plans it anew. It locks only the workflow, as taking a job back does. It returns what
+// kept it from ending the schedule, nil also for a space or a workflow that is gone.
+func (s *Service) giveUpSchedule(ctx context.Context, args ScheduleArgs, jobID int64, cause error) error {
 	slog.ErrorContext(ctx, "schedule of workflow gave up after its last attempt; it stops until the workflow is published again",
 		"spaceId", args.SpaceID, "workflowId", args.WorkflowID, "error", cause)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), giveUpTimeout)
@@ -355,9 +359,11 @@ func (s *Service) giveUpSchedule(ctx context.Context, args ScheduleArgs, jobID i
 		return scope.Queries.SetWorkflowSchedule(ctx, dbgen.SetWorkflowScheduleParams{SpaceID: scope.Space.ID, ID: row.ID})
 	})
 	if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
-		slog.ErrorContext(ctx, "could not end the schedule of a workflow whose job gave up",
+		slog.ErrorContext(ctx, "could not end the schedule of a workflow whose job gave up; the job comes again",
 			"spaceId", args.SpaceID, "workflowId", args.WorkflowID, "error", err)
+		return err
 	}
+	return nil
 }
 
 // names reports whether a workflow names this job as the one due for its schedule.
@@ -370,8 +376,9 @@ func names(row dbgen.Workflow, jobID int64) bool {
 // starts of the space (LockWorkflowRunQuota); then it holds the space shared (HoldSpace), so that deleting or
 // restoring it waits for the job and the job for them, the channels the workflow is switched on in with for key share,
 // in the order of their ID, and then locks the workflow, whose job it replaces. A channel switched on after the time
-// came due takes part from the next time on. In a space deleted as it is held, it starts nothing but plans the next
-// time all the same: a space that is restored runs its schedules on.
+// came due takes part from the next time on. In a space deleted as it is held, and for a workflow that calls a system
+// outside while outbound integrations are off (switchedOff), it starts nothing but plans the next time all the same:
+// a space that is restored, or integrations switched on again, run the schedule on.
 func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int64) (int, error) {
 	capped := 0
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
@@ -433,7 +440,7 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 			return fmt.Errorf("load time zone of workflow: %w", err)
 		}
 		due := args.At.UTC()
-		if current.BotActive && space.DeletedAt == nil && len(made.steps) > 0 {
+		if current.BotActive && space.DeletedAt == nil && !s.switchedOff(row.Steps) && len(made.steps) > 0 {
 			if capped, err = s.startScheduled(ctx, scope, row, made.steps[0].id, held, due); err != nil {
 				return err
 			}

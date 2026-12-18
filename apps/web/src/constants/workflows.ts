@@ -16,6 +16,7 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "condition",
   "add_reaction",
   "add_to_channel",
+  "web_request",
 ];
 
 // How often a schedule runs, and the days of a week as a weekly one names them, Monday first, as the server keeps them.
@@ -37,6 +38,12 @@ export const WEEKDAYS: readonly Schema<"Weekday">[] = [
 
 // The day of a monthly schedule that stands for the last day of every month.
 export const LAST_DAY_OF_MONTH = -1;
+
+// When a view of workflows loads again for a next run it shows (scheduleRefresh): this long after it, so that its job
+// has run; this often while it is late; and at most this far ahead, which a timer can wait.
+export const SCHEDULE_REFRESH_AFTER_MS = 5_000;
+export const SCHEDULE_LATE_REFRESH_MS = 30_000;
+export const SCHEDULE_REFRESH_MAX_MS = 86_400_000;
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
@@ -70,6 +77,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "thread_gone",
   "message_gone",
   "invalid",
+  "request_failed",
   "error",
 ];
 
@@ -78,6 +86,7 @@ export const INACTIVE_REASONS: readonly Schema<"WorkflowInactiveReason">[] = [
   "draft",
   "failing",
   "bot_gone",
+  "integrations_off",
   "no_access",
   "archived",
 ];

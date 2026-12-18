@@ -70,8 +70,10 @@ const (
 	CommandUpdated = "command.updated"
 	CommandRemoved = "command.removed"
 	// Workflows (docs/specification.md 3.25): created, changed (data names the fields, never their content),
-	// published, unpublished, switched off by the system (data names the reason) and removed, with the workflow
-	// as the target; switched on and off in a channel, with the channel as the target and the workflow in data.
+	// published (data names the hosts its web request steps call, never a path, a query or the secret),
+	// unpublished, switched off by the system (data names the reason), given a new secret and removed, with the
+	// workflow as the target; switched on and off in a channel, with the channel as the target and the workflow in
+	// data.
 	WorkflowCreated     = "workflow.created"
 	WorkflowUpdated     = "workflow.updated"
 	WorkflowPublished   = "workflow.published"
@@ -80,6 +82,7 @@ const (
 	WorkflowRemoved     = "workflow.removed"
 	WorkflowActivated   = "workflow.activated"
 	WorkflowDeactivated = "workflow.deactivated"
+	WorkflowReissued    = "workflow.reissued"
 	// Event subscriptions of bots (docs/specification.md 3.26). The target is the bot; data names the subscription
 	// by its ID and never holds its address or its secret.
 	SubscriptionCreated  = "subscription.created"
@@ -110,7 +113,7 @@ var Actions = []string{
 	WebhookCreated, WebhookReissued, WebhookRevoked,
 	CommandCreated, CommandUpdated, CommandRemoved,
 	WorkflowCreated, WorkflowUpdated, WorkflowPublished, WorkflowUnpublished, WorkflowDisabled, WorkflowRemoved,
-	WorkflowActivated, WorkflowDeactivated,
+	WorkflowActivated, WorkflowDeactivated, WorkflowReissued,
 	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 }

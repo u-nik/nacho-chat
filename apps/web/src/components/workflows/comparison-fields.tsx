@@ -122,7 +122,7 @@ export function ComparisonFields({
             {comparison.variable === "" && <option value="">{texts.chooseVariable}</option>}
             {compared.map((variable) => (
               <option key={variable.name} value={variable.name}>
-                {variableLabel(variable.name, names, stepNames)}
+                {variableLabel(variable.name, names, stepNames, variable.output)}
               </option>
             ))}
             {comparison.variable !== "" && !known && (

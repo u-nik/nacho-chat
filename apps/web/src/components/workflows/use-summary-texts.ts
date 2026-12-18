@@ -7,6 +7,7 @@ import type { WorkflowTrigger } from "@/types";
 export function useSummaryTexts(trigger: WorkflowTrigger["kind"]): SummaryTexts {
   const editor = useMessages().workflows.editor;
   return {
+    webRequest: editor.webRequestSummary,
     sendMessage: editor.summary,
     sendButtons: editor.summaryButtons,
     other: editor.summaryOther,

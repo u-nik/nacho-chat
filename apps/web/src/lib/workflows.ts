@@ -8,6 +8,9 @@ import {
   LAST_DAY_OF_MONTH,
   RUN_FAILURES,
   RUN_STATES,
+  SCHEDULE_LATE_REFRESH_MS,
+  SCHEDULE_REFRESH_AFTER_MS,
+  SCHEDULE_REFRESH_MAX_MS,
   WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
@@ -25,6 +28,7 @@ type Role = Schema<"Role">;
 type ConversationKind = Schema<"ConversationKind">;
 type Workflow = Schema<"Workflow">;
 type WorkflowStep = Schema<"WorkflowStep">;
+type WebRequestStep = Schema<"WorkflowStepWebRequest">;
 type WorkflowTrigger = Schema<"WorkflowTrigger">;
 type ScheduleTrigger = Schema<"WorkflowTriggerSchedule">;
 type WorkflowDestination = Schema<"WorkflowDestination">;
@@ -43,6 +47,8 @@ export type VariableType = "member" | "channel" | "time" | "text";
 export interface Variable {
   name: string;
   type: VariableType;
+  // Set for an output of a web request step: its name is the person's own, not one the catalogs know.
+  output?: true;
 }
 
 // What each kind of trigger provides to every step; `workflow.name` comes with every trigger. The text and the link of
@@ -161,6 +167,7 @@ export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[
     case "condition":
     case "add_reaction":
     case "add_to_channel":
+    case "web_request":
       return [];
   }
 }
@@ -188,6 +195,10 @@ function keyOf(step: WorkflowStep): string | null {
   switch (step.type) {
     case "send_buttons":
       return step.key !== undefined && isStepKey(step.key) ? step.key : null;
+    case "web_request": {
+      const key = trimSpace(step.key ?? "");
+      return isStepKey(key) ? key : null;
+    }
     case "send_message":
     case "delay":
     case "condition":
@@ -197,15 +208,32 @@ function keyOf(step: WorkflowStep): string | null {
   }
 }
 
+// The key a step has written, whether or not it is spelled right: what keeps another step from having it.
+function writtenKey(step: WorkflowStep): string {
+  switch (step.type) {
+    case "send_message":
+    case "delay":
+    case "condition":
+    case "add_reaction":
+    case "add_to_channel":
+      return "";
+    case "send_buttons":
+      return step.key ?? "";
+    case "web_request":
+      return trimSpace(step.key ?? "");
+  }
+}
+
 // What a step that provides variables calls them: `steps.<key>.<name>`. Null for a name that is no such variable.
 export function stepVariable(name: string): { key: string; field: string } | null {
   const match = /^steps\.([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/.exec(name);
   return match === null ? null : { key: match[1] ?? "", field: match[2] ?? "" };
 }
 
-// The key a new step that provides variables proposes: `choice`, or with the next free number behind it.
+// The key a new step that provides variables proposes: `base` (`choice` for buttons, `request` for a web request), or
+// with the next free number behind it.
 export function proposedKey(steps: readonly WorkflowStep[], base = "choice"): string {
-  const taken = new Set(allSteps(steps).flatMap((step) => (step.type === "send_buttons" ? [step.key ?? ""] : [])));
+  const taken = new Set(allSteps(steps).map(writtenKey));
   if (!taken.has(base)) {
     return base;
   }
@@ -221,18 +249,29 @@ export function allSteps(steps: readonly WorkflowStep[]): WorkflowStep[] {
   return steps.flatMap((step) => [step, ...innerLists(step).flatMap((list) => allSteps(list))]);
 }
 
+// The name of a variable a web request step provides: `steps.<key>.<name>`.
+export function outputVariable(key: string, output: string): string {
+  return `steps.${key}.${output}`;
+}
+
 // What a step provides to the steps that certainly run after it, as `steps.<key>.<name>`: the buttons, the label of the
-// chosen one and who chose.
+// chosen one and who chose; a web request each of its outputs, as text.
 function providedBy(step: WorkflowStep): readonly Variable[] {
   const key = keyOf(step);
+  if (key === null) {
+    return [];
+  }
   switch (step.type) {
     case "send_buttons":
-      return key === null
-        ? []
-        : [
-            { name: `steps.${key}.button`, type: "text" },
-            { name: `steps.${key}.member`, type: "member" },
-          ];
+      return [
+        { name: `steps.${key}.button`, type: "text" },
+        { name: `steps.${key}.member`, type: "member" },
+      ];
+    case "web_request":
+      return (step.outputs ?? [])
+        .map(trimSpace)
+        .filter((output) => STEP_KEY.test(output))
+        .map((output) => ({ name: outputVariable(key, output), type: "text", output: true }));
     case "send_message":
     case "delay":
     case "condition":
@@ -376,17 +415,21 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   if (complete && draft.steps.length === 0) {
     add("steps", "required");
   }
+  if (webRequests(draft.steps).length > LIMITS.webRequestStepsPerWorkflow) {
+    add("steps", "too_long");
+  }
   // A key names its variables once in the workflow: the first step that has it keeps it.
   const keys = new Set<string>();
   for (const [index, step] of draft.steps.entries()) {
     const available = variablesAt(draft.trigger, draft.steps, step.id);
     const path = `steps[${index}]`;
     stepProblems(step, path, available, hasMessage(draft.trigger.kind), complete, add);
-    if (step.type === "send_buttons" && step.key !== undefined && step.key !== "") {
-      if (isStepKey(step.key) && keys.has(step.key)) {
+    const key = writtenKey(step);
+    if (key !== "") {
+      if (isStepKey(key) && keys.has(key)) {
         add(`${path}.key`, "invalid");
       }
-      keys.add(step.key);
+      keys.add(key);
     }
   }
   return problems;
@@ -591,6 +634,9 @@ function stepProblems(
       stepMemberProblems(step.member, `${path}.member`, available, complete, add);
       stepChannelProblems(step.channel, `${path}.channel`, complete, add);
       return;
+    case "web_request":
+      webRequestProblems(step, path, available, complete, add);
+      return;
     case "send_buttons": {
       const key = step.key ?? "";
       if (key === "") {
@@ -612,6 +658,105 @@ function stepProblems(
         add(`${path}.expiresInHours`, "invalid");
       }
     }
+  }
+}
+
+function namesUnknown(text: string, available: readonly Variable[]): boolean {
+  return placeholders(text).some((name) => !available.some((known) => known.name === name));
+}
+
+// The keys of the data of a call: letters, digits, `_` and `-`, starting with a letter.
+const DATA_KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+// The part of an http or https address that names the host, as far as the client reads it.
+const HTTP_AUTHORITY = /^https?:\/\/([^/?#]*)/i;
+
+// Whether an address has the form the server takes: http or https with a host, without credentials or fragment. It
+// reads less than the server does, so it never refuses what the server would take; which hosts may be called, only the
+// server knows.
+export function webRequestUrlProblem(value: string): "invalid" | null {
+  const authority = HTTP_AUTHORITY.exec(value)?.[1];
+  // A fragment is whatever follows the first `#`; an empty one is none.
+  const hash = value.indexOf("#");
+  const fragment = hash >= 0 && hash < value.length - 1;
+  return authority === undefined || authority === "" || authority.includes("@") || fragment ? "invalid" : null;
+}
+
+// A web request: the key in the form of every step key (that it is the only one, `draftProblems` checks), the address,
+// the fields of the data and the outputs. Publishing wants the address, each field with its key, every placeholder
+// available at the step, and a key where there are outputs.
+function webRequestProblems(
+  step: WebRequestStep,
+  path: string,
+  available: readonly Variable[],
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  const key = trimSpace(step.key ?? "");
+  if (lengthOf(key) > STEP_KEY_MAX_LENGTH) {
+    add(`${path}.key`, "too_long");
+  } else if (key !== "" && !STEP_KEY.test(key)) {
+    add(`${path}.key`, "invalid");
+  }
+  const url = trimSpace(step.url ?? "");
+  if (url === "") {
+    if (complete) {
+      add(`${path}.url`, "required");
+    }
+  } else if (lengthOf(url) > LIMITS.webRequestUrlLength) {
+    add(`${path}.url`, "too_long");
+  } else if (webRequestUrlProblem(url) !== null) {
+    add(`${path}.url`, "invalid");
+  }
+  const data = step.data ?? [];
+  if (data.length > LIMITS.webRequestDataKeys) {
+    add(`${path}.data`, "too_long");
+  } else {
+    const named = new Set<string>();
+    for (const [index, field] of data.entries()) {
+      const at = `${path}.data[${index}]`;
+      const dataKey = trimSpace(field.key);
+      if (dataKey === "") {
+        if (complete) {
+          add(`${at}.key`, "required");
+        }
+      } else if (lengthOf(dataKey) > LIMITS.webRequestDataKeyLength) {
+        add(`${at}.key`, "too_long");
+      } else if (!DATA_KEY.test(dataKey) || named.has(dataKey)) {
+        add(`${at}.key`, "invalid");
+      }
+      named.add(dataKey);
+      const text = storedText(field.text);
+      if (lengthOf(text) > LIMITS.webRequestTextLength) {
+        add(`${at}.text`, "too_long");
+      } else if (complete && namesUnknown(text, available)) {
+        add(`${at}.text`, "invalid");
+      }
+    }
+  }
+  const outputs = step.outputs ?? [];
+  if (outputs.length > LIMITS.webRequestOutputs) {
+    add(`${path}.outputs`, "too_long");
+  } else {
+    const seen = new Set<string>();
+    for (const [index, output] of outputs.entries()) {
+      const at = `${path}.outputs[${index}]`;
+      const name = trimSpace(output);
+      if (name === "") {
+        if (complete) {
+          add(at, "required");
+        }
+      } else if (lengthOf(name) > LIMITS.webRequestOutputNameLength) {
+        add(at, "too_long");
+      } else if (!STEP_KEY.test(name) || seen.has(name)) {
+        add(at, "invalid");
+      }
+      seen.add(name);
+    }
+  }
+  // The outputs are named `steps.<key>.<name>`: without a key, nothing names them.
+  if (complete && key === "" && outputs.length > 0) {
+    add(`${path}.key`, "required");
   }
 }
 
@@ -717,7 +862,7 @@ function textProblems(
     add(path, "too_long");
   } else if (complete && text === "") {
     add(path, "required");
-  } else if (complete && placeholders(text).some((name) => !available.some((known) => known.name === name))) {
+  } else if (complete && namesUnknown(text, available)) {
     add(path, "invalid");
   }
 }
@@ -912,8 +1057,9 @@ export function mergeProblems(local: readonly FieldProblem[], server: readonly F
 // chooses another destination. A step with buttons proposes a key that no other step of `steps` has, starts with one
 // button to name and lets everybody in the conversation choose, for as long as the server would unless set. A wait
 // starts at a day, a condition with one comparison of the first variable that is compared with something, and a step
-// that adds somebody with whoever started the run, into a channel still to choose. Nobody starts the run of a schedule:
-// there the step starts with a member still to choose. `available` are the variables of the trigger.
+// that adds somebody with whoever started the run, into a channel still to choose. A web request proposes a key as
+// well, which the person can change. Nobody starts the run of a schedule: there the step that adds somebody starts
+// with a member still to choose. `available` are the variables of the trigger.
 export function newStep(
   type: WorkflowStep["type"],
   id: string,
@@ -949,7 +1095,67 @@ export function newStep(
         choosers: { kind: "everyone" },
         expiresInHours: LIMITS.buttonsDefaultHours,
       };
+    case "web_request":
+      return { id, type, key: proposedKey(steps, "request"), url: "", data: [], outputs: [] };
   }
+}
+
+// The web request steps of a workflow, through the whole tree.
+export function webRequests(steps: readonly WorkflowStep[]): WebRequestStep[] {
+  return allSteps(steps).filter((step): step is WebRequestStep => step.type === "web_request");
+}
+
+// The kinds of step "Add step" offers: a web request only where the installation makes calls outside and while the
+// workflow has fewer than it may.
+export function offeredStepTypes(
+  types: readonly WorkflowStep["type"][],
+  steps: readonly WorkflowStep[],
+  outboundIntegrations: boolean,
+): { type: WorkflowStep["type"]; full: boolean }[] {
+  return types
+    .filter((type) => type !== "web_request" || outboundIntegrations)
+    .map((type) => ({
+      type,
+      full: type === "web_request" && webRequests(steps).length >= LIMITS.webRequestStepsPerWorkflow,
+    }));
+}
+
+// The host of an address in lower case, null if it has none.
+function hostOf(value: string): string | null {
+  try {
+    // The browser gives a name outside ASCII in its ASCII form, as the server names it; neither the brackets of an
+    // IPv6 address nor a final dot are part of the host it names.
+    const host = new URL(trimSpace(value)).hostname
+      .toLowerCase()
+      .replace(/^\[(.*)\]$/, "$1")
+      .replace(/\.$/, "");
+    return host === "" ? null : host;
+  } catch {
+    return null;
+  }
+}
+
+// The hosts the web request steps call, each once and in the order of the steps, as the server names them
+// (`ChannelWorkflow.hosts`).
+export function hostsCalled(steps: readonly WorkflowStep[]): string[] {
+  const hosts: string[] = [];
+  for (const step of webRequests(steps)) {
+    const host = hostOf(step.url ?? "");
+    if (host !== null && !hosts.includes(host)) {
+      hosts.push(host);
+    }
+  }
+  return hosts;
+}
+
+// The variable that holds the text of a message, with a trigger that a message sets off.
+export const MESSAGE_TEXT_VARIABLE = "trigger.message.text";
+
+// Whether a web request step sends the text of a message out (`ChannelWorkflow.sendsMessageText`).
+export function sendsMessageText(steps: readonly WorkflowStep[]): boolean {
+  return webRequests(steps).some((step) =>
+    (step.data ?? []).some((field) => placeholders(field.text).includes(MESSAGE_TEXT_VARIABLE)),
+  );
 }
 
 // Another destination for a step with buttons: a direct message goes to one person, who chooses, so who may choose goes
@@ -1040,10 +1246,12 @@ export interface DestinationWords {
   nowhere: string;
 }
 
-// How the variables of a step with a key are called: by the key of the step.
+// How the variables of a step with a key are called: by the key of the step, an output of a web request also by its
+// name.
 export interface StepVariableLabels {
   button: (key: string) => string;
   member: (key: string) => string;
+  output: (key: string, name: string) => string;
 }
 
 // The words of the summaries of the steps that do not send a message; the language catalogs hold them.
@@ -1101,10 +1309,6 @@ export function scheduleNote(
 // When a view of workflows loads again for the next runs it shows (`nextRunAt`): the job of a schedule moves it on
 // without an event. Shortly after the earliest of them, so that the job has run, and every half minute while that
 // time has passed, for a job that runs late; false without one. At most a day ahead, which a timer can wait.
-export const SCHEDULE_REFRESH_AFTER_MS = 5_000;
-export const SCHEDULE_LATE_REFRESH_MS = 30_000;
-const SCHEDULE_REFRESH_MAX_MS = 86_400_000;
-
 export function scheduleRefresh(times: readonly (string | null | undefined)[], now: number): number | false {
   const due = times.flatMap((time) => (time == null ? [] : [Date.parse(time)])).filter(Number.isFinite);
   if (due.length === 0) {
@@ -1116,6 +1320,10 @@ export function scheduleRefresh(times: readonly (string | null | undefined)[], n
 
 // The words a summary is built from; the language catalogs hold them.
 export interface SummaryTexts {
+  webRequest: {
+    to: (host: string) => string;
+    nowhere: string;
+  };
   sendMessage: DestinationWords;
   sendButtons: DestinationWords;
   other: OtherStepWords;
@@ -1134,11 +1342,13 @@ export function labelFor(labels: Readonly<Record<string, string>>, key: string):
   return Object.hasOwn(labels, key) ? (labels[key] ?? null) : null;
 }
 
-// A variable by what it means, where the catalog knows it; a step's by the step's key; otherwise by its name.
+// A variable by what it means, where the catalog knows it; a step's by the step's key, an output of a web request
+// (`output`) also by its name; otherwise by its name.
 export function variableLabel(
   name: string,
   labels: Readonly<Record<string, string>>,
   steps?: StepVariableLabels,
+  output = false,
 ): string {
   const known = labelFor(labels, name);
   if (known !== null) {
@@ -1146,6 +1356,9 @@ export function variableLabel(
   }
   const own = stepVariable(name);
   if (own !== null && steps !== undefined) {
+    if (output) {
+      return steps.output(own.key, own.field);
+    }
     if (own.field === "button") {
       return steps.button(own.key);
     }
@@ -1172,6 +1385,10 @@ export function stepSummary(step: WorkflowStep, texts: SummaryTexts, names: Summ
     case "add_reaction": {
       const emoji = trimSpace(step.emoji ?? "");
       return emoji === "" ? other.reactionUnset : other.reaction(emoji);
+    }
+    case "web_request": {
+      const host = hostOf(step.url ?? "");
+      return host === null ? texts.webRequest.nowhere : texts.webRequest.to(host);
     }
     case "add_to_channel":
       return other.add(memberSummary(step.member, texts, names), channelSummary(step.channel, other, names));
@@ -1331,10 +1548,25 @@ export function activatableChannels<C extends ChannelLike & { id: string; name: 
 // A published workflow as a channel lists it once it is switched on there: its bot joins with it, so one that starts by
 // hand can be started. The channel's own answer follows and says what holds.
 export function channelEntry(
-  workflow: Pick<Workflow, "id" | "name" | "emoji" | "description" | "trigger">,
+  workflow: Pick<Workflow, "id" | "name" | "emoji" | "description" | "trigger" | "steps">,
 ): Schema<"ChannelWorkflow"> {
-  const { id, name, emoji, description, trigger } = workflow;
-  return { id, name, emoji, description, trigger, startable: trigger.kind === "manual" };
+  const { id, name, emoji, description, trigger, steps } = workflow;
+  return {
+    id,
+    name,
+    emoji,
+    description,
+    trigger,
+    startable: trigger.kind === "manual",
+    hosts: hostsCalled(steps),
+    sendsMessageText: sendsMessageText(steps),
+  };
+}
+
+// A workflow as a save answers it, without the secret it may carry: the secret is shown once and is never kept.
+export function withoutSecret(saved: Schema<"SavedWorkflow">): Workflow {
+  const { secret: _, ...workflow } = saved;
+  return workflow;
 }
 
 // What a stop request came to: the server returns a run that had ended already unchanged, as it ended.

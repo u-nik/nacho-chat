@@ -231,7 +231,8 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		if !open {
 			return apierror.ConversationArchived()
 		}
-		if reason := inactiveInChannel(row.State, workflow.botActive, open, activation.BotInChannel); reason != nil {
+		off := !s.requests.enabled && len(webRequests(made.steps)) > 0
+		if reason := inactiveInChannel(row.State, workflow.botActive, off, open, activation.BotInChannel); reason != nil {
 			return apierror.WorkflowInactive(inactiveCode(*reason))
 		}
 		if len(made.steps) == 0 {
@@ -283,6 +284,8 @@ func inactiveCode(reason openapi.WorkflowInactiveReason) apierror.Code {
 		return apierror.CodeWorkflowFailing
 	case openapi.WorkflowInactiveReasonBotGone:
 		return apierror.CodeWorkflowBotGone
+	case openapi.WorkflowInactiveReasonIntegrationsOff:
+		return apierror.CodeIntegrationsOff
 	default:
 		return apierror.CodeWorkflowNoAccess
 	}
@@ -385,6 +388,14 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 			continue
 		}
 		executed := openapi.WorkflowRunStep{StepId: one.StepID, Type: one.Type, Outcome: one.Outcome, At: one.At}
+		if one.Status != nil {
+			status := int(*one.Status)
+			executed.Status = &status
+		}
+		if one.DurationMs != nil {
+			took := int(*one.DurationMs)
+			executed.DurationMs = &took
+		}
 		if one.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*one.Failure)
 			executed.Failure = &failure

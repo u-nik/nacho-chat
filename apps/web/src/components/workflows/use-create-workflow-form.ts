@@ -15,6 +15,7 @@ import {
   NEW_BOT,
   proposedTimeZone,
   type WorkflowCreateDraft,
+  withoutSecret,
   workflowCreateBody,
 } from "@/lib/workflows";
 import type { Space } from "@/types";
@@ -42,7 +43,9 @@ export function useCreateWorkflowForm(space: Space): CreateWorkflowForm {
   const [checked, setChecked] = useState(false);
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/workflows", {
-    onSuccess: async (workflow) => {
+    onSuccess: async (created) => {
+      // A new workflow has no step yet, so the answer carries no secret; none is ever kept.
+      const workflow = withoutSecret(created);
       // The record the answer carries is in the cache; the editor's loader still asks for the current one.
       queryClient.setQueryData(workflowQueries.detail(space.id, workflow.id).queryKey, workflow);
       void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
