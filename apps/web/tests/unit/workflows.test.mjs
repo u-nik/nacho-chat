@@ -617,9 +617,9 @@ test("another kind of trigger starts without what the one before took", () => {
 test("whoever `trigger.member` is depends on the trigger", () => {
   const labels = { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel" };
   const members = { reaction_added: "wer reagiert hat", member_joined: "wer dazukommt" };
-  assert.equal(variableLabels("manual", labels, members)["trigger.member"], "wer den Lauf startet");
-  assert.equal(variableLabels("reaction_added", labels, members)["trigger.member"], "wer reagiert hat");
-  assert.equal(variableLabels("member_joined", labels, members)["trigger.channel"], "der Channel");
+  assert.equal(variableLabels("manual", labels, members, {})["trigger.member"], "wer den Lauf startet");
+  assert.equal(variableLabels("reaction_added", labels, members, {})["trigger.member"], "wer reagiert hat");
+  assert.equal(variableLabels("member_joined", labels, members, {})["trigger.channel"], "der Channel");
 });
 
 test("a channel's list says what starts a workflow, with its keywords or its emoji", () => {

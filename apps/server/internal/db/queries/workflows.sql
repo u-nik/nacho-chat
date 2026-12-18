@@ -629,10 +629,13 @@ where space_id = @space_id
 
 -- name: SetWorkflowSchedule :exec
 -- The job of the schedule that is due and its time: a new one when the workflow is published or its schedule or time
--- zone changes, none when it is unpublished, removed or switched off. The version stays: no form saved anything.
+-- zone changes, none when it is unpublished, removed or switched off. A schedule planned anew starts without the time
+-- the one before came due, so that a "once" that replaced one whose time came does not show that time as its own. The
+-- version stays: no form saved anything.
 update workflows
-set schedule_job_id = sqlc.narg('schedule_job_id'),
-    next_run_at     = sqlc.narg('next_run_at')
+set schedule_job_id   = sqlc.narg('schedule_job_id'),
+    next_run_at       = sqlc.narg('next_run_at'),
+    last_scheduled_at = case when sqlc.narg('next_run_at')::timestamptz is null then last_scheduled_at end
 where space_id = @space_id
   and id = @id;
 

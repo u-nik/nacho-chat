@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,23 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
+
+// away returns a time of day as HH:MM some hours from now in a zone, with its hour and minute. A test's schedule set to
+// it does not come due by itself while the test runs: its jobs run when the test lets them (fire). Not between 02:00
+// and 04:00, which a change of the clocks may skip.
+func away(zone *time.Location, hours int) (clock string, hour, minute int) {
+	at := time.Now().In(zone).Add(time.Duration(hours) * time.Hour)
+	if at.Hour() == 2 || at.Hour() == 3 {
+		at = at.Add(2 * time.Hour)
+	}
+	return at.Format("15:04"), at.Hour(), at.Minute()
+}
+
+// daysAhead returns the weekday some days from now in a zone, as a weekly schedule names it.
+func daysAhead(zone *time.Location, days int) (string, time.Weekday) {
+	day := time.Now().In(zone).AddDate(0, 0, days).Weekday()
+	return strings.ToLower(day.String()), day
+}
 
 // weekly is the trigger of a workflow that runs on weekdays at a time.
 func weekly(clock string, days ...string) object {
@@ -96,7 +114,8 @@ func (a *app) fire(t *testing.T, job int64) {
 	})
 }
 
-// A workflow set to every Monday at 09:00 in Europe/Berlin has the job of its next Monday once it is published, shows
+// A workflow set to a weekday at 09:00 in Europe/Berlin, three days ahead so that it does not come due by itself, has
+// the job of that day once it is published, shows
 // that time, and at that time posts in each channel it runs in, with the time it was planned for; an archived channel
 // and one its bot left get none. The job run again starts nothing twice, and a job that names another space finds no
 // workflow there (docs/specification.md 3.25).
@@ -114,8 +133,9 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	weekday, wanted := daysAhead(berlin, 3)
 	plans := a.workflow(t, ada, acme, "Weekly plans", object{
-		"timeZone": "Europe/Berlin", "trigger": weekly("09:00", "monday"),
+		"timeZone": "Europe/Berlin", "trigger": weekly("09:00", weekday),
 		"steps": []object{sendStep("Plans for the week? {{trigger.time}} in {{trigger.channel}} by {{workflow.name}}", nil)},
 	})
 	if plans.NextRunAt != nil || len(a.scheduleJobs(t, plans.Id)) != 0 {
@@ -129,19 +149,19 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 	published := time.Now()
 	job := a.dueJob(t, plans.Id)
 	next := job.at.In(berlin)
-	// The first Monday at 09:00 in Berlin after the moment the server planned, which lies between the two samples; a
+	// The first such day at 09:00 in Berlin after the moment the server planned, which lies between the two samples; a
 	// week counted in Berlin, which may be an hour more or less than 168 hours.
-	monday := func(after time.Time) time.Time {
+	onDay := func(after time.Time) time.Time {
 		day := after.In(berlin)
 		for i := 0; ; i++ {
 			at := time.Date(day.Year(), day.Month(), day.Day()+i, 9, 0, 0, 0, berlin)
-			if at.Weekday() == time.Monday && at.After(after) {
+			if at.Weekday() == wanted && at.After(after) {
 				return at
 			}
 		}
 	}
-	if !next.Equal(monday(before)) && !next.Equal(monday(published)) {
-		t.Fatalf("the job of the schedule is planned for %v, want the next Monday at 09:00 in Berlin, %v", next, monday(published))
+	if !next.Equal(onDay(before)) && !next.Equal(onDay(published)) {
+		t.Fatalf("the job of the schedule is planned for %v, want the next %s at 09:00 in Berlin, %v", next, wanted, onDay(published))
 	}
 	if plans.NextRunAt == nil || !plans.NextRunAt.Equal(job.at) || plans.LastScheduledAt != nil {
 		t.Errorf("published: nextRunAt %v, lastScheduledAt %v, want %v and none", plans.NextRunAt, plans.LastScheduledAt, job.at)
@@ -164,7 +184,7 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 	// Another space, whose workflow runs at the same time, gets nothing from acme's job.
 	globex := a.space(t, bob, "globex")
 	lab := a.channel(t, bob, globex, "lab", nil)
-	theirs := a.running(t, bob, globex, lab.Id, "Their plans", object{"timeZone": "Europe/Berlin", "trigger": weekly("09:00", "monday")})
+	theirs := a.running(t, bob, globex, lab.Id, "Their plans", object{"timeZone": "Europe/Berlin", "trigger": weekly("09:00", weekday)})
 
 	a.fire(t, job.id)
 	if n := a.runsOf(t, plans.Id); n != 2 {
@@ -189,7 +209,7 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 			t.Errorf("a run of the schedule: %+v, want one nobody started that succeeded", run)
 		}
 	}
-	// The next Monday is planned, from the time it was due.
+	// The same day a week later is planned, from the time it was due.
 	after := a.dueJob(t, plans.Id)
 	if want := next.AddDate(0, 0, 7); !after.at.Equal(want) {
 		t.Errorf("the next job is planned for %v, want %v", after.at.In(berlin), want)
@@ -238,21 +258,23 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	team := a.channel(t, ada, acme, "team", nil)
-	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
-	standup := a.running(t, ada, acme, team.Id, "Standup", object{"timeZone": "Europe/Berlin", "trigger": daily})
-	first := a.dueJob(t, standup.Id)
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if at := first.at.In(berlin); at.Hour() != 9 || at.Minute() != 0 {
-		t.Fatalf("planned for %v, want 09:00 in Berlin", at)
+	clock, hour, minute := away(berlin, 12)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": clock}
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"timeZone": "Europe/Berlin", "trigger": daily})
+	first := a.dueJob(t, standup.Id)
+	if at := first.at.In(berlin); at.Hour() != hour || at.Minute() != minute {
+		t.Fatalf("planned for %v, want %s in Berlin", at, clock)
 	}
 
 	// Another time replaces the job; so does another time zone, and the time moves with it.
-	standup = a.save(t, ada, acme, standup, object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": "10:30"}})
+	other, otherHour, otherMinute := away(berlin, 15)
+	standup = a.save(t, ada, acme, standup, object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": other}})
 	moved := a.dueJob(t, standup.Id)
-	if at := moved.at.In(berlin); moved.id == first.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(moved.at) {
+	if at := moved.at.In(berlin); moved.id == first.id || at.Hour() != otherHour || at.Minute() != otherMinute || !standup.NextRunAt.Equal(moved.at) {
 		t.Errorf("after another time: job %+v, nextRunAt %v", moved, standup.NextRunAt)
 	}
 	if n := a.count(t, "select count(*) from river.river_job where id = $1", first.id); n != 0 {
@@ -264,7 +286,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	zoned := a.dueJob(t, standup.Id)
-	if at := zoned.at.In(york); zoned.id == moved.id || at.Hour() != 10 || at.Minute() != 30 || !standup.NextRunAt.Equal(zoned.at) {
+	if at := zoned.at.In(york); zoned.id == moved.id || at.Hour() != otherHour || at.Minute() != otherMinute || !standup.NextRunAt.Equal(zoned.at) {
 		t.Errorf("after another time zone: job %+v (%v), nextRunAt %v", zoned, zoned.at.In(york), standup.NextRunAt)
 	}
 	// A change that is neither keeps the job.
@@ -324,6 +346,13 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 		!slices.Equal(got.fields(t), []string{"trigger.date: invalid"}) {
 		t.Errorf("publishing a once that has passed: status %d, body %q", got.status, got.body)
 	}
+	// Another date to come plans it anew, without the time the one before came: the page shows the next run of the
+	// new one, not "its time was" of the old one, and "stopped" should the new one's job give up.
+	later := time.Now().UTC().AddDate(0, 0, 2).Format(time.DateOnly)
+	once = a.save(t, ada, acme, once, object{"trigger": object{"kind": "schedule", "repeat": "once", "time": "09:00", "date": later}})
+	if replaced := a.dueJob(t, once.Id); once.LastScheduledAt != nil || once.NextRunAt == nil || !once.NextRunAt.Equal(replaced.at) {
+		t.Errorf("a once replaced by another date: lastScheduledAt %v, nextRunAt %v, want none and %v", once.LastScheduledAt, once.NextRunAt, replaced.at)
+	}
 
 	// A workflow that keeps failing is switched off, and its schedule with it.
 	failing := a.running(t, ada, acme, team.Id, "Shouting", object{
@@ -353,7 +382,8 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	team := a.channel(t, ada, acme, "team", nil)
-	nine := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	clock, hour, minute := away(time.UTC, 12)
+	nine := object{"kind": "schedule", "repeat": "daily", "time": clock}
 	standup := a.running(t, ada, acme, team.Id, "Standup", object{
 		"trigger": nine, "steps": []object{sendStep("Standup of {{trigger.time}}", nil)},
 	})
@@ -375,10 +405,10 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 	if said := a.byBot(t, ada, acme, ops.Id, standup.Bot.Id); len(said) != 0 {
 		t.Errorf("a channel switched on after the time it was planned for got a run: %+v", said)
 	}
-	// The first 09:00 UTC after the moment the worker planned, which lies between the two samples.
+	// The first time of the schedule in UTC after the moment the worker planned, which lies between the two samples.
 	nineAfter := func(after time.Time) time.Time {
 		day := after.UTC()
-		at := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, time.UTC)
+		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, time.UTC)
 		if !at.After(after) {
 			at = at.AddDate(0, 0, 1)
 		}
@@ -386,7 +416,7 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 	}
 	next := a.dueJob(t, standup.Id)
 	if !next.at.Equal(nineAfter(before)) && !next.at.Equal(nineAfter(fired)) {
-		t.Errorf("the next time is %v, want the first 09:00 UTC after the late run, %v", next.at, nineAfter(fired))
+		t.Errorf("the next time is %v, want the first %s UTC after the late run, %v", next.at, clock, nineAfter(fired))
 	}
 	if got := a.getWorkflow(t, ada, acme, standup.Id); got.LastScheduledAt == nil || !got.LastScheduledAt.Equal(planned) || !got.NextRunAt.Equal(next.at) {
 		t.Errorf("after the late run: lastScheduledAt %v, nextRunAt %v", got.LastScheduledAt, got.NextRunAt)
@@ -409,7 +439,8 @@ func TestAScheduleDecidesByTheSpaceAsItIsWhenItsTurnComes(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	team := a.channel(t, ada, acme, "team", nil)
-	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": "09:00"}})
+	clock, _, _ := away(time.UTC, 12)
+	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": object{"kind": "schedule", "repeat": "daily", "time": clock}})
 	due := a.dueJob(t, standup.Id)
 	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", acme.Id)
 
@@ -455,7 +486,8 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	team := a.channel(t, ada, acme, "team", nil)
-	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	clock, _, _ := away(time.UTC, 12)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": clock}
 	ended := func(workflow uuid.UUID) bool {
 		return a.count(t, "select count(*) from workflows where id = $1 and schedule_job_id is null and next_run_at is null", workflow) == 1
 	}
@@ -556,7 +588,8 @@ func TestAScheduleWaitsWhereIntegrationsAreOff(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	team := a.channel(t, ada, acme, "team", nil)
-	daily := object{"kind": "schedule", "repeat": "daily", "time": "09:00"}
+	clock, _, _ := away(time.UTC, 12)
+	daily := object{"kind": "schedule", "repeat": "daily", "time": clock}
 	standup := a.running(t, ada, acme, team.Id, "Standup", object{"trigger": daily, "steps": []object{sendStep("Morning", nil)}})
 	first := a.dueJob(t, standup.Id)
 

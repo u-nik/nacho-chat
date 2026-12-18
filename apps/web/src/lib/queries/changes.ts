@@ -110,11 +110,21 @@ export function adoptResponse(
 }
 
 // Writes the record a change returned into the cache in place of a read under way, which started before the change and
-// would bring back the record from before when it lands: the read is cancelled. For a record the person changes while a
-// view loads it again on its own (a workflow after its next run came).
-export function adoptCancellingRead(queryClient: QueryClient, queryKey: QueryKey, response: unknown): void {
-  void queryClient.cancelQueries({ queryKey, exact: true });
+// would bring back the record from before when it lands: the read is cancelled first, and the record is written at
+// once. A read whose answer is already past cancelling writes it a microtask later: once the cancel has settled, the
+// record goes over it again. For a record the person changes while a view loads it again on its own (a workflow after
+// its next run came).
+export async function adoptCancellingRead(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  response: unknown,
+): Promise<void> {
+  const cancelled = queryClient.cancelQueries({ queryKey, exact: true });
   queryClient.setQueryData(queryKey, response);
+  await cancelled;
+  if (queryClient.getQueryData(queryKey) !== response) {
+    queryClient.setQueryData(queryKey, response);
+  }
 }
 
 // A query that nobody shows any more keeps only what `trim` leaves of its data. If `trim` leaves nothing (null),

@@ -73,7 +73,11 @@ test("a weekly workflow shows its next run, and another time zone moves it", asy
   await card.getByTestId("step-insert-variable").click();
   await expect(page.locator('[data-testid="step-variable"][data-name="trigger.member"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="step-variable"][data-name="trigger.channel"]')).toBeVisible();
-  await page.locator('[data-testid="step-variable"][data-name="trigger.time"]').click();
+  // trigger.time is the time the run was planned for, and the menu says so (one name for every field, useVariableNames).
+  const planned = page.locator('[data-testid="step-variable"][data-name="trigger.time"]');
+  await expect(planned).toContainText("Geplante Zeit des Laufs");
+  await expect(planned).not.toContainText("Start des Laufs");
+  await planned.click();
   await expect(text).toHaveValue("Was steht diese Woche an? {{trigger.time}}");
   await save(editor);
   await editor.getByTestId("workflow-publish").click();

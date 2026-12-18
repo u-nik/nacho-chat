@@ -2259,8 +2259,9 @@ func (q *Queries) ResumeWorkflowRun(ctx context.Context, arg ResumeWorkflowRunPa
 
 const setWorkflowSchedule = `-- name: SetWorkflowSchedule :exec
 update workflows
-set schedule_job_id = $1,
-    next_run_at     = $2
+set schedule_job_id   = $1,
+    next_run_at       = $2,
+    last_scheduled_at = case when $2::timestamptz is null then last_scheduled_at end
 where space_id = $3
   and id = $4
 `
@@ -2273,7 +2274,9 @@ type SetWorkflowScheduleParams struct {
 }
 
 // The job of the schedule that is due and its time: a new one when the workflow is published or its schedule or time
-// zone changes, none when it is unpublished, removed or switched off. The version stays: no form saved anything.
+// zone changes, none when it is unpublished, removed or switched off. A schedule planned anew starts without the time
+// the one before came due, so that a "once" that replaced one whose time came does not show that time as its own. The
+// version stays: no form saved anything.
 func (q *Queries) SetWorkflowSchedule(ctx context.Context, arg SetWorkflowScheduleParams) error {
 	_, err := q.db.Exec(ctx, setWorkflowSchedule,
 		arg.ScheduleJobID,

@@ -146,7 +146,7 @@ export function variableLabels(
   kind: WorkflowTrigger["kind"],
   labels: Readonly<Record<string, string>>,
   members: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
-  times: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> = {},
+  times: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
 ): Readonly<Record<string, string>> {
   const member = members[kind];
   const time = times[kind];

@@ -2577,6 +2577,9 @@ export const en: Messages = {
         reaction_added: "whoever reacted",
         member_joined: "whoever joined",
       },
+      triggerTime: {
+        schedule: "the planned time of the run",
+      },
       variableNames: {
         "trigger.member": "Whoever started the run",
         "trigger.channel": "Channel of the run",

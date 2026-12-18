@@ -774,7 +774,9 @@ minutes. An `api` pod of the release before refuses a schedule when saving or pu
 removes such a workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up
 the attempts of a job: the queue then discards it while the workflow still shows its time as the next run, and nothing
 runs until the workflow is planned anew, by making it a draft and publishing it again or by saving it with another time
-or time zone (specification, section 9).
+or time zone. The same happens to a job that is stuck as running during a rollback when a leader of the release before,
+which does not know the kind, rescues it, and to a job whose `worker` is killed during its last attempt (specification,
+section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

@@ -11,7 +11,7 @@ export function useSummaryTexts(trigger: WorkflowTrigger["kind"]): SummaryTexts 
     sendMessage: editor.summary,
     sendButtons: editor.summaryButtons,
     other: editor.summaryOther,
-    variables: variableLabels(trigger, editor.variables, editor.triggerMember),
+    variables: variableLabels(trigger, editor.variables, editor.triggerMember, editor.triggerTime),
     stepVariables: editor.stepVariables,
   };
 }

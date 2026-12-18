@@ -4522,7 +4522,8 @@ type SavedWorkflow struct {
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
-	// `null` if it never did.
+	// `null` if it never did since it was planned: publishing, and saving another schedule or time zone, start it
+	// afresh.
 	LastScheduledAt *time.Time `json:"lastScheduledAt"`
 
 	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
@@ -5134,7 +5135,8 @@ type Workflow struct {
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
-	// `null` if it never did.
+	// `null` if it never did since it was planned: publishing, and saving another schedule or time zone, start it
+	// afresh.
 	LastScheduledAt *time.Time `json:"lastScheduledAt"`
 
 	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.

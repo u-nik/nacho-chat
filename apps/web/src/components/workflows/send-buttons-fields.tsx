@@ -30,13 +30,13 @@ import {
   problemUnder,
   sendsDirect,
   variableLabel,
-  variableLabels,
   variablesAt,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Member, WorkflowButton, WorkflowChoosers, WorkflowStep, WorkflowTrigger } from "@/types";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
+import { useVariableNames } from "./use-variable-names";
 
 type SendButtonsStep = Extract<WorkflowStep, { type: "send_buttons" }>;
 
@@ -366,7 +366,7 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const triggerMembers: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> =
     messages.workflows.editor.triggerMemberNames;
   // `trigger.member`, whoever started the run, is named by who it is for the trigger: whoever reacted, joined, ….
-  const names = variableLabels(context.trigger.kind, messages.workflows.editor.variableNames, triggerMembers);
+  const names = useVariableNames(context.trigger.kind);
   const starter = triggerMembers[context.trigger.kind] ?? texts.chooserKinds.starter;
   const stepNames = messages.workflows.editor.stepVariableNames;
 

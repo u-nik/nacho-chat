@@ -2685,6 +2685,9 @@ export const de = {
         reaction_added: "die Person, die reagiert hat",
         member_joined: "die Person, die dazugekommen ist",
       },
+      triggerTime: {
+        schedule: "die geplante Zeit des Laufs",
+      },
       variableNames: {
         "trigger.member": "Wer den Lauf gestartet hat",
         "trigger.channel": "Channel des Laufs",
