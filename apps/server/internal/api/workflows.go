@@ -103,6 +103,18 @@ func (s *Server) PutWorkflowPublication(ctx context.Context, request openapi.Put
 	}, nil
 }
 
+func (s *Server) CreateWorkflowSecret(ctx context.Context, request openapi.CreateWorkflowSecretRequestObject) (openapi.CreateWorkflowSecretResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.workflows.ReissueSecret(ctx, who.Principal(), request.SpaceId, request.WorkflowId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateWorkflowSecret200JSONResponse(created), nil
+}
+
 func (s *Server) DeleteWorkflowPublication(ctx context.Context, request openapi.DeleteWorkflowPublicationRequestObject) (openapi.DeleteWorkflowPublicationResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

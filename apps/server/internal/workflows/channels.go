@@ -30,8 +30,9 @@ type activation struct {
 	BotInChannel   bool
 }
 
-// activations shows the activations of a workflow with who switched it on and whether it runs there.
-func activations(ctx context.Context, scope *tenant.Scope, workflow stored, rows []activation) ([]openapi.WorkflowChannel, error) {
+// activations shows the activations of a workflow with who switched it on and whether it runs there. off says that
+// the installation keeps the workflow from running (switchedOff).
+func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off bool, rows []activation) ([]openapi.WorkflowChannel, error) {
 	shown := make([]openapi.WorkflowChannel, 0, len(rows))
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
@@ -47,7 +48,7 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, rows
 			ConversationId: row.ConversationID,
 			ActivatedBy:    refs[row.ActivatedBy],
 			ActivatedAt:    row.ActivatedAt,
-			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, row.ChannelOpen, row.BotInChannel),
+			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, off, row.ChannelOpen, row.BotInChannel),
 		})
 	}
 	return shown, nil
@@ -82,14 +83,14 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 				ChannelOpen: row.ChannelOpen, BotInChannel: row.BotInChannel,
 			})
 		}
-		list.Items, err = activations(ctx, scope, workflow, seen)
+		list.Items, err = activations(ctx, scope, workflow, s.switchedOff(workflow.row.Steps), seen)
 		return err
 	})
 	return list, err
 }
 
 // showActivation returns the activation of a workflow in a channel; ok is false if it is not switched on there.
-func showActivation(ctx context.Context, scope *tenant.Scope, workflow stored, conversationID uuid.UUID) (view openapi.WorkflowChannel, ok bool, err error) {
+func (s *Service) showActivation(ctx context.Context, scope *tenant.Scope, workflow stored, conversationID uuid.UUID) (view openapi.WorkflowChannel, ok bool, err error) {
 	row, err := scope.Queries.GetWorkflowChannel(ctx, dbgen.GetWorkflowChannelParams{
 		SpaceID: scope.Space.ID, WorkflowID: workflow.row.ID, ConversationID: conversationID,
 	})
@@ -99,7 +100,7 @@ func showActivation(ctx context.Context, scope *tenant.Scope, workflow stored, c
 	if err != nil {
 		return view, false, fmt.Errorf("load activation of workflow: %w", err)
 	}
-	shown, err := activations(ctx, scope, workflow, []activation{activation(row)})
+	shown, err := activations(ctx, scope, workflow, s.switchedOff(workflow.row.Steps), []activation{activation(row)})
 	if err != nil {
 		return view, false, err
 	}
@@ -133,7 +134,7 @@ func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, w
 		if err != nil {
 			return err
 		}
-		existing, found, err := showActivation(ctx, scope, workflow, conversationID)
+		existing, found, err := s.showActivation(ctx, scope, workflow, conversationID)
 		if err != nil || found {
 			view = existing
 			return err
@@ -168,7 +169,7 @@ func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, w
 			return err
 		}
 		workflowsChanged(scope.Outbox, spaceID, conversationID)
-		view, _, err = showActivation(ctx, scope, workflow, conversationID)
+		view, _, err = s.showActivation(ctx, scope, workflow, conversationID)
 		return err
 	})
 	return view, err
@@ -217,8 +218,9 @@ func (s *Service) Deactivate(ctx context.Context, who tenant.Principal, spaceID,
 }
 
 // ListOfChannel returns the published workflows that are switched on in a channel, by name, for every person in
-// it, and whether each can be started by hand now. A direct message has none. A guest sees none of what the
-// space has built for itself, in their own channel either (docs/specification.md 3.3).
+// it, whether each can be started by hand now, and which hosts each calls and whether it sends the text of messages
+// out. A direct message has none. A guest sees none of what the space has built for itself, in their own channel
+// either (docs/specification.md 3.3).
 func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelWorkflowList, error) {
 	list := openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -234,7 +236,11 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 			return fmt.Errorf("list workflows of channel: %w", err)
 		}
 		for _, row := range rows {
-			view := openapi.ChannelWorkflow{Id: row.ID, Name: row.Name, Emoji: row.Emoji, Description: row.Description}
+			requests := requestsOf(row.Steps)
+			view := openapi.ChannelWorkflow{
+				Id: row.ID, Name: row.Name, Emoji: row.Emoji, Description: row.Description,
+				Hosts: hostsCalled(requests), SendsMessageText: sendsMessageText(requests),
+			}
 			if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
@@ -242,7 +248,7 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 			if err != nil {
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
-			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel
+			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && !s.switchedOff(row.Steps)
 			list.Items = append(list.Items, view)
 		}
 		return nil

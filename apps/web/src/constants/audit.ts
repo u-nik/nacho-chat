@@ -55,6 +55,7 @@ export const AUDIT_GROUPS = {
     "workflow.removed",
     "workflow.activated",
     "workflow.deactivated",
+    "workflow.reissued",
   ],
 } as const satisfies Record<string, readonly AuditAction[]>;
 

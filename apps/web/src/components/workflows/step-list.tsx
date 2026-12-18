@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LIMITS } from "@/constants/limits";
 import { STEP_TYPES } from "@/constants/workflows";
-import { moveItem, newStep, stepNotAllowed, variablesAt } from "@/lib/workflows";
+import { publicConfig } from "@/lib/public-config";
+import { moveItem, newStep, offeredStepTypes, stepNotAllowed, variablesAt, webRequests } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { StepCard } from "./step-card";
@@ -35,6 +36,8 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
   // A step added just now opens to be filled in.
   const [added, setAdded] = useState<string | null>(null);
   const full = context.total >= LIMITS.stepsPerWorkflow;
+  const requestsFull =
+    publicConfig.outboundIntegrations && webRequests(context.root).length >= LIMITS.webRequestStepsPerWorkflow;
   return (
     <FocusKeeper className="gap-4" testId="workflow-step-region">
       {steps.length === 0 ? (
@@ -78,12 +81,12 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
             {texts.add}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" data-testid="workflow-step-add-content">
-            {STEP_TYPES.map((type) => {
+            {offeredStepTypes(STEP_TYPES, context.root, publicConfig.outboundIntegrations).map(({ type, full }) => {
               const reason = stepNotAllowed(type, context.trigger.kind);
               return (
                 <DropdownMenuItem
                   key={type}
-                  disabled={reason !== null}
+                  disabled={full || reason !== null}
                   onSelect={() => {
                     // A comparison begins with a variable of the trigger: those of the steps come with the step's place.
                     const step = newStep(type, crypto.randomUUID(), context.root, variablesAt(context.trigger, [], ""));
@@ -106,6 +109,11 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
         {full && (
           <p className="text-caption text-muted" data-testid="workflow-steps-full">
             {texts.limitReached(LIMITS.stepsPerWorkflow)}
+          </p>
+        )}
+        {!full && requestsFull && (
+          <p className="text-caption text-muted" data-testid="workflow-requests-full">
+            {texts.requestsFull(LIMITS.webRequestStepsPerWorkflow)}
           </p>
         )}
       </div>

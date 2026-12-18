@@ -73,6 +73,16 @@ info:
     subscription was paused or disabled, or got a new address while the old one missed calls), from `gapStart` to
     `gapEnd`: the receiver reloads over the API what it needs. Like every call, it may come after calls of what happened later.
 
+    A workflow's step `web_request` (tag `workflows`) calls the address it names: `POST` with a JSON body as
+    `WorkflowRequestCall`, signed with the workflow's secret like the call of a custom command (`X-Nacho-Signature`,
+    `X-Nacho-Timestamp`); `X-Nacho-Request-Id` is the same for every attempt of one step of one run. The signature
+    covers the body, not that header: a receiver drops a repetition by `run.id` and `step.id` of the signed body, which
+    the request ID stands for, and answers it as it answered the first attempt, with what the step reads. Any status from 200 to 299 within `webRequestTimeoutSeconds` counts; the server
+    follows no redirect and reads no more than `webRequestAnswerKiB` KiB of the answer. If the answer is a JSON object,
+    each output the step names that it holds as a string, a number or a boolean becomes a text variable of the run.
+    A timeout, a broken connection, `429` and a status from 500 on are tried again, three times within about a
+    minute; any other answer fails the run.
+
     Operations marked `x-stability: internal` are there for the web client alone and stay out of the
     description that is published with every release; every other operation is a contract with third parties.
 
@@ -213,6 +223,21 @@ x-limits:
   delayMaxDays: 30
   conditionsPerStep: 5
   comparisonValueLength: 200
+  # Web request steps of a workflow: how many a workflow has, the length of their address, the fields of a call and
+  # the length of what each holds once its placeholders are filled, and the outputs read from the answer.
+  webRequestStepsPerWorkflow: 5
+  webRequestUrlLength: 2000
+  webRequestDataKeys: 20
+  webRequestDataKeyLength: 64
+  webRequestTextLength: 2000
+  webRequestOutputs: 10
+  webRequestOutputNameLength: 32
+  stepKeyLength: 32
+  # How long a call of a web request step waits for its answer, how many KiB of the answer it reads, and how many
+  # calls a Space makes in a minute.
+  webRequestTimeoutSeconds: 5
+  webRequestAnswerKiB: 64
+  webRequestsPerMinute: 60
   eventSubscriptionsPerBot: 5
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
@@ -1938,7 +1963,8 @@ paths:
         publishing checks it (`putWorkflowPublication`). With `mentionChannel`, a step may use `<@channel>` and
         `<@here>` and mention a group beyond `groupMentionFreeMembers`; only whoever may do that themselves gives it
         (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
-        (`limit_reached`).
+        (`limit_reached`). A workflow with a step `web_request` gets its secret here, in `secret` of the answer and
+        nowhere else; an address the installation may not call is `not_allowed` already here.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       requestBody:
@@ -1949,7 +1975,7 @@ paths:
               $ref: "#/components/schemas/WorkflowCreate"
       responses:
         "201":
-          description: The workflow
+          description: The workflow, with its secret if this created it
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -1958,7 +1984,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Workflow"
+                $ref: "#/components/schemas/SavedWorkflow"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}:
@@ -1999,10 +2025,13 @@ paths:
         and its bot joins every channel a step newly sends into or adds somebody to. The kind of the trigger changes only while the workflow
         is a draft (`invalid_request` on `trigger.kind`). Only whoever may use `<@channel>` themselves sets
         `mentionChannel` (`forbidden`); leaving it set needs no permission. The channels a published workflow is
-        switched on in hear `workflows.changed` when its name, emoji, description or trigger changes. A run that is
+        switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
+        web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
         under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
         removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
-        was created with.
+        was created with. Where the installation switched outbound integrations off, a workflow that is published or
+        switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
+        `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2014,6 +2043,7 @@ paths:
         - precondition_failed
         - conversation_archived
         - workflow_bot_gone
+        - integrations_off
         - internal
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -2025,14 +2055,14 @@ paths:
               $ref: "#/components/schemas/WorkflowUpdate"
       responses:
         "200":
-          description: The saved workflow
+          description: The saved workflow, with its secret if this save created it
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Workflow"
+                $ref: "#/components/schemas/SavedWorkflow"
         default:
           $ref: "#/components/responses/Error"
     delete:
@@ -2073,7 +2103,9 @@ paths:
         able to add others there (`forbidden`), and an archived channel takes it not (`conversation_archived`); a
         channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
         a published one changes nothing. A workflow whose bot was removed from the Space is published no more
-        (`workflow_bot_gone`). The channels it is switched on in hear `workflows.changed`.
+        (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
+        integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+        log names the hosts the workflow calls, never the path, the query or the secret.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2083,6 +2115,7 @@ paths:
         - invalid_request
         - conversation_archived
         - workflow_bot_gone
+        - integrations_off
         - internal
       responses:
         "200":
@@ -2112,6 +2145,33 @@ paths:
       responses:
         "204":
           description: The workflow is a draft.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/WorkflowId"
+    post:
+      operationId: createWorkflowSecret
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: Give a workflow a new secret
+      description: |
+        For those who may manage bots. Every call of its web request steps prepared from now on is signed with the
+        new secret, also a retry of one that is under way. A call prepared before may still go out once signed with
+        the old one; where the receiver refuses it, it is tried again with the new secret, unless that was its last
+        attempt. The response is the only time it is shown. The secret is no field of the form: the workflow keeps its `etag`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The new secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowSecret"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels:
@@ -3542,7 +3602,8 @@ paths:
       summary: The workflows that are switched on in a channel
       description: |
         For every person in the conversation (`forbidden` in a public channel one has not joined): the published
-        workflows that are switched on there, by name, and whether each can be started by hand now. A direct
+        workflows that are switched on there, by name, and whether each can be started by hand now; for a workflow
+        with a step `web_request`, the hosts it calls and whether it sends the text of messages there. A direct
         message has none. The list needs no paging: a channel has at most `workflowsPerChannel` workflows. A
         guest sees none of them, in their own channel either (`forbidden`).
       x-guest: forbidden
@@ -3575,7 +3636,8 @@ paths:
         it can check: a workflow that is not switched on in this channel or cannot be started by hand
         (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
         its reason: a draft (`workflow_draft`), switched off after failing (`workflow_failing`), its bot removed
-        (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`). The run executes afterwards;
+        (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`), and a workflow with a step
+        `web_request` where the installation switched outbound integrations off (`integrations_off`). The run executes afterwards;
         what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
         `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
         beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
@@ -3592,6 +3654,7 @@ paths:
         - workflow_failing
         - workflow_bot_gone
         - workflow_no_access
+        - integrations_off
         - rate_limited
         - internal
       requestBody:
@@ -6838,6 +6901,7 @@ components:
         - workflow.removed
         - workflow.activated
         - workflow.deactivated
+        - workflow.reissued
         - subscription.created
         - subscription.updated
         - subscription.enabled
@@ -6940,6 +7004,12 @@ components:
               `subscription.removed`: the target is the bot of the event subscription; `subscription`, its ID.
               `subscription.updated`: `changed`, the fields (`url`, `eventTypes`); `subscription.reissued`: it has a
               new secret. No entry holds the address or the secret.
+            - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
+              `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+              `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
+              steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
+              entry holds an address, a path, a query or the secret.
+            - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -7439,11 +7509,12 @@ components:
         switches it on.
     WorkflowInactiveReason:
       type: string
-      enum: [draft, failing, bot_gone, no_access, archived]
+      enum: [draft, failing, bot_gone, no_access, archived, integrations_off]
       description: |
         Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-        (switched off after too many failed runs in a row) and `bot_gone` (its bot was removed from the Space). In
-        one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
+        (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
+        `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+        In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
         archived). A client that does not know a value shows the workflow as inactive.
     WorkflowTrigger:
       description: |
@@ -7548,6 +7619,7 @@ components:
         - $ref: "#/components/schemas/WorkflowStepCondition"
         - $ref: "#/components/schemas/WorkflowStepAddReaction"
         - $ref: "#/components/schemas/WorkflowStepAddToChannel"
+        - $ref: "#/components/schemas/WorkflowStepWebRequest"
       discriminator:
         propertyName: type
         mapping:
@@ -7557,6 +7629,7 @@ components:
           condition: "#/components/schemas/WorkflowStepCondition"
           add_reaction: "#/components/schemas/WorkflowStepAddReaction"
           add_to_channel: "#/components/schemas/WorkflowStepAddToChannel"
+          web_request: "#/components/schemas/WorkflowStepWebRequest"
     WorkflowStepSendMessage:
       type: object
       description: |
@@ -7583,6 +7656,123 @@ components:
             and time in the time zone of the workflow, a text as text: whatever a text holds, it mentions nobody.
             `<@channel>` and `<@here>` need `mentionChannel` of the workflow. A text longer than `messageLength`
             once its placeholders are filled fails the run (`invalid`).
+    WorkflowStepWebRequest:
+      type: object
+      description: |
+        Sends the values of the run to a system outside and reads what it answers: `POST` with
+        `WorkflowRequestCall` to `url`, signed with the secret of the workflow as the introduction describes. A
+        workflow has at most `webRequestStepsPerWorkflow` of them. A draft may leave `url` out and the key empty;
+        publishing wants the address, and a key where there are outputs.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [web_request]
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            The name of the step's variables, `steps.<key>.<name>`: up to `stepKeyLength` lower case letters, digits
+            and `_`, starting with a letter, unique within the workflow. Empty while the step has no outputs.
+        url:
+          type: string
+          maxLength: 2000
+          description: |
+            The address, `http` or `https`, at most `webRequestUrlLength` characters, without credentials or
+            fragment. One the installation may not call is `not_allowed` already when saving, where that can be told
+            from the address; where a name leads is checked when calling.
+        data:
+          type: array
+          maxItems: 20
+          description: The fields of `data` in the call, each key once.
+          items:
+            $ref: "#/components/schemas/WorkflowRequestField"
+        outputs:
+          type: array
+          maxItems: 10
+          description: |
+            The keys read from the answer, each once: up to `webRequestOutputNameLength` lower case letters, digits
+            and `_`, starting with a letter. If the answer is a JSON object, each that holds a string, a number or a
+            boolean becomes the text variable `steps.<key>.<name>` of at most `webRequestTextLength` characters,
+            available to the steps after this one; a key that is missing, and an answer that is no JSON object or
+            larger than `webRequestAnswerKiB` KiB, leave it empty. Like every text value, it mentions nobody.
+          items:
+            type: string
+            maxLength: 32
+    WorkflowRequestField:
+      type: object
+      description: One field of `data` in the call of a step `web_request`.
+      required: [key, text]
+      properties:
+        key:
+          type: string
+          maxLength: 64
+          description: Up to `webRequestDataKeyLength` letters, digits, `_` and `-`, starting with a letter.
+        text:
+          type: string
+          maxLength: 2000
+          description: |
+            At most `webRequestTextLength` characters with placeholders, as in the text of `send_message`. A member
+            and a channel are written as their ID, a time in RFC 3339, a text as it is. What goes beyond
+            `webRequestTextLength` characters once the placeholders are filled is cut.
+    WorkflowRequestCall:
+      type: object
+      description: |
+        The body of the call of a step `web_request`, `POST` to its address, signed as the introduction describes.
+        Fields may be added; a receiver ignores those it does not know.
+      required: [workflow, run, step, space, conversation, data]
+      properties:
+        workflow:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              description: The name of the workflow when the step runs.
+        run:
+          type: object
+          required: [id, startedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            startedAt:
+              type: string
+              format: date-time
+        step:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+        space:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+        conversation:
+          type: object
+          required: [id]
+          description: The channel of the run.
+          properties:
+            id:
+              type: string
+              format: uuid
+        data:
+          type: object
+          description: The fields the step defines, with their placeholders filled.
+          additionalProperties:
+            type: string
     WorkflowDestination:
       type: object
       description: |
@@ -7885,6 +8075,7 @@ components:
         - inactiveReason
         - mentionChannel
         - channelCount
+        - hasSecret
         - createdBy
         - createdAt
         - updatedAt
@@ -7934,6 +8125,11 @@ components:
         channelCount:
           type: integer
           description: In how many channels the workflow is switched on, private channels the member does not see included.
+        hasSecret:
+          type: boolean
+          description: |
+            Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+            shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
         createdBy:
           $ref: "#/components/schemas/MemberRef"
         createdAt:
@@ -7942,6 +8138,27 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SavedWorkflow:
+      description: A workflow as a save answers it.
+      allOf:
+        - $ref: "#/components/schemas/Workflow"
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              nullable: true
+              description: |
+                The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+                if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+                again.
+    WorkflowSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          description: The new secret, 32 random bytes in URL-safe Base64. It is never shown again.
     WorkflowList:
       type: object
       required: [items, nextCursor]
@@ -8055,7 +8272,7 @@ components:
     ChannelWorkflow:
       type: object
       description: A published workflow that is switched on in a channel, as every person in the channel sees it.
-      required: [id, name, emoji, description, trigger, startable]
+      required: [id, name, emoji, description, trigger, startable, hosts, sendsMessageText]
       properties:
         id:
           type: string
@@ -8072,7 +8289,17 @@ components:
           type: boolean
           description: |
             Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-            its bot is in the channel, and the channel is not archived.
+            its bot is in the channel, the channel is not archived, and it has no web request step where the
+            installation switched outbound integrations off.
+        hosts:
+          type: array
+          maxItems: 5
+          description: The hosts its web request steps call, each once and in order; empty if it calls none.
+          items:
+            type: string
+        sendsMessageText:
+          type: boolean
+          description: Whether a web request step sends the text of a message (`trigger.message.text`) out.
     ChannelWorkflowList:
       type: object
       required: [items]
@@ -8084,7 +8311,7 @@ components:
             $ref: "#/components/schemas/ChannelWorkflow"
     WorkflowRunFailure:
       type: string
-      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid, error]
+      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid, request_failed, error]
       description: |
         Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
         `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
@@ -8093,9 +8320,11 @@ components:
         direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
         message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
         step reacts to was deleted. `invalid`: the step could not be executed as it stands, for example a text that
-        is empty or longer than `messageLength` once its placeholders are filled. `error`: the server could not
-        execute the step for another reason, after several attempts. A client that does not know a value shows it
-        like `error`.
+        is empty or longer than `messageLength` once its placeholders are filled. `request_failed`: the call of a
+        step `web_request` got no usable answer: a status other than 2xx, a refused address, or still a timeout, a
+        broken connection, `429` or a status from 500 on after its retries; also a secret that can no longer be
+        opened, until the workflow gets a new one. `error`: the server could not execute the step for another
+        reason, after several attempts. A client that does not know a value shows it like `error`.
     WorkflowRun:
       type: object
       description: One execution of a workflow in one channel.
@@ -8197,7 +8426,7 @@ components:
     WorkflowRunStep:
       type: object
       description: What one executed step of a run came to, without anything it sent.
-      required: [stepId, type, outcome, failure, at]
+      required: [stepId, type, outcome, failure, status, durationMs, at]
       properties:
         stepId:
           type: string
@@ -8216,6 +8445,14 @@ components:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
           nullable: true
+        status:
+          type: integer
+          nullable: true
+          description: For a step `web_request`, the status of the last answer; `null` without one and for other steps.
+        durationMs:
+          type: integer
+          nullable: true
+          description: For a step `web_request`, how long its last call took; `null` for other steps.
         at:
           type: string
           format: date-time
@@ -10833,7 +11070,8 @@ components:
       description: |
         What is switched on in a channel has changed: a workflow was switched on or off there, or a workflow that
         is switched on there was published, unpublished, switched off by the system or removed, or its name, emoji,
-        description or trigger changed. The client reloads the workflows of the channel (`listChannelWorkflows`).
+        description or trigger changed, or the hosts its web request steps call or whether they send the text of a
+        message. The client reloads the workflows of the channel (`listChannelWorkflows`).
         Carries no data. Goes to the members of the conversation.
       required: [type, spaceId, conversationId]
       properties:

@@ -108,6 +108,14 @@ set state        = @state,
 where space_id = @space_id
   and id = @id;
 
+-- name: SetWorkflowSecret :exec
+-- The secret the workflow signs the calls of its web request steps with, sealed. It is no field of the form: the
+-- version stays.
+update workflows
+set secret = @secret
+where space_id = @space_id
+  and id = @id;
+
 -- name: NoteWorkflowRunEnded :one
 -- Counts the runs that failed in a row: one more after a failed run, none after one that succeeded.
 update workflows
@@ -198,8 +206,9 @@ where space_id = @space_id
 
 -- name: ListWorkflowsOfChannel :many
 -- The published workflows that are switched on in a channel, by name, with whether each runs there now: its bot
--- an active member and in the channel. The caller knows whether the channel is archived.
-select w.id, w.name, w.emoji, w.description, w.trigger,
+-- an active member and in the channel. The caller knows whether the channel is archived. The steps say which hosts
+-- a workflow calls.
+select w.id, w.name, w.emoji, w.description, w.trigger, w.steps,
        (m.status = 'active')::boolean as bot_active,
        exists (select 1
                from conversation_members cm
@@ -281,7 +290,7 @@ limit @max_rows;
 
 -- name: ListWorkflowRunSteps :many
 -- The executed steps of a run, in the order of execution.
-select step_id, type, outcome, failure, at
+select step_id, type, outcome, failure, status, duration_ms, at
 from workflow_run_steps
 where space_id = @space_id
   and run_id = @run_id
@@ -303,11 +312,12 @@ where space_id = @space_id
 for update;
 
 -- name: AddWorkflowRunStep :exec
--- What a step of a run came to. A repeated attempt of the job notes it once.
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure)
+-- What a step of a run came to; for a call, the status of the answer and how long it took. A repeated attempt of the
+-- job notes it once.
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms)
 select @space_id, @run_id, @step_id,
        (select count(*) from workflow_run_steps s where s.space_id = @space_id and s.run_id = @run_id),
-       @type, @outcome, sqlc.narg('failure')
+       @type, @outcome, sqlc.narg('failure'), sqlc.narg('status'), sqlc.narg('duration_ms')
 on conflict do nothing;
 
 -- name: AdvanceWorkflowRun :exec
@@ -329,6 +339,28 @@ set state         = 'waiting',
 where space_id = @space_id
   and id = @id;
 
+-- name: HandWorkflowRunTo :exec
+-- The step that is due goes on in another job, such as the call of a web request step in its own queue.
+update workflow_runs
+set state  = 'running',
+    job_id = @job_id
+where space_id = @space_id
+  and id = @id;
+
+-- name: SpendWorkflowRequestBudget :one
+-- Counts one call of a web request step against the minute of the Space and returns the minute with what it has
+-- used, this call included. A new minute starts once the last one is over (window_start before minute_ago).
+insert into workflow_request_budgets (space_id, window_start, used)
+values (@space_id, @now, 1)
+on conflict (space_id) do update
+    set window_start = case
+                           when workflow_request_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then excluded.window_start
+                           else workflow_request_budgets.window_start end,
+        used         = case
+                           when workflow_request_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then 1
+                           else workflow_request_budgets.used + 1 end
+returning window_start, used;
+
 -- name: WaitWorkflowRun :exec
 -- The step that is due sent its buttons: the run waits for them, and no job is due for it meanwhile.
 update workflow_runs
@@ -339,7 +371,8 @@ where space_id = @space_id
   and id = @id;
 
 -- name: ResumeWorkflowRun :exec
--- Somebody chose: the run goes on with the step that is due next, by the job that is due for it now.
+-- Somebody chose, or a call of a web request step was answered: the run goes on with the step that is due next, by
+-- the job that is due for it now.
 update workflow_runs
 set state              = 'running',
     position           = @position,

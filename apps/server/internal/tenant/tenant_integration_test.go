@@ -104,6 +104,8 @@ func newWorld(t *testing.T) *world {
 		// What worker keeps about link previews of the space: the minute of its fetches and a picture to remove.
 		exec("insert into link_preview_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		exec("insert into link_preview_images_removed (space_id, object_key) values ($1, $2)", spaceID, "spaces/"+spaceID.String()+"/previews/gone")
+		// The minute of the calls of web request steps of workflows.
+		exec("insert into workflow_request_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
@@ -425,7 +427,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
-			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
+			"workflow_request_budgets": 1,
+			"shared_conversations":     1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -470,6 +473,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"update workflow_capped_starts set count = 99 where space_id = $1",
 			"delete from workflow_capped_starts where space_id = $1",
+			"update workflow_request_budgets set used = 99 where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
 			"update shared_conversations set ended_at = now() where space_id = $1",

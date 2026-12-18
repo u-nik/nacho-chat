@@ -15,6 +15,7 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "condition",
   "add_reaction",
   "add_to_channel",
+  "web_request",
 ];
 
 // Where a step that sends a message sends it, in the order the editor offers it.
@@ -49,6 +50,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "thread_gone",
   "message_gone",
   "invalid",
+  "request_failed",
   "error",
 ];
 
@@ -57,6 +59,7 @@ export const INACTIVE_REASONS: readonly Schema<"WorkflowInactiveReason">[] = [
   "draft",
   "failing",
   "bot_gone",
+  "integrations_off",
   "no_access",
   "archived",
 ];

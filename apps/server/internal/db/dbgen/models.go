@@ -579,6 +579,7 @@ type Workflow struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	RemovedAt      *time.Time
+	Secret         []byte
 }
 
 type WorkflowCappedStart struct {
@@ -595,6 +596,12 @@ type WorkflowChannel struct {
 	ConversationID uuid.UUID
 	ActivatedBy    uuid.UUID
 	ActivatedAt    time.Time
+}
+
+type WorkflowRequestBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
 }
 
 type WorkflowRun struct {
@@ -622,12 +629,14 @@ type WorkflowRun struct {
 }
 
 type WorkflowRunStep struct {
-	SpaceID uuid.UUID
-	RunID   uuid.UUID
-	StepID  uuid.UUID
-	Ordinal int32
-	Type    string
-	Outcome string
-	Failure *string
-	At      time.Time
+	SpaceID    uuid.UUID
+	RunID      uuid.UUID
+	StepID     uuid.UUID
+	Ordinal    int32
+	Type       string
+	Outcome    string
+	Failure    *string
+	At         time.Time
+	Status     *int32
+	DurationMs *int32
 }

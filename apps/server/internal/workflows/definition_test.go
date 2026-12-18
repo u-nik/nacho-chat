@@ -57,6 +57,12 @@ func TestTheNextStepFollowsTheTree(t *testing.T) {
 
 func read(t *testing.T, complete bool, trigger string, steps ...string) (definition, []string) {
 	t.Helper()
+	return readWith(t, complete, nil, trigger, steps...)
+}
+
+// readWith reads a definition with a guard that checks the addresses of its calls.
+func readWith(t *testing.T, complete bool, guard URLGuard, trigger string, steps ...string) (definition, []string) {
+	t.Helper()
 	var kind openapi.WorkflowTrigger
 	if err := json.Unmarshal([]byte(trigger), &kind); err != nil {
 		t.Fatal(err)
@@ -68,7 +74,7 @@ func read(t *testing.T, complete bool, trigger string, steps ...string) (definit
 		}
 	}
 	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, complete)
+	made := readDefinition(fields, kind, list, complete, guard)
 	var found []string
 	if err := fields.Err(); err != nil {
 		for _, field := range fieldsOf(t, err) {
@@ -97,7 +103,7 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
 		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
-		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"web_request"}`}, []string{"steps[0].type: invalid"}},
+		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"form"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
 		"the same ID twice":        {manual, []string{send(1, ""), send(2, ""), send(1, "")}, []string{"steps[2].id: invalid"}},
@@ -206,7 +212,7 @@ func TestTheChannelsOfStepsComeInTheOrderOfTheirID(t *testing.T) {
 // What a later release stores, this one does not skip: a step it does not know stops whoever reads the workflow, so
 // that no run leaves a step out during a rollout.
 func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
-	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"web_request","url":"https://example.com"},` +
+	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"form","fields":[]},` +
 		send(3, `,"text":"B","to":{"kind":"run_channel"}`) + `]`
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)

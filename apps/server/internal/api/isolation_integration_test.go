@@ -287,6 +287,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'workflow channel ' || t::text from workflow_channels t
 			union all select 'workflow run ' || t::text from workflow_runs t
 			union all select 'workflow run step ' || t::text from workflow_run_steps t
+			union all select 'workflow request budget ' || t::text from workflow_request_budgets t
 			union all select 'shared conversation ' || t::text from shared_conversations t
 			union all select 'external member ' || t::text from external_members t
 			union all select 'channel invitation ' || t::text from channel_invitations t
