@@ -5402,7 +5402,7 @@ type WorkflowRunDetail struct {
 // direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
 // message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
 // step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed
-// over leads nowhere (no active member of the Space by that ID or email address, no channel of the Space by
+// over leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by
 // that ID), and the run fails before its first step; or a step needs a member the call left out: a direct
 // message, a chooser of buttons or whom it adds to a channel. `invalid`: the step could not be executed as it
 // stands, for example a text that is empty or longer than `messageLength` once its placeholders are filled.
@@ -5766,20 +5766,22 @@ type WorkflowTriggerVariable struct {
 	Required bool `json:"required"`
 
 	// Type What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
-	// step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
-	// address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
-	// after it; the server looks it up among the active members of the Space without regard to case when the call
-	// arrives, and the run keeps the member, not the address, so in a step it is a member as well. `channel`: the ID
-	// of a channel, in a step a channel.
+	// step a text, which mentions nobody. `member`: the ID of a person active in the Space, in a step a member; a bot
+	// or the stand-in of another Space leads nowhere. `member_email`: the email address of such a person, at most
+	// `triggerEmailLength` bytes with one `@` and something before and after it and no control or invisible
+	// character (`invalid` otherwise); the server looks it up among the active people of the Space without regard to
+	// case when the call arrives, and the run keeps the member, not the address, so in a step it is a member as well.
+	// `channel`: the ID of a channel, in a step a channel.
 	Type WorkflowTriggerVariableType `json:"type"`
 }
 
 // WorkflowTriggerVariableType What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
-// step a text, which mentions nobody. `member`: the ID of a member, in a step a member. `member_email`: the email
-// address of a member of the Space, at most `triggerEmailLength` bytes with one `@` and something before and
-// after it; the server looks it up among the active members of the Space without regard to case when the call
-// arrives, and the run keeps the member, not the address, so in a step it is a member as well. `channel`: the ID
-// of a channel, in a step a channel.
+// step a text, which mentions nobody. `member`: the ID of a person active in the Space, in a step a member; a bot
+// or the stand-in of another Space leads nowhere. `member_email`: the email address of such a person, at most
+// `triggerEmailLength` bytes with one `@` and something before and after it and no control or invisible
+// character (`invalid` otherwise); the server looks it up among the active people of the Space without regard to
+// case when the call arrives, and the run keeps the member, not the address, so in a step it is a member as well.
+// `channel`: the ID of a channel, in a step a channel.
 type WorkflowTriggerVariableType string
 
 // WorkflowTriggerWebhook A system outside calls the address of the activation in a channel (`POST /hooks/workflows/{activationId}/

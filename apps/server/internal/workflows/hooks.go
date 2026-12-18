@@ -332,15 +332,16 @@ func hookValues(ctx context.Context, scope *tenant.Scope, declared []openapi.Wor
 	return values, nil
 }
 
-// emailForm checks an email address for its form only: one @, with something before and after it.
+// emailForm checks an email address for its form only: one @, with something before and after it, and nothing that
+// cannot be seen in an address, a control character such as NUL included.
 func emailForm(address string) bool {
 	at := strings.IndexByte(address, '@')
-	return at > 0 && at < len(address)-1 && strings.Count(address, "@") == 1
+	return at > 0 && at < len(address)-1 && strings.Count(address, "@") == 1 && !validate.HasInvisible(address)
 }
 
 // checkInput checks, before the first step of a run that a call of the trigger webhook started, that every member and
-// channel the call handed over leads somewhere: an active member of the space, and a channel of it that is not
-// deleted. It returns invalid_input where one does not, nothing otherwise. A variable the call left empty
+// channel the call handed over leads somewhere: a person active in the space, by ID as by address, and a channel of it
+// that is not deleted. It returns invalid_input where one does not, nothing otherwise. A variable the call left empty
 // leads nowhere only where a step needs its member (left).
 func checkInput(ctx context.Context, scope *tenant.Scope, values map[string]value) (openapi.WorkflowRunFailure, error) {
 	var members, channels []uuid.UUID
@@ -366,7 +367,7 @@ func checkInput(ctx context.Context, scope *tenant.Scope, values map[string]valu
 		return openapi.WorkflowRunFailureInvalidInput, nil
 	}
 	if len(members) > 0 {
-		active, err := scope.Queries.CountActiveMembersIn(ctx, dbgen.CountActiveMembersInParams{SpaceID: scope.Space.ID, Ids: members})
+		active, err := scope.Queries.CountActivePeopleIn(ctx, dbgen.CountActivePeopleInParams{SpaceID: scope.Space.ID, Ids: members})
 		if err != nil {
 			return "", fmt.Errorf("check members of call: %w", err)
 		}

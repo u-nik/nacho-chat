@@ -263,6 +263,13 @@ func (f *Fields) Email(field, value string) string {
 	return value
 }
 
+// HasInvisible reports whether a text holds a character that cannot be seen in an address (invisible): a control
+// character such as NUL, a space, a format character or a variation selector. A form check that lets such a value
+// through hands the database a NUL it refuses.
+func HasInvisible(text string) bool {
+	return strings.ContainsFunc(text, invisible)
+}
+
 // invisible matches what cannot be seen in an address, joiners, tags and variation selectors included: an
 // address is no place for emoji, and one that looks like another must not be a different one because of
 // them.

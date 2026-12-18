@@ -204,6 +204,7 @@ func TestAValueThatLeadsNowhereFailsTheRunAndTheCallSaysNothing(t *testing.T) {
 		"an address of another space":    {object{"mail": "eve@example.com"}, "invalid_input"},
 		"the address of one deactivated": {object{"mail": "bob@example.com"}, "invalid_input"},
 		"a deactivated member":           {object{"who": gone.Id.String()}, "invalid_input"},
+		"a bot, which has no address":    {object{"who": check.Bot.Id.String()}, "invalid_input"},
 		"an unknown channel":             {object{"room": uuid.NewString()}, "invalid_input"},
 		"a channel of another space":     {object{"room": lobby.Id.String()}, "invalid_input"},
 	} {
@@ -268,7 +269,12 @@ func TestTheCallChecksTheFormOfWhatItHandsOver(t *testing.T) {
 		"an address with two @":         {object{"text": "x", "mail": "mia@b@example.com"}, []string{"mail: invalid"}},
 		"an address with nothing after": {object{"text": "x", "mail": "mia@"}, []string{"mail: invalid"}},
 		"an address too long":           {object{"text": "x", "mail": tooLongAddress}, []string{"mail: too_long"}},
-		"several gaps":                  {object{"who": "x", "mail": "y"}, []string{"text: required", "who: invalid", "mail: invalid"}},
+		// PostgreSQL refuses a NUL in a text: the call must not hand it over and answer 500 (review of #136).
+		"a NUL in an address":       {object{"text": "x", "mail": "mia\x00@example.com"}, []string{"mail: invalid"}},
+		"a bell in an address":      {object{"text": "x", "mail": "mia\a@example.com"}, []string{"mail: invalid"}},
+		"an invisible space in one": {object{"text": "x", "mail": "mia\u200b@example.com"}, []string{"mail: invalid"}},
+		"a space inside an address": {object{"text": "x", "mail": "mia @example.com"}, []string{"mail: invalid"}},
+		"several gaps":              {object{"who": "x", "mail": "y"}, []string{"text: required", "who: invalid", "mail: invalid"}},
 	} {
 		got := a.hook(t, address, test.body, nil)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || strings.Join(got.fields(t), ",") != strings.Join(test.want, ",") {
@@ -596,5 +602,55 @@ func TestAnAddressOfOneSpaceNeverStartsAWorkflowOfAnother(t *testing.T) {
 	a.callHook(t, theirAddress, object{})
 	if a.runsOf(t, ours.Id) != 1 || a.runsOf(t, theirs.Id) != 1 {
 		t.Error("each address starts its own workflow once")
+	}
+}
+
+// A step that needs a member the call left out fails the run with invalid_input; a comparison holds such a member as
+// none of those it names, and the run goes on to that step.
+func TestAStepThatNeedsAMemberLeftOutFailsTheRun(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	who := object{"kind": "variable", "variable": "trigger.data.who"}
+	adding, address := a.hooked(t, ada, acme, general.Id, "Adding", object{
+		"trigger": fromHook(variable("who", "member", false)),
+		"steps": []object{
+			conditionStep(object{"variable": "trigger.data.who", "operator": "is_not", "memberId": member.Id}),
+			addStep(who, object{"kind": "run_channel"}),
+		},
+	})
+	run := a.hookRun(t, ada, acme, adding.Id, a.callHook(t, address, object{}))
+	if failure(run) != "invalid_input" || len(run.Steps) != 2 || run.Steps[0].Outcome != "succeeded" {
+		t.Errorf("a member left out: run %+v, want the comparison to hold and the step that adds to fail", run)
+	}
+	run = a.hookRun(t, ada, acme, adding.Id, a.callHook(t, address, object{"who": member.Id.String()}))
+	if run.State != "stopped" {
+		t.Errorf("the member the comparison names: run %+v, want it stopped", run)
+	}
+}
+
+// The run checks what a call handed over once, before its first step: a first step that waits does not check it again
+// when the wait ends, so that a member deactivated during the wait does not fail the run as invalid_input there.
+func TestTheInputIsCheckedOnceBeforeAFirstWait(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	general := a.mainChannel(t, ada, acme)
+	later, address := a.hooked(t, ada, acme, general.Id, "Later", object{
+		"trigger": fromHook(variable("who", "member", true)),
+		"steps":   []object{delayStep(1, "days"), sendStep("later for {{trigger.data.who}}", nil)},
+	})
+	started := a.callHook(t, address, object{"who": member.Id.String()})
+	started.WorkflowId = later.Id
+	_, job := a.delayed(t, ada, acme, started)
+	a.setStatus(t, ada, acme, member.Id, "deactivated")
+	a.timeIsUp(t, job)
+	if run := a.hookRun(t, ada, acme, later.Id, started); run.State != "succeeded" {
+		t.Errorf("run %+v, want it to go on after the wait without checking the call again", run)
 	}
 }

@@ -6,17 +6,23 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 )
 
-// An email address is checked for its form only: one @ with something before and after it.
+// An email address is checked for its form only: one @ with something before and after it, and no character that
+// cannot be seen, which the database would refuse or that would make one address look like another.
 func TestTheFormOfAnEmailAddress(t *testing.T) {
 	for address, want := range map[string]bool{
-		"ada@example.com":   true,
-		"Ada@Example.COM":   true,
-		"a@b":               true,
-		"ada.example.com":   false,
-		"@example.com":      false,
-		"ada@":              false,
-		"ada@b@example.com": false,
-		"":                  false,
+		"ada@example.com":       true,
+		"Ada@Example.COM":       true,
+		"a@b":                   true,
+		"ada.example.com":       false,
+		"@example.com":          false,
+		"ada@":                  false,
+		"ada@b@example.com":     false,
+		"":                      false,
+		"a\x00@example.com":     false,
+		"a\a@example.com":       false,
+		"ada@exa mple.com":      false,
+		"ada@exa\u200bmple.com": false,
+		"ada\ufe0f@example.com": false,
 	} {
 		if got := emailForm(address); got != want {
 			t.Errorf("emailForm(%q) = %v, want %v", address, got, want)

@@ -136,6 +136,32 @@ func (q *Queries) CancelWorkflowRuns(ctx context.Context, arg CancelWorkflowRuns
 	return items, nil
 }
 
+const countActivePeopleIn = `-- name: CountActivePeopleIn :one
+select count(*)
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = $1
+  and m.id = any ($2::uuid[])
+  and m.kind = 'person'
+  and m.status = 'active'
+  and a.deleted_at is null
+`
+
+type CountActivePeopleInParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// How many of the members @ids are people active in the Space, by the rules of FindActiveMemberByEmail: a bot, the
+// stand-in of another Space and a member whose account is being deleted are none. A call of a workflow's address names
+// a member by ID or by address, and both lead to the same people (specification 3.25).
+func (q *Queries) CountActivePeopleIn(ctx context.Context, arg CountActivePeopleInParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePeopleIn, arg.SpaceID, arg.Ids)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countCappedStart = `-- name: CountCappedStart :exec
 insert into workflow_capped_starts (space_id, workflow_id, hour, count)
 values ($1, $2, date_trunc('hour', now()), $3)

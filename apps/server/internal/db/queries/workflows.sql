@@ -673,6 +673,19 @@ where space_id = @space_id
   and workflow_id = @workflow_id
   and trigger_key = @trigger_key;
 
+-- name: CountActivePeopleIn :one
+-- How many of the members @ids are people active in the Space, by the rules of FindActiveMemberByEmail: a bot, the
+-- stand-in of another Space and a member whose account is being deleted are none. A call of a workflow's address names
+-- a member by ID or by address, and both lead to the same people (specification 3.25).
+select count(*)
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.id = any (@ids::uuid[])
+  and m.kind = 'person'
+  and m.status = 'active'
+  and a.deleted_at is null;
+
 -- name: FindActiveMemberByEmail :one
 -- The active member of the Space, a person, whose account has the address, compared without regard to case as
 -- everywhere (specification 5.6). Nothing for an address nobody has, one whose account is only in other Spaces and
