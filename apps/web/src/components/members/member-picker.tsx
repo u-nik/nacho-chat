@@ -153,7 +153,7 @@ export function MemberPicker({
                     className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-2"
                   >
                     <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
-                    <span className="flex min-w-20 flex-1 flex-col">
+                    <span className="flex min-w-20 flex-1 flex-col" data-testid="member-option-name">
                       <span className="truncate text-label">{member.name}</span>
                       {lock !== null && (
                         <span id={`${optionId}-lock`} className="truncate text-caption text-muted">

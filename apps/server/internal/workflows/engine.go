@@ -884,7 +884,8 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			executed.Outcome = stepStopped
 		case result.way != nil:
 			// A position among at most MaxBranchesPerStep branches, or otherwise; the history keeps the name the
-			// branch has now, since the run's copy of its steps goes when it ends.
+			// branch has in the run's copy of the steps, taken when the run started, since that copy goes when the
+			// run ends.
 			taken := int16(*result.way)
 			executed.Branch = &taken
 			if branches := branchesOf(current); *result.way >= 0 && *result.way < len(branches) {

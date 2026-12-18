@@ -14,7 +14,7 @@ import {
   signUp,
   submitSpace,
 } from "./support/app.ts";
-import { call, history, mainChannel, messageAt, postMessages, readState } from "./support/chat.ts";
+import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/keycloak.ts";
@@ -606,13 +606,18 @@ test("on a phone, a step branch with another inside fits the window and opens by
   await signUpOnPhone(page, newPerson());
   const { space } = await createSpaceOnPhone(page);
   const main = await mainChannel(page, space);
+  const ownId = await ownMemberId(page, space);
   const send = (text: string) => ({ id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text });
   const always = [{ variable: "workflow.name", operator: "is_not_empty" }];
   const inner = {
     id: randomUUID(),
     type: "branch",
     branches: [
-      { name: "Eilig", conditions: always, steps: [send("Sofort ansehen")] },
+      {
+        name: "Eilig",
+        conditions: [{ variable: "trigger.member", operator: "is", memberId: ownId }],
+        steps: [send("Sofort ansehen")],
+      },
       { name: "Später", conditions: always, steps: [] },
     ],
     otherwise: [],
@@ -649,6 +654,17 @@ test("on a phone, a step branch with another inside fits the window and opens by
   const outerBox = await outerCard.boundingBox();
   const innerBox = await innerCard.boundingBox();
   expect(innerBox?.x ?? 0).toBeGreaterThan(outerBox?.x ?? 0);
+  // The member picker of a comparison two lists in: the badges wrap below a name rather than leaving it less than 5rem
+  // (a bot's name, with two badges beside it, shrank to a letter), and they stay inside the list.
+  const picker = innerCard.getByTestId("branch").first().getByTestId("condition-member");
+  await expect(picker.locator('[data-testid="member-option"][data-name="Weichensteller"]')).toHaveCount(1);
+  const names = picker.getByTestId("member-option-name");
+  await expect(names).toHaveCount(2);
+  for (const name of await names.all()) {
+    expect((await name.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(80);
+  }
+  const options = picker.getByTestId("member-options");
+  expect(await options.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
   await expectNoSidewaysScroll(page);
   await expectTouchTargets(editor.getByTestId("workflow-steps"));
 });

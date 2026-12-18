@@ -2835,6 +2835,8 @@ export const de = {
         branch: (name: string) => `in „${name}“`,
         numbered: (position: number) => `in Zweig ${position}`,
         otherwise: "in Sonst",
+        // A list inside a branch inside a branch, with the one around it: in „Eilig“ in „Genehmigt“.
+        around: (within: string, outer: string) => `${within} ${outer}`,
       },
       took: (name: string) => `Hat „${name}“ genommen`,
       tookNumbered: (position: number) => `Hat Zweig ${position} genommen`,

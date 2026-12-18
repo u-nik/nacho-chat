@@ -15,9 +15,11 @@ import {
   newStep,
   placeOf,
   proposedBranchName,
+  runWays,
   stepNotAllowed,
   stepSummary,
   variablesAt,
+  withinText,
   withMentionChannel,
 } from "../../src/lib/workflows.ts";
 
@@ -320,19 +322,85 @@ test("a step branch goes only where it still stands at most one list deep", () =
   );
 });
 
-test("the history names where a step stands: its position in its list and the branch", () => {
+test("the history names where a step stands: its position in its list, the branch and the one around it", () => {
   const top = send();
   const inA = send();
   const inOther = send();
-  const tree = [top, split([branch("Genehmigt", [send(), inA]), branch("")], [inOther])];
+  const deep = send();
+  const deepOther = send();
+  const inner = split([branch("Eilig", [deep]), branch("Später")], [deepOther]);
+  const outer = split([branch("Genehmigt", [send(), inA]), branch("", [inner])], [inOther]);
+  const tree = [top, outer];
   assert.deepEqual(locateStep(tree, top.id), { step: top, position: 1, within: null });
-  assert.deepEqual(locateStep(tree, inA.id), {
-    step: inA,
-    position: 2,
-    within: { kind: "branch", holder: tree[1].id, name: "Genehmigt", position: 1 },
+  const inGenehmigt = { kind: "branch", holder: outer.id, name: "Genehmigt", position: 1, around: null };
+  assert.deepEqual(locateStep(tree, inA.id), { step: inA, position: 2, within: inGenehmigt });
+  assert.deepEqual(locateStep(tree, inOther.id), {
+    step: inOther,
+    position: 1,
+    within: { kind: "otherwise", holder: outer.id, around: null },
   });
-  assert.deepEqual(locateStep(tree, inOther.id), { step: inOther, position: 1, within: { kind: "otherwise" } });
+  // A step inside a branch inside a branch: two step branches may both have a branch of the same name.
+  const inSecond = { kind: "branch", holder: outer.id, name: "", position: 2, around: null };
+  assert.deepEqual(locateStep(tree, deep.id), {
+    step: deep,
+    position: 1,
+    within: { kind: "branch", holder: inner.id, name: "Eilig", position: 1, around: inSecond },
+  });
+  assert.deepEqual(locateStep(tree, deepOther.id), {
+    step: deepOther,
+    position: 1,
+    within: { kind: "otherwise", holder: inner.id, around: inSecond },
+  });
   assert.equal(locateStep(tree, id()), null);
+});
+
+const WITHIN = {
+  branch: (name) => `in „${name}“`,
+  numbered: (position) => `in Zweig ${position}`,
+  otherwise: "in Sonst",
+  around: (within, outer) => `${within} ${outer}`,
+};
+
+test("the history says in which branch a step stands, with the one around it, by the name the run took", () => {
+  const deep = send();
+  const deepOther = send();
+  const inner = split([branch("Eilig", [deep]), branch("Später")], [deepOther]);
+  const outer = split([branch("Genehmigt", [send()]), branch("", [inner])]);
+  const tree = [outer];
+  const where = (step, ways = new Map()) => withinText(WITHIN, locateStep(tree, step.id).within, ways);
+  // Two step branches both have a first branch; the one around tells them apart, an unnamed one by its position.
+  assert.equal(where(deep), "in „Eilig“ in Zweig 2");
+  assert.equal(where(deepOther), "in Sonst in Zweig 2");
+  assert.equal(withinText(WITHIN, null, new Map()), null);
+  // Renamed since: each step branch's way names its branch as it was when the run took it.
+  const ways = runWays([
+    {
+      stepId: outer.id,
+      type: "branch",
+      outcome: "succeeded",
+      at: "",
+      branch: { kind: "branch", index: 1, name: "Abgelehnt" },
+    },
+    {
+      stepId: inner.id,
+      type: "branch",
+      outcome: "succeeded",
+      at: "",
+      branch: { kind: "branch", index: 0, name: "Dringend" },
+    },
+    { stepId: deep.id, type: "send_message", outcome: "succeeded", at: "" },
+  ]);
+  assert.deepEqual([...ways.keys()], [outer.id, inner.id]);
+  assert.equal(where(deep, ways), "in „Dringend“ in „Abgelehnt“");
+  // A way that is not this branch, or a pod of an earlier release without a name, leaves the name it has now.
+  const otherWay = runWays([
+    { stepId: inner.id, type: "branch", outcome: "succeeded", at: "", branch: { kind: "otherwise" } },
+  ]);
+  assert.equal(where(deep, otherWay), "in „Eilig“ in Zweig 2");
+  const unnamed = runWays([
+    { stepId: inner.id, type: "branch", outcome: "succeeded", at: "", branch: { kind: "branch", index: 0 } },
+  ]);
+  assert.equal(where(deep, unnamed), "in „Eilig“ in Zweig 2");
 });
 
 const WORDS = {

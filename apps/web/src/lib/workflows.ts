@@ -32,6 +32,8 @@ type WorkflowStepMember = Schema<"WorkflowStepMember">;
 type WorkflowStepChannel = Schema<"WorkflowStepChannel">;
 type WorkflowBranch = Schema<"WorkflowBranch">;
 type Comparison = Schema<"WorkflowComparison">;
+type WorkflowRunBranch = Schema<"WorkflowRunBranch">;
+type WorkflowRunStep = Schema<"WorkflowRunStep">;
 // A step that takes one of several ways: its branches, each with a name, comparisons and steps, and otherwise.
 export type BranchStep = Extract<WorkflowStep, { type: "branch" }>;
 type DelayUnit = NonNullable<Schema<"WorkflowStepDelay">["unit"]>;
@@ -1622,12 +1624,18 @@ export function comparisonsSummary(
   );
 }
 
+// The list of a step branch a step stands in: a branch by its position from 1, or otherwise, with the ID of the step
+// branch and where that one stands in turn (null at the top).
+export type StepWithin =
+  | { kind: "branch"; holder: string; name: string; position: number; around: StepWithin | null }
+  | { kind: "otherwise"; holder: string; around: StepWithin | null };
+
 // Where a step stands in a workflow, for the history: its position in its list from 1 and, for a step in a list of a
-// step branch, which list that is and the ID of the step branch. Null for a step the workflow no longer has.
+// step branch, which list that is. Null for a step the workflow no longer has.
 export interface StepLocation {
   step: WorkflowStep;
   position: number;
-  within: { kind: "branch"; holder: string; name: string; position: number } | { kind: "otherwise" } | null;
+  within: StepWithin | null;
 }
 
 export function locateStep(steps: readonly WorkflowStep[], id: string): StepLocation | null {
@@ -1642,14 +1650,53 @@ export function locateStep(steps: readonly WorkflowStep[], id: string): StepLoca
   const holder = place.holder;
   const found = allSteps(steps).find((candidate) => candidate.id === holder);
   const branch = found?.type === "branch" ? found.branches[place.list] : undefined;
+  // The step branch stands at most one list in, so this goes at most one more level.
+  const around = locateStep(steps, holder)?.within ?? null;
   return {
     step,
     position: place.index + 1,
     within:
       branch === undefined
-        ? { kind: "otherwise" }
-        : { kind: "branch", holder, name: trimSpace(branch.name), position: place.list + 1 },
+        ? { kind: "otherwise", holder, around }
+        : { kind: "branch", holder, name: trimSpace(branch.name), position: place.list + 1, around },
   };
+}
+
+// The way each step branch of a run took, by its ID; a pod of an earlier release does not say (undefined).
+export function runWays(steps: readonly WorkflowRunStep[]): ReadonlyMap<string, WorkflowRunBranch> {
+  return new Map(steps.flatMap((entry) => (entry.branch == null ? [] : [[entry.stepId, entry.branch] as const])));
+}
+
+// The words for where a step stands, from the messages: "in “Approved”", "in branch 2", "in otherwise", and a list
+// inside a branch inside a branch with the one around it.
+export interface WithinWords {
+  branch: (name: string) => string;
+  numbered: (position: number) => string;
+  otherwise: string;
+  around: (within: string, outer: string) => string;
+}
+
+// Where a step stands, in words: inside a step branch, in which branch, and inside a branch inside a branch, in which
+// one around it too. The ways the run's step branches took name a branch as the run took it, as the line under the step
+// branch does; one it did not take, the workflow as it is now.
+export function withinText(
+  words: WithinWords,
+  within: StepWithin | null,
+  ways: ReadonlyMap<string, WorkflowRunBranch>,
+): string | null {
+  if (within === null) {
+    return null;
+  }
+  let text: string;
+  if (within.kind === "otherwise") {
+    text = words.otherwise;
+  } else {
+    const way = ways.get(within.holder);
+    const name = way?.kind === "branch" && way.index === within.position - 1 ? (way.name ?? within.name) : within.name;
+    text = name === "" ? words.numbered(within.position) : words.branch(name);
+  }
+  const around = withinText(words, within.around, ways);
+  return around === null ? text : words.around(text, around);
 }
 
 // Whom a step that adds somebody means, by name or by what the variable holds.
