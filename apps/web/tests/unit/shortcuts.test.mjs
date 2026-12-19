@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activates, needsModifier } from "../../src/lib/shortcuts.ts";
+import { activates, isSequenceStep, needsModifier, recordingProblem } from "../../src/lib/shortcuts.ts";
 
 const press = (key, modifiers = {}) => ({ key, ctrlKey: false, altKey: false, metaKey: false, ...modifiers });
 const altGraph = { getModifierState: (key) => key === "AltGraph" };
@@ -54,4 +54,29 @@ test("Enter and Space activate a button as long as no modifier key is pressed", 
   assert.equal(activates(press("Enter", { ctrlKey: true })), false);
   assert.equal(activates(press(" ", { altKey: true })), false);
   assert.equal(activates(press("a")), false);
+});
+
+test("a step of a sequence types a character or is a shortcut of its own", () => {
+  for (const key of ["g", "T", "7", "/", "ä"]) {
+    assert.equal(isSequenceStep(press(key)), true, key);
+  }
+  assert.equal(isSequenceStep(press("k", { ctrlKey: true })), true);
+  assert.equal(isSequenceStep(press("ArrowDown", { altKey: true })), true);
+  assert.equal(isSequenceStep(press("F2")), true);
+  // Option with a letter types a character on the Mac: outside a text field that is a step like any letter.
+  assert.equal(isSequenceStep(press("©", { altKey: true })), true);
+  assert.equal(isSequenceStep(press("Dead")), true);
+  // These operate the page: a list, a button, the scroll position.
+  for (const key of ["Enter", " ", "ArrowDown", "Home", "PageDown", "Escape"]) {
+    assert.equal(isSequenceStep(press(key)), false, key);
+  }
+});
+
+test("one key press is a combination, two are a sequence", () => {
+  assert.equal(recordingProblem([press("k", { metaKey: true })]), null);
+  assert.equal(recordingProblem([press("g")]), "needsModifier");
+  assert.equal(recordingProblem([press("g"), press("t")]), null);
+  assert.equal(recordingProblem([press("k", { ctrlKey: true }), press("t")]), null);
+  assert.equal(recordingProblem([press("g"), press("Enter")]), "operatesPage");
+  assert.equal(recordingProblem([press("ArrowDown"), press("t")]), "operatesPage");
 });

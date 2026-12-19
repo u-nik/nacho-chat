@@ -230,6 +230,20 @@ test("a workflow goes by its name, and where it is switched on by the channel", 
   const deactivated = event("workflow.deactivated", { target: ops, data, related: [] });
   assert.equal(auditSentence(deactivated, texts), `Ada switched the workflow ${standup.id} off in #ops`);
   assert.equal(auditLink(created), null);
+  // A workflow that starts from a webhook gets an address there; the entry says so, never what the address is.
+  const addressed = event("workflow.activated", { target: ops, data: { ...data, address: true }, related: [standup] });
+  assert.equal(
+    auditSentence(addressed, texts),
+    "Ada switched the workflow Standup on in #ops, with an address for calls",
+  );
+  assert.equal(
+    auditSentence(addressed, words(de)),
+    "Ada hat den Workflow Standup in #ops eingeschaltet, mit einer Adresse für Aufrufe",
+  );
+  const reissued = event("workflow.address_reissued", { target: ops, data, related: [standup] });
+  assert.equal(auditSentence(reissued, texts), "Ada gave the workflow Standup a new address in #ops");
+  assert.equal(auditSentence(reissued, words(de)), "Ada hat dem Workflow Standup in #ops eine neue Adresse gegeben");
+  assert.deepEqual(auditLink(reissued), { kind: "channel", conversationId: ops.id });
 });
 
 test("changed fields appear as a list in the reader's language", () => {

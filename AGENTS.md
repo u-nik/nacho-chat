@@ -152,7 +152,10 @@ findings:
   conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
   conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
   the transaction, hold the conversation (`for key share`), for a trigger with a message then the message the same way,
-  and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The
+  and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The job of a
+  schedule lines up behind the same advisory lock, holds the Space (`for share`, so deleting or restoring it waits),
+  every channel the workflow is switched on in (`for key share`, in the order of their ID) and only then locks the
+  workflow (`for update`), whose job it replaces. The
   engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
   the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
   a choice waits until the run waits. The answers of a form wait in the row of its buttons until the run takes them
@@ -167,14 +170,14 @@ findings:
   same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
   (`skip locked`) and queues the calls after all.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
-  subscription) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
-  the other way around. `internal/workflows` calls `internal/chat` to send as the bot of a workflow and to let the bot
-  into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
+  the other way around. `internal/workflows` calls `internal/chat` to send, react and add people to channels as the bot
+  of a workflow and to let the bot into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works

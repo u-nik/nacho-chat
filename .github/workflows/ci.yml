@@ -71,12 +71,13 @@ jobs:
 
   e2e:
     name: Browser tests in the cluster
-    # A run occupies the runner for about half an hour: only for the state of main and manually, not for every PR.
+    # A run occupies the runner for about 40 minutes: only for the state of main and manually, not for every PR.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, macOS, ARM64]
-    # About 20 minutes until the end of the browser tests, at most 15 for the restore check, plus diagnostics and
-    # cleanup: this way the job's time limit only takes effect after that of the restore check.
-    timeout-minutes: 50
+    # About 8 minutes for the minimal installation, 20 until the end of the browser tests, at most 15 for the restore
+    # check, plus diagnostics and cleanup: this way the job's time limit only takes effect after that of the restore
+    # check.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -109,10 +110,16 @@ jobs:
             echo "::error::The mkcert certificate authority is missing from the runner's keychain. Run this there once: mkcert -install"
             exit 1
           fi
-      # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data.
+      # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data, and it
+      # would hold the port the minimal installation needs.
       - run: task down
+      # The chart's minimal defaults in a cluster of their own (docs/specification.md 7.6): every pod ready and helm
+      # test. Before the full installation, so that the two never occupy the runner at the same time; the task
+      # deletes a cluster of its own left behind by a cancelled run first.
+      - run: task test:install:minimal
       - run: task up
       - run: task test:network
+      - run: task test:chart
       - name: Install browser dependencies
         working-directory: tests/e2e
         run: npm ci && npx playwright install chromium
@@ -122,6 +129,7 @@ jobs:
       - name: Cluster state on failure
         if: failure()
         run: |
+          task CLUSTER=nacho-minimal status || true
           task status || true
           export KUBECONFIG=dev/.local/kubeconfig
           kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
@@ -159,4 +167,6 @@ jobs:
       # the next run.
       - name: Delete cluster
         if: always()
-        run: task down
+        run: |
+          task down
+          task CLUSTER=nacho-minimal down

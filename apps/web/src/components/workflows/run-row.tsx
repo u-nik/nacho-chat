@@ -6,14 +6,15 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDuration } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
-import { labelFor, runFailure, runOpen, runState, stepSummary, variableLabels } from "@/lib/workflows";
+import { labelFor, runFailure, runOpen, runState, stepSummary } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowRun } from "@/types";
 import { useStepNames } from "./use-step-names";
+import { useSummaryTexts } from "./use-summary-texts";
 
 const STATE_BADGES = {
   queued: "neutral",
@@ -23,6 +24,7 @@ const STATE_BADGES = {
   failed: "danger",
   cancelled: "muted",
   expired: "muted",
+  stopped: "muted",
 } as const;
 
 interface RunRowProps {
@@ -35,9 +37,10 @@ interface RunRowProps {
   busy: boolean;
 }
 
-// A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence, a waiting
-// one that it waits for a choice, with the way to its message where the person sees it. The row opens to the steps the
-// run executed, with their outcome. One that has not ended can be cancelled.
+// A run in the history: its channel, who started it, when, and its state; a failed one says why as a sentence, a stopped
+// one at which step, a waiting one that it waits for a choice, with the way to its message where the person sees it, or
+// until when it waits. The row opens to the steps the run executed, with their outcome. One that has not ended can be
+// cancelled.
 export function RunRow({ space, workflow, run, channelName, onCancel, busy }: RunRowProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -48,6 +51,10 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
   const failure = runFailure(run.failure);
   // The step the run failed at, as the workflow has it now; a run copies its steps, so it may be gone since.
   const failedAt = run.failedStepId === null ? -1 : workflow.steps.findIndex((step) => step.id === run.failedStepId);
+  // A pod of an earlier release does not say where a run stopped (undefined).
+  const stoppedStep = run.state === "stopped" ? run.stoppedStepId : null;
+  const stoppedAt = stoppedStep == null ? -1 : workflow.steps.findIndex((step) => step.id === stoppedStep);
+  const waitingUntil = run.state === "waiting" ? (run.waitingUntil ?? null) : null;
   const channel =
     run.conversationId === null || channelName === null
       ? texts.hiddenChannel
@@ -101,9 +108,14 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
                 {reason}
               </span>
             )}
+            {run.state === "stopped" && (
+              <span className="text-caption" data-testid="workflow-run-stopped" data-position={stoppedAt + 1}>
+                {stoppedAt >= 0 ? texts.stoppedAt(stoppedAt + 1) : texts.stopped}
+              </span>
+            )}
             {run.state === "waiting" && (
-              <span className="text-caption" data-testid="workflow-run-waiting">
-                {texts.waiting}
+              <span className="text-caption" data-testid="workflow-run-waiting" data-until={waitingUntil ?? undefined}>
+                {waitingUntil === null ? texts.waiting : texts.waitingUntil(formatDateTime(locale, waitingUntil))}
               </span>
             )}
           </span>
@@ -148,6 +160,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
   const texts = messages.workflows.runs;
   const query = useQuery(workflowQueries.run(space.id, workflow.id, runId));
   const names = useStepNames(space, workflow.steps);
+  const summaryTexts = useSummaryTexts(workflow.trigger);
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-muted" data-testid="workflow-run-steps-pending">
@@ -178,19 +191,6 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
       </>
     );
   }
-  const summaryTexts = {
-    sendMessage: messages.workflows.editor.summary,
-    sendButtons: messages.workflows.editor.summaryButtons,
-    form: messages.workflows.editor.summaryForm,
-    formStart: messages.workflows.editor.summaryFormStart,
-    formStartUntitled: messages.workflows.editor.summaryFormStartUntitled,
-    variables: variableLabels(
-      workflow.trigger.kind,
-      messages.workflows.editor.variables,
-      messages.workflows.editor.triggerMember,
-    ),
-    stepVariables: messages.workflows.editor.stepVariables,
-  };
   return (
     <>
       {failure}
@@ -214,7 +214,13 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                     : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
-                  variant={entry.outcome === "failed" ? "danger" : entry.outcome === "expired" ? "muted" : "neutral"}
+                  variant={
+                    entry.outcome === "failed"
+                      ? "danger"
+                      : entry.outcome === "expired" || entry.outcome === "stopped"
+                        ? "muted"
+                        : "neutral"
+                  }
                 >
                   {labelFor(texts.outcome, entry.outcome) ?? entry.outcome}
                 </Badge>
@@ -223,6 +229,14 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
               {entry.member != null && (
                 <p className="text-caption" data-testid="workflow-run-step-member">
                   {texts.filledBy(memberLabel(entry.member, messages.members.deletedAccount))}
+                </p>
+              )}
+              {/* Only a call has a duration; a pod of the previous release names none. */}
+              {entry.durationMs != null && (
+                <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>
+                  {entry.status == null
+                    ? texts.noAnswer(formatDuration(locale, entry.durationMs))
+                    : texts.call(String(entry.status), formatDuration(locale, entry.durationMs))}
                 </p>
               )}
               {failure !== null && (

@@ -26,8 +26,8 @@ import (
 // that has not ended. The history holds no content: a run keeps its variables only until it ends.
 
 // The states of a run, as the database stores them. It starts as queued, is running from its first step on and
-// waiting while a step waits for a choice; it ends in one of the others. Later parts add states, and nothing here
-// lists them all.
+// waiting while a step waits for a choice or for the end of a delay; it ends in one of the others. Later parts add
+// states, and nothing here lists them all.
 const (
 	runWaiting   = "waiting"
 	runSucceeded = "succeeded"
@@ -35,6 +35,8 @@ const (
 	runCancelled = "cancelled"
 	// runExpired is a run whose buttons expired before anybody chose: no failure, and it counts for nothing.
 	runExpired = "expired"
+	// runStopped is a run whose condition did not hold: no failure either, and it counts for nothing.
+	runStopped = "stopped"
 )
 
 // Outcomes of an executed step.
@@ -42,6 +44,7 @@ const (
 	stepSucceeded = "succeeded"
 	stepFailed    = "failed"
 	stepExpired   = "expired"
+	stepStopped   = "stopped"
 )
 
 // capRetry is after how long a start beyond a cap is worth another try: when a run ends is not known.
@@ -81,11 +84,17 @@ func runViews(ctx context.Context, scope *tenant.Scope, rows []storedRun) ([]ope
 			Id: row.ID, WorkflowId: row.WorkflowID, State: row.State, FailedStepId: row.FailedStep,
 			StartedAt: row.StartedAt, EndedAt: row.EndedAt,
 		}
-		// Only while it waits: a pod of the previous release ends a run without clearing the message.
+		// Only while it waits: a pod of the previous release ends a run without clearing the message or the time.
 		if row.WaitingMessageID != nil && row.State == runWaiting && row.EndedAt == nil {
 			if conversationID, ok := waiting[*row.WaitingMessageID]; ok {
 				view.WaitingFor = &openapi.WorkflowRunWaiting{ConversationId: conversationID, MessageId: *row.WaitingMessageID}
 			}
+		}
+		if row.WaitingUntil != nil && row.State == runWaiting && row.EndedAt == nil {
+			view.WaitingUntil = row.WaitingUntil
+		}
+		if row.State == runStopped {
+			view.StoppedStepId = row.StoppedStep
 		}
 		if row.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*row.Failure)
@@ -225,7 +234,8 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		if !open {
 			return apierror.ConversationArchived()
 		}
-		if reason := inactiveInChannel(row.State, workflow.botActive, open, activation.BotInChannel); reason != nil {
+		off := !s.requests.enabled && len(webRequests(made.steps)) > 0
+		if reason := inactiveInChannel(row.State, workflow.botActive, off, open, activation.BotInChannel); reason != nil {
 			return apierror.WorkflowInactive(inactiveCode(*reason))
 		}
 		if len(made.steps) == 0 {
@@ -295,6 +305,8 @@ func inactiveCode(reason openapi.WorkflowInactiveReason) apierror.Code {
 		return apierror.CodeWorkflowFailing
 	case openapi.WorkflowInactiveReasonBotGone:
 		return apierror.CodeWorkflowBotGone
+	case openapi.WorkflowInactiveReasonIntegrationsOff:
+		return apierror.CodeIntegrationsOff
 	default:
 		return apierror.CodeWorkflowNoAccess
 	}
@@ -387,7 +399,8 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 	detail = openapi.WorkflowRunDetail{
 		Id: view.Id, WorkflowId: view.WorkflowId, ConversationId: view.ConversationId, StartedBy: view.StartedBy,
 		State: view.State, Failure: view.Failure, FailedStepId: view.FailedStepId, StartedAt: view.StartedAt,
-		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
+		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, WaitingUntil: view.WaitingUntil,
+		StoppedStepId: view.StoppedStepId, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
 	}
 	// Who filled in a form, never what: only for a run whose channel the reader sees, as who started it.
 	var fillers []uuid.UUID
@@ -411,6 +424,14 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 			if ref, ok := refs[*one.MemberID]; ok {
 				executed.Member = &ref
 			}
+		}
+		if one.Status != nil {
+			status := int(*one.Status)
+			executed.Status = &status
+		}
+		if one.DurationMs != nil {
+			took := int(*one.DurationMs)
+			executed.DurationMs = &took
 		}
 		if one.Failure != nil {
 			failure := openapi.WorkflowRunFailure(*one.Failure)
@@ -438,8 +459,8 @@ func (s *Service) GetRun(ctx context.Context, who tenant.Principal, spaceID, wor
 	return detail, err
 }
 
-// CancelRun ends a run that has not ended: it executes no further step, and what a step has sent stays. A run that
-// has ended comes back unchanged.
+// CancelRun ends a run that has not ended: it executes no further step, what a step has done stays, and a step under
+// way still acts. A run that has ended comes back unchanged.
 func (s *Service) CancelRun(ctx context.Context, who tenant.Principal, spaceID, workflowID, runID uuid.UUID) (openapi.WorkflowRunDetail, error) {
 	var detail openapi.WorkflowRunDetail
 	var err error

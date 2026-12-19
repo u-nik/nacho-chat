@@ -57,6 +57,12 @@ func TestTheNextStepFollowsTheTree(t *testing.T) {
 
 func read(t *testing.T, complete bool, trigger string, steps ...string) (definition, []string) {
 	t.Helper()
+	return readWith(t, complete, nil, trigger, steps...)
+}
+
+// readWith reads a definition with a guard that checks the addresses of its calls.
+func readWith(t *testing.T, complete bool, guard URLGuard, trigger string, steps ...string) (definition, []string) {
+	t.Helper()
 	var kind openapi.WorkflowTrigger
 	if err := json.Unmarshal([]byte(trigger), &kind); err != nil {
 		t.Fatal(err)
@@ -68,7 +74,7 @@ func read(t *testing.T, complete bool, trigger string, steps ...string) (definit
 		}
 	}
 	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, complete)
+	made := readDefinition(fields, kind, list, complete, guard)
 	var found []string
 	if err := fields.Err(); err != nil {
 		for _, field := range fieldsOf(t, err) {
@@ -96,8 +102,8 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"an unknown placeholder":   {manual, []string{send(1, `,"text":"{{nobody}}","to":{"kind":"run_channel"}`)}, nil},
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
-		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
-		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"delay"}`}, []string{"steps[0].type: invalid"}},
+		"an unknown trigger":       {`{"kind":"form_submitted"}`, nil, []string{"trigger.kind: invalid"}},
+		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"branch"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
 		"the same ID twice":        {manual, []string{send(1, ""), send(2, ""), send(1, "")}, []string{"steps[2].id: invalid"}},
@@ -208,15 +214,15 @@ func TestTheChannelsOfStepsComeInTheOrderOfTheirID(t *testing.T) {
 // What a later release stores, this one does not skip: a step it does not know stops whoever reads the workflow, so
 // that no run leaves a step out during a rollout.
 func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
-	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"delay","seconds":60},` +
+	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"branch","branches":[]},` +
 		send(3, `,"text":"B","to":{"kind":"run_channel"}`) + `]`
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)
 	}
-	if _, err := readStored([]byte(`{"kind":"schedule"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
+	if _, err := readStored([]byte(`{"kind":"form_submitted"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a trigger of a later release: %v, want errUnknownDefinition", err)
 	}
-	if kind, err := triggerOf([]byte(`{"kind":"schedule","cron":"0 9 * * 1"}`)); err != nil || kind != "schedule" {
+	if kind, err := triggerOf([]byte(`{"kind":"form_submitted","form":"leave"}`)); err != nil || kind != "form_submitted" {
 		t.Errorf("the kind of a trigger of a later release = %q, %v", kind, err)
 	}
 }
@@ -679,5 +685,101 @@ func TestTheAnswersBecomeVariables(t *testing.T) {
 		if got[name] != one {
 			t.Errorf("%s = %+v, want %+v", name, got[name], one)
 		}
+	}
+}
+
+// The trigger webhook declares its variables: each with a key of its own, spelled as a variable is, and a type. A
+// draft may leave a key empty.
+func TestAWebhookDeclaresItsVariables(t *testing.T) {
+	hook := func(list string) string {
+		return `{"kind":"webhook","variables":[` + list + `]}`
+	}
+	variable := func(key, kind string) string {
+		return `{"key":"` + key + `","type":"` + kind + `","required":true}`
+	}
+	tooMany := strings.TrimSuffix(strings.Repeat(variable("", "text")+",", MaxTriggerVariables+1), ",")
+	long := strings.Repeat("k", MaxTriggerVariableKeyLength+1)
+	for name, test := range map[string]struct {
+		trigger     string
+		draft, full []string
+	}{
+		"no variable":        {hook(""), nil, nil},
+		"variables left out": {`{"kind":"webhook"}`, nil, nil},
+		"each type": {
+			hook(variable("message", "text") + "," + variable("member", "member") + "," + variable("mail", "member_email") + "," + variable("room_2", "channel")),
+			nil, nil,
+		},
+		"an empty key":        {hook(variable("", "text")), nil, []string{"trigger.variables[0].key: required"}},
+		"a key twice":         {hook(variable("a", "text") + "," + variable("a", "member")), []string{"trigger.variables[1].key: invalid"}, []string{"trigger.variables[1].key: invalid"}},
+		"a key in upper case": {hook(variable("Build", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"}},
+		"a key with a dot":    {hook(variable("build.id", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"}},
+		"a key with a digit first": {
+			hook(variable("1st", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"},
+		},
+		"a key too long":     {hook(variable(long, "text")), []string{"trigger.variables[0].key: too_long"}, []string{"trigger.variables[0].key: too_long"}},
+		"an unknown type":    {hook(variable("a", "number")), []string{"trigger.variables[0].type: invalid"}, []string{"trigger.variables[0].type: invalid"}},
+		"too many variables": {hook(tooMany), []string{"trigger.variables: too_long"}, []string{"trigger.variables: too_long"}},
+	} {
+		step := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
+		if _, got := read(t, false, test.trigger, step); !slices.Equal(got, test.draft) {
+			t.Errorf("%s as a draft: fields %q, want %q", name, got, test.draft)
+		}
+		if _, got := read(t, true, test.trigger, step); !slices.Equal(got, test.full) {
+			t.Errorf("%s published: fields %q, want %q", name, got, test.full)
+		}
+	}
+}
+
+// The variables of the trigger webhook are trigger.data.<key>: a text, a member, also for an email address, or a
+// channel. There is no trigger.member and no message.
+func TestAWebhookProvidesTheVariablesItDeclares(t *testing.T) {
+	hook := `{"kind":"webhook","variables":[{"key":"summary","type":"text","required":true},` +
+		`{"key":"owner","type":"member","required":false},{"key":"committer","type":"member_email","required":true},` +
+		`{"key":"room","type":"channel","required":false}]}`
+	text := func(placeholder string) string {
+		return send(1, `,"text":"{{`+placeholder+`}}","to":{"kind":"run_channel"}`)
+	}
+	to := func(variable string) string {
+		return send(1, `,"text":"Hi","to":{"kind":"variable","variable":"`+variable+`"}`)
+	}
+	for name, test := range map[string]struct {
+		step string
+		want []string
+	}{
+		"a text":                       {text("trigger.data.summary"), nil},
+		"a member":                     {text("trigger.data.owner"), nil},
+		"a member by address":          {text("trigger.data.committer"), nil},
+		"a channel":                    {text("trigger.data.room"), nil},
+		"the channel of the run":       {text("trigger.channel"), nil},
+		"the time":                     {text("trigger.time"), nil},
+		"the name of the workflow":     {text("workflow.name"), nil},
+		"a key it does not declare":    {text("trigger.data.other"), []string{"steps[0].text: invalid"}},
+		"nobody started it":            {text("trigger.member"), []string{"steps[0].text: invalid"}},
+		"a direct message to a member": {to("trigger.data.owner"), nil},
+		"a direct message by address":  {to("trigger.data.committer"), nil},
+		"no direct message to a text":  {to("trigger.data.summary"), []string{"steps[0].to.variable: invalid"}},
+		"a message into a channel":     {to("trigger.data.room"), nil},
+		"no reply in a thread": {
+			send(1, `,"text":"Hi","to":{"kind":"thread"}`), []string{"steps[0].to.kind: invalid"},
+		},
+	} {
+		if _, got := read(t, true, hook, test.step); !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+	}
+	made, problems := read(t, false, hook+"", text("trigger.data.summary"))
+	if problems != nil {
+		t.Fatalf("fields %q", problems)
+	}
+	trigger, steps, err := made.stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(trigger, []byte(hook)) {
+		t.Errorf("the trigger is stored as %s, want %s", trigger, hook)
+	}
+	again, err := readStored(trigger, steps)
+	if err != nil || !slices.Equal(again.trigger.variables, made.trigger.variables) {
+		t.Errorf("the trigger reads back as %+v, %v", again.trigger, err)
 	}
 }

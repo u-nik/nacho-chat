@@ -1,0 +1,75 @@
+# Production profile of the chart (docs/specification.md 7.6): what a production installation switches on over the
+# minimal defaults in values.yaml. Each of it can be switched on in an installation that already runs. Of the
+# environment it assumes only what it names below: Traefik as the ingress controller in the namespace traefik,
+# Prometheus in monitoring and the CloudNativePG operator in cnpg-system; the environment's own values go on top and
+# change that where its cluster differs (example: docs/values.example.yaml). The file comes with the chart: ArgoCD
+# names it under valueFiles, Helm needs it unpacked:
+#
+#   helm pull oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> --untar
+#   helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> --namespace nacho \
+#     --values nacho/values-production.yaml --values values.yaml
+#
+# What it needs beyond the minimal setup: at least four nodes, a network plugin that enforces NetworkPolicies,
+# Traefik, cert-manager and the Barman Cloud plugin of CloudNativePG (docs/operations.md). Locally and in CI,
+# `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
+
+# Two pods per role and for Keycloak: draining or losing a node interrupts nobody.
+api:
+  replicas: 2
+realtime:
+  replicas: 2
+worker:
+  replicas: 2
+keycloak:
+  replicas: 2
+
+# A standby on another node takes over within seconds if the primary fails.
+postgres:
+  instances: 2
+
+# The pods of the file storage on different nodes, if it runs as a distributed setup. Whether it does is decided at
+# the first installation and belongs to the environment's values (objectStore.replicas): one pod does not become a
+# distributed setup without moving the files.
+objectStore:
+  separateNodes: required
+
+# Three NATS nodes: presence survives the restart of one.
+nats:
+  config:
+    cluster:
+      enabled: true
+      replicas: 3
+
+# Every uploaded file is scanned, with the ClamAV signatures fetched from database.clamav.net.
+clamav:
+  enabled: true
+  replicas: 2
+  signatures: official
+
+# Continuous backup of the database and daily backup of the files into a storage of their own, on a node apart from
+# both. The target of the copy outside the cluster belongs to the environment (backup.offsite).
+backup:
+  enabled: true
+  store:
+    separateNodes: required
+
+# The limit per IP address before sign-in, as a Traefik middleware. With another controller, set className, switch
+# the limit off and set it up there, for Ingresses for example through ingress.signInAnnotations.
+ingress:
+  className: traefik
+signInRateLimit:
+  enabled: true
+
+# Where the ingress controller, Prometheus and the CloudNativePG operator run: the NetworkPolicies let in only these.
+# If a selector does not match, browsers, metrics or the operator get no answer.
+networkPolicies:
+  enabled: true
+  ingressController:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: traefik }
+  monitoring:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: monitoring }
+  postgresOperator:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: cnpg-system }

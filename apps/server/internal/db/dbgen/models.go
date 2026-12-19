@@ -99,6 +99,14 @@ type ChannelInvitation struct {
 	AcceptedBySpace *uuid.UUID
 }
 
+type ClientSetting struct {
+	AccountID uuid.UUID
+	Key       string
+	Value     []byte
+	Version   int32
+	UpdatedAt time.Time
+}
+
 type CommandResponse struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID
@@ -555,24 +563,28 @@ type UserGroupMember struct {
 }
 
 type Workflow struct {
-	SpaceID        uuid.UUID
-	ID             uuid.UUID
-	Name           string
-	Description    string
-	Emoji          string
-	TimeZone       string
-	MemberID       uuid.UUID
-	Trigger        []byte
-	Steps          []byte
-	State          string
-	StateReason    *string
-	MentionChannel bool
-	FailedRuns     int32
-	Version        int32
-	CreatedBy      uuid.UUID
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	RemovedAt      *time.Time
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	Name            string
+	Description     string
+	Emoji           string
+	TimeZone        string
+	MemberID        uuid.UUID
+	Trigger         []byte
+	Steps           []byte
+	State           string
+	StateReason     *string
+	MentionChannel  bool
+	FailedRuns      int32
+	Version         int32
+	CreatedBy       uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	RemovedAt       *time.Time
+	Secret          []byte
+	ScheduleJobID   *int64
+	NextRunAt       *time.Time
+	LastScheduledAt *time.Time
 }
 
 type WorkflowCappedStart struct {
@@ -589,6 +601,14 @@ type WorkflowChannel struct {
 	ConversationID uuid.UUID
 	ActivatedBy    uuid.UUID
 	ActivatedAt    time.Time
+	SecretHash     []byte
+	ReissuedAt     *time.Time
+}
+
+type WorkflowRequestBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
 }
 
 type WorkflowRun struct {
@@ -611,16 +631,20 @@ type WorkflowRun struct {
 	EndedAt          *time.Time
 	WaitingMessageID *uuid.UUID
 	TriggerKey       *uuid.UUID
+	WaitingUntil     *time.Time
+	StoppedStep      *uuid.UUID
 }
 
 type WorkflowRunStep struct {
-	SpaceID  uuid.UUID
-	RunID    uuid.UUID
-	StepID   uuid.UUID
-	Ordinal  int32
-	Type     string
-	Outcome  string
-	Failure  *string
-	At       time.Time
-	MemberID *uuid.UUID
+	SpaceID    uuid.UUID
+	RunID      uuid.UUID
+	StepID     uuid.UUID
+	Ordinal    int32
+	Type       string
+	Outcome    string
+	Failure    *string
+	At         time.Time
+	Status     *int32
+	DurationMs *int32
+	MemberID   *uuid.UUID
 }

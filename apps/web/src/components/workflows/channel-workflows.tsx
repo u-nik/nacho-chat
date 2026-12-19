@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { type FormDialogGuard, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -8,10 +9,19 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { channelEntry, channelWorkflowRights, hasMessage, labelFor, triggerDetail } from "@/lib/workflows";
+import {
+  channelEntry,
+  channelWorkflowRights,
+  hasMessage,
+  hostsCalled,
+  labelFor,
+  sendsMessageText,
+  triggerDetail,
+} from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
+import { type ShownAddress, WorkflowAddress } from "./workflow-address";
 import { WorkflowEmoji } from "./workflow-emoji";
 
 interface ChannelWorkflowsProps {
@@ -19,8 +29,17 @@ interface ChannelWorkflowsProps {
   conversation: Conversation;
 }
 
+// What the list and the address report to the dialog: closing asks first while an address is neither copied nor
+// confirmed.
+function AddressGuard(guard: FormDialogGuard) {
+  useFormDialogGuard(guard);
+  return null;
+}
+
 // The content of a channel's "Workflows" dialog: what is switched on there, with what starts each one, for everybody in
 // the channel except guests. Whoever manages workflows also switches them on and off here and follows a link to the editor.
+// Switching on one that starts from a webhook shows its address once, in place of the list; "Done" brings the list back
+// with the focus on that workflow's "Edit", or on "Close" without one.
 export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps) {
   const messages = useMessages();
   const texts = messages.workflows.channelDialog;
@@ -28,10 +47,44 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
   const query = useQuery(workflowQueries.inChannel(space.id, conversation.id));
   // What could be switched on here: the Space's published workflows, for whoever may do it.
   const all = useInfiniteQuery({ ...workflowQueries.list(space.id), enabled: rights.activate, refetchOnMount: true });
-  const actions = useActivationActions(space);
+  const [address, setAddress] = useState<ShownAddress | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const actions = useActivationActions(space, (shown) => {
+    setConfirmed(false);
+    setAddress(shown);
+  });
   const [choice, setChoice] = useState("");
   const selectId = useId();
   const channelName = conversation.name ?? "";
+  const guard = <AddressGuard dirty={address !== null && !confirmed} busy={actions.busy} />;
+  const editLinks = useRef(new Map<string, HTMLAnchorElement>());
+  const close = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (address === null && returnFocus.current !== null) {
+      (editLinks.current.get(returnFocus.current) ?? close.current)?.focus();
+      returnFocus.current = null;
+    }
+  }, [address]);
+
+  if (address !== null) {
+    return (
+      <>
+        {guard}
+        <WorkflowAddress
+          address={address}
+          memberId={space.membership.memberId}
+          unconfirmed={!confirmed}
+          onCopied={() => setConfirmed(true)}
+          onDone={() => {
+            returnFocus.current = address.workflowId;
+            setConfirmed(true);
+            setAddress(null);
+          }}
+        />
+      </>
+    );
+  }
 
   if (query.isPending) {
     return (
@@ -52,6 +105,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
 
   return (
     <div className="flex flex-col gap-4" data-testid="channel-workflows">
+      {guard}
       {query.isError && <ErrorNote error={query.error} testId="channel-workflows-error" />}
       {workflows.length === 0 ? (
         <p
@@ -99,6 +153,14 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     {messages.workflows.readsMessages}
                   </p>
                 )}
+                {/* A pod of the previous release names no hosts: its workflows call nobody. */}
+                {workflow.hosts != null && workflow.hosts.length > 0 && (
+                  <p className="text-caption text-muted" data-testid="channel-workflow-calls">
+                    {workflow.sendsMessageText
+                      ? `${texts.calls(workflow.hosts)} · ${texts.messageText}`
+                      : texts.calls(workflow.hosts)}
+                  </p>
+                )}
               </div>
               {rights.manage && (
                 <div className="flex gap-2">
@@ -106,6 +168,13 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     to="/s/$slug/workflows/$workflowId"
                     params={{ slug: space.slug, workflowId: workflow.id }}
                     aria-label={texts.editLabel(workflow.name)}
+                    ref={(element) => {
+                      if (element === null) {
+                        editLinks.current.delete(workflow.id);
+                      } else {
+                        editLinks.current.set(workflow.id, element);
+                      }
+                    }}
                     className={buttonVariants({ variant: "secondary", size: "sm" })}
                     data-testid="channel-workflow-edit"
                   >
@@ -162,7 +231,14 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
               onClick={() => {
                 if (selected !== undefined) {
                   actions.activate(
-                    { workflowId: selected.id, botName: selected.bot.name, listed: channelEntry(selected) },
+                    {
+                      workflowId: selected.id,
+                      botName: selected.bot.name,
+                      hosts: hostsCalled(selected.steps),
+                      sendsMessageText: sendsMessageText(selected.steps),
+                      listed: channelEntry(selected),
+                      trigger: selected.trigger,
+                    },
                     conversation.id,
                     channelName,
                   );
@@ -176,7 +252,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
         ))}
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="secondary" disabled={actions.busy}>
+          <Button ref={close} variant="secondary" disabled={actions.busy}>
             {messages.common.close}
           </Button>
         </DialogClose>

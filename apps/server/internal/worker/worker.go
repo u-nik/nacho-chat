@@ -102,8 +102,8 @@ type Dependencies struct {
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
 	// previews off.
 	Previews chat.Fetcher
-	// Integrations makes the calls of event subscriptions; nil where the installation has switched outbound
-	// integrations off, and then a call that waits is dropped.
+	// Integrations makes the calls of event subscriptions and of the web request steps of workflows; nil where the
+	// installation has switched outbound integrations off, and then a call that waits is dropped or fails.
 	Integrations spaces.EventCaller
 	// Metrics takes what the jobs count themselves, such as the runs of workflows that end here and the calls of
 	// event subscriptions; nil where nobody reads it.
@@ -138,6 +138,12 @@ const (
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
 	// waits at most five seconds for an address outside, and holds little memory.
 	webhookWorkers = 20
+	// requestWorkers is how many web request steps of workflows a pod calls at once (workflows.QueueRequests):
+	// each waits at most five seconds for an address outside and holds little memory, as a call of an event
+	// subscription does. A space makes at most 60 calls in its minute; since that minute is a fixed window, up to 120
+	// can come one after another where two meet, and a system which never answers then holds all slots of one pod for
+	// about 30 seconds. A slow system so holds up other calls, never a run without a call.
+	requestWorkers = 20
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
@@ -152,6 +158,7 @@ func queues() map[string]river.QueueConfig {
 		workflows.QueueRuns:     {MaxWorkers: workflowWorkers},
 		workflows.QueueTriggers: {MaxWorkers: triggerWorkers},
 		chat.QueueButtons:       {MaxWorkers: buttonWorkers},
+		workflows.QueueRequests: {MaxWorkers: requestWorkers},
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
 	}
 }
@@ -185,10 +192,16 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	// reaches the bots that subscribed to it, as what api changes does (docs/specification.md 3.26).
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
 	tenants.Subscribe(spacesService)
-	workflowService := workflows.NewService(tenants, jobs, chatService)
+	workflowService := workflows.NewService(tenants, jobs, chatService, deps.Public)
 	// So does the start of the workflows a job's change starts, such as a scheduled message with a keyword
 	// (docs/specification.md 3.25).
 	tenants.Subscribe(workflowService)
+	// The web request steps of workflows call through the same client as the event subscriptions.
+	var requests workflows.Caller
+	if deps.Integrations != nil {
+		requests = deps.Integrations
+	}
+	workflowService.WebRequests(requests, deps.Box, deps.Integrations != nil)
 	calls := spaces.NewEventDeliveryMetric()
 	if deps.Metrics != nil {
 		deps.Metrics.MustRegister(workflowService, calls)
@@ -319,11 +332,18 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, workflows.NewScheduleWorker(workflowService)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	// What became of buttons a run waits for; internal/chat queues it and knows nothing of runs.
 	if err := river.AddWorkerSafely(workers, workflows.NewActionsSettledWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	// The calls of web request steps, in a queue of their own.
+	if err := river.AddWorkerSafely(workers, workflows.NewRequestWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{

@@ -25,7 +25,9 @@ import (
 
 // react runs change on a message the acting member may react to and tells the conversation if it changed
 // something. change gets the key of the emoji and returns the spelling the message carries it under; added
-// says which way the change goes.
+// says which way the change goes. What it refuses, a workflow that reacts tells apart (docs/specification.md 3.25):
+// a conversation the member does not belong to (Refusal: no_access), an archived one (archived), and a message
+// that does not exist or is deleted (ErrMessageGone); for a request, each stays the error it is.
 func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string, added bool,
 	change func(scope *tenant.Scope, key string) (spelling string, changed bool, err error)) (openapi.Message, error) {
 	if !validate.IsEmoji(emoji) {
@@ -35,17 +37,17 @@ func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conv
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
-			return err
+			return refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
 		}
 		message, err := lockMessage(ctx, scope, conversationID, messageID)
+		if isNotFound(err) || (err == nil && message.DeletedAt != nil) {
+			return messageGone()
+		}
 		if err != nil {
 			return err
 		}
-		if message.DeletedAt != nil {
-			return apierror.NotFound()
-		}
 		if conversation.ArchivedAt != nil {
-			return apierror.ConversationArchived()
+			return refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
 		}
 		// Reactions from before the key, or from a pod of the release before, are merged first, as the job
 		// reaction_keys would: what follows then leaves the same rows whether or not the job has been here.

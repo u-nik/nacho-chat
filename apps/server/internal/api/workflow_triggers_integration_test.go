@@ -785,7 +785,7 @@ func TestACappedStartIsCountedOnceAlsoWhenItsJobComesAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := workflows.NewService(tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry())), jobs, a.chat(t))
+	service := workflows.NewService(tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry())), jobs, a.chat(t), nil)
 	dying := &diesAfterWork{inner: workflows.NewEventWorker(service)}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, dying)

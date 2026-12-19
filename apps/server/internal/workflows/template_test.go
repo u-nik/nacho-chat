@@ -121,3 +121,16 @@ func TestATextTooLongIsRefusedBeforeItsTokensAreBroken(t *testing.T) {
 		t.Errorf("a short text value = %q, %v", got, ok)
 	}
 }
+
+// A member or a channel a call of a webhook left out is empty: a text shows nothing for it.
+func TestAnEmptyMemberOrChannelShowsNothing(t *testing.T) {
+	values := map[string]value{
+		"trigger.data.owner": {Type: typeMember},
+		"trigger.data.room":  {Type: typeChannel},
+		"trigger.data.note":  {Type: typeText},
+	}
+	if got, ok := render("Owner: {{trigger.data.owner}}, room: {{trigger.data.room}}, note: {{trigger.data.note}}.", values, time.UTC); !ok ||
+		got != "Owner: , room: , note: ." {
+		t.Errorf("render = %q, %v", got, ok)
+	}
+}

@@ -1013,7 +1013,7 @@ export const en: Messages = {
   },
   hotkeys: {
     title: "Keyboard shortcuts",
-    description: "Every shortcut can be reassigned. Your assignments apply on this device.",
+    description: "Every shortcut can be reassigned, also to two keys one after the other.",
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
@@ -1039,11 +1039,27 @@ export const en: Messages = {
     reset: "Reset",
     resetFor: (name) => `Reset the shortcut for “${name}”`,
     cancel: "Cancel",
-    recording: "Press the new key combination. Escape cancels, Backspace removes the shortcut.",
+    recording:
+      "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
+    sequenceStep: "then",
     conflict: (name) => `Already in use: ${name}`,
     needsModifier:
-      "A shortcut needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+      "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+    operatesPage:
+      "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
+    outsideText: "Works only while no text field has focus.",
     rejected: "This key combination cannot be used.",
+    sync: {
+      label: "Use my shortcuts on all my devices",
+      hint: "Your assignments are kept with your account, separately for macOS and all other systems. Without this setting they apply only on this device.",
+      confirmTitle: "Use your account's assignments?",
+      confirmText: "Your account already keeps assignments of its own. They replace the ones you made on this device.",
+      confirm: "Use them",
+      saving: "Saving with your account …",
+      recording: "Stays as it is while a shortcut is being recorded.",
+      failed:
+        "Your shortcuts could not be saved with your account. They may have been changed on another device; try again.",
+    },
   },
   switcher: {
     title: "Quick switcher",
@@ -1547,6 +1563,8 @@ export const en: Messages = {
         "workflow.removed": "Workflow removed",
         "workflow.activated": "Workflow switched on in a channel",
         "workflow.deactivated": "Workflow switched off in a channel",
+        "workflow.reissued": "New secret of a workflow",
+        "workflow.address_reissued": "Workflow address replaced",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -1703,14 +1721,22 @@ export const en: Messages = {
         changed === ""
           ? `${actor} changed the workflow ${target}`
           : `${actor} changed the workflow ${target}: ${changed}`,
-      "workflow.published": ({ actor, target }) => `${actor} published the workflow ${target}`,
+      "workflow.published": ({ actor, target, hosts }) =>
+        hosts === ""
+          ? `${actor} published the workflow ${target}`
+          : `${actor} published the workflow ${target}, which calls ${hosts}`,
       "workflow.unpublished": ({ actor, target }) => `${actor} unpublished the workflow ${target}`,
       "workflow.disabled": ({ target }) => `The workflow ${target} was switched off because its runs kept failing`,
       "workflow.removed": ({ actor, target }) => `${actor} removed the workflow ${target}`,
-      "workflow.activated": ({ actor, target, workflow }) =>
-        `${actor} switched the workflow ${workflow} on in ${target}`,
+      "workflow.activated": ({ actor, target, workflow, address }) =>
+        address
+          ? `${actor} switched the workflow ${workflow} on in ${target}, with an address for calls`
+          : `${actor} switched the workflow ${workflow} on in ${target}`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} switched the workflow ${workflow} off in ${target}`,
+      "workflow.reissued": ({ actor, target }) => `${actor} created a new secret for the workflow ${target}`,
+      "workflow.address_reissued": ({ actor, target, workflow }) =>
+        `${actor} gave the workflow ${workflow} a new address in ${target}`,
       "subscription.created": ({ actor, target }) => `${actor} added an event subscription for ${target}`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2121,13 +2147,18 @@ export const en: Messages = {
       message_posted: "A message with a keyword",
       reaction_added: "A reaction",
       member_joined: "Somebody joins",
+      webhook: "From a webhook",
+      schedule: "On a schedule",
     },
     triggerUnknown: "Another trigger",
     triggerDetail: {
       message_posted: (keywords) => `When a message contains one of these keywords: ${keywords}`,
       reaction_added: (emoji) => `When somebody reacts with ${emoji}`,
       member_joined: "When somebody joins the channel",
+      webhook: "When another system calls its address",
+      schedule: "At set times",
     },
+    nextRun: (when) => `Next run: ${when}`,
     readsMessages: "Reads the messages of this channel.",
     channelCount: (count) =>
       count === 0
@@ -2142,6 +2173,8 @@ export const en: Messages = {
       bot_gone: "Its bot was removed from the space. The workflow runs nowhere any more; remove it.",
       no_access: "Its bot is no longer in this channel. Add the bot again, and it runs again.",
       archived: "The channel is archived.",
+      integrations_off:
+        "It sends web requests, and this installation has switched outbound integrations off. It runs again once they are on.",
       unknown: "It does not run at the moment.",
     },
     form: {
@@ -2190,6 +2223,10 @@ export const en: Messages = {
             "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
           member_joined:
             "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
+          webhook:
+            "Starts when another system, a build server or a form, calls the address it gets when it is switched on in a channel. The call hands over the variables below; members and channels are checked only by the run.",
+          schedule:
+            "Starts at the chosen time in every channel it is switched on in, with one run per channel. A time missed because the server was down runs once when it is back.",
         },
         locked: "The trigger changes only while the workflow is a draft.",
         readsMessages:
@@ -2211,6 +2248,63 @@ export const en: Messages = {
         changeEmoji: "Change emoji",
         noEmoji: "No emoji chosen yet.",
         emojiInvalid: "Please choose exactly one emoji.",
+        variables: "Variables",
+        variablesHint: (max, length) =>
+          `What a call hands over, as an object whose values are texts. Up to ${max} variables; a key has at most ${length} characters: lower case letters, digits and underscores, starting with a letter. In the steps a variable is trigger.data.<key>.`,
+        variable: (position) => `Variable ${position}`,
+        key: "Key",
+        keyOf: (position) => `Key of variable ${position}`,
+        type: "Type",
+        typeOf: (position) => `Type of variable ${position}`,
+        required: "Required",
+        requiredOf: (position) => `Variable ${position} is required`,
+        types: {
+          text: "Text",
+          member: "Member (by ID)",
+          member_email: "Member (by email address)",
+          channel: "Channel",
+        },
+        addVariable: "Add variable",
+        removeVariable: (position) => `Remove variable ${position}`,
+        noVariables: "No variables yet. A call without any starts the workflow all the same.",
+        variablesFull: (max) => `At most ${max} variables.`,
+        keyTooLong: (max) => `At most ${max} characters.`,
+        keyInvalid: "Lower case letters, digits and underscores only, starting with a letter, and each key only once.",
+        repeat: "Repeats",
+        repeats: { once: "Once", daily: "Every day", weekly: "Every week", monthly: "Every month" },
+        time: "Time",
+        timeRequired: "Please choose a time.",
+        timeInvalid: "Please choose a time such as 09:00.",
+        timeZone: (zone) => `Time zone: ${zone}`,
+        changeTimeZone: "Change",
+        date: "Date",
+        dateRequired: "Please choose a date.",
+        datePassed: "This time has passed. Please choose one in the future.",
+        dateInvalid: "Please choose a date the calendar has.",
+        weekdays: "Weekdays",
+        weekdaysRequired: "Please choose at least one weekday.",
+        weekday: {
+          monday: "Monday",
+          tuesday: "Tuesday",
+          wednesday: "Wednesday",
+          thursday: "Thursday",
+          friday: "Friday",
+          saturday: "Saturday",
+          sunday: "Sunday",
+        },
+        dayOfMonth: "Day of the month",
+        dayOfMonthRequired: "Please choose a day.",
+        day: (day) => `${day}`,
+        lastDay: "Last day",
+        dayOfMonthHint: "Day 29, 30 or 31 runs on the last day of shorter months.",
+        clocksHint:
+          "A time the clocks skip when they change runs at the first minute after; one that comes twice runs once, the first time.",
+        nextRun: (when, zone) => `Next run: ${when} (your time, ${zone})`,
+        ran: (when) => `Its time was ${when}. It does not run again.`,
+        draft: "It runs on this schedule once it is published.",
+        stopped:
+          "The schedule stopped after repeated errors. Make the workflow a draft and publish it again to plan its next run.",
+        unsaved: "Saving works out the next run anew.",
       },
       steps: {
         title: "Steps",
@@ -2222,7 +2316,14 @@ export const en: Messages = {
           send_message: "Send a message",
           send_buttons: "Send a message with buttons",
           form: "Collect answers in a form",
+          delay: "Wait",
+          condition: "Continue only if",
+          add_reaction: "React to the message",
+          add_to_channel: "Add to a channel",
+          web_request: "Send a web request",
         },
+        notAllowed: { needs_message: "Only for a trigger with a message" },
+        requestsFull: (max) => `A workflow sends at most ${max} web requests.`,
         number: (position) => `Step ${position}`,
         actions: (position) => `Actions for step ${position}`,
         moveUp: "Move up",
@@ -2365,6 +2466,76 @@ export const en: Messages = {
         fillersReset: "Let that person fill it in",
         expiryHint: "Then the form takes nothing any more, and the run ends as expired.",
       },
+      delay: {
+        label: "Wait for",
+        amount: "Number",
+        unit: "Unit",
+        chooseUnit: "Choose a unit",
+        units: { minutes: "Minutes", hours: "Hours", days: "Days" },
+        hint: (max) =>
+          `From one minute to ${max} days. The run then goes on with the next step, which checks what it needs at that moment.`,
+        invalid: (max) => `Between one minute and ${max} days.`,
+      },
+      condition: {
+        label: "Conditions",
+        hint: (max) =>
+          `All of them must hold, or the run stops here. At most ${max}. Texts are compared without regard to case.`,
+        list: "Conditions of the step",
+        empty: "No condition yet.",
+        add: "Add condition",
+        full: (max) => `A step has at most ${max} conditions.`,
+        required: "Add at least one condition.",
+        variable: (position) => `Variable of condition ${position}`,
+        operator: (position) => `Comparison of condition ${position}`,
+        value: (position) => `Value of condition ${position}`,
+        channel: (position) => `Channel of condition ${position}`,
+        member: (position) => `Member of condition ${position}`,
+        remove: (position) => `Remove condition ${position}`,
+        chooseVariable: "Choose a variable",
+        chooseChannel: "Choose a channel",
+        operators: {
+          equals: "equals",
+          not_equals: "does not equal",
+          contains: "contains",
+          not_contains: "does not contain",
+          starts_with: "starts with",
+          ends_with: "ends with",
+          is_empty: "is empty",
+          is_not_empty: "is not empty",
+          is: "is",
+          is_not: "is not",
+        },
+        variableInvalid: "This variable is not available at this step, or it cannot be compared.",
+        operatorInvalid: "This comparison does not fit the variable.",
+        memberInvalid: "This member is no longer active.",
+        channelInvalid: "This channel no longer exists, or you cannot see it.",
+        tooLong: (max) => `At most ${max} characters.`,
+      },
+      reaction: {
+        emoji: "Emoji",
+        hint: "The bot reacts with it to the message that started the run.",
+        noEmoji: "No emoji chosen yet.",
+        chooseEmoji: "Choose emoji",
+        changeEmoji: "Change emoji",
+        emojiInvalid: "Please choose exactly one emoji.",
+        needsMessage:
+          "Only a trigger with a message has a message to react to: a message with a keyword or a reaction.",
+      },
+      addToChannel: {
+        who: "Whom",
+        chooseWho: "Choose whom",
+        member: "A member",
+        memberLabel: "Member",
+        memberInvalid: "This member is no longer active, is a guest or is the bot itself.",
+        variableInvalid: "This variable holds no member.",
+        where: "To",
+        whereHint: "The bot joins another channel when the workflow is published.",
+        chooseWhere: "Choose the channel",
+        runChannel: "The channel the run starts in",
+        channel: "Another channel",
+        channelLabel: "Channel",
+        chooseChannel: "Choose a channel",
+      },
       summary: {
         runChannel: "Send a message to the channel of the run",
         thread: "Reply in the thread of the message",
@@ -2400,17 +2571,107 @@ export const en: Messages = {
       },
       summaryFormStart: (title) => `Form at the start: ${title}`,
       summaryFormStartUntitled: "Form at the start",
+      summaryOther: {
+        delay: (amount, unit) =>
+          unit === "minutes"
+            ? plural.select(amount) === "one"
+              ? `Wait ${amount} minute`
+              : `Wait ${amount} minutes`
+            : unit === "hours"
+              ? plural.select(amount) === "one"
+                ? `Wait ${amount} hour`
+                : `Wait ${amount} hours`
+              : plural.select(amount) === "one"
+                ? `Wait ${amount} day`
+                : `Wait ${amount} days`,
+        delayUnset: "Wait",
+        condition: (count) =>
+          count === 0
+            ? "Continue only if"
+            : plural.select(count) === "one"
+              ? "Continue only if a condition holds"
+              : `Continue only if ${count} conditions hold`,
+        reaction: (emoji) => `React with ${emoji}`,
+        reactionUnset: "React to the message",
+        add: (member, channel) => `Add ${member} to ${channel}`,
+        someMember: "a member",
+        runChannel: "the channel of the run",
+        channel: (name) => `#${name}`,
+        someChannel: "another channel",
+      },
       stepVariables: {
         button: (key) => `the button chosen in “${key}”`,
         member: (key) => `whoever chose in “${key}”`,
         answer: (key, label) => `the answer “${label}” in “${key}”`,
         filler: (key) => `whoever filled in “${key}”`,
+        output: (key, name) => `the answer “${name}” of “${key}”`,
       },
       stepVariableNames: {
         button: (key) => `Chosen button (${key})`,
         member: (key) => `Who chose (${key})`,
         answer: (key, label) => `${label} (${key})`,
         filler: (key) => `Who filled it in (${key})`,
+        output: (key, name) => `Answer “${name}” (${key})`,
+      },
+      webRequestSummary: {
+        to: (host) => `Web request to ${host}`,
+        nowhere: "Send a web request",
+      },
+      webRequest: {
+        url: "Address",
+        urlHint: (seconds) =>
+          `Nacho sends a signed POST with JSON and waits at most ${seconds} seconds for the answer. Any status from 200 to 299 counts.`,
+        urlInvalid: "Please enter an address with http:// or https://, without credentials and without #.",
+        urlNotAllowed: "Nacho may not call this address, for example because it is in the internal network.",
+        data: "Data",
+        dataHint:
+          "Sent under data, each value as text. {{name}} stands for a variable: a member and a channel as their ID, a time in UTC.",
+        dataEmpty: "No data. The call still names the workflow, the run, the step, the space and the channel.",
+        dataKey: (position) => `Key ${position}`,
+        dataText: (position) => `Value ${position}`,
+        dataKeyInvalid: "Letters, digits, _ and -, starting with a letter, and each key only once.",
+        dataTextInvalid: "A placeholder names no variable that is available at this step.",
+        addData: "Add field",
+        removeData: (position) => `Remove field ${position}`,
+        dataFull: (max) => `At most ${max} fields.`,
+        outputs: "Outputs",
+        outputsHint:
+          "Keys Nacho reads from an answer that is a JSON object. A text, a number or a boolean becomes a text variable of the steps after it; a missing key leaves it empty.",
+        outputsEmpty: "No outputs.",
+        output: (position) => `Output ${position}`,
+        outputInvalid: "Lower case letters, digits and _, starting with a letter, and each name only once.",
+        addOutput: "Add output",
+        removeOutput: (position) => `Remove output ${position}`,
+        outputsFull: (max) => `At most ${max} outputs.`,
+        key: "Key of the step",
+        keyHint: (example) => `Names the variables of its outputs, such as ${example}.`,
+        keyInvalid: "Lower case letters, digits and _, starting with a letter, and only once in a workflow.",
+        tooLong: (max) => `At most ${max} characters.`,
+      },
+      secret: {
+        title: "Secret",
+        text: "Every web request of the workflow is signed with its secret. A new one replaces the old one at once.",
+        none: "It gets a secret as soon as you save its first web request.",
+        button: "New secret",
+        confirmTitle: "Create a new secret?",
+        confirmText:
+          "From now on, Nacho signs every web request with the new secret. Store it right away with the systems the workflow calls.",
+        confirm: "New secret",
+        failed: "No new secret was created",
+        dialogTitle: "The secret of the workflow",
+        dialogDescription: "It is shown only now.",
+        createdTitle: "The secret of the workflow",
+        reissuedTitle: "The new secret",
+        warning:
+          "Store the secret now with the systems the workflow calls. It cannot be shown again later; then only a new one helps.",
+        reissuedWarning: "Store the new secret now with the systems the workflow calls. The old one no longer counts.",
+        signature:
+          "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Request-Id and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off. An attempt that comes again carries the same run and step in the body: do what it asks only once, and answer it as you answered the first time. Go by the body, which the signature covers, not by the header X-Nacho-Request-Id.",
+        label: "Secret",
+        copy: "Copy",
+        copied: "Secret copied",
+        copyFailed: "Copying was not possible. Select the secret and copy it by hand.",
+        done: "Done",
       },
       variables: {
         "trigger.member": "whoever started the run",
@@ -2422,10 +2683,15 @@ export const en: Messages = {
         "trigger.message.link": "the link to the message",
         "trigger.emoji": "the emoji",
       },
+      dataVariable: (key) => `“${key}” from the call`,
+      dataVariableName: (key) => `“${key}” from the call`,
       triggerMember: {
         message_posted: "whoever wrote the message",
         reaction_added: "whoever reacted",
         member_joined: "whoever joined",
+      },
+      triggerTime: {
+        schedule: "the planned time of the run",
       },
       variableNames: {
         "trigger.member": "Whoever started the run",
@@ -2441,6 +2707,9 @@ export const en: Messages = {
         message_posted: "Whoever wrote the message",
         reaction_added: "Whoever reacted",
         member_joined: "Whoever joined",
+      },
+      triggerTimeNames: {
+        schedule: "Planned time of the run",
       },
       save: "Save",
       saving: "Saving …",
@@ -2499,7 +2768,41 @@ export const en: Messages = {
         title: (channel) => `Switch it on in #${channel}?`,
         text: (bot) =>
           `Its bot ${bot} joins the channel if it is not there yet. It stays there when the workflow is switched off.`,
+        calls: (hosts) => `Its runs send data to ${list.format(hosts)}.`,
+        messageText: "The text of messages goes along.",
         confirm: "Switch on",
+      },
+      noAddress: "No address: it was switched on with another trigger, or the trigger changed since.",
+      readdress: "New address",
+      readdressLabel: (channel) => `New address for ${channel}`,
+      readdressFailed: "No new address",
+      readdressConfirm: {
+        title: (channel) => `New address for #${channel}?`,
+        text: "The current address stops working at once. Whoever uses it needs the new one.",
+        textFirst: "Whoever knows the address starts the workflow in this channel.",
+        confirm: "New address",
+      },
+    },
+    address: {
+      title: (channel) => `The address for #${channel}`,
+      warning:
+        "Copy the address now. It cannot be shown again later. Whoever knows it starts the workflow in this channel.",
+      label: "Address",
+      copy: "Copy",
+      copied: "Address copied",
+      copyFailed: "Copying was not possible. Select the address and copy it by hand.",
+      example: "Example",
+      exampleHint:
+        "A POST with one JSON object whose values are texts. Members and channels go in by their IDs, the type email address by a member's address. The example takes you and this channel, so it runs as it is. The header Idempotency-Key keeps a repeated call from starting a second run.",
+      sampleText: "Hello",
+      copyExample: "Copy example",
+      exampleCopied: "Example copied",
+      done: "Done",
+      leave: {
+        title: "Address not copied yet",
+        text: "The address cannot be shown again later. If you leave this page, it is gone, and only a new address helps.",
+        confirm: "Leave",
+        cancel: "Stay",
       },
     },
     runs: {
@@ -2523,9 +2826,13 @@ export const en: Messages = {
         failed: "Failed",
         cancelled: "Cancelled",
         expired: "Expired",
+        stopped: "Stopped",
       },
       waiting: "Waits for an answer",
       filledBy: (name) => `Filled in by ${name}`,
+      waitingUntil: (time) => `Waits until ${time}`,
+      stopped: "Stopped at a condition that did not hold",
+      stoppedAt: (position) => `Stopped at step ${position}: its condition did not hold`,
       waitingLink: "Go to the message",
       hiddenChannel: "A private channel",
       unknownChannel: "A channel",
@@ -2536,24 +2843,31 @@ export const en: Messages = {
       steps: "Steps of the run",
       noSteps: "No step has run yet.",
       stepRemoved: "A step the workflow no longer has",
-      outcome: { succeeded: "Done", failed: "Failed", expired: "Expired" },
+      outcome: { succeeded: "Done", failed: "Failed", expired: "Expired", stopped: "Did not hold" },
       failure: {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
         no_access: "The bot did not belong to the conversation, or it was gone.",
         archived: "The channel was archived.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
-        recipient_gone: "The member the direct message was for was no longer active.",
+        recipient_gone: "The member the direct message was for, or who was to be added, was no longer active.",
         thread_gone: "The message whose thread the reply was for was gone.",
+        message_gone: "The message to react to had been deleted.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
+        invalid_input:
+          "A member or a channel from the call led nowhere: it is not here, it is not active, or it was left out.",
+        request_failed:
+          "The web request did not arrive or was refused: no status from 200 to 299, also after trying again, an address Nacho may not call, or a secret that can no longer be opened.",
         error: "The server could not run the step.",
       },
+      call: (status, duration) => `Answer ${status} after ${duration}`,
+      noAnswer: (duration) => `No answer after ${duration}`,
       failedAt: (position, reason) => `Step ${position} failed: ${reason}`,
       failedStep: (reason) => `A step failed: ${reason}`,
       cancel: "Cancel",
       cancelConfirm: {
         title: "Cancel this run?",
-        text: "It starts no further step. What it has sent stays, and a step under way can still send.",
+        text: "It starts no further step. What it has done stays, and a step under way can still send, react or add somebody.",
         confirm: "Cancel run",
         cancel: "Keep it running",
       },
@@ -2569,6 +2883,8 @@ export const en: Messages = {
       empty: "No workflow is switched on in this channel.",
       startable: "Starts from the composer",
       notStartable: "Cannot be started at the moment",
+      calls: (hosts) => `Sends data to ${list.format(hosts)}`,
+      messageText: "Sends the text of messages along",
       edit: "Edit",
       editLabel: (name) => `Edit ${name}`,
       deactivate: "Switch off",

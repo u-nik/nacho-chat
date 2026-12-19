@@ -1,7 +1,7 @@
-# Value set for the chart checks (task chart:check): an existing Keycloak instead of the bundled one, routing through
-# Gateway API, the settings of an installation for an organization and those existing clusters commonly need. The
-# checks render it under a release name without "nacho", so that every name comes from the release. Whatever
-# contains `example` is a placeholder.
+# Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): an
+# existing Keycloak instead of the bundled one, routing through Gateway API, the settings of an installation for an
+# organization and those existing clusters commonly need. The checks render it under a release name without "nacho", so
+# that every name comes from the release. Whatever contains `example` is a placeholder.
 smtp:
   host: smtp.mail.example
 keycloak:

@@ -28,6 +28,7 @@ import type {
   ScheduledFailure,
   SearchLanguage,
   ThemeColors,
+  WorkflowTriggerVariableType,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
@@ -1077,7 +1078,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen. Die Belegung gilt an diesem Gerät.",
+    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1103,11 +1104,29 @@ export const de = {
     reset: "Zurücksetzen",
     resetFor: (name: string) => `Kürzel für „${name}“ zurücksetzen`,
     cancel: "Abbrechen",
-    recording: "Drücke die neue Tastenkombination. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    recording:
+      "Drücke die neue Tastenkombination oder zwei Tasten nacheinander, die zweite innerhalb einer Sekunde. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
+    // Steht zwischen den beiden Tasten einer Folge: „G dann T“.
+    sequenceStep: "dann",
     conflict: (name: string) => `Schon belegt: ${name}`,
     needsModifier:
-      "Ein Kürzel braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+      "Ein Kürzel aus einer Taste braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
+    operatesPage:
+      "Jede Taste einer Folge muss ein Zeichen schreiben oder mit Strg, Alt oder der Befehlstaste gedrückt werden. Enter, Leertaste und Pfeile bedienen die Seite.",
+    outsideText: "Wirkt nur, solange kein Textfeld den Fokus hat.",
     rejected: "Diese Tastenkombination lässt sich nicht verwenden.",
+    sync: {
+      label: "Meine Kürzel auf allen meinen Geräten verwenden",
+      hint: "Deine Belegungen werden mit deinem Konto gespeichert, getrennt für macOS und alle anderen Systeme. Ohne diese Einstellung gelten sie nur an diesem Gerät.",
+      confirmTitle: "Belegungen des Kontos übernehmen?",
+      confirmText:
+        "Dein Konto hat schon eigene Belegungen. Sie ersetzen die Belegungen, die du an diesem Gerät vorgenommen hast.",
+      confirm: "Übernehmen",
+      saving: "Wird mit deinem Konto gespeichert …",
+      recording: "Bleibt so, solange ein Kürzel aufgenommen wird.",
+      failed:
+        "Die Kürzel ließen sich nicht mit deinem Konto speichern. Vielleicht wurden sie an einem anderen Gerät geändert; versuche es noch einmal.",
+    },
   },
   switcher: {
     title: "Schnellwechsler",
@@ -1618,6 +1637,8 @@ export const de = {
         "workflow.removed": "Workflow entfernt",
         "workflow.activated": "Workflow in einem Channel eingeschaltet",
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
+        "workflow.reissued": "Neues Secret eines Workflows",
+        "workflow.address_reissued": "Workflow-Adresse ersetzt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1793,16 +1814,24 @@ export const de = {
         changed === ""
           ? `${actor} hat den Workflow ${target} geändert`
           : `${actor} hat den Workflow ${target} geändert: ${changed}`,
-      "workflow.published": ({ actor, target }) => `${actor} hat den Workflow ${target} veröffentlicht`,
+      "workflow.published": ({ actor, target, hosts }) =>
+        hosts === ""
+          ? `${actor} hat den Workflow ${target} veröffentlicht`
+          : `${actor} hat den Workflow ${target} veröffentlicht, der ${hosts} aufruft`,
       "workflow.unpublished": ({ actor, target }) =>
         `${actor} hat die Veröffentlichung des Workflows ${target} zurückgenommen`,
       "workflow.disabled": ({ target }) =>
         `Der Workflow ${target} wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen`,
       "workflow.removed": ({ actor, target }) => `${actor} hat den Workflow ${target} entfernt`,
-      "workflow.activated": ({ actor, target, workflow }) =>
-        `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
+      "workflow.activated": ({ actor, target, workflow, address }) =>
+        address
+          ? `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet, mit einer Adresse für Aufrufe`
+          : `${actor} hat den Workflow ${workflow} in ${target} eingeschaltet`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} hat den Workflow ${workflow} in ${target} ausgeschaltet`,
+      "workflow.reissued": ({ actor, target }) => `${actor} hat ein neues Secret für den Workflow ${target} erstellt`,
+      "workflow.address_reissued": ({ actor, target, workflow }) =>
+        `${actor} hat dem Workflow ${workflow} in ${target} eine neue Adresse gegeben`,
       "subscription.created": ({ actor, target }) => `${actor} hat ein Event-Abonnement für ${target} angelegt`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2221,6 +2250,8 @@ export const de = {
       message_posted: "Nachricht mit Stichwort",
       reaction_added: "Reaktion",
       member_joined: "Jemand kommt dazu",
+      webhook: "Von einem Webhook",
+      schedule: "Nach Zeitplan",
     },
     triggerUnknown: "Anderer Auslöser",
     // Was ihn startet, wie die Liste eines Channels es jedem darin sagt.
@@ -2228,7 +2259,11 @@ export const de = {
       message_posted: (keywords: string) => `Wenn eine Nachricht eines dieser Stichwörter enthält: ${keywords}`,
       reaction_added: (emoji: string) => `Wenn jemand mit ${emoji} reagiert`,
       member_joined: "Wenn jemand in den Channel kommt",
+      webhook: "Wenn ein anderes System seine Adresse aufruft",
+      schedule: "Zu festen Zeiten",
     },
+    // Wann ein Zeitplan läuft: das nächste Mal in der Zeitzone der Person, die es liest.
+    nextRun: (when: string) => `Nächster Lauf: ${when}`,
     readsMessages: "Liest die Nachrichten dieses Channels.",
     channelCount: (count: number) =>
       count === 0
@@ -2244,6 +2279,8 @@ export const de = {
       bot_gone: "Sein Bot wurde aus dem Space entfernt. Der Workflow läuft nirgends mehr; entferne ihn.",
       no_access: "Sein Bot ist nicht mehr in diesem Channel. Füge den Bot wieder hinzu, dann läuft er wieder.",
       archived: "Der Channel ist archiviert.",
+      integrations_off:
+        "Er sendet Web-Requests, und diese Installation hat ausgehende Integrationen abgeschaltet. Er läuft erst wieder, wenn sie eingeschaltet sind.",
       unknown: "Er läuft gerade nicht.",
     },
     form: {
@@ -2292,6 +2329,10 @@ export const de = {
             "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, solange der Lauf aufbewahrt wird, in jedem Hautton. Reaktionen von Bots starten nichts.",
           member_joined:
             "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Ein Bot, der dazukommt, startet nichts.",
+          webhook:
+            "Startet, wenn ein anderes System die Adresse aufruft, die er beim Einschalten in einem Channel bekommt, etwa ein Build-Server oder ein Formular. Der Aufruf übergibt die Variablen unten; Mitglieder und Channels prüft erst der Lauf.",
+          schedule:
+            "Startet zur gewählten Zeit in jedem Channel, in dem er eingeschaltet ist, mit einem Lauf je Channel. Was ausfällt, weil der Server nicht läuft, wird einmal nachgeholt, sobald er wieder läuft.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
         readsMessages:
@@ -2314,6 +2355,65 @@ export const de = {
         changeEmoji: "Emoji ändern",
         noEmoji: "Noch kein Emoji gewählt.",
         emojiInvalid: "Bitte genau ein Emoji wählen.",
+        variables: "Variablen",
+        variablesHint: (max: number, length: number) =>
+          `Was ein Aufruf übergibt, als Objekt mit Texten als Werten. Bis zu ${max} Variablen; ein Schlüssel hat höchstens ${length} Zeichen: Kleinbuchstaben, Ziffern und Unterstriche, vorne ein Buchstabe. In den Schritten heißt eine Variable trigger.data.<Schlüssel>.`,
+        variable: (position: number) => `Variable ${position}`,
+        key: "Schlüssel",
+        keyOf: (position: number) => `Schlüssel der Variable ${position}`,
+        type: "Typ",
+        typeOf: (position: number) => `Typ der Variable ${position}`,
+        required: "Pflicht",
+        requiredOf: (position: number) => `Variable ${position} ist Pflicht`,
+        types: {
+          text: "Text",
+          member: "Mitglied (per ID)",
+          member_email: "Mitglied (per E-Mail-Adresse)",
+          channel: "Channel",
+        } satisfies Record<WorkflowTriggerVariableType, string>,
+        addVariable: "Variable hinzufügen",
+        removeVariable: (position: number) => `Variable ${position} entfernen`,
+        noVariables: "Noch keine Variablen. Ein Aufruf ohne startet den Workflow trotzdem.",
+        variablesFull: (max: number) => `Höchstens ${max} Variablen.`,
+        keyTooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        keyInvalid:
+          "Nur Kleinbuchstaben, Ziffern und Unterstriche, vorne ein Buchstabe, und jeder Schlüssel nur einmal.",
+        repeat: "Wiederholung",
+        repeats: { once: "Einmal", daily: "Jeden Tag", weekly: "Jede Woche", monthly: "Jeden Monat" },
+        time: "Uhrzeit",
+        timeRequired: "Bitte eine Uhrzeit wählen.",
+        timeInvalid: "Bitte eine Uhrzeit wie 09:00 wählen.",
+        // Die Zeitzone aus „Über“, neben der Uhrzeit, mit einem Verweis dorthin.
+        timeZone: (zone: string) => `Zeitzone: ${zone}`,
+        changeTimeZone: "Ändern",
+        date: "Datum",
+        dateRequired: "Bitte ein Datum wählen.",
+        datePassed: "Dieser Zeitpunkt ist vorbei. Bitte einen in der Zukunft wählen.",
+        dateInvalid: "Bitte ein Datum wählen, das es im Kalender gibt.",
+        weekdays: "Wochentage",
+        weekdaysRequired: "Bitte mindestens einen Wochentag wählen.",
+        weekday: {
+          monday: "Montag",
+          tuesday: "Dienstag",
+          wednesday: "Mittwoch",
+          thursday: "Donnerstag",
+          friday: "Freitag",
+          saturday: "Samstag",
+          sunday: "Sonntag",
+        },
+        dayOfMonth: "Tag des Monats",
+        dayOfMonthRequired: "Bitte einen Tag wählen.",
+        day: (day: number) => `${day}.`,
+        lastDay: "Letzter Tag",
+        dayOfMonthHint: "Tag 29, 30 oder 31 läuft in kürzeren Monaten an deren letztem Tag.",
+        clocksHint:
+          "Eine Zeit, die die Uhrumstellung überspringt, läuft zur ersten Minute danach; eine, die es zweimal gibt, läuft einmal, beim ersten Mal.",
+        nextRun: (when: string, zone: string) => `Nächster Lauf: ${when} (deine Zeit, ${zone})`,
+        ran: (when: string) => `Seine Zeit war ${when}. Er läuft nicht noch einmal.`,
+        draft: "Er läuft nach diesem Zeitplan, sobald er veröffentlicht ist.",
+        stopped:
+          "Der Zeitplan hat nach wiederholten Fehlern aufgehört. Mach den Workflow zum Entwurf und veröffentliche ihn wieder, dann plant er den nächsten Lauf.",
+        unsaved: "Der nächste Lauf wird beim Speichern neu berechnet.",
       },
       steps: {
         title: "Schritte",
@@ -2325,7 +2425,14 @@ export const de = {
           send_message: "Nachricht senden",
           send_buttons: "Nachricht mit Buttons senden",
           form: "Antworten in einem Formular sammeln",
+          delay: "Warten",
+          condition: "Nur weiter, wenn",
+          add_reaction: "Auf die Nachricht reagieren",
+          add_to_channel: "Zu einem Channel hinzufügen",
+          web_request: "Web-Request senden",
         },
+        notAllowed: { needs_message: "Nur für einen Auslöser mit Nachricht" },
+        requestsFull: (max: number) => `Ein Workflow sendet höchstens ${max} Web-Requests.`,
         number: (position: number) => `Schritt ${position}`,
         actions: (position: number) => `Aktionen für Schritt ${position}`,
         moveUp: "Nach oben",
@@ -2471,6 +2578,76 @@ export const de = {
         fillersReset: "Diese Person ausfüllen lassen",
         expiryHint: "Danach nimmt das Formular nichts mehr an, und der Lauf endet als abgelaufen.",
       },
+      delay: {
+        label: "Warten für",
+        amount: "Anzahl",
+        unit: "Einheit",
+        chooseUnit: "Einheit wählen",
+        units: { minutes: "Minuten", hours: "Stunden", days: "Tage" },
+        hint: (max: number) =>
+          `Von einer Minute bis zu ${max} Tagen. Dann geht der Lauf mit dem nächsten Schritt weiter, der in dem Moment prüft, was er braucht.`,
+        invalid: (max: number) => `Zwischen einer Minute und ${max} Tagen.`,
+      },
+      condition: {
+        label: "Bedingungen",
+        hint: (max: number) =>
+          `Alle müssen zutreffen, sonst endet der Lauf hier. Höchstens ${max}. Texte werden ohne Rücksicht auf Groß- und Kleinschreibung verglichen.`,
+        list: "Bedingungen des Schritts",
+        empty: "Noch keine Bedingung.",
+        add: "Bedingung hinzufügen",
+        full: (max: number) => `Ein Schritt hat höchstens ${max} Bedingungen.`,
+        required: "Füge mindestens eine Bedingung hinzu.",
+        variable: (position: number) => `Variable von Bedingung ${position}`,
+        operator: (position: number) => `Vergleich von Bedingung ${position}`,
+        value: (position: number) => `Wert von Bedingung ${position}`,
+        channel: (position: number) => `Channel von Bedingung ${position}`,
+        member: (position: number) => `Mitglied von Bedingung ${position}`,
+        remove: (position: number) => `Bedingung ${position} entfernen`,
+        chooseVariable: "Variable wählen",
+        chooseChannel: "Channel wählen",
+        operators: {
+          equals: "ist gleich",
+          not_equals: "ist nicht gleich",
+          contains: "enthält",
+          not_contains: "enthält nicht",
+          starts_with: "beginnt mit",
+          ends_with: "endet mit",
+          is_empty: "ist leer",
+          is_not_empty: "ist nicht leer",
+          is: "ist",
+          is_not: "ist nicht",
+        },
+        variableInvalid: "Diese Variable gibt es an diesem Schritt nicht, oder sie lässt sich nicht vergleichen.",
+        operatorInvalid: "Dieser Vergleich passt nicht zur Variable.",
+        memberInvalid: "Dieses Mitglied ist nicht mehr aktiv.",
+        channelInvalid: "Diesen Channel gibt es nicht mehr, oder du siehst ihn nicht.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      },
+      reaction: {
+        emoji: "Emoji",
+        hint: "Damit reagiert der Bot auf die Nachricht, die den Lauf gestartet hat.",
+        noEmoji: "Noch kein Emoji gewählt.",
+        chooseEmoji: "Emoji wählen",
+        changeEmoji: "Emoji ändern",
+        emojiInvalid: "Bitte wähle genau ein Emoji.",
+        needsMessage:
+          "Nur ein Auslöser mit Nachricht hat eine Nachricht, auf die reagiert werden kann: eine Nachricht mit Stichwort oder eine Reaktion.",
+      },
+      addToChannel: {
+        who: "Wen",
+        chooseWho: "Wählen, wen",
+        member: "Ein Mitglied",
+        memberLabel: "Mitglied",
+        memberInvalid: "Dieses Mitglied ist nicht mehr aktiv, ist ein Gast oder ist der Bot selbst.",
+        variableInvalid: "Diese Variable enthält kein Mitglied.",
+        where: "In",
+        whereHint: "Den anderen Channel betritt der Bot, wenn der Workflow veröffentlicht wird.",
+        chooseWhere: "Channel wählen",
+        runChannel: "Den Channel, in dem der Lauf startet",
+        channel: "Einen anderen Channel",
+        channelLabel: "Channel",
+        chooseChannel: "Channel wählen",
+      },
       summary: {
         runChannel: "Nachricht in den Channel des Laufs",
         thread: "Antwort im Thread der Nachricht",
@@ -2506,17 +2683,108 @@ export const de = {
       },
       summaryFormStart: (title: string) => `Formular beim Start: ${title}`,
       summaryFormStartUntitled: "Formular beim Start",
+      summaryOther: {
+        delay: (amount: number, unit: "minutes" | "hours" | "days") =>
+          unit === "minutes"
+            ? amount === 1
+              ? "1 Minute warten"
+              : `${amount} Minuten warten`
+            : unit === "hours"
+              ? amount === 1
+                ? "1 Stunde warten"
+                : `${amount} Stunden warten`
+              : amount === 1
+                ? "1 Tag warten"
+                : `${amount} Tage warten`,
+        delayUnset: "Warten",
+        condition: (count: number) =>
+          count === 0
+            ? "Nur weiter, wenn"
+            : count === 1
+              ? "Nur weiter, wenn eine Bedingung zutrifft"
+              : `Nur weiter, wenn ${count} Bedingungen zutreffen`,
+        reaction: (emoji: string) => `Mit ${emoji} reagieren`,
+        reactionUnset: "Auf die Nachricht reagieren",
+        add: (member: string, channel: string) => `${channel} hinzufügen: ${member}`,
+        someMember: "ein Mitglied",
+        runChannel: "Zum Channel des Laufs",
+        channel: (name: string) => `Zu #${name}`,
+        someChannel: "Zu einem anderen Channel",
+      },
       stepVariables: {
         button: (key: string) => `den in „${key}“ gewählten Button`,
         member: (key: string) => `die Person, die in „${key}“ gewählt hat`,
         answer: (key: string, label: string) => `die Antwort „${label}“ aus „${key}“`,
         filler: (key: string) => `die Person, die „${key}“ ausgefüllt hat`,
+        output: (key: string, name: string) => `die Antwort „${name}“ von „${key}“`,
       },
       stepVariableNames: {
         button: (key: string) => `Gewählter Button (${key})`,
         member: (key: string) => `Wer gewählt hat (${key})`,
         answer: (key: string, label: string) => `${label} (${key})`,
         filler: (key: string) => `Wer es ausgefüllt hat (${key})`,
+        output: (key: string, name: string) => `Antwort „${name}“ (${key})`,
+      },
+      webRequestSummary: {
+        to: (host: string) => `Web-Request an ${host}`,
+        nowhere: "Web-Request senden",
+      },
+      webRequest: {
+        url: "Adresse",
+        urlHint: (seconds: number) =>
+          `Nacho sendet einen signierten POST mit JSON und wartet höchstens ${seconds} Sekunden auf die Antwort. Jeder Status von 200 bis 299 zählt.`,
+        urlInvalid: "Bitte eine Adresse mit http:// oder https:// angeben, ohne Zugangsdaten und ohne #.",
+        urlNotAllowed: "Diese Adresse darf Nacho nicht aufrufen, etwa weil sie im internen Netz liegt.",
+        data: "Daten",
+        dataHint:
+          "Gehen unter data mit, jeder Wert als Text. {{name}} steht für eine Variable: ein Mitglied und ein Channel als ID, eine Zeit in UTC.",
+        dataEmpty: "Keine Daten. Der Aufruf nennt trotzdem Workflow, Lauf, Schritt, Space und Channel.",
+        dataKey: (position: number) => `Schlüssel ${position}`,
+        dataText: (position: number) => `Wert ${position}`,
+        dataKeyInvalid: "Buchstaben, Ziffern, _ und -, beginnend mit einem Buchstaben, und jeder Schlüssel nur einmal.",
+        dataTextInvalid: "Ein Platzhalter nennt keine Variable, die an diesem Schritt verfügbar ist.",
+        addData: "Feld hinzufügen",
+        removeData: (position: number) => `Feld ${position} entfernen`,
+        dataFull: (max: number) => `Höchstens ${max} Felder.`,
+        outputs: "Ausgaben",
+        outputsHint:
+          "Schlüssel, die Nacho aus einer Antwort als JSON-Objekt liest. Ein Text, eine Zahl oder ein Wahrheitswert wird zur Text-Variable der folgenden Schritte; fehlt der Schlüssel, bleibt sie leer.",
+        outputsEmpty: "Keine Ausgaben.",
+        output: (position: number) => `Ausgabe ${position}`,
+        outputInvalid: "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben, und jeder Name nur einmal.",
+        addOutput: "Ausgabe hinzufügen",
+        removeOutput: (position: number) => `Ausgabe ${position} entfernen`,
+        outputsFull: (max: number) => `Höchstens ${max} Ausgaben.`,
+        key: "Schlüssel des Schritts",
+        keyHint: (example: string) => `Benennt die Variablen seiner Ausgaben, etwa ${example}.`,
+        keyInvalid: "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben, und in jedem Workflow nur einmal.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      },
+      secret: {
+        title: "Secret",
+        text: "Jeder Web-Request des Workflows ist mit seinem Secret signiert. Ein neues ersetzt das alte sofort.",
+        none: "Er bekommt ein Secret, sobald du den ersten Web-Request speicherst.",
+        button: "Neues Secret",
+        confirmTitle: "Ein neues Secret erstellen?",
+        confirmText:
+          "Ab sofort signiert Nacho jeden Web-Request mit dem neuen Secret. Hinterlege es gleich bei den Systemen, die der Workflow aufruft.",
+        confirm: "Neues Secret",
+        failed: "Es wurde kein neues Secret erstellt",
+        dialogTitle: "Das Secret des Workflows",
+        dialogDescription: "Es wird nur jetzt angezeigt.",
+        createdTitle: "Das Secret des Workflows",
+        reissuedTitle: "Das neue Secret",
+        warning:
+          "Hinterlege das Secret jetzt bei den Systemen, die der Workflow aufruft. Es lässt sich später nicht mehr anzeigen; dann hilft nur ein neues.",
+        reissuedWarning:
+          "Hinterlege das neue Secret jetzt bei den Systemen, die der Workflow aufruft. Das alte gilt nicht mehr.",
+        signature:
+          "Jeder Aufruf trägt die Header X-Nacho-Timestamp, X-Nacho-Request-Id und X-Nacho-Signature: v1= und HMAC-SHA256 mit diesem Secret über „v1:“, den Zeitstempel, „:“ und den Body, hexadezimal. Lehne Aufrufe ab, deren Zeitstempel mehr als fünf Minuten abweicht. Ein Versuch, der wiederkommt, trägt denselben Lauf und Schritt im Body: Führe ihn nur einmal aus und antworte wie beim ersten Mal. Richte dich dabei nach dem Body, den die Signatur abdeckt, nicht nach dem Header X-Nacho-Request-Id.",
+        label: "Secret",
+        copy: "Kopieren",
+        copied: "Secret kopiert",
+        copyFailed: "Kopieren war nicht möglich. Markiere das Secret und kopiere es von Hand.",
+        done: "Fertig",
       },
       variables: {
         "trigger.member": "die Person, die den Lauf gestartet hat",
@@ -2528,11 +2796,17 @@ export const de = {
         "trigger.message.link": "den Link zur Nachricht",
         "trigger.emoji": "das Emoji",
       },
+      // Eine Variable, die ein Aufruf übergibt (`trigger.data.<key>`), in den Zusammenfassungen und im Editor.
+      dataVariable: (key: string) => `„${key}“ aus dem Aufruf`,
+      dataVariableName: (key: string) => `„${key}“ aus dem Aufruf`,
       // Wer `trigger.member` bei jedem Auslöser ist.
       triggerMember: {
         message_posted: "die Person, die die Nachricht geschrieben hat",
         reaction_added: "die Person, die reagiert hat",
         member_joined: "die Person, die dazugekommen ist",
+      },
+      triggerTime: {
+        schedule: "die geplante Zeit des Laufs",
       },
       variableNames: {
         "trigger.member": "Wer den Lauf gestartet hat",
@@ -2548,6 +2822,10 @@ export const de = {
         message_posted: "Wer die Nachricht geschrieben hat",
         reaction_added: "Wer reagiert hat",
         member_joined: "Wer dazugekommen ist",
+      },
+      // Was `trigger.time` bei einem Auslöser ist, wo es nicht der Start des Laufs ist.
+      triggerTimeNames: {
+        schedule: "Geplante Zeit des Laufs",
       },
       save: "Speichern",
       saving: "Wird gespeichert …",
@@ -2606,7 +2884,44 @@ export const de = {
         title: (channel: string) => `In #${channel} einschalten?`,
         text: (bot: string) =>
           `Sein Bot ${bot} kommt in den Channel, falls er noch nicht dort ist. Er bleibt dort, wenn der Workflow ausgeschaltet wird.`,
+        calls: (hosts: readonly string[]) => `Seine Läufe senden Daten an ${list.format(hosts)}.`,
+        messageText: "Dabei geht der Text von Nachrichten mit.",
         confirm: "Einschalten",
+      },
+      noAddress:
+        "Ohne Adresse: Er wurde mit einem anderen Auslöser eingeschaltet, oder der Auslöser hat sich seitdem geändert.",
+      readdress: "Neue Adresse",
+      readdressLabel: (channel: string) => `Neue Adresse für ${channel}`,
+      readdressFailed: "Keine neue Adresse",
+      readdressConfirm: {
+        title: (channel: string) => `Neue Adresse für #${channel}?`,
+        text: "Die bisherige Adresse hört sofort auf zu gehen. Wer sie verwendet, braucht die neue.",
+        textFirst: "Wer die Adresse kennt, startet den Workflow in diesem Channel.",
+        confirm: "Neue Adresse",
+      },
+    },
+    // Die Adresse eines Workflows mit dem Auslöser `webhook`, einmal gezeigt nach dem Einschalten und nach "Neue Adresse".
+    address: {
+      title: (channel: string) => `Die Adresse für #${channel}`,
+      warning:
+        "Kopiere die Adresse jetzt. Später lässt sie sich nicht mehr anzeigen. Wer sie kennt, startet den Workflow in diesem Channel.",
+      label: "Adresse",
+      copy: "Kopieren",
+      copied: "Adresse kopiert",
+      copyFailed: "Kopieren war nicht möglich. Markiere die Adresse und kopiere sie von Hand.",
+      example: "Beispiel",
+      exampleHint:
+        "Ein POST mit einem JSON-Objekt, dessen Werte Texte sind. Für Mitglieder und Channels gehören ihre IDs hinein, beim Typ E-Mail-Adresse die Adresse eines Mitglieds. Das Beispiel nimmt dich und diesen Channel, es läuft also so, wie es ist. Der Kopf Idempotency-Key verhindert, dass eine Wiederholung einen zweiten Lauf startet.",
+      // Der Wert des Beispiels für eine Variable vom Typ Text; Mitglieder und Channels sind echte.
+      sampleText: "Hallo",
+      copyExample: "Beispiel kopieren",
+      exampleCopied: "Beispiel kopiert",
+      done: "Fertig",
+      leave: {
+        title: "Adresse noch nicht kopiert",
+        text: "Die Adresse lässt sich später nicht mehr anzeigen. Verlässt du diese Seite, ist sie weg, und nur eine neue Adresse hilft.",
+        confirm: "Verlassen",
+        cancel: "Bleiben",
       },
     },
     runs: {
@@ -2630,9 +2945,13 @@ export const de = {
         failed: "Fehlgeschlagen",
         cancelled: "Abgebrochen",
         expired: "Abgelaufen",
+        stopped: "Angehalten",
       },
       waiting: "Wartet auf eine Antwort",
       filledBy: (name: string) => `Ausgefüllt von ${name}`,
+      waitingUntil: (time: string) => `Wartet bis ${time}`,
+      stopped: "Angehalten an einer Bedingung, die nicht zutraf",
+      stoppedAt: (position: number) => `Angehalten bei Schritt ${position}: Seine Bedingung traf nicht zu`,
       waitingLink: "Zur Nachricht",
       hiddenChannel: "Ein privater Channel",
       unknownChannel: "Ein Channel",
@@ -2643,24 +2962,32 @@ export const de = {
       steps: "Schritte des Laufs",
       noSteps: "Noch ist kein Schritt gelaufen.",
       stepRemoved: "Ein Schritt, den der Workflow nicht mehr hat",
-      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen", expired: "Abgelaufen" },
+      outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen", expired: "Abgelaufen", stopped: "Traf nicht zu" },
       failure: {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
         no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
         archived: "Der Channel war archiviert.",
         mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
-        recipient_gone: "Das Mitglied, für das die Direktnachricht war, war nicht mehr aktiv.",
+        recipient_gone:
+          "Das Mitglied, für das die Direktnachricht war oder das hinzugefügt werden sollte, war nicht mehr aktiv.",
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
+        message_gone: "Die Nachricht, auf die reagiert werden sollte, war gelöscht.",
         invalid:
           "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+        invalid_input:
+          "Ein Mitglied oder ein Channel aus dem Aufruf führte ins Leere: Es gibt ihn hier nicht, er ist nicht aktiv oder fehlte.",
+        request_failed:
+          "Der Web-Request kam nicht an oder wurde abgelehnt: kein Status von 200 bis 299, auch nach erneuten Versuchen, eine Adresse, die Nacho nicht aufrufen darf, oder ein Secret, das sich nicht mehr öffnen lässt.",
         error: "Der Server konnte den Schritt nicht ausführen.",
       },
+      call: (status: string, duration: string) => `Antwort ${status} nach ${duration}`,
+      noAnswer: (duration: string) => `Keine Antwort nach ${duration}`,
       failedAt: (position: number, reason: string) => `Schritt ${position} ist fehlgeschlagen: ${reason}`,
       failedStep: (reason: string) => `Ein Schritt ist fehlgeschlagen: ${reason}`,
       cancel: "Abbrechen",
       cancelConfirm: {
         title: "Diesen Lauf abbrechen?",
-        text: "Er beginnt keinen weiteren Schritt. Was er schon gesendet hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden.",
+        text: "Er beginnt keinen weiteren Schritt. Was er schon getan hat, bleibt, und ein Schritt, der gerade läuft, kann noch senden, reagieren oder jemanden hinzufügen.",
         confirm: "Lauf abbrechen",
         cancel: "Weiterlaufen lassen",
       },
@@ -2675,6 +3002,8 @@ export const de = {
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",
       startable: "Startet am Eingabefeld",
       notStartable: "Lässt sich gerade nicht starten",
+      calls: (hosts: readonly string[]) => `Sendet Daten an ${list.format(hosts)}`,
+      messageText: "Sendet dabei den Text von Nachrichten",
       edit: "Bearbeiten",
       editLabel: (name: string) => `${name} bearbeiten`,
       deactivate: "Ausschalten",

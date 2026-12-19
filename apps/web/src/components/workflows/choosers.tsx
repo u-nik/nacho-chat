@@ -10,17 +10,18 @@ import { LIMITS } from "@/constants/limits";
 import { CHOOSER_KINDS } from "@/constants/workflows";
 import { memberQueries } from "@/lib/queries/members";
 import {
+  chooserKindsOffered,
   choosersOf,
   problemAt,
   problemUnder,
   sendsDirect,
   variableLabel,
-  variableLabels,
   variablesAt,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Member, WorkflowChoosers, WorkflowStep, WorkflowTrigger } from "@/types";
 import type { AnsweredStep, StepContext } from "./step-context";
+import { useVariableNames } from "./use-variable-names";
 
 interface ChoosersProps {
   step: AnsweredStep;
@@ -37,7 +38,9 @@ interface ChoosersProps {
 
 // Who may choose (or fill in a form): everybody in the conversation, whoever started the run, or members the step names
 // and those member variables hold that are available at the step, together up to the most a message names. A direct
-// message goes to one person, who chooses: there it asks nothing.
+// message goes to one person, who chooses: there it asks nothing. Nobody starts the run of a schedule: "whoever started
+// the run" is offered only where the trigger has somebody, or where the step names it already, so that it can be
+// changed.
 export function Choosers({ step, path, context, onChange, label, direct, reset }: ChoosersProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendButtons;
@@ -50,6 +53,7 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
   const full = count >= LIMITS.choosersPerMessage;
   const available = variablesAt(context.trigger, context.root, step.id);
   const memberVariables = available.filter((variable) => variable.type === "member");
+  const kinds = chooserKindsOffered(memberVariables, choosers.kind);
   // Variables a step named that are not available here (any more) stay listed, so that they can be taken out.
   const offeredVariables = [
     ...memberVariables.map((variable) => variable.name),
@@ -65,7 +69,7 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
   const triggerMembers: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> =
     messages.workflows.editor.triggerMemberNames;
   // `trigger.member`, whoever started the run, is named by who it is for the trigger: whoever reacted, joined, ….
-  const names = variableLabels(context.trigger.kind, messages.workflows.editor.variableNames, triggerMembers);
+  const names = useVariableNames(context.trigger);
   const starter = triggerMembers[context.trigger.kind] ?? texts.chooserKinds.starter;
   const stepNames = messages.workflows.editor.stepVariableNames;
 
@@ -129,7 +133,7 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
               }}
               data-testid="step-choosers-kind"
             >
-              {CHOOSER_KINDS.map((kind) => (
+              {kinds.map((kind) => (
                 <option key={kind} value={kind}>
                   {kind === "starter" ? starter : texts.chooserKinds[kind]}
                 </option>
@@ -193,7 +197,7 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
                         data-name={name}
                       />
                       <label htmlFor={id} className="flex min-h-10 items-center text-label pointer-coarse:min-h-touch">
-                        {variableLabel(name, names, stepNames, context.root)}
+                        {variableLabel(name, names, stepNames, false, context.root)}
                       </label>
                     </li>
                   );

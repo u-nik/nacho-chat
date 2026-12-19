@@ -40,27 +40,61 @@ done
 ```
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
-`ghcr.io/u-nik/nacho-chat`, chart `nacho`):
+`ghcr.io/u-nik/nacho-chat`, chart `nacho`). Its defaults are a minimal setup for a single node; a production
+installation lays the production profile that comes with the chart under its own values (Values). ArgoCD names the
+profile under `valueFiles` (`values-production.yaml`); Helm needs it from the unpacked chart:
 
 ```sh
-helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml
+helm pull oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --untar
+helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho \
+  --values nacho/values-production.yaml --values values.yaml
+```
+
+After the installation, Helm names the addresses, that the chart generates the missing Secrets (Secrets), and what the
+values switch off that an installation would otherwise expect (routing, NetworkPolicies and whom they let in, backup,
+virus scan, the limit before sign-in). Once every pod is ready, `helm test` checks the installation from inside the
+cluster: `api` reports ready through its Service, and Keycloak answers for the realm under the issuer, through the
+routing and with the certificate authorities of `extraCA`. An address that does not answer yet is asked again, up to 30
+seconds after the test started.
+
+```sh
+helm test nacho --namespace nacho --logs
+```
+
+ArgoCD skips the test pod and keeps no Helm release, so `helm test` finds nothing there. Render the pod from the
+chart version and values of the application, with its release name, and start it by hand. Without the cluster, Helm
+knows neither its version nor its APIs: `--kube-version` passes the version, `checkAPIs=false` skips the check of the
+APIs. A pod left over from an earlier run goes first; if the check fails, `wait` runs into its timeout and the log
+says why.
+
+```sh
+kubectl --namespace nacho delete pod nacho-test --ignore-not-found
+helm template nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho --values values.yaml \
+  --kube-version "$(kubectl version --output json | jq -r .serverVersion.gitVersion)" --set checkAPIs=false \
+  --show-only templates/tests/probe.yaml | kubectl --namespace nacho apply --filename -
+kubectl --namespace nacho wait pod/nacho-test --for=jsonpath='{.status.phase}'=Succeeded --timeout=3m
+kubectl --namespace nacho logs nacho-test
+kubectl --namespace nacho delete pod nacho-test
 ```
 
 Read the release notes of every release between the installed one and the target before an upgrade (Upgrades).
 
 ## What the cluster must provide
 
-The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand:
+The chart creates only the application and its data stores (specification 7.1). The following must exist beforehand.
+The minimal defaults need only a StorageClass, an Ingress controller with a default IngressClass, CloudNativePG
+without the plugin, an SMTP server and the Secret with its login (Secrets: the chart generates the others); the rows
+marked "production profile" apply with it, the others where the environment's values switch them on.
 
 | Component | What for | Locally with |
 |---|---|---|
-| At least four nodes | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
+| At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
-| Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in; with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there | Traefik, chart 43.0.1 |
-| cert-manager | Certificates for the three hostnames; the Barman Cloud plugin needs it as well | v1.21.3 |
-| CloudNativePG with the Barman Cloud plugin in the namespace `cnpg-system` | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
-| External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (below); otherwise they are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
+| Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
+| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the three hostnames, where the environment takes them from it | v1.21.3 |
+| CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
+| External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (Secrets); otherwise the chart's job generates those that need only random values, and the others are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
 | metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
 | Tempo or an OpenTelemetry Collector with OTLP over HTTP | `observability.traces` (4.4) | nothing |
@@ -93,7 +127,8 @@ spec:
   issuerRef: { kind: ClusterIssuer, name: letsencrypt }
 ```
 
-Likewise `nacho-auth-tls` and `nacho-files-tls`. If the issuer validates via HTTP-01, cert-manager creates a solver for
+Likewise `nacho-auth-tls` and `nacho-files-tls`; `extraObjects` can carry the three in the values (Existing clusters).
+If the issuer validates via HTTP-01, cert-manager creates a solver for
 it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
 deny keeps everything else away. With Gateway API, the certificates belong to the listeners of the Gateway instead.
 
@@ -126,17 +161,21 @@ that are open at the same time.
 ## Tested combinations
 
 Before a release, CI installs the chart in kind clusters and runs the check of the NetworkPolicies and browser tests
-against each (specification 7.5); a version tag publishes nothing from a commit on which one of them failed.
+against each, except the minimal defaults, which have neither (specification 7.5); a version tag publishes nothing from
+a commit on which one of them failed.
 
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
-| Everything bundled | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
+| Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
+| The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
 
 What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
-External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed. Locally,
-with the local cluster stopped: `task test:install:oldest`, `task test:install:external` and
+External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed; so are
+the extension points for existing clusters (`tests/chart/extensions.yaml`), and `task check` checks what they render to
+(`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally, with the
+local cluster stopped: `task test:install:minimal`, `task test:install:oldest`, `task test:install:external` and
 `task test:install:keycloak -- minimum` (or `bundled`, or a version), each in a kind cluster of its own.
 
 ## Existing clusters
@@ -148,9 +187,71 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   prefixes: Grafana knows the dashboard by an ID derived from the prefix.
 - For every pod of the chart: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels` and
   `imagePullSecrets`. The PostgreSQL instances take them over; NATS takes its own under `nats.podTemplate` and
-  `nats.global.image.pullSecretNames`.
+  `nats.global.image.pullSecretNames`. `commonLabels` go on every resource of the chart, not under the prefixes
+  `app.kubernetes.io/` and `helm.sh/`.
+- Per component that runs all the time (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`,
+  `backup.store`, `postgres`), on top of those for every pod: `nodeSelector` (wins key by key), `tolerations` (in
+  addition), `priorityClassName` (replaces), `podAnnotations` and `podLabels` (win key by key; the chart's own labels
+  win over both), `affinity` and `topologySpreadConstraints`. A key of `affinity` (`nodeAffinity`, `podAffinity`,
+  `podAntiAffinity`) replaces only what the chart sets under the same key, such as the separation of the pods of a
+  distributed setup; for `postgres` it is CloudNativePG's affinity, for example `podAntiAffinityType: required` to keep
+  the instances on different nodes. `topologySpreadConstraints` replace the chart's spread across nodes (an empty list
+  keeps it); a constraint without `labelSelector` selects the component's pods. Jobs get only the settings for every
+  pod.
+
+  ```yaml
+  nodeSelector: { node.example.com/pool: apps }
+  clamav:
+    nodeSelector: { node.example.com/pool: large }   # clamd on the large nodes
+  postgres:
+    nodeSelector: { node.example.com/pool: db }
+    tolerations:
+      - { key: node.example.com/db, operator: Exists, effect: NoSchedule }
+    affinity: { podAntiAffinityType: required }
+  ```
+- `api`, `realtime`, `worker` and `keycloak` also take what their pods need in addition: `extraEnv` and
+  `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure; `api`'s also
+  go to the pod of `helm test`, without api's volumes and containers),
+  `extraVolumes` and `extraVolumeMounts`, `extraContainers`, and `extraInitContainers`, which run before the chart's
+  own. A sidecar started as an init container with `restartPolicy: Always` therefore already runs when the roles
+  migrate the database, for example a proxy to a managed PostgreSQL:
+
+  ```yaml
+  api:
+    extraInitContainers:
+      - name: db-proxy
+        image: registry.example.com/db-proxy:2.0.0
+        restartPolicy: Always
+        args: ["--port=5432", "project:region:instance"]
+  ```
+
+  The same for `realtime` and `worker`, whose pods migrate as well, and for the bundled Keycloak, which keeps its
+  database there too; `postgres.external.host` and `keycloak.database.url` then name `127.0.0.1`, and
+  `postgres.sslmode` what the proxy expects.
+  `api`, `realtime` and Keycloak also take `serviceAnnotations`.
+- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.auth` and
+  `.files` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
+  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/` and the
+  pages of the bundled Keycloak, not what `api` and `worker` fetch from Keycloak themselves). With a controller other
+  than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+- `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
+  certificates above:
+
+  ```yaml
+  extraObjects:
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata: { name: '{{ include "nacho.fullname" . }}-app-tls' }
+      spec:
+        secretName: '{{ include "nacho.fullname" . }}-app-tls'
+        dnsNames: ['{{ .Values.hosts.app }}']
+        issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+  ```
+- A `digest` per image (`image.server.digest` and so on; `image.postgres` takes `@sha256:…` in its reference): the
+  runtime pulls exactly the image whose signature was verified.
 - `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
-  not mounted. The restore check keeps its own, with the right to create its copy.
+  not mounted. The restore check keeps its own, with the right to create its copy, and so does the job that generates
+  Secrets, with the right to create them (`secrets.generate`, Secrets).
 - `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
   NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
@@ -192,8 +293,9 @@ backs it up there; the chart's backup covers only what it runs itself.
   ```
 
   The bundled Keycloak needs a database of its own there as well, with the login from `nacho-db-keycloak`, and its
-  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files
-  (`backup.enabled` stays on for them); database backup, point-in-time restore and its rehearsal are up to the service.
+  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files (with
+  `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
+  the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
   by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
   allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
@@ -248,12 +350,23 @@ releases support; the release notes name the range.
 
 ## Values
 
-[`values.production.yaml`](values.production.yaml) is the starting point: hostnames, certificates, autoscaling, SMTP,
-the target of the copy outside the cluster, External Secrets and the observability stack. The real file lives in the
-repository of the environment from which ArgoCD rolls out (7.5), not here. `task chart:check` checks the chart with the
-example, so that the example matches the chart.
+The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are a minimal setup for a single node: one pod per
+component, one PostgreSQL instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit before
+sign-in. Every switch is described there. The production profile
+[`.infra/values-production.yaml`](../.infra/values-production.yaml) comes with the chart and switches on what
+production needs: two pods per role and for Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup,
+the limit before sign-in through Traefik and the NetworkPolicies, the backup storage on other nodes than the database
+and a file storage with one pod, and the pods of a distributed file storage on separate nodes (`separateNodes:
+required`). Each of it can be switched on in an installation that already runs. Of the cluster it assumes Traefik in
+the namespace `traefik`, Prometheus in `monitoring` and the CloudNativePG operator in `cnpg-system`; the environment's
+values change that where the cluster differs.
 
-The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are those of production; every switch is described there.
+The environment's own values go on top of the profile; [`values.example.yaml`](values.example.yaml) is the starting
+point: hostnames, certificates, autoscaling, SMTP, the target of the copy outside the cluster, sizes, the distributed
+setup of the file storage (decided at the first installation), External Secrets and the observability stack. The real
+file lives in the repository of the environment from which ArgoCD rolls out (7.5), not here. `task chart:check` checks
+the chart with the profile and the example, so that both match the chart.
+
 To be decided before the first installation:
 
 - `hosts`: the domain is open (specification 10, question 3).
@@ -349,6 +462,11 @@ traces the route, never the path.
   switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
 - Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
   work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+- The address of a workflow that starts from a webhook, `https://<app>/hooks/workflows/<ID>/<secret>` (specification
+  3.25), lies under `/hooks/` too: what is said above about the limit and the access logs applies to it as well.
+  Whoever fears one got out gives it "New address" in the workflow's channels, or switches the workflow off there;
+  both work at once. `api` brakes each address at a burst of 10 calls and one a second (`workflow_hooks`), and counts
+  a call the caps refuse in `nacho_workflow_runs_total` as `capped`.
 
 ## Custom slash commands
 
@@ -401,31 +519,99 @@ challenge, when a subscription is created, gets a new address or is enabled agai
   without end.
 - The log names the host and the status of a call, never its path, its query or its body.
 
+## Web requests of workflows
+
+The step "Send a web request" of a workflow calls an address of the team's systems and reads what it answers
+(specification 3.25). `worker` makes these calls, in a queue of its own (`workflow_requests`, 20 at once per pod),
+through the same client, guard and `outbound` values as the event subscriptions above; `api` only checks an address
+with the guard when a workflow is saved. The chart needs nothing of its own: `worker` has the `outbound` values with
+`outboundIntegrations.enabled`.
+
+- `outboundIntegrations.enabled: false` switches these steps off with the commands and subscriptions: a workflow with
+  such a step runs nowhere and its list says why (`integrations_off`), nobody publishes it, and a call under way fails
+  its run with `request_failed`. The workflows stay and run again once the switch is on.
+- A call takes at most 5 seconds and reads at most 64 KiB; a timeout, a failed connection, `429` and a status from
+  500 on are tried three times more within about a minute, then the run fails. A Space makes at most 60 calls a
+  minute; what goes beyond waits for the next minute. None of that concerns the operators: the history of the workflow
+  says what the system answered.
+- `nacho_outbound_requests_total` counts the calls with the purpose `workflow`. A backlog in the queue
+  `workflow_requests` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
+  calls, usually because many systems answer slowly; more pods help.
+- The log names the host and the status of a call, never its path, its query, its data or its answer.
+
 ## Sizing
 
-The defaults of the chart request about 2.6 CPU and 9.6 GiB of memory, without autoscaling:
+With the production profile and without autoscaling, the chart requests about 2.6 CPU and 9.6 GiB of memory, 0.3 CPU
+and 768 MiB more with the file storage as a distributed setup; the minimal defaults, with one pod each and without
+`clamd` and the backup storage, about 1 CPU and 2.5 GiB:
 
-| Component | Pods | Requested per pod | Memory limit per pod |
+| Component | Pods (profile / defaults) | Requested per pod | Memory limit per pod |
 |---|---|---|---|
-| `api`, `realtime` | 2 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
-| `worker` | 2 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
-| Keycloak | 2 | 250m, 768 MiB | 1.5 GiB |
-| PostgreSQL | 2 | 250m, 512 MiB | 2 GiB |
-| NATS | 3 | 110m, 400 MiB | 832 MiB |
-| `clamd` with `freshclam` | 2 | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
-| Object storage, backup storage | 1 each | 100m, 256 MiB | 1 GiB |
+| `api`, `realtime` | 2 / 1 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
+| `worker` | 2 / 1 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
+| Keycloak | 2 / 1 | 250m, 768 MiB | 1.5 GiB |
+| PostgreSQL | 2 / 1 | 250m, 512 MiB | 2 GiB |
+| NATS | 3 / 1 | 110m, 400 MiB | 832 MiB |
+| `clamd` with `freshclam` | 2 / none | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
+| Object storage | 1 / 1, 4 to 16 as a distributed setup | 100m, 256 MiB | 1 GiB |
+| Backup storage | 1 / none | 100m, 256 MiB | 1 GiB |
 
 Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage and 100 GiB for the backup; `clamd` uses up
 to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with prometheus-adapter, by connections and backlog
 (above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
 10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
-## Secrets in OpenBao
+## Secrets
 
-With `externalSecrets.enabled`, the chart creates one ExternalSecret per Secret. It takes all fields of the entry
-`<externalSecrets.prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default `nacho/nacho-app` and so
-on from the ClusterSecretStore `openbao`. How the store reaches OpenBao and authenticates there is up to the cluster;
-the chart knows only its name. Only the Secrets that the other switches need are created.
+The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default),
+a job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
+`pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are
+missing: `nacho-app`, and with the bundled data stores and Keycloak `nacho-db-app`, `nacho-db-migrate`,
+`nacho-db-keycloak`, `nacho-keycloak-admin` (user `admin`), `nacho-object-store` and `nacho-backup-store`, as well as
+`nacho-push` and `nacho-captcha`. It never reads or changes a Secret that exists: whoever wants values of their own
+creates the Secret before the installation, and a later change stays. The others are always created before the
+installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of an external service or
+of an existing Keycloak. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
+without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
+
+The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
+they open may still be there. Their values exist only in the cluster. Copy them to a place outside it after the first
+installation, for example into a password vault, and recreate them from there before reinstalling after the cluster is
+lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the job creates
+because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates anew at the
+restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the secrets of
+custom commands and event subscriptions, also those sealed with a key added after the copy was made; without
+`nacho-keycloak-admin`, keycloak-config-cli cannot sign in to a restored Keycloak. The same holds for a Secret of these
+names that you created yourself: the job leaves it, the list below does not show it, and only your copy brings it back.
+
+Four cases need care:
+
+- Secrets that arrive with the chart itself, in `extraObjects`, as Sealed Secrets or as ExternalSecrets of one's own,
+  come after the job, which has already created random ones: depending on the tool, theirs are refused or replace
+  values the installation already uses. Switch the job off for them (`secrets.generate: false`).
+- Moving to OpenBao later: put the values in use there (`kubectl get secret … -o yaml`), not new ones. New values would
+  replace those the data still needs: the session keys and the Keycloak admin would no longer fit.
+- Rotating: change a generated Secret in place (Rotating keys); never delete it, or the job creates a new value, with
+  the same consequence.
+- Several names under `secrets` may point to one Secret, for example one for every random key: the job creates it once
+  with the fields of all of them, and the chart refuses two that need different values in one field or different
+  types, as well as one name for the file and the backup storage: the application must not hold the backup storage's
+  keys. Once it exists, the job adds nothing to it: a switch turned on later (for example the backup, captcha or Web
+  Push) needs its fields added by hand, and a Secret of such a name that you create yourself needs the fields of all
+  of them from the start.
+
+To list them, without their values (the names carry the prefix of their installation):
+
+```sh
+kubectl get secrets --selector app.kubernetes.io/component=generated-secret
+```
+
+### In OpenBao
+
+With `externalSecrets.enabled`, the chart creates one ExternalSecret per Secret, and no job generates any. It takes all
+fields of the entry `<externalSecrets.prefix>/<secret name>` from the store `externalSecrets.storeRef`, by default
+`nacho/nacho-app` and so on from the ClusterSecretStore `openbao`. How the store reaches OpenBao and authenticates there
+is up to the cluster; the chart knows only its name. Only the Secrets that the other switches need are created.
 
 | Entry | Fields | Source |
 |---|---|---|
@@ -471,15 +657,18 @@ kubectl get externalsecrets
 
 ## First installation
 
-1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way.
+1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way. Without External
+   Secrets, the chart's job generates those that need only random values; create only the others (Secrets).
 2. Put the values of the environment in its repository and create the Application in ArgoCD with the chart from the
-   registry (Getting a release). Without ArgoCD, `helm install` as shown there.
+   registry and `values-production.yaml` under `valueFiles`, before the environment's values (Getting a release).
+   Without ArgoCD, `helm install` as shown there.
 3. Wait until everything is ready. Pods that need a Secret wait until External Secrets has created it; CloudNativePG
    creates the database, the three roles migrate it in their init container, and keycloak-config-cli sets up the realm
    after the rollout (hook `PostSync` in ArgoCD, `post-install` in Helm).
 
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
+   helm test nacho --namespace nacho --logs   # with ArgoCD: the test pod by hand (Getting a release)
    ```
 4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
    file. The file must have been checked after a few
@@ -518,6 +707,15 @@ The roles switch pod by pod. The first new pod of each role migrates the databas
 (`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
 with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.
 
+The release that makes the chart's defaults minimal (its release notes say "minimal defaults"; specification 7.6)
+needs one precaution from an installation that relied on the defaults: take over the production profile (under
+`valueFiles` or as the first `--values`, Getting a release) in the same upgrade; the profile alone renders exactly what
+the defaults rendered before. Without it, the upgrade removes backup, ClamAV, NetworkPolicies
+and the Traefik middleware for the limit before sign-in, takes the IngressClass `traefik` off the Ingresses (the
+cluster's default IngressClass takes over, if it has one), scales every role and Keycloak to one pod, PostgreSQL to
+one instance and NATS to one node, and keeps the pods of a distributed file storage on separate nodes only where there
+is room (`objectStore.separateNodes: preferred`). The volumes of the backup storage stay.
+
 The release that brings guest access (its release notes say "guest access"; specification 3.3) needs one precaution,
 once. The pods of the release before it know the role Guest in the database and none of its rules: an invitation as a
 guest that such a pod stores or accepts makes a member, and a guest whom such a pod answers sees the Space as a member
@@ -549,18 +747,55 @@ a `worker` of the release before does not work: what happens in a channel during
 run that such a `worker` takes up is put off for five minutes; let the rollout finish before such a workflow is published
 (specification, section 9).
 
-The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs the same precaution, once.
-A pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
+The release that brings the workflow steps that wait, continue only if, react and add to a channel (its release notes
+say "workflow steps that wait"; specification 3.25) needs a precaution as well. A `worker` of the release before works
+the queue `triggers` too, and for a workflow that has one of these steps it starts no run: what happened in the channel
+is done for it, and nothing starts that run later, also not a run that joining by such a step would have started. Let
+the rollout of `api` and `worker` finish (`kubectl rollout status deployment/<name>`) before a workflow that starts on a
+message, a reaction or a person joining gets one of these steps, by publishing it or by saving it while it is published.
+A rollback to the release before has the same effect for as long as it lasts. A workflow with one of these steps that
+starts by hand does not start through an `api` pod of the release before (`500 internal`); during the rollout, starting
+it again may reach a new pod. A run with one of these steps that a `worker` of the release before takes up is put off
+for five minutes, also at the end of a wait, and goes on with a new `worker` (specification, section 9).
+
+The release that brings the workflow step "Send a web request" (its release notes say "a signed web request";
+specification 3.25) needs the same precaution. A `worker` of the release before starts no run of a workflow with this
+step on what happens in a channel, and nothing starts that run later. Let the rollout of `api` and `worker` finish before
+a workflow that starts on a message, a reaction or a person joining gets this step, by publishing it or by saving it
+while it is published; a rollback to the release before has the same effect for as long as it lasts. Such a workflow
+that starts by hand does not start through an `api` pod of the release before (`500 internal`). The calls wait in the
+queue `workflow_requests` for a `worker` of the new release, and a run that a `worker` of the release before takes up is
+put off for five minutes (specification, section 9).
+
+The release that brings workflows starting on a schedule (its release notes say "workflows start on a schedule";
+specification 3.25) runs the job of a schedule, `workflow_schedule`, in the queue `workflows`, which a `worker` of the
+release before works as well. Such a `worker` fails the job as unknown and logs that ("Unhandled job kind"); the queue
+tries it again later, one of its 25 attempts, with pauses that grow from seconds to hours (the fifth try about 16
+minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time
+that comes due during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour
+can delay it by over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day
+or more after rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five
+minutes. An `api` pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or
+removes such a workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up
+the attempts of a job: the queue then discards it while the workflow still shows its time as the next run, and nothing
+runs until the workflow is planned anew, by making it a draft and publishing it again or by saving it with another time
+or time zone. The same happens to a job that is stuck as running during a rollback when a leader of the release before,
+which does not know the kind, rescues it, and to a job whose `worker` is killed during its last attempt (specification,
+section 9).
+
+The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs a precaution as well. A
+pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
 one, and answers the routes of a form with `404 not_found`. It shows the button of a form as an ordinary button, and a
 click there decides the form without answers: the run that waits for it ends as cancelled. Let the rollout of `api`
 finish before a workflow with a step "Collect answers in a form" is published. A `worker` of the release before it
 leaves every run of such a workflow to a new `worker`, as it does with every step it does not know, but it starts no
 such workflow on a message, a reaction or a person joining: what happens in a channel while it takes the job starts no
-run of it. It can fail a run whose step sends into a channel that a variable holds (`invalid`), which this release
-allows, also without a form. Let the rollout of `worker` finish before a workflow with a form starts by itself, and
-before a step is set to send to such a variable, such as `trigger.channel`. A run
-cancelled through a pod of the release before it leaves the answers of a form sent just before at the message
-(specification, section 9).
+run of it. It puts the job of a schedule of such a workflow off until a new `worker` takes it, and an `api` pod of the
+release before answers a call of the address of such a workflow with `500 internal`. A `worker` of the release before
+can fail a run whose step sends into a channel that a variable holds (`invalid`), which this release allows, also
+without a form. Let the rollout of `api` and `worker` finish before a workflow with a form starts by itself, and before
+a step is set to send to such a variable, such as `trigger.channel`. A run cancelled through a pod of the release before
+it leaves the answers of a form sent just before at the message (specification, section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
@@ -605,8 +840,9 @@ second, with one request per thousand files.
 
 ## Rotating keys
 
-A new value in OpenBao reaches the Secret at the next sync (`externalSecrets.refreshInterval`, one hour) or immediately
-with
+A generated Secret is changed in place (`kubectl edit secret`, or a new one applied over it); the job never touches it
+again. A new value in OpenBao reaches the Secret at the next sync (`externalSecrets.refreshInterval`, one hour) or
+immediately with
 
 ```sh
 kubectl annotate externalsecret nacho-app force-sync="$(date +%s)" --overwrite
@@ -620,9 +856,17 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   sealed anew: every command created before the new key moved to the front fails once the old key is gone, until
   whoever manages it removes it and creates it again, and gives its system the new secret. Keep the old key as long
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
-  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it.
+  subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
+  of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems.
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
-  realm at the next sync; until the roles have been restarted, their requests to Keycloak fail.
+  realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
+  Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,
+  or `helm upgrade` with the installed version (`--version`) and `--reuse-values`, so that no new release comes along.
+  Then restart the roles; until both are done, their requests to Keycloak fail.
+- `nacho-keycloak-admin`: Keycloak takes the password only when it creates the admin. Set the new one on the user
+  `admin` of the realm `master` first (admin console), then in the Secret; keycloak-config-cli signs in with the
+  Secret's at its next run.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the
   application is opened (7.1). Rotate only if the old one has become known.
 - `cryptPassword` and `cryptSalt`: never rotate. The copy outside the cluster is encrypted with them; a new value would
@@ -765,7 +1009,8 @@ it like that. The procedure, proposed and not rehearsed:
    that over, and only the object lock still keeps the old states, as earlier versions. In that case copy with
    `--s3-version-at "<point in time before the damage>"`; rclone then reads the versions that were current at that
    point in time.
-2. Set up a new cluster as during the first installation, with the same entries in OpenBao. The backup initially points
+2. Set up a new cluster as during the first installation, with the same entries in OpenBao, or with the copies of the
+   generated Secrets created before the installation (Secrets). The backup initially points
    to the storage from step 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`, its credentials in
    `nacho/nacho-backup-store`), and the database cluster is created from it as above from step 3 on, without
    `targetTime`: CloudNativePG replays all the WAL that the copy has. At most the last hour is missing.

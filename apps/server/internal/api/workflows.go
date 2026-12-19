@@ -103,6 +103,18 @@ func (s *Server) PutWorkflowPublication(ctx context.Context, request openapi.Put
 	}, nil
 }
 
+func (s *Server) CreateWorkflowSecret(ctx context.Context, request openapi.CreateWorkflowSecretRequestObject) (openapi.CreateWorkflowSecretResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	created, err := s.workflows.ReissueSecret(ctx, who.Principal(), request.SpaceId, request.WorkflowId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateWorkflowSecret200JSONResponse(created), nil
+}
+
 func (s *Server) DeleteWorkflowPublication(ctx context.Context, request openapi.DeleteWorkflowPublicationRequestObject) (openapi.DeleteWorkflowPublicationResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
@@ -147,6 +159,18 @@ func (s *Server) DeleteWorkflowChannel(ctx context.Context, request openapi.Dele
 		return nil, err
 	}
 	return openapi.DeleteWorkflowChannel204Response{}, nil
+}
+
+func (s *Server) CreateWorkflowChannelAddress(ctx context.Context, request openapi.CreateWorkflowChannelAddressRequestObject) (openapi.CreateWorkflowChannelAddressResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	activation, err := s.workflows.Readdress(ctx, who.Principal(), request.SpaceId, request.WorkflowId, request.ConversationId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateWorkflowChannelAddress200JSONResponse(activation), nil
 }
 
 func (s *Server) ListWorkflowRuns(ctx context.Context, request openapi.ListWorkflowRunsRequestObject) (openapi.ListWorkflowRunsResponseObject, error) {
