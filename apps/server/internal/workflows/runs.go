@@ -437,9 +437,21 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 			failure := openapi.WorkflowRunFailure(*one.Failure)
 			executed.Failure = &failure
 		}
+		if one.Branch != nil {
+			executed.Branch = wayOf(int(*one.Branch), one.BranchName)
+		}
 		detail.Steps = append(detail.Steps, executed)
 	}
 	return detail, nil
+}
+
+// wayOf names the way a step branch of a run took: the branch by its position and the name it had then, or
+// otherwise.
+func wayOf(taken int, name *string) *openapi.WorkflowRunBranch {
+	if taken == otherwise {
+		return &openapi.WorkflowRunBranch{Kind: openapi.RunBranchOtherwise}
+	}
+	return &openapi.WorkflowRunBranch{Kind: openapi.RunBranchTaken, Index: &taken, Name: name}
 }
 
 // GetRun returns a run of a workflow with its executed steps.

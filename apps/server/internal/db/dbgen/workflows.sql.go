@@ -14,10 +14,11 @@ import (
 
 const addWorkflowRunStep = `-- name: AddWorkflowRunStep :exec
 insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms,
-                                member_id)
+                                member_id, branch, branch_name)
 select $1, $2, $3,
        (select count(*) from workflow_run_steps s where s.space_id = $1 and s.run_id = $2),
-       $4, $5, $6, $7, $8, $9
+       $4, $5, $6, $7, $8, $9,
+       $10::smallint, $11
 on conflict do nothing
 `
 
@@ -31,10 +32,12 @@ type AddWorkflowRunStepParams struct {
 	Status     *int32
 	DurationMs *int32
 	MemberID   *uuid.UUID
+	Branch     *int16
+	BranchName *string
 }
 
 // What a step of a run came to; for a call, the status of the answer and how long it took; for a form, who filled it
-// in. A repeated attempt of the job notes it once.
+// in; for a step branch the way it took and the name of that branch. A repeated attempt of the job notes it once.
 func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStepParams) error {
 	_, err := q.db.Exec(ctx, addWorkflowRunStep,
 		arg.SpaceID,
@@ -46,6 +49,8 @@ func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStep
 		arg.Status,
 		arg.DurationMs,
 		arg.MemberID,
+		arg.Branch,
+		arg.BranchName,
 	)
 	return err
 }
@@ -1844,7 +1849,7 @@ func (q *Queries) ListWorkflowChannelsForExport(ctx context.Context, arg ListWor
 }
 
 const listWorkflowRunSteps = `-- name: ListWorkflowRunSteps :many
-select step_id, type, outcome, failure, status, duration_ms, at, member_id
+select step_id, type, outcome, failure, status, duration_ms, at, member_id, branch, branch_name
 from workflow_run_steps
 where space_id = $1
   and run_id = $2
@@ -1865,6 +1870,8 @@ type ListWorkflowRunStepsRow struct {
 	DurationMs *int32
 	At         time.Time
 	MemberID   *uuid.UUID
+	Branch     *int16
+	BranchName *string
 }
 
 // The executed steps of a run, in the order of execution.
@@ -1886,6 +1893,8 @@ func (q *Queries) ListWorkflowRunSteps(ctx context.Context, arg ListWorkflowRunS
 			&i.DurationMs,
 			&i.At,
 			&i.MemberID,
+			&i.Branch,
+			&i.BranchName,
 		); err != nil {
 			return nil, err
 		}

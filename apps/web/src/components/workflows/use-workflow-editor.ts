@@ -14,6 +14,7 @@ import {
   draftProblems,
   type FieldProblem,
   mergeProblems,
+  misplacedProblems,
   type WorkflowDraft,
   withMentionChannel,
   withoutSecret,
@@ -27,8 +28,9 @@ export interface WorkflowEditor {
   form: RecordForm<Workflow, WorkflowDraft>;
   submit: (event: FormEvent) => void;
   saving: boolean;
-  // What is wrong, by field, as far as it shows: the input's own after the first attempt to save or publish, and what
-  // the server named at the last attempt.
+  // What is wrong, by field, as far as it shows: the input's own after the first attempt to save or publish, with a
+  // variable a step uses where it is not available (a step moved away from what it needs), which a draft still saves,
+  // and what the server named at the last attempt.
   problems: FieldProblem[];
   // The last attempt to save was refused at fields: the save button says so.
   invalid: boolean;
@@ -158,7 +160,11 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const local = attempt === null ? [] : draftProblems(form.draft, complete);
   const lastError = attempt === "publish" ? publication.error : save.error;
   const server = fieldErrors(lastError);
-  const problems = mergeProblems(local, server);
+  const refused = mergeProblems(local, server);
+  // A draft saves a variable that is not available where it stands: its field shows it after an attempt, as every field
+  // error does; the step's card says so at once.
+  const problems =
+    attempt === null ? refused : mergeProblems(refused, misplacedProblems(form.draft.trigger, form.draft.steps));
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(save.error, "precondition_failed") && form.outdated;
   const busy =
@@ -219,7 +225,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     },
     saving: save.isPending,
     problems,
-    invalid: attempt === "save" && problems.length > 0,
+    invalid: attempt === "save" && refused.length > 0,
     saveError: save.isError && server.length === 0 && !conflictShown ? save.error : null,
     publish: () => {
       if (busy || form.dirty) {
@@ -239,7 +245,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     },
     publishing: publication.isPending || unpublication.isPending,
     publishError: attempt === "publish" && publication.isError && server.length === 0 ? publication.error : null,
-    publishInvalid: attempt === "publish" && problems.length > 0,
+    publishInvalid: attempt === "publish" && refused.length > 0,
     remove: async () => {
       if (busy) {
         return;

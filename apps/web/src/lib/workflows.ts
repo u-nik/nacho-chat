@@ -16,7 +16,7 @@ import {
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
-import { comparisonProblems, newComparison } from "./comparisons.ts";
+import { comparedWith, comparisonProblems, newComparison, typeOf } from "./comparisons.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
@@ -37,6 +37,12 @@ type WorkflowButton = Schema<"WorkflowButton">;
 type WorkflowChoosers = Schema<"WorkflowChoosers">;
 type WorkflowStepMember = Schema<"WorkflowStepMember">;
 type WorkflowStepChannel = Schema<"WorkflowStepChannel">;
+type WorkflowBranch = Schema<"WorkflowBranch">;
+type Comparison = Schema<"WorkflowComparison">;
+type WorkflowRunBranch = Schema<"WorkflowRunBranch">;
+type WorkflowRunStep = Schema<"WorkflowRunStep">;
+// A step that takes one of several ways: its branches, each with a name, comparisons and steps, and otherwise.
+export type BranchStep = Extract<WorkflowStep, { type: "branch" }>;
 type DelayUnit = NonNullable<Schema<"WorkflowStepDelay">["unit"]>;
 // A step that sends a message: it has a destination and a text.
 export type SendStep = Extract<WorkflowStep, { type: "send_message" | "send_buttons" }>;
@@ -220,10 +226,11 @@ export function variableLabels(
   return all;
 }
 
-// The lists of steps a step holds itself. No type holds any yet; `allSteps` and `variablesAt` follow them already, the
-// checks of a draft and the texts of `withMentionChannel` will once a type holds some.
+// The lists of steps a step holds itself: those of a step branch are its branches in their order, then otherwise.
 export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[])[] {
   switch (step.type) {
+    case "branch":
+      return [...step.branches.map((branch) => branch.steps), step.otherwise];
     case "send_message":
     case "send_buttons":
     case "form":
@@ -236,15 +243,47 @@ export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[
   }
 }
 
+// A step with its lists replaced, in the order of `innerLists`; a step without lists stays as it is.
+export function withInnerLists(step: WorkflowStep, lists: readonly (readonly WorkflowStep[])[]): WorkflowStep {
+  if (step.type !== "branch") {
+    return step;
+  }
+  return {
+    ...step,
+    branches: step.branches.map((branch, index) => ({ ...branch, steps: [...(lists[index] ?? branch.steps)] })),
+    otherwise: [...(lists[step.branches.length] ?? step.otherwise)],
+  };
+}
+
+// Where a list stands in the record, as the server names fields: `steps`, `steps[2].branches[0].steps` or
+// `steps[2].otherwise`.
+export function listPath(step: BranchStep, stepPath: string, list: number): string {
+  return list < step.branches.length ? `${stepPath}.branches[${list}].steps` : `${stepPath}.otherwise`;
+}
+
+// How deep a list stands: the list of the workflow is 0, a list of a step branch there 1, one of a step branch in that 2.
+// A step branch stands only in a list above `LIMITS.branchLevels`: its own lists are one deeper.
+export function canHoldBranch(level: number): boolean {
+  return level < LIMITS.branchLevels;
+}
+
 // Whether a step sends a message, with a destination and a text.
 export function isSendStep(step: WorkflowStep): step is SendStep {
   return step.type === "send_message" || step.type === "send_buttons";
 }
 
-// Why a trigger does not take a step of this type, null if it does: only a trigger with a message has a message to react
-// to. "Add step" offers such a step disabled, with the reason, and publishing refuses it.
-export function stepNotAllowed(type: WorkflowStep["type"], trigger: WorkflowTrigger["kind"]): "needs_message" | null {
-  return type === "add_reaction" && !hasMessage(trigger) ? "needs_message" : null;
+// Why a list does not take a step of this type, null if it does: only a trigger with a message has a message to react
+// to, and a list at `level` takes a step branch only above `LIMITS.branchLevels`. "Add step" offers such a step
+// disabled, with the reason, and saving or publishing refuses it.
+export function stepNotAllowed(
+  type: WorkflowStep["type"],
+  trigger: WorkflowTrigger["kind"],
+  level = 0,
+): "needs_message" | "too_deep" | null {
+  if (type === "add_reaction" && !hasMessage(trigger)) {
+    return "needs_message";
+  }
+  return type === "branch" && !canHoldBranch(level) ? "too_deep" : null;
 }
 
 // How the server spells the key of a step that provides variables (3.25).
@@ -269,6 +308,7 @@ function keyOf(step: WorkflowStep): string | null {
     case "condition":
     case "add_reaction":
     case "add_to_channel":
+    case "branch":
       return null;
   }
 }
@@ -281,6 +321,7 @@ function writtenKey(step: WorkflowStep): string {
     case "condition":
     case "add_reaction":
     case "add_to_channel":
+    case "branch":
       return "";
     case "send_buttons":
     case "form":
@@ -357,6 +398,7 @@ function providedBy(step: WorkflowStep): readonly Variable[] {
     case "condition":
     case "add_reaction":
     case "add_to_channel":
+    case "branch":
       return [];
   }
 }
@@ -381,7 +423,8 @@ export function startFormOf(trigger: WorkflowTrigger, steps: readonly WorkflowSt
 }
 
 // The steps that certainly ran before the step with this ID: the earlier ones of its list, the step that holds the list
-// and the earlier ones of that one's list, outward. Null if no step has this ID.
+// and the earlier ones of that one's list, outward. Null if no step has this ID. What a step inside a branch provides is
+// not among them for a step after the branch step: that branch may not have run.
 function stepsBefore(steps: readonly WorkflowStep[], id: string): WorkflowStep[] | null {
   for (const [index, step] of steps.entries()) {
     if (step.id === id) {
@@ -409,6 +452,111 @@ export function variablesAt(trigger: WorkflowTrigger, steps: readonly WorkflowSt
     seen.add(variable.name);
     return true;
   });
+}
+
+// The variables a step names itself, by the field that names them, after the step's own path: the placeholders of its
+// text and of the fields of its call, the variable of its destination, of whom it adds, of who may choose (of buttons
+// or a form) and of its comparisons; a step branch those of the comparisons of its branches.
+function namedVariables(step: WorkflowStep): { field: string; name: string }[] {
+  const named: { field: string; name: string }[] = [];
+  const add = (field: string, name: string | undefined) => {
+    if (name !== undefined && name !== "") {
+      named.push({ field, name });
+    }
+  };
+  const compared = (path: string, comparisons: readonly Comparison[] | undefined) => {
+    for (const [index, comparison] of (comparisons ?? []).entries()) {
+      add(`${path}.conditions[${index}].variable`, comparison.variable);
+    }
+  };
+  if (isSendStep(step)) {
+    for (const name of placeholders(step.text ?? "")) {
+      add(".text", name);
+    }
+    add(".to.variable", step.to?.kind === "variable" ? step.to.variable : undefined);
+  }
+  switch (step.type) {
+    case "form":
+      add(".to.variable", step.to?.kind === "variable" ? step.to.variable : undefined);
+      for (const [index, name] of (step.choosers?.variables ?? []).entries()) {
+        add(`.choosers.variables[${index}]`, name);
+      }
+      return named;
+    case "send_buttons":
+      for (const [index, name] of (step.choosers?.variables ?? []).entries()) {
+        add(`.choosers.variables[${index}]`, name);
+      }
+      return named;
+    case "add_to_channel":
+      add(".member.variable", step.member?.kind === "variable" ? step.member.variable : undefined);
+      return named;
+    case "condition":
+      compared("", step.conditions);
+      return named;
+    case "branch":
+      for (const [index, branch] of step.branches.entries()) {
+        compared(`.branches[${index}]`, branch.conditions);
+      }
+      return named;
+    case "web_request":
+      for (const [index, field] of (step.data ?? []).entries()) {
+        for (const name of placeholders(field.text)) {
+          add(`.data[${index}].text`, name);
+        }
+      }
+      return named;
+    case "send_message":
+    case "delay":
+    case "add_reaction":
+      return named;
+  }
+}
+
+// The variables of the workflow a step names that are not available where it stands: its trigger has them or a step of
+// the tree provides them, but no step that certainly ran before this one. A step moved away from what it needs is marked
+// so at once, before publishing refuses it; a name the workflow does not know at all waits for publishing.
+export function misplacedVariables(
+  trigger: WorkflowTrigger,
+  steps: readonly WorkflowStep[],
+  step: WorkflowStep,
+): { field: string; name: string }[] {
+  const known = new Set(
+    [...triggerVariables(trigger), ...allSteps(steps).flatMap(providedBy)].map((variable) => variable.name),
+  );
+  const available = new Set(variablesAt(trigger, steps, step.id).map((variable) => variable.name));
+  return namedVariables(step).filter(({ name }) => known.has(name) && !available.has(name));
+}
+
+// Every step of the tree with its path, as the server names fields, and the depth of its list.
+export function eachStep(
+  steps: readonly WorkflowStep[],
+  visit: (step: WorkflowStep, path: string, level: number) => void,
+  path = "steps",
+  level = 0,
+): void {
+  for (const [index, step] of steps.entries()) {
+    const at = `${path}[${index}]`;
+    visit(step, at, level);
+    if (step.type === "branch") {
+      for (const [list, inner] of innerLists(step).entries()) {
+        eachStep(inner, visit, listPath(step, at, list), level + 1);
+      }
+    }
+  }
+}
+
+// The fields of the tree that name a variable `misplacedVariables` finds, as problems at the field, also in a draft,
+// which saves them.
+export function misplacedProblems(trigger: WorkflowTrigger, steps: readonly WorkflowStep[]): FieldProblem[] {
+  const problems: FieldProblem[] = [];
+  eachStep(steps, (step, path) => {
+    for (const { field } of misplacedVariables(trigger, steps, step)) {
+      if (problemAt(problems, `${path}${field}`) === null) {
+        problems.push({ field: `${path}${field}`, code: "invalid" });
+      }
+    }
+  });
+  return problems;
 }
 
 // The names of the variables a text asks for, each once, as the server reads them: whatever stands between `{{` and the
@@ -499,7 +647,8 @@ export interface FieldProblem {
 // What the server would refuse of a draft without asking the database. Every save checks what a draft must be;
 // `complete` adds what publishing checks, and what a published workflow must be on every save: at least one step, each
 // with what its type takes, a reaction only under a trigger with a message, and every placeholder and every variable a
-// step names available at its step.
+// step names available at its step. The steps of every list count toward the limit, and a step branch stands at most
+// one list deep (`LIMITS.branchLevels`), also in a draft.
 export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldProblem[] {
   const problems: FieldProblem[] = [];
   const add = (field: string, code: FieldErrorCode) => problems.push({ field, code });
@@ -515,7 +664,7 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   if (lengthOf(storedText(draft.description)) > LIMITS.workflowDescriptionLength) {
     add("description", "too_long");
   }
-  if (allSteps(draft.steps).length > LIMITS.stepsPerWorkflow) {
+  if (countedSteps(draft.steps, 0) > LIMITS.stepsPerWorkflow) {
     add("steps", "too_long");
     return problems;
   }
@@ -526,29 +675,54 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   if (webRequests(draft.steps).length > LIMITS.webRequestStepsPerWorkflow) {
     add("steps", "too_long");
   }
-  // A key names its variables once in the workflow: the first step that has it keeps it.
+  // A key names its variables once in the workflow: the first step that has it, through the whole tree, keeps it.
   const keys = new Set<string>();
-  for (const [index, step] of draft.steps.entries()) {
-    const available = variablesAt(draft.trigger, draft.steps, step.id);
-    const path = `steps[${index}]`;
-    stepProblems(
-      step,
-      path,
-      available,
-      hasMessage(draft.trigger.kind),
-      complete,
-      isStartForm(draft.trigger, draft.steps, step),
-      add,
-    );
-    const key = writtenKey(step);
-    if (key !== "") {
-      if (isStepKey(key) && keys.has(key)) {
-        add(`${path}.key`, "invalid");
+  const withMessage = hasMessage(draft.trigger.kind);
+  const list = (steps: readonly WorkflowStep[], path: string, level: number) => {
+    for (const [index, step] of steps.entries()) {
+      const at = `${path}[${index}]`;
+      if (step.type === "branch" && !canHoldBranch(level)) {
+        add(`${at}.type`, "invalid");
+        continue;
       }
-      keys.add(key);
+      stepProblems(
+        step,
+        at,
+        variablesAt(draft.trigger, draft.steps, step.id),
+        withMessage,
+        complete,
+        isStartForm(draft.trigger, draft.steps, step),
+        add,
+      );
+      const key = writtenKey(step);
+      if (key !== "") {
+        if (isStepKey(key) && keys.has(key)) {
+          add(`${at}.key`, "invalid");
+        }
+        keys.add(key);
+      }
+      if (step.type === "branch") {
+        for (const [position, branch] of step.branches.slice(0, LIMITS.branchesPerStep).entries()) {
+          list(branch.steps, `${at}.branches[${position}].steps`, level + 1);
+        }
+        list(step.otherwise, `${at}.otherwise`, level + 1);
+      }
     }
-  }
+  };
+  list(draft.steps, "steps", 0);
   return problems;
+}
+
+// The steps the server counts toward the limit: every step of every list it reads. It reads no list of a step branch
+// that stands too deep, nor of a branch beyond `branchesPerStep`.
+function countedSteps(steps: readonly WorkflowStep[], level: number): number {
+  return steps.reduce((count, step) => {
+    if (step.type !== "branch" || !canHoldBranch(level)) {
+      return count + 1;
+    }
+    const lists = [...step.branches.slice(0, LIMITS.branchesPerStep).map((branch) => branch.steps), step.otherwise];
+    return count + 1 + lists.reduce((inner, list) => inner + countedSteps(list, level + 1), 0);
+  }, 0);
 }
 
 // What a trigger takes, by its kind: 1 to `triggerKeywords` keywords of at most `triggerKeywordLength` characters; one
@@ -750,15 +924,27 @@ function stepProblems(
     case "delay":
       delayProblems(step.amount, step.unit, path, complete, add);
       return;
-    case "condition": {
-      const conditions = step.conditions ?? [];
-      if (conditions.length > LIMITS.conditionsPerStep) {
-        add(`${path}.conditions`, "too_long");
-      } else if (complete && conditions.length === 0) {
-        add(`${path}.conditions`, "required");
+    case "condition":
+      conditionProblems(step.conditions ?? [], path, available, complete, add);
+      return;
+    case "branch": {
+      if (step.branches.length > LIMITS.branchesPerStep) {
+        add(`${path}.branches`, "too_long");
+      } else if (complete && step.branches.length < LIMITS.branchesMinPerStep) {
+        add(`${path}.branches`, "too_short");
       }
-      for (const [index, comparison] of conditions.slice(0, LIMITS.conditionsPerStep).entries()) {
-        comparisonProblems(comparison, `${path}.conditions[${index}]`, available, complete, add);
+      for (const [index, branch] of step.branches.slice(0, LIMITS.branchesPerStep).entries()) {
+        const at = `${path}.branches[${index}]`;
+        const name = trimSpace(branch.name);
+        if (name === "") {
+          if (complete) {
+            add(`${at}.name`, "required");
+          }
+        } else if (lengthOf(name) > LIMITS.branchNameLength) {
+          add(`${at}.name`, "too_long");
+        }
+        // The comparisons of a branch are those of a step that goes on only if, at the place of the step branch.
+        conditionProblems(branch.conditions, at, available, complete, add);
       }
       return;
     }
@@ -935,6 +1121,25 @@ function webRequestProblems(
   // The outputs are named `steps.<key>.<name>`: without a key, nothing names them.
   if (complete && key === "" && outputs.length > 0) {
     add(`${path}.key`, "required");
+  }
+}
+
+// The comparisons of a step that goes on only if or of a branch, at `path.conditions`: at most `conditionsPerStep`;
+// publishing wants at least one.
+function conditionProblems(
+  conditions: readonly Comparison[],
+  path: string,
+  available: readonly Variable[],
+  complete: boolean,
+  add: (field: string, code: FieldErrorCode) => void,
+): void {
+  if (conditions.length > LIMITS.conditionsPerStep) {
+    add(`${path}.conditions`, "too_long");
+  } else if (complete && conditions.length === 0) {
+    add(`${path}.conditions`, "required");
+  }
+  for (const [index, comparison] of conditions.slice(0, LIMITS.conditionsPerStep).entries()) {
+    comparisonProblems(comparison, `${path}.conditions[${index}]`, available, complete, add);
   }
 }
 
@@ -1204,10 +1409,19 @@ export function storedStepText(field: string, mentionChannel: boolean): string {
 // "May address everybody" switched on or off: the texts of the steps follow, so that what a step says matches what the
 // workflow may do.
 export function withMentionChannel(draft: WorkflowDraft, mentionChannel: boolean): WorkflowDraft {
-  const recode = (step: WorkflowStep): WorkflowStep =>
-    !isSendStep(step) || step.text === undefined
-      ? step
-      : { ...step, text: storedStepText(stepTextField(step.text), mentionChannel) };
+  const recode = (step: WorkflowStep): WorkflowStep => {
+    const own =
+      !isSendStep(step) || step.text === undefined
+        ? step
+        : { ...step, text: storedStepText(stepTextField(step.text), mentionChannel) };
+    const lists = innerLists(own);
+    return lists.length === 0
+      ? own
+      : withInnerLists(
+          own,
+          lists.map((list) => list.map(recode)),
+        );
+  };
   return { ...draft, mentionChannel, steps: draft.steps.map(recode) };
 }
 
@@ -1253,14 +1467,25 @@ export function mergeProblems(local: readonly FieldProblem[], server: readonly F
 // starts at a day, a condition with one comparison of the first variable that is compared with something, and a step
 // that adds somebody with whoever started the run, into a channel still to choose. A web request proposes a key as
 // well, which the person can change. Nobody starts the run of a schedule: there the step that adds somebody starts
-// with a member still to choose. `available` are the variables of the trigger.
+// with a member still to choose. A step branch starts with the two branches it needs at least, named by `branchName`
+// and each with a comparison as a condition starts, and an empty otherwise. `available` are the variables at the step.
 export function newStep(
   type: WorkflowStep["type"],
   id: string,
   steps: readonly WorkflowStep[] = [],
   available: readonly Variable[] = [],
+  branchName: (position: number) => string = String,
 ): WorkflowStep {
   switch (type) {
+    case "branch":
+      return {
+        id,
+        type,
+        branches: Array.from({ length: LIMITS.branchesMinPerStep }, (_, index) =>
+          newBranch(branchName(index + 1), available),
+        ),
+        otherwise: [],
+      };
     case "send_message":
       return { id, type, to: { kind: "run_channel" }, text: "" };
     case "form":
@@ -1362,6 +1587,171 @@ export function sendsMessageText(steps: readonly WorkflowStep[]): boolean {
   return webRequests(steps).some((step) =>
     (step.data ?? []).some((field) => placeholders(field.text).includes(MESSAGE_TEXT_VARIABLE)),
   );
+}
+
+// A new branch: its name, one comparison as a condition starts with, and no steps yet.
+export function newBranch(name: string, available: readonly Variable[]): WorkflowBranch {
+  return { name, conditions: [newComparison(available)], steps: [] };
+}
+
+// The name "Add branch" proposes: the next number behind the branches there are, with the next free one where a branch
+// is called like that already.
+export function proposedBranchName(branches: readonly WorkflowBranch[], name: (position: number) => string): string {
+  const taken = new Set(branches.map((branch) => trimSpace(branch.name)));
+  let position = branches.length + 1;
+  while (taken.has(name(position))) {
+    position += 1;
+  }
+  return name(position);
+}
+
+// A list of the tree: that of the workflow (`holder` null) or one of the step branch with the ID `holder`, by its place
+// in `innerLists`: a branch by its position, otherwise behind the branches.
+export interface ListPlace {
+  holder: string | null;
+  list: number;
+}
+
+// Where a step stands: its list, its position there and how deep that list is.
+export interface StepPlace extends ListPlace {
+  index: number;
+  level: number;
+}
+
+export function placeOf(
+  steps: readonly WorkflowStep[],
+  id: string,
+  place: ListPlace = { holder: null, list: 0 },
+  level = 0,
+): StepPlace | null {
+  for (const [index, step] of steps.entries()) {
+    if (step.id === id) {
+      return { ...place, index, level };
+    }
+    for (const [list, inner] of innerLists(step).entries()) {
+      const found = placeOf(inner, id, { holder: step.id, list }, level + 1);
+      if (found !== null) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+// The tree with the list at `place` changed by `edit`; as it was if there is no such list.
+export function editList(
+  steps: readonly WorkflowStep[],
+  place: ListPlace,
+  edit: (list: readonly WorkflowStep[]) => WorkflowStep[],
+): WorkflowStep[] {
+  if (place.holder === null) {
+    return edit(steps);
+  }
+  return steps.map((step) => {
+    const lists = innerLists(step);
+    if (lists.length === 0) {
+      return step;
+    }
+    if (step.id === place.holder) {
+      return withInnerLists(
+        step,
+        lists.map((list, index) => (index === place.list ? edit(list) : list)),
+      );
+    }
+    return withInnerLists(
+      step,
+      lists.map((list) => editList(list, place, edit)),
+    );
+  });
+}
+
+// How many lists of step branches a step holds inside each other: 0 for a step without lists, 1 for a step branch
+// without a step branch inside, 2 with one.
+function depthOf(step: WorkflowStep): number {
+  const lists = innerLists(step);
+  return lists.length === 0 ? 0 : 1 + Math.max(0, ...lists.flatMap((list) => list.map(depthOf)));
+}
+
+// A list "Move to …" offers a step: a branch or otherwise of a step branch next to it in its list, another list of the
+// step branch that holds its list, or the list around that step branch. `step` is the position, from 1, of the step
+// branch whose lists these are in the list of the step moved; null for the step branch that holds its list, and for the
+// list around, which takes it right behind that step branch.
+export type MoveTarget = { to: ListPlace; index: number } & (
+  | { kind: "branch"; branch: number; name: string; step: number | null }
+  | { kind: "otherwise"; step: number | null }
+  | { kind: "around"; step: number }
+);
+
+// Where "Move to …" can take a step: into the lists next to its own, as `MoveTarget` says, where a step branch still
+// stands at most one list deep. A step that goes into a list goes behind its steps.
+export function moveTargets(steps: readonly WorkflowStep[], id: string): MoveTarget[] {
+  const place = placeOf(steps, id);
+  const moved = place === null ? undefined : listOf(steps, place)?.[place.index];
+  if (place === null || moved === undefined) {
+    return [];
+  }
+  const fits = (level: number) => level + depthOf(moved) <= LIMITS.branchLevels;
+  const targets: MoveTarget[] = [];
+  const into = (holder: WorkflowStep, step: number | null, skip: number | null) => {
+    if (holder.type !== "branch") {
+      return;
+    }
+    for (const [list, inner] of innerLists(holder).entries()) {
+      if (list === skip) {
+        continue;
+      }
+      const to = { holder: holder.id, list };
+      const branch = holder.branches[list];
+      targets.push(
+        branch === undefined
+          ? { kind: "otherwise", step, to, index: inner.length }
+          : { kind: "branch", branch: list, name: trimSpace(branch.name), step, to, index: inner.length },
+      );
+    }
+  };
+  const own = listOf(steps, place) ?? [];
+  if (fits(place.level + 1)) {
+    for (const [index, sibling] of own.entries()) {
+      if (sibling.id !== id) {
+        into(sibling, index + 1, null);
+      }
+    }
+  }
+  if (place.holder !== null) {
+    const holder = placeOf(steps, place.holder);
+    const around = holder === null ? undefined : listOf(steps, holder);
+    const step = around?.[holder?.index ?? -1];
+    if (holder !== null && step !== undefined) {
+      into(step, null, place.list);
+      targets.push({ kind: "around", step: holder.index + 1, to: holder, index: holder.index + 1 });
+    }
+  }
+  return targets;
+}
+
+// The list a place names in the tree, undefined if there is none.
+function listOf(steps: readonly WorkflowStep[], place: ListPlace): readonly WorkflowStep[] | undefined {
+  if (place.holder === null) {
+    return steps;
+  }
+  const holder = allSteps(steps).find((step) => step.id === place.holder);
+  return holder === undefined ? undefined : innerLists(holder)[place.list];
+}
+
+// The tree with the step taken out of its list and put into another at a position of that list as it is without the
+// step; as it was if there is no such step.
+export function moveStep(steps: readonly WorkflowStep[], id: string, to: ListPlace, index: number): WorkflowStep[] {
+  const place = placeOf(steps, id);
+  const moved = place === null ? undefined : listOf(steps, place)?.[place.index];
+  if (place === null || moved === undefined) {
+    return [...steps];
+  }
+  const without = editList(steps, place, (list) => list.filter((step) => step.id !== id));
+  return editList(without, { holder: to.holder, list: to.list }, (list) => [
+    ...list.slice(0, index),
+    moved,
+    ...list.slice(index),
+  ]);
 }
 
 // Another destination for a step with buttons or a form: a direct message goes to one person, who chooses, so who may
@@ -1476,6 +1866,7 @@ export interface OtherStepWords {
   delay: (amount: number, unit: DelayUnit) => string;
   delayUnset: string;
   condition: (count: number) => string;
+  branch: (count: number) => string;
   reaction: (emoji: string) => string;
   reactionUnset: string;
   add: (member: string, channel: string) => string;
@@ -1630,6 +2021,8 @@ export function stepSummary(
         : other.delay(step.amount, step.unit);
     case "condition":
       return other.condition(step.conditions?.length ?? 0);
+    case "branch":
+      return other.branch(step.branches.length);
     case "add_reaction": {
       const emoji = trimSpace(step.emoji ?? "");
       return emoji === "" ? other.reactionUnset : other.reaction(emoji);
@@ -1641,6 +2034,135 @@ export function stepSummary(
     case "add_to_channel":
       return other.add(memberSummary(step.member, texts, names, root), channelSummary(step.channel, other, names));
   }
+}
+
+// The words of the line under the name of a branch, which says what it compares; the language catalogs hold them.
+export interface ComparisonWords {
+  operators: Readonly<Record<Comparison["operator"], string>>;
+  // A comparison and its parts: the variable, the comparison and what it compares with, if anything.
+  comparison: (variable: string, operator: string, value: string | null) => string;
+  text: (value: string) => string;
+  channel: (name: string) => string;
+  someChannel: string;
+  someMember: string;
+  someVariable: string;
+  // All comparisons of a branch, which must all hold.
+  all: (comparisons: readonly string[]) => string;
+  none: string;
+}
+
+// What the comparisons of a branch say, in one line: "If Button of choice equals “Approve”". The variables available at
+// the step decide whether a comparison names a member or a channel, also before one is chosen.
+export function comparisonsSummary(
+  comparisons: readonly Comparison[],
+  available: readonly Variable[],
+  words: ComparisonWords,
+  texts: Pick<SummaryTexts, "variables" | "stepVariables">,
+  names: SummaryNames,
+): string {
+  if (comparisons.length === 0) {
+    return words.none;
+  }
+  return words.all(
+    comparisons.map((comparison) => {
+      const variable =
+        comparison.variable === ""
+          ? words.someVariable
+          : variableLabel(comparison.variable, texts.variables, texts.stepVariables);
+      const operator = words.operators[comparison.operator] ?? comparison.operator;
+      // A variable no longer available at the step: the ID the comparison holds says what it was.
+      const type =
+        typeOf(comparison.variable, available) ?? (comparison.conversationId === undefined ? null : "channel");
+      switch (comparedWith(comparison.operator, type)) {
+        case "nothing":
+          return words.comparison(variable, operator, null);
+        case "member": {
+          const name = comparison.memberId === undefined ? null : names.member(comparison.memberId);
+          return words.comparison(variable, operator, name ?? words.someMember);
+        }
+        case "channel": {
+          const name = comparison.conversationId === undefined ? null : names.channel(comparison.conversationId);
+          return words.comparison(variable, operator, name === null ? words.someChannel : words.channel(name));
+        }
+      }
+      return words.comparison(variable, operator, words.text(trimSpace(comparison.value ?? "")));
+    }),
+  );
+}
+
+// The list of a step branch a step stands in: a branch by its position from 1, or otherwise, with the ID of the step
+// branch and where that one stands in turn (null at the top).
+export type StepWithin =
+  | { kind: "branch"; holder: string; name: string; position: number; around: StepWithin | null }
+  | { kind: "otherwise"; holder: string; around: StepWithin | null };
+
+// Where a step stands in a workflow, for the history: its position in its list from 1 and, for a step in a list of a
+// step branch, which list that is. Null for a step the workflow no longer has.
+export interface StepLocation {
+  step: WorkflowStep;
+  position: number;
+  within: StepWithin | null;
+}
+
+export function locateStep(steps: readonly WorkflowStep[], id: string): StepLocation | null {
+  const place = placeOf(steps, id);
+  const step = place === null ? undefined : listOf(steps, place)?.[place.index];
+  if (place === null || step === undefined) {
+    return null;
+  }
+  if (place.holder === null) {
+    return { step, position: place.index + 1, within: null };
+  }
+  const holder = place.holder;
+  const found = allSteps(steps).find((candidate) => candidate.id === holder);
+  const branch = found?.type === "branch" ? found.branches[place.list] : undefined;
+  // The step branch stands at most one list in, so this goes at most one more level.
+  const around = locateStep(steps, holder)?.within ?? null;
+  return {
+    step,
+    position: place.index + 1,
+    within:
+      branch === undefined
+        ? { kind: "otherwise", holder, around }
+        : { kind: "branch", holder, name: trimSpace(branch.name), position: place.list + 1, around },
+  };
+}
+
+// The way each step branch of a run took, by its ID; a pod of an earlier release does not say (undefined).
+export function runWays(steps: readonly WorkflowRunStep[]): ReadonlyMap<string, WorkflowRunBranch> {
+  return new Map(steps.flatMap((entry) => (entry.branch == null ? [] : [[entry.stepId, entry.branch] as const])));
+}
+
+// The words for where a step stands, from the messages: "in “Approved”", "in branch 2", "in otherwise", and a list
+// inside a branch inside a branch with the one around it.
+export interface WithinWords {
+  branch: (name: string) => string;
+  numbered: (position: number) => string;
+  otherwise: string;
+  around: (within: string, outer: string) => string;
+}
+
+// Where a step stands, in words: inside a step branch, in which branch, and inside a branch inside a branch, in which
+// one around it too. The ways the run's step branches took name a branch as the run took it, as the line under the step
+// branch does; one it did not take, the workflow as it is now.
+export function withinText(
+  words: WithinWords,
+  within: StepWithin | null,
+  ways: ReadonlyMap<string, WorkflowRunBranch>,
+): string | null {
+  if (within === null) {
+    return null;
+  }
+  let text: string;
+  if (within.kind === "otherwise") {
+    text = words.otherwise;
+  } else {
+    const way = ways.get(within.holder);
+    const name = way?.kind === "branch" && way.index === within.position - 1 ? (way.name ?? within.name) : within.name;
+    text = name === "" ? words.numbered(within.position) : words.branch(name);
+  }
+  const around = withinText(words, within.around, ways);
+  return around === null ? text : words.around(text, around);
 }
 
 // Whom a step that adds somebody means, by name or by what the variable holds.
