@@ -354,3 +354,26 @@ func TestAWebRequestInsideABranchCounts(t *testing.T) {
 		t.Error("a call in otherwise that sends the text of a message is not found")
 	}
 }
+
+// A form inside a branch sends its message, also as the first step of a branch of a workflow that starts by hand: only
+// the first step of the workflow opens when a person starts it. The steps after it in its branch read its answers, and
+// the engine finds its type in the tree (docs/specification.md 3.25).
+func TestAFormInsideABranchSendsItsMessage(t *testing.T) {
+	form := `,"key":"trip","title":"Trip","fields":[{"key":"where","label":"Where","type":"text"}]`
+	_, got := read(t, true, manual, split(1, "", way("Yes", named, fill(2, form)), way("No", named, "")))
+	if want := []string{"steps[0].branches[0].steps[0].to: required"}; !slices.Equal(got, want) {
+		t.Errorf("a form first in a branch without a place: fields %q, want %q", got, want)
+	}
+	uses := send(3, `,"to":{"kind":"run_channel"},"text":"{{steps.trip.where}}"`)
+	tree := split(1, "", way("Yes", named, fill(2, form+`,"to":{"kind":"run_channel"}`)+","+uses), way("No", named, ""))
+	made, got := read(t, true, manual, tree)
+	if len(got) != 0 {
+		t.Fatalf("a form that sends its message in a branch: fields %q", got)
+	}
+	if inner := made.steps[0].way(0)[0]; inner.kind != stepForm || inner.start {
+		t.Errorf("the form first in a branch is %q, start %v; want a form that sends its message", inner.kind, inner.start)
+	}
+	if kind := stepTypeAt([]byte(`[`+tree+`]`), id(2)); kind != stepForm {
+		t.Errorf("the type of the form in a branch reads %q, want form", kind)
+	}
+}

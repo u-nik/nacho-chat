@@ -102,8 +102,8 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"an unknown placeholder":   {manual, []string{send(1, `,"text":"{{nobody}}","to":{"kind":"run_channel"}`)}, nil},
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
-		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
-		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"form"}`}, []string{"steps[0].type: invalid"}},
+		"an unknown trigger":       {`{"kind":"form_submitted"}`, nil, []string{"trigger.kind: invalid"}},
+		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"loop"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
 		"the same ID twice":        {manual, []string{send(1, ""), send(2, ""), send(1, "")}, []string{"steps[2].id: invalid"}},
@@ -133,18 +133,20 @@ func TestAWorkflowThatRunsIsComplete(t *testing.T) {
 		steps []string
 		want  []string
 	}{
-		"complete":                 {[]string{send(1, `,"text":"Hi {{trigger.member}}, {{ workflow.name }}"`+channel)}, nil},
-		"to a member by variable":  {[]string{send(1, `,"text":"Hi","to":{"kind":"variable","variable":"trigger.member"}`)}, nil},
-		"no step":                  {nil, []string{"steps: required"}},
-		"nothing in the step":      {[]string{send(1, "")}, []string{"steps[0].text: required", "steps[0].to: required"}},
-		"an empty text":            {[]string{send(1, `,"text":" \n "`+channel)}, []string{"steps[0].text: required"}},
-		"an unknown placeholder":   {[]string{send(1, `,"text":"Hi {{trigger.message}}"`+channel)}, []string{"steps[0].text: invalid"}},
-		"an escaped placeholder":   {[]string{send(1, `,"text":"Write \\{{nobody}}"`+channel)}, nil},
-		"a channel without its ID": {[]string{send(1, `,"text":"Hi","to":{"kind":"channel"}`)}, []string{"steps[0].to.conversationId: required"}},
-		"a member without its ID":  {[]string{send(1, `,"text":"Hi","to":{"kind":"member"}`)}, []string{"steps[0].to.memberId: required"}},
-		"no variable":              {[]string{send(1, `,"text":"Hi","to":{"kind":"variable"}`)}, []string{"steps[0].to.variable: required"}},
-		"a variable that is no member": {
-			[]string{send(1, `,"text":"Hi","to":{"kind":"variable","variable":"trigger.channel"}`)}, []string{"steps[0].to.variable: invalid"},
+		"complete":                   {[]string{send(1, `,"text":"Hi {{trigger.member}}, {{ workflow.name }}"`+channel)}, nil},
+		"to a member by variable":    {[]string{send(1, `,"text":"Hi","to":{"kind":"variable","variable":"trigger.member"}`)}, nil},
+		"no step":                    {nil, []string{"steps: required"}},
+		"nothing in the step":        {[]string{send(1, "")}, []string{"steps[0].text: required", "steps[0].to: required"}},
+		"an empty text":              {[]string{send(1, `,"text":" \n "`+channel)}, []string{"steps[0].text: required"}},
+		"an unknown placeholder":     {[]string{send(1, `,"text":"Hi {{trigger.message}}"`+channel)}, []string{"steps[0].text: invalid"}},
+		"an escaped placeholder":     {[]string{send(1, `,"text":"Write \\{{nobody}}"`+channel)}, nil},
+		"a channel without its ID":   {[]string{send(1, `,"text":"Hi","to":{"kind":"channel"}`)}, []string{"steps[0].to.conversationId: required"}},
+		"a member without its ID":    {[]string{send(1, `,"text":"Hi","to":{"kind":"member"}`)}, []string{"steps[0].to.memberId: required"}},
+		"no variable":                {[]string{send(1, `,"text":"Hi","to":{"kind":"variable"}`)}, []string{"steps[0].to.variable: required"}},
+		"into a channel by variable": {[]string{send(1, `,"text":"Hi","to":{"kind":"variable","variable":"trigger.channel"}`)}, nil},
+		"a variable that is neither member nor channel": {
+			[]string{send(1, `,"text":"Hi","to":{"kind":"variable","variable":"trigger.time"}`), send(2, `,"text":"Hi","to":{"kind":"variable","variable":"workflow.name"}`)},
+			[]string{"steps[0].to.variable: invalid", "steps[1].to.variable: invalid"},
 		},
 		"the second step by its path": {
 			[]string{send(1, `,"text":"Hi"`+channel), send(2, `,"text":"{{x}}"`+channel)}, []string{"steps[1].text: invalid"},
@@ -212,15 +214,15 @@ func TestTheChannelsOfStepsComeInTheOrderOfTheirID(t *testing.T) {
 // What a later release stores, this one does not skip: a step it does not know stops whoever reads the workflow, so
 // that no run leaves a step out during a rollout.
 func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
-	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"form","fields":[]},` +
+	steps := `[` + send(1, `,"text":"A","to":{"kind":"run_channel"}`) + `,{"id":"` + id(2).String() + `","type":"loop","steps":[]},` +
 		send(3, `,"text":"B","to":{"kind":"run_channel"}`) + `]`
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)
 	}
-	if _, err := readStored([]byte(`{"kind":"schedule"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
+	if _, err := readStored([]byte(`{"kind":"form_submitted"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a trigger of a later release: %v, want errUnknownDefinition", err)
 	}
-	if kind, err := triggerOf([]byte(`{"kind":"schedule","cron":"0 9 * * 1"}`)); err != nil || kind != "schedule" {
+	if kind, err := triggerOf([]byte(`{"kind":"form_submitted","form":"leave"}`)); err != nil || kind != "form_submitted" {
 		t.Errorf("the kind of a trigger of a later release = %q, %v", kind, err)
 	}
 }
@@ -494,5 +496,309 @@ func TestWhoMayChooseFollowsTheRun(t *testing.T) {
 	}
 	if _, ok := buttonsOf(openapi.WorkflowStepSendButtons{}, values, false); ok {
 		t.Error("a step without buttons is sent")
+	}
+}
+
+func fill(n byte, rest string) string {
+	return `{"id":"` + id(n).String() + `","type":"form"` + rest + `}`
+}
+
+// A form checks its key and its form; in the first place of a workflow that starts by hand it opens at the start and
+// sends nothing, anywhere else it sends a message as a step with buttons does (docs/specification.md 3.25).
+func TestAFormStepIsChecked(t *testing.T) {
+	fields := `,"title":"Trip","fields":[{"key":"where","label":"Where","type":"text"}]`
+	channel := `,"to":{"kind":"run_channel"}`
+	first := send(1, `,"text":"Hi"`+channel)
+	for name, test := range map[string]struct {
+		complete bool
+		steps    []string
+		want     []string
+	}{
+		"a draft without anything":      {false, []string{fill(1, "")}, nil},
+		"a draft without options":       {false, []string{fill(1, `,"fields":[{"key":"","label":"","type":"select"}]`)}, nil},
+		"at the start":                  {true, []string{fill(1, `,"key":"trip"`+fields)}, nil},
+		"at the start without anything": {true, []string{fill(1, "")}, []string{"steps[0].key: required", "steps[0].title: required", "steps[0].fields: required"}},
+		"later":                         {true, []string{first, fill(2, `,"key":"trip"`+fields+channel)}, nil},
+		"later without a destination":   {true, []string{first, fill(2, `,"key":"trip"`+fields)}, []string{"steps[1].to: required"}},
+		"later to whoever started":      {true, []string{first, fill(2, `,"key":"trip"`+fields+`,"to":{"kind":"variable","variable":"trigger.member"}`)}, nil},
+		"later by whoever started":      {true, []string{first, fill(2, `,"key":"trip"`+fields+channel+`,"choosers":{"kind":"starter"}`)}, nil},
+		"later with a label":            {true, []string{first, fill(2, `,"key":"trip"`+fields+channel+`,"buttonLabel":"Plan the trip"`)}, nil},
+		"a label too long":              {false, []string{fill(1, `,"buttonLabel":"12345678901234567890123456789012345678901"`)}, []string{"steps[0].buttonLabel: too_long"}},
+		"a time too long":               {false, []string{fill(1, `,"expiresInHours":721`)}, []string{"steps[0].expiresInHours: invalid"}},
+		"a key no name":                 {false, []string{fill(1, `,"key":"Trip"`)}, []string{"steps[0].key: invalid"}},
+		"the key of buttons":            {false, []string{ask(1, `,"key":"trip"`), fill(2, `,"key":"trip"`)}, []string{"steps[1].key: invalid"}},
+		"a field named member":          {false, []string{fill(1, `,"fields":[{"key":"member","label":"Who","type":"member"}]`)}, []string{"steps[0].fields[0].key: invalid"}},
+		"a field twice":                 {false, []string{fill(1, `,"fields":[{"key":"a","label":"A","type":"text"},{"key":"a","label":"B","type":"date"}]`)}, []string{"steps[0].fields[1].key: invalid"}},
+		"a select with one option":      {true, []string{fill(1, `,"key":"trip","title":"Trip","fields":[{"key":"size","label":"Size","type":"select","options":["S"]}]`)}, []string{"steps[0].fields[0].options: too_short"}},
+		"options of a date":             {false, []string{fill(1, `,"fields":[{"key":"day","label":"Day","type":"date","options":["S","M"]}]`)}, []string{"steps[0].fields[0].options: not_allowed"}},
+		"an unknown type":               {false, []string{fill(1, `,"fields":[{"key":"a","label":"A","type":"colour"}]`)}, []string{"steps[0].fields[0].type: invalid"}},
+	} {
+		if _, got := read(t, test.complete, manual, test.steps...); !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+	}
+}
+
+// A form first in a workflow that starts by itself sends its message like any later one, also as a reply in the thread
+// of the trigger's message, which only a trigger with a message has; on a schedule nobody started the run.
+func TestAFormFollowsItsTrigger(t *testing.T) {
+	scheduled := `{"kind":"schedule","repeat":"daily","time":"09:00"}`
+	hooked := `{"kind":"webhook","variables":[{"key":"room","type":"channel","required":true},{"key":"owner","type":"member","required":false}]}`
+	form := `,"key":"trip","title":"Trip","fields":[{"key":"where","label":"Where","type":"text"}]`
+	thread := fill(1, form+`,"to":{"kind":"thread"}`)
+	hello := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
+	for name, test := range map[string]struct {
+		trigger string
+		steps   []string
+		want    []string
+	}{
+		"in the thread of a message":        {posted, []string{thread}, nil},
+		"in the thread of a reaction":       {reacted, []string{thread}, nil},
+		"no thread when somebody joins":     {joined, []string{thread}, []string{"steps[0].to.kind: invalid"}},
+		"no thread by hand":                 {manual, []string{hello, fill(2, form+`,"to":{"kind":"thread"}`)}, []string{"steps[1].to.kind: invalid"}},
+		"first on a message needs a place":  {posted, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"filled in by whoever reacted":      {reacted, []string{fill(1, form+`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)}, nil},
+		"first on a schedule needs a place": {scheduled, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"on a schedule nobody started it": {scheduled, []string{fill(1, form+`,"to":{"kind":"run_channel"},"choosers":{"kind":"starter"}`)},
+			[]string{"steps[0].choosers.kind: invalid"}},
+		"first from a webhook needs a place": {hooked, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"from a webhook into its channel": {hooked, []string{fill(1, form+`,"to":{"kind":"variable","variable":"trigger.data.room"},"choosers":{"kind":"members","variables":["trigger.data.owner"]}`)},
+			nil},
+	} {
+		made, got := read(t, true, test.trigger, test.steps...)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+		if test.trigger != manual && len(made.steps) > 0 && made.steps[0].start {
+			t.Errorf("%s: a form first in a workflow that starts by itself opens at a start", name)
+		}
+	}
+}
+
+// The steps after a form, and only those, read its answers, each with the type of its field, and who filled it in
+// as a member. A message goes to a member or into a channel an answer names; a text names neither.
+func TestTheVariablesOfAFormComeAfterIt(t *testing.T) {
+	channel := `,"to":{"kind":"run_channel"}`
+	fields := `,"title":"Trip","fields":[{"key":"where","label":"Where","type":"text"},{"key":"who","label":"Who","type":"member"},{"key":"room","label":"Room","type":"channel"},{"key":"day","label":"Day","type":"date"}]`
+	_, got := read(t, true, manual,
+		send(1, `,"text":"{{steps.trip.where}}"`+channel),
+		fill(2, `,"key":"trip"`+fields+channel),
+		send(3, `,"text":"{{steps.trip.member}} goes to {{steps.trip.where}} on {{steps.trip.day}} with {{steps.trip.who}} in {{steps.trip.room}}"`+channel),
+		send(4, `,"text":"Hi","to":{"kind":"variable","variable":"steps.trip.who"}`),
+		send(5, `,"text":"Hi","to":{"kind":"variable","variable":"steps.trip.room"}`),
+		send(6, `,"text":"Hi","to":{"kind":"variable","variable":"steps.trip.where"}`),
+		ask(7, `,"key":"ok","text":"Fine?","buttons":[{"label":"Yes"}]`+channel+`,"choosers":{"kind":"members","variables":["steps.trip.who","steps.trip.member"]}`),
+		ask(8, `,"key":"no","text":"Fine?","buttons":[{"label":"Yes"}]`+channel+`,"choosers":{"kind":"members","variables":["steps.trip.room"]}`))
+	want := []string{"steps[0].text: invalid", "steps[5].to.variable: invalid", "steps[7].choosers.variables[0]: invalid"}
+	if !slices.Equal(got, want) {
+		t.Errorf("fields %q, want %q", got, want)
+	}
+	// Whoever starts by hand fills in the form at the start: its answers are there for the first step after it.
+	_, got = read(t, true, manual,
+		fill(1, `,"key":"trip"`+fields),
+		send(2, `,"text":"{{steps.trip.where}}","to":{"kind":"variable","variable":"steps.trip.room"}`))
+	if got != nil {
+		t.Errorf("after a form at the start: fields %q", got)
+	}
+}
+
+// What a form leaves out is stored filled in, and reads back the same; at the start it sends nothing and names
+// nobody who may fill it in.
+func TestAFormStepIsStoredWithItsDefaults(t *testing.T) {
+	made, problems := read(t, true, manual, fill(1, `,"key":"trip","title":" Trip ","fields":[{"key":"where","label":"Where","type":"text","required":true},{"key":"size","label":"Size","type":"select","options":[" S","M "]}]`))
+	if problems != nil {
+		t.Fatalf("fields %q", problems)
+	}
+	_, steps, err := made.stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[` + fill(1, `,"key":"trip","title":"Trip","intro":"","fields":[{"key":"where","label":"Where","hint":"","type":"text","required":true},{"key":"size","label":"Size","hint":"","type":"select","required":false,"options":["S","M"]}],"buttonLabel":"Open form","choosers":{"kind":"everyone"},"expiresInHours":168`) + `]`
+	if !sameJSON(steps, []byte(want)) {
+		t.Errorf("stored steps = %s, want %s", steps, want)
+	}
+	again, err := readStored([]byte(manual), steps)
+	if err != nil || len(again.steps) != 1 || again.steps[0].kind != stepForm || !again.steps[0].start {
+		t.Fatalf("read back: %+v, %v", again, err)
+	}
+	one := again.steps[0]
+	if one.destination() != nil || one.choosers() != nil {
+		t.Errorf("a form at the start sends to %v, filled in by %v", one.destination(), one.choosers())
+	}
+	if got := one.provides(); got["steps.trip.where"] != typeText || got["steps.trip.size"] != typeText || got["steps.trip.member"] != typeMember || len(got) != 3 {
+		t.Errorf("variables provided = %v", got)
+	}
+	later, _ := read(t, false, manual, send(1, ""), fill(2, `,"to":{"kind":"run_channel"},"choosers":{"kind":"members","memberIds":["`+id(7).String()+`"]}`))
+	if later.steps[1].start || later.steps[1].destination() == nil {
+		t.Errorf("a form later is taken for one at the start")
+	}
+	if got := membersNamed(later.steps); !slices.Equal(got, []uuid.UUID{id(7)}) {
+		t.Errorf("members named = %v, want the one who may fill it in", got)
+	}
+}
+
+// The message of a form is its title and its introduction, which mention nobody, and one button that opens the
+// form, as the step says or with the defaults.
+func TestAFormIsSentAsTheRunHasIt(t *testing.T) {
+	title, intro, key := "Trip <@channel>", "Where to?", "trip"
+	fields := []openapi.FormField{{Key: "where", Label: "Where", Type: openapi.FormFieldText}}
+	step := openapi.WorkflowStepForm{Key: &key, Title: &title, Intro: &intro, Fields: &fields}
+	text, ok := formText(step)
+	if !ok || text != `**Trip <\@channel>**`+"\n\nWhere to?" {
+		t.Errorf("text = %q, %v", text, ok)
+	}
+	if text, _ := formText(openapi.WorkflowStepForm{Title: &title}); text != `**Trip <\@channel>**` {
+		t.Errorf("text without an introduction = %q", text)
+	}
+	actions, ok := formOf(step, nil, false)
+	if !ok || len(actions.Buttons) != 1 || actions.Buttons[0].Label != "Open form" || actions.Buttons[0].Style != openapi.ButtonPrimary ||
+		actions.Hours != 168 || actions.Choosers != nil || actions.Form == nil || actions.Form.Title != title || len(actions.Form.Fields) != 1 {
+		t.Errorf("actions = %+v, %v", actions, ok)
+	}
+	if _, ok := formOf(openapi.WorkflowStepForm{Title: &title}, nil, false); ok {
+		t.Error("a form without fields is sent")
+	}
+	values := map[string]value{"steps.trip.who": {Type: typeMember, Value: id(1).String()}, "steps.trip.room": {Type: typeChannel, Value: id(2).String()}}
+	who, room := "steps.trip.who", "steps.trip.room"
+	if !directAtRun(openapi.WorkflowDestination{Kind: openapi.WorkflowDestinationKindVariable, Variable: &who}, values) ||
+		directAtRun(openapi.WorkflowDestination{Kind: openapi.WorkflowDestinationKindVariable, Variable: &room}, values) {
+		t.Error("a member from an answer gets no direct message, or a channel does")
+	}
+}
+
+// The answers become the variables of the run: by the type of their field, an answer left empty empty and of its type,
+// a checkbox not ticked "no"; who filled the form in beside them.
+func TestTheAnswersBecomeVariables(t *testing.T) {
+	key := "trip"
+	fields := []openapi.FormField{
+		{Key: "where", Type: openapi.FormFieldText}, {Key: "who", Type: openapi.FormFieldMember}, {Key: "room", Type: openapi.FormFieldChannel},
+		{Key: "ok", Type: openapi.FormFieldCheckbox}, {Key: "day", Type: openapi.FormFieldDate}, {Key: "nobody", Type: openapi.FormFieldMember},
+		{Key: "nowhere", Type: openapi.FormFieldChannel}, {Key: "nothing", Type: openapi.FormFieldText},
+	}
+	got := answerValues(openapi.WorkflowStepForm{Key: &key, Fields: &fields}, map[string]string{
+		"where": "Rome", "who": id(1).String(), "room": id(2).String(), "day": "2026-12-24",
+	}, id(3))
+	want := map[string]value{
+		"steps.trip.where":   {Type: typeText, Value: "Rome"},
+		"steps.trip.who":     {Type: typeMember, Value: id(1).String()},
+		"steps.trip.room":    {Type: typeChannel, Value: id(2).String()},
+		"steps.trip.ok":      {Type: typeText, Value: "no"},
+		"steps.trip.day":     {Type: typeText, Value: "2026-12-24"},
+		"steps.trip.nobody":  {Type: typeMember, Value: ""},
+		"steps.trip.nowhere": {Type: typeChannel, Value: ""},
+		"steps.trip.nothing": {Type: typeText, Value: ""},
+		"steps.trip.member":  {Type: typeMember, Value: id(3).String()},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("variables = %v", got)
+	}
+	for name, one := range want {
+		if got[name] != one {
+			t.Errorf("%s = %+v, want %+v", name, got[name], one)
+		}
+	}
+	// A condition on an answer left empty holds it as none of those it names, as a member a call left out.
+	named := id(1)
+	for _, name := range []string{"steps.trip.nobody", "steps.trip.nowhere"} {
+		isNot := openapi.WorkflowComparison{Operator: openapi.CompareIsNot, MemberId: &named, ConversationId: &named}
+		if holds, ok := compare(isNot, got[name]); !ok || !holds {
+			t.Errorf("%s is not somebody: holds %v, ok %v", name, holds, ok)
+		}
+	}
+}
+
+// The trigger webhook declares its variables: each with a key of its own, spelled as a variable is, and a type. A
+// draft may leave a key empty.
+func TestAWebhookDeclaresItsVariables(t *testing.T) {
+	hook := func(list string) string {
+		return `{"kind":"webhook","variables":[` + list + `]}`
+	}
+	variable := func(key, kind string) string {
+		return `{"key":"` + key + `","type":"` + kind + `","required":true}`
+	}
+	tooMany := strings.TrimSuffix(strings.Repeat(variable("", "text")+",", MaxTriggerVariables+1), ",")
+	long := strings.Repeat("k", MaxTriggerVariableKeyLength+1)
+	for name, test := range map[string]struct {
+		trigger     string
+		draft, full []string
+	}{
+		"no variable":        {hook(""), nil, nil},
+		"variables left out": {`{"kind":"webhook"}`, nil, nil},
+		"each type": {
+			hook(variable("message", "text") + "," + variable("member", "member") + "," + variable("mail", "member_email") + "," + variable("room_2", "channel")),
+			nil, nil,
+		},
+		"an empty key":        {hook(variable("", "text")), nil, []string{"trigger.variables[0].key: required"}},
+		"a key twice":         {hook(variable("a", "text") + "," + variable("a", "member")), []string{"trigger.variables[1].key: invalid"}, []string{"trigger.variables[1].key: invalid"}},
+		"a key in upper case": {hook(variable("Build", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"}},
+		"a key with a dot":    {hook(variable("build.id", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"}},
+		"a key with a digit first": {
+			hook(variable("1st", "text")), []string{"trigger.variables[0].key: invalid"}, []string{"trigger.variables[0].key: invalid"},
+		},
+		"a key too long":     {hook(variable(long, "text")), []string{"trigger.variables[0].key: too_long"}, []string{"trigger.variables[0].key: too_long"}},
+		"an unknown type":    {hook(variable("a", "number")), []string{"trigger.variables[0].type: invalid"}, []string{"trigger.variables[0].type: invalid"}},
+		"too many variables": {hook(tooMany), []string{"trigger.variables: too_long"}, []string{"trigger.variables: too_long"}},
+	} {
+		step := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
+		if _, got := read(t, false, test.trigger, step); !slices.Equal(got, test.draft) {
+			t.Errorf("%s as a draft: fields %q, want %q", name, got, test.draft)
+		}
+		if _, got := read(t, true, test.trigger, step); !slices.Equal(got, test.full) {
+			t.Errorf("%s published: fields %q, want %q", name, got, test.full)
+		}
+	}
+}
+
+// The variables of the trigger webhook are trigger.data.<key>: a text, a member, also for an email address, or a
+// channel. There is no trigger.member and no message.
+func TestAWebhookProvidesTheVariablesItDeclares(t *testing.T) {
+	hook := `{"kind":"webhook","variables":[{"key":"summary","type":"text","required":true},` +
+		`{"key":"owner","type":"member","required":false},{"key":"committer","type":"member_email","required":true},` +
+		`{"key":"room","type":"channel","required":false}]}`
+	text := func(placeholder string) string {
+		return send(1, `,"text":"{{`+placeholder+`}}","to":{"kind":"run_channel"}`)
+	}
+	to := func(variable string) string {
+		return send(1, `,"text":"Hi","to":{"kind":"variable","variable":"`+variable+`"}`)
+	}
+	for name, test := range map[string]struct {
+		step string
+		want []string
+	}{
+		"a text":                       {text("trigger.data.summary"), nil},
+		"a member":                     {text("trigger.data.owner"), nil},
+		"a member by address":          {text("trigger.data.committer"), nil},
+		"a channel":                    {text("trigger.data.room"), nil},
+		"the channel of the run":       {text("trigger.channel"), nil},
+		"the time":                     {text("trigger.time"), nil},
+		"the name of the workflow":     {text("workflow.name"), nil},
+		"a key it does not declare":    {text("trigger.data.other"), []string{"steps[0].text: invalid"}},
+		"nobody started it":            {text("trigger.member"), []string{"steps[0].text: invalid"}},
+		"a direct message to a member": {to("trigger.data.owner"), nil},
+		"a direct message by address":  {to("trigger.data.committer"), nil},
+		"no direct message to a text":  {to("trigger.data.summary"), []string{"steps[0].to.variable: invalid"}},
+		"a message into a channel":     {to("trigger.data.room"), nil},
+		"no reply in a thread": {
+			send(1, `,"text":"Hi","to":{"kind":"thread"}`), []string{"steps[0].to.kind: invalid"},
+		},
+	} {
+		if _, got := read(t, true, hook, test.step); !slices.Equal(got, test.want) {
+			t.Errorf("%s: fields %q, want %q", name, got, test.want)
+		}
+	}
+	made, problems := read(t, false, hook+"", text("trigger.data.summary"))
+	if problems != nil {
+		t.Fatalf("fields %q", problems)
+	}
+	trigger, steps, err := made.stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(trigger, []byte(hook)) {
+		t.Errorf("the trigger is stored as %s, want %s", trigger, hook)
+	}
+	again, err := readStored(trigger, steps)
+	if err != nil || !slices.Equal(again.trigger.variables, made.trigger.variables) {
+		t.Errorf("the trigger reads back as %+v, %v", again.trigger, err)
 	}
 }

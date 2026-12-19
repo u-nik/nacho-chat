@@ -175,7 +175,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
   const texts = messages.workflows.runs;
   const query = useQuery(workflowQueries.run(space.id, workflow.id, runId));
   const names = useStepNames(space, workflow.steps);
-  const summaryTexts = useSummaryTexts(workflow.trigger.kind);
+  const summaryTexts = useSummaryTexts(workflow.trigger);
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-muted" data-testid="workflow-run-steps-pending">
@@ -229,7 +229,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {location === null
                     ? texts.stepRemoved
-                    : `${texts.stepTitle(location.position, withinText(texts.within, location.within, ways))}: ${stepSummary(location.step, summaryTexts, names)}`}
+                    : `${texts.stepTitle(location.position, withinText(texts.within, location.within, ways))}: ${stepSummary(location.step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
                   variant={
@@ -253,6 +253,11 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 </p>
               )}
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              {entry.member != null && (
+                <p className="text-caption" data-testid="workflow-run-step-member">
+                  {texts.filledBy(memberLabel(entry.member, messages.members.deletedAccount))}
+                </p>
+              )}
               {/* Only a call has a duration; a pod of the previous release names none. */}
               {entry.durationMs != null && (
                 <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>

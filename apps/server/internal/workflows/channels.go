@@ -12,13 +12,15 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // A workflow runs in the channels it is switched on in (docs/specification.md 3.25). Whoever may manage bots
 // switches it on in a channel they see and may add others to, because its bot joins the channel; every person in
-// a channel sees what is switched on there.
+// a channel sees what is switched on there. An activation of a workflow that starts from a webhook has an address,
+// shown once when it is made and when the activation gets a new one; the database keeps the hash of its secret.
 
 // activation is what the queries for one activation and for those of a workflow have in common.
 type activation struct {
@@ -28,6 +30,7 @@ type activation struct {
 	ActivatedAt    time.Time
 	ChannelOpen    bool
 	BotInChannel   bool
+	HasAddress     bool
 }
 
 // activations shows the activations of a workflow with who switched it on and whether it runs there. off says that
@@ -49,6 +52,7 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off 
 			ActivatedBy:    refs[row.ActivatedBy],
 			ActivatedAt:    row.ActivatedAt,
 			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, off, row.ChannelOpen, row.BotInChannel),
+			HasAddress:     row.HasAddress,
 		})
 	}
 	return shown, nil
@@ -80,7 +84,7 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 			}
 			seen = append(seen, activation{
 				ID: row.ID, ConversationID: row.ConversationID, ActivatedBy: row.ActivatedBy, ActivatedAt: row.ActivatedAt,
-				ChannelOpen: row.ChannelOpen, BotInChannel: row.BotInChannel,
+				ChannelOpen: row.ChannelOpen, BotInChannel: row.BotInChannel, HasAddress: row.HasAddress,
 			})
 		}
 		list.Items, err = activations(ctx, scope, workflow, s.switchedOff(workflow.row.Steps), seen)
@@ -108,7 +112,8 @@ func (s *Service) showActivation(ctx context.Context, scope *tenant.Scope, workf
 }
 
 // Activate switches a workflow on in a channel and lets its bot into the channel. Switching on what is switched on
-// changes nothing.
+// changes nothing. For a workflow that starts from a webhook the activation gets an address, which the answer carries
+// and nothing else does.
 func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, workflowID, conversationID uuid.UUID) (openapi.WorkflowChannel, error) {
 	activationID, err := uuid.NewV7()
 	if err != nil {
@@ -159,28 +164,104 @@ func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, w
 		if err := s.channels.LetBotIn(ctx, scope, channel, workflow.row.MemberID); err != nil {
 			return err
 		}
-		err = scope.Queries.CreateWorkflowChannel(ctx, dbgen.CreateWorkflowChannelParams{
-			SpaceID: spaceID, ID: activationID, WorkflowID: workflowID, ConversationID: conversationID, ActivatedBy: scope.Member.ID,
-		})
+		// Also for a trigger only a later release knows: that one says whether it has an address.
+		kind, err := triggerOf(workflow.row.Trigger)
 		if err != nil {
+			return err
+		}
+		created := dbgen.CreateWorkflowChannelParams{
+			SpaceID: spaceID, ID: activationID, WorkflowID: workflowID, ConversationID: conversationID, ActivatedBy: scope.Member.ID,
+		}
+		address := ""
+		if kind == triggerWebhook {
+			var value string
+			value, created.SecretHash = secret.NewToken()
+			address = s.public.WorkflowHook(activationID.String(), value)
+		}
+		if err := scope.Queries.CreateWorkflowChannel(ctx, created); err != nil {
 			return fmt.Errorf("switch workflow on: %w", err)
 		}
-		if err := recordActivation(ctx, scope, audit.WorkflowActivated, workflowID, conversationID); err != nil {
+		if err := recordActivation(ctx, scope, audit.WorkflowActivated, workflowID, conversationID, address != ""); err != nil {
 			return err
 		}
 		workflowsChanged(scope.Outbox, spaceID, conversationID)
 		view, _, err = s.showActivation(ctx, scope, workflow, conversationID)
+		if address != "" {
+			view.Url = &address
+		}
 		return err
 	})
 	return view, err
 }
 
-// recordActivation notes in the audit log that a workflow was switched on or off in a channel, with the channel as
-// the target.
-func recordActivation(ctx context.Context, scope *tenant.Scope, action string, workflowID, conversationID uuid.UUID) error {
+// Readdress gives the activation of a workflow that starts from a webhook a new address with a new secret; the
+// previous one no longer starts it. An activation switched on while the workflow had another trigger gets its first
+// address so. The new address is in the answer and nowhere else.
+func (s *Service) Readdress(ctx context.Context, who tenant.Principal, spaceID, workflowID, conversationID uuid.UUID) (openapi.WorkflowChannel, error) {
+	value, hash := secret.NewToken()
+	var view openapi.WorkflowChannel
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		// The space, then the workflow, as switching off locks them: a call of the old address waits for this, or
+		// this for the call, which then started its run with the old address.
+		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := spaces.MayManageBots(scope); err != nil {
+			return err
+		}
+		if err := chat.CheckVisible(ctx, scope, conversationID); err != nil {
+			return err
+		}
+		row, err := lockWorkflow(ctx, scope, workflowID)
+		if err != nil {
+			return err
+		}
+		workflow, err := load(ctx, scope, row.ID)
+		if err != nil {
+			return err
+		}
+		if _, found, err := s.showActivation(ctx, scope, workflow, conversationID); err != nil {
+			return err
+		} else if !found {
+			return apierror.NotFound()
+		}
+		if kind, err := triggerOf(row.Trigger); err != nil {
+			return err
+		} else if kind != triggerWebhook {
+			return apierror.InvalidRequest("only a workflow that starts from a webhook has an address")
+		}
+		err = scope.Queries.SetWorkflowChannelAddress(ctx, dbgen.SetWorkflowChannelAddressParams{
+			SpaceID: spaceID, WorkflowID: workflowID, ConversationID: conversationID, SecretHash: hash,
+		})
+		if err != nil {
+			return fmt.Errorf("give activation a new address: %w", err)
+		}
+		if err := recordActivation(ctx, scope, audit.WorkflowAddressReissued, workflowID, conversationID, false); err != nil {
+			return err
+		}
+		var found bool
+		if view, found, err = s.showActivation(ctx, scope, workflow, conversationID); err != nil {
+			return err
+		} else if !found {
+			return fmt.Errorf("activation of workflow %s went while it was locked", workflowID)
+		}
+		activationID := view.Id.String()
+		address := s.public.WorkflowHook(activationID, value)
+		view.Url = &address
+		return nil
+	})
+	return view, err
+}
+
+// recordActivation notes in the audit log that a workflow was switched on or off in a channel, or given a new address
+// there, with the channel as the target. addressed says that switching on created an address; no entry holds one.
+func recordActivation(ctx context.Context, scope *tenant.Scope, action string, workflowID, conversationID uuid.UUID, addressed bool) error {
+	data := map[string]any{"workflow": workflowID.String()}
+	if addressed {
+		data["address"] = true
+	}
 	return audit.Record(ctx, scope.Queries, scope.Space.ID, audit.Event{
-		Action: action, Actor: scope.Member.ID, TargetType: audit.TargetConversation, Target: conversationID,
-		Data: map[string]any{"workflow": workflowID.String()},
+		Action: action, Actor: scope.Member.ID, TargetType: audit.TargetConversation, Target: conversationID, Data: data,
 	})
 }
 
@@ -209,7 +290,7 @@ func (s *Service) Deactivate(ctx context.Context, who tenant.Principal, spaceID,
 		if removed == 0 {
 			return nil
 		}
-		if err := recordActivation(ctx, scope, audit.WorkflowDeactivated, workflowID, conversationID); err != nil {
+		if err := recordActivation(ctx, scope, audit.WorkflowDeactivated, workflowID, conversationID, false); err != nil {
 			return err
 		}
 		workflowsChanged(scope.Outbox, spaceID, conversationID)
@@ -249,9 +330,45 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
 			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && !s.switchedOff(row.Steps)
+			if kind == triggerManual {
+				view.Form = startForm(row.Steps)
+			}
 			list.Items = append(list.Items, view)
 		}
 		return nil
 	})
 	return list, err
+}
+
+// startForm returns the form a workflow that starts by hand opens when a person starts it: its first step, if that is
+// a form. nil for one that starts without, and for steps only a later release reads.
+func startForm(stored []byte) *openapi.Form {
+	steps, err := storedSteps(stored)
+	if err != nil || len(steps) == 0 {
+		return nil
+	}
+	if kind, err := steps[0].Discriminator(); err != nil || kind != stepForm {
+		return nil
+	}
+	form, err := steps[0].AsWorkflowStepForm()
+	if err != nil {
+		return nil
+	}
+	view := formView(form)
+	return &view
+}
+
+// formView is the form of a step as the person who fills it in sees it.
+func formView(form openapi.WorkflowStepForm) openapi.Form {
+	view := openapi.Form{Fields: []openapi.FormField{}}
+	if form.Title != nil {
+		view.Title = *form.Title
+	}
+	if form.Intro != nil {
+		view.Intro = *form.Intro
+	}
+	if form.Fields != nil {
+		view.Fields = *form.Fields
+	}
+	return view
 }

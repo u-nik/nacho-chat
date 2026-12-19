@@ -120,6 +120,46 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 	return i, err
 }
 
+const holdSpace = `-- name: HoldSpace :one
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel
+from spaces
+where id = $1
+for share
+`
+
+// Holds a Space shared and reads it as it is now, for a job that decides by whether the Space is deleted after it
+// waited its turn: deleting and restoring it (LockSpace) wait for the job, and the job for them.
+func (q *Queries) HoldSpace(ctx context.Context, id uuid.UUID) (Space, error) {
+	row := q.db.QueryRow(ctx, holdSpace, id)
+	var i Space
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Icon,
+		&i.Plan,
+		&i.SsoOrganization,
+		&i.MembersMayInvite,
+		&i.MembersMayCreateChannels,
+		&i.MembersMayMentionChannel,
+		&i.InvitationLinksEnabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.PurgeAt,
+		&i.FileQuota,
+		&i.SearchLanguage,
+		&i.IconImageID,
+		&i.LinkPreviews,
+		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
+		&i.GuestsMayMentionChannel,
+	)
+	return i, err
+}
+
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
 select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, m.id as member_id, m.role as member_role, m.away as member_away, m.colors as member_colors,
        lower(s.name collate name_order)::text as sort_name

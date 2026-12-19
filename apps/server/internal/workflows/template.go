@@ -34,7 +34,8 @@ const (
 )
 
 // value is what a variable holds in a run, as the run stores it: the ID of a member, a channel or a message, a time
-// as RFC 3339, or a text.
+// as RFC 3339, or a text. A member or a channel a call of a webhook left out is empty, and a text shows nothing for
+// it.
 type value struct {
 	Type  varType `json:"type"`
 	Value string  `json:"value"`
@@ -98,12 +99,16 @@ func placeholders(text string) []string {
 // in it, for notifications, counters and an edit alike. The web client unescapes it with the rest of the Markdown
 // and may still show it as a mention or a reference, which notifies nobody (docs/specification.md 9). It reports
 // false for a text that asks for a variable the run does not have, or has in a form nobody reads, the message of a
-// trigger that was not resolved among them.
+// trigger that was not resolved among them, and for one that grows longer than a message may be.
 func render(text string, values map[string]value, zone *time.Location) (string, bool) {
 	var out strings.Builder
 	// foreign are the ranges of the result that came from text values.
 	var foreign [][2]int
 	for _, piece := range parts(text) {
+		// More bytes than four per character a message may hold: too long however it goes on.
+		if out.Len() > utf8.UTFMax*chat.MaxMessageLength {
+			return "", false
+		}
 		if !piece.placeholder {
 			out.WriteString(piece.text)
 			continue
@@ -112,18 +117,19 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		if !ok {
 			return "", false
 		}
-		switch held.Type {
-		case typeMember:
+		switch {
+		case (held.Type == typeMember || held.Type == typeChannel) && held.Value == "":
+		case held.Type == typeMember:
 			out.WriteString("<@" + held.Value + ">")
-		case typeChannel:
+		case held.Type == typeChannel:
 			out.WriteString("<#" + held.Value + ">")
-		case typeTime:
+		case held.Type == typeTime:
 			at, err := time.Parse(time.RFC3339Nano, held.Value)
 			if err != nil {
 				return "", false
 			}
 			out.WriteString(at.In(zone).Format(timeLayout))
-		case typeText:
+		case held.Type == typeText:
 			start := out.Len()
 			out.WriteString(held.Value)
 			foreign = append(foreign, [2]int{start, out.Len()})
@@ -132,23 +138,25 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		}
 	}
 	filled := out.String()
-	if len(foreign) == 0 {
-		return filled, true
-	}
-	// Breaking a token only adds a character: a text over the length of a message stays over it, and is refused
-	// before the work of breaking every token of a long quote in a long text.
+	// Escaping only lengthens it.
 	if utf8.RuneCountInString(filled) > chat.MaxMessageLength {
 		return "", false
 	}
-	// From the back, so that the indexes in front stay true.
-	tokens := chat.Tokens(filled)
-	for i := len(tokens) - 1; i >= 0; i-- {
-		from, to := tokens[i][0], tokens[i][1]
+	if len(foreign) == 0 {
+		return filled, true
+	}
+	var escaped strings.Builder
+	copied := 0
+	for _, token := range chat.Tokens(filled) {
+		from, to := token[0], token[1]
 		if slices.ContainsFunc(foreign, func(span [2]int) bool { return from < span[1] && span[0] < to }) {
-			filled = filled[:from+1] + `\` + filled[from+1:]
+			escaped.WriteString(filled[copied : from+1])
+			escaped.WriteByte('\\')
+			copied = from + 1
 		}
 	}
-	return filled, true
+	escaped.WriteString(filled[copied:])
+	return escaped.String(), true
 }
 
 // renderData fills the placeholders of a field of the call of a web request step: a member and a channel as their

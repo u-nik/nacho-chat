@@ -140,12 +140,14 @@ where space_id = @space_id
   and conversation_id = @conversation_id;
 
 -- name: CreateWorkflowChannel :exec
-insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by)
-values (@space_id, @id, @workflow_id, @conversation_id, @activated_by);
+-- secret_hash is the hash of the address of a workflow that starts from a webhook, null for any other trigger.
+insert into workflow_channels (space_id, id, workflow_id, conversation_id, activated_by, secret_hash)
+values (@space_id, @id, @workflow_id, @conversation_id, @activated_by, sqlc.narg(secret_hash));
 
 -- name: GetWorkflowChannel :one
 -- The activation of a workflow in a channel that is not deleted, whether the channel takes messages, which an
--- archived one does not, and whether the bot of the workflow is in it.
+-- archived one does not, whether the bot of the workflow is in it, and whether it has an address for the trigger
+-- webhook.
 select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
        (c.archived_at is null)::boolean as channel_open,
        exists (select 1
@@ -153,7 +155,8 @@ select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
                join conversation_members cm on cm.space_id = w.space_id and cm.member_id = w.member_id
                where w.space_id = wc.space_id
                  and w.id = wc.workflow_id
-                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel
+                 and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel,
+       (wc.secret_hash is not null)::boolean as has_address
 from workflow_channels wc
 join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
 where wc.space_id = @space_id
@@ -172,6 +175,7 @@ select wc.id, wc.conversation_id, wc.activated_by, wc.activated_at,
                where w.space_id = wc.space_id
                  and w.id = wc.workflow_id
                  and cm.conversation_id = wc.conversation_id)::boolean as bot_in_channel,
+       (wc.secret_hash is not null)::boolean as has_address,
        (c.kind = 'public' or exists (select 1
                                      from conversation_members own
                                      where own.space_id = wc.space_id
@@ -207,7 +211,7 @@ where space_id = @space_id
 -- name: ListWorkflowsOfChannel :many
 -- The published workflows that are switched on in a channel, by name, with whether each runs there now: its bot
 -- an active member and in the channel. The caller knows whether the channel is archived. The steps say which hosts
--- a workflow calls.
+-- a workflow calls and whether it opens a form when it starts.
 select w.id, w.name, w.emoji, w.description, w.trigger, w.steps,
        (m.status = 'active')::boolean as bot_active,
        exists (select 1
@@ -290,7 +294,7 @@ limit @max_rows;
 
 -- name: ListWorkflowRunSteps :many
 -- The executed steps of a run, in the order of execution.
-select step_id, type, outcome, failure, status, duration_ms, branch, branch_name, at
+select step_id, type, outcome, failure, status, duration_ms, at, member_id, branch, branch_name
 from workflow_run_steps
 where space_id = @space_id
   and run_id = @run_id
@@ -312,13 +316,13 @@ where space_id = @space_id
 for update;
 
 -- name: AddWorkflowRunStep :exec
--- What a step of a run came to; for a call, the status of the answer and how long it took, and for a step branch the
--- way it took and the name of that branch. A repeated attempt of the job notes it once.
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms, branch,
-                                branch_name)
+-- What a step of a run came to; for a call, the status of the answer and how long it took; for a form, who filled it
+-- in; for a step branch the way it took and the name of that branch. A repeated attempt of the job notes it once.
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms,
+                                member_id, branch, branch_name)
 select @space_id, @run_id, @step_id,
        (select count(*) from workflow_run_steps s where s.space_id = @space_id and s.run_id = @run_id),
-       @type, @outcome, sqlc.narg('failure'), sqlc.narg('status'), sqlc.narg('duration_ms'),
+       @type, @outcome, sqlc.narg('failure'), sqlc.narg('status'), sqlc.narg('duration_ms'), sqlc.narg('member_id'),
        sqlc.narg('branch')::smallint, sqlc.narg('branch_name')
 on conflict do nothing;
 
@@ -497,6 +501,24 @@ where r.space_id = @space_id
 order by r.id
 limit @max_rows;
 
+-- name: ListOwnFormAnswersForExport :many
+-- One page of the runs that have not ended in which @member_id filled in a form: one of their variables
+-- steps.<key>.member holds them. The caller tells forms from buttons, which name who chose the same way, by the run's
+-- copy of its steps.
+select r.id, r.workflow_id, w.name as workflow_name, r.steps, r.variables
+from workflow_runs r
+join workflows w on w.space_id = r.space_id and w.id = r.workflow_id
+where r.space_id = @space_id
+  and r.ended_at is null
+  and r.id > @after
+  and exists (select 1
+              from jsonb_each(r.variables) v
+              where v.key like 'steps.%.member'
+                and v.value ->> 'type' = 'member'
+                and v.value ->> 'value' = @member_id::text)
+order by r.id
+limit @max_rows;
+
 -- name: ListAuditWorkflows :many
 -- The names of workflows the audit log names, removed ones included while their row is still there.
 select id, name
@@ -628,3 +650,136 @@ from workflow_capped_starts
 where space_id = @space_id
   and workflow_id = @workflow_id
   and hour > now() - interval '24 hours';
+
+-- name: WorkflowHookOf :one
+-- The activation an address of the trigger webhook names, with the hash of its secret, before anybody knows its Space
+-- (nacho_workflow_hook); nothing for one without an address or whose channel or Space is deleted. Whether the workflow
+-- runs there the caller asks in the Space.
+select space_id, id, secret_hash
+from nacho_workflow_hook(@id::uuid);
+
+-- name: GetWorkflowHook :one
+-- An activation by its ID, with the hash of its address, for a call of the address in the Space it named.
+select workflow_id, conversation_id, secret_hash
+from workflow_channels
+where space_id = @space_id
+  and id = @id;
+
+-- name: EndWorkflowAddresses :exec
+-- Ends the addresses of every activation of a workflow whose trigger is no longer webhook: switching back gives none
+-- of them its old address again. The caller holds the workflow locked.
+update workflow_channels
+set secret_hash = null
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and secret_hash is not null;
+
+-- name: SetWorkflowChannelAddress :exec
+-- A new address for the activation of a workflow in a channel; the previous one no longer starts it. The caller holds
+-- the workflow locked.
+update workflow_channels
+set secret_hash = @secret_hash,
+    reissued_at = now()
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and conversation_id = @conversation_id;
+
+-- name: GetWorkflowRunByTriggerKey :one
+-- The run of the workflow that carries the trigger key: the one a call with the same Idempotency-Key started. The
+-- caller holds LockWorkflowRunQuota.
+select id
+from workflow_runs
+where space_id = @space_id
+  and workflow_id = @workflow_id
+  and trigger_key = @trigger_key;
+
+-- name: CountActivePeopleIn :one
+-- How many of the members @ids are people active in the Space, by the rules of FindActiveMemberByEmail: a bot, the
+-- stand-in of another Space and a member whose account is being deleted are none. A call of a workflow's address names
+-- a member by ID or by address, and both lead to the same people (specification 3.25).
+select count(*)
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.id = any (@ids::uuid[])
+  and m.kind = 'person'
+  and m.status = 'active'
+  and a.deleted_at is null;
+
+-- name: FindActiveMemberByEmail :one
+-- The active member of the Space, a person, whose account has the address, compared without regard to case as
+-- everywhere (specification 5.6). Nothing for an address nobody has, one whose account is only in other Spaces and
+-- that of a member who is deactivated, removed or whose account is being deleted.
+select m.id
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.kind = 'person'
+  and m.status = 'active'
+  and a.deleted_at is null
+  and lower(a.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+order by m.id
+limit 1;
+
+-- name: CountLiveChannelsIn :one
+-- How many of the given conversations are channels of the Space that are not deleted.
+select count(*)
+from conversations
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+  and kind in ('public', 'private')
+  and deleted_at is null;
+-- name: SetWorkflowSchedule :exec
+-- The job of the schedule that is due and its time: a new one when the workflow is published or its schedule or time
+-- zone changes, none when it is unpublished, removed or switched off. A schedule planned anew starts without the time
+-- the one before came due, so that a "once" that replaced one whose time came does not show that time as its own. The
+-- version stays: no form saved anything.
+update workflows
+set schedule_job_id   = sqlc.narg('schedule_job_id'),
+    next_run_at       = sqlc.narg('next_run_at'),
+    last_scheduled_at = case when sqlc.narg('next_run_at')::timestamptz is null then last_scheduled_at end
+where space_id = @space_id
+  and id = @id;
+
+-- name: NoteWorkflowScheduleDue :exec
+-- The schedule came due at @due_at: the job of the next time and that time, or none after the last one.
+update workflows
+set schedule_job_id   = sqlc.narg('schedule_job_id'),
+    next_run_at       = sqlc.narg('next_run_at'),
+    last_scheduled_at = @due_at
+where space_id = @space_id
+  and id = @id;
+
+-- name: HoldScheduleConversations :many
+-- Holds the channels a workflow is switched on in that are not deleted, in the order of their ID, as the job of its
+-- schedule does before it locks the workflow: the runs refer to them, and whoever locks one with for update, such as
+-- archiving it, waits for the job, and the other way round (HoldConversation).
+select c.id
+from workflow_channels wc
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and c.deleted_at is null
+order by c.id
+for key share of c;
+
+-- name: ListScheduleActivations :many
+-- The activations of a workflow among the channels @conversation_ids that it had at @due_at, the time its schedule
+-- came due, in the order of their channel's ID, with whether the workflow runs there now: its bot in the channel, and
+-- the channel neither archived nor deleted. One switched on later, while the job ran late, takes part from the next
+-- time on. The caller holds those channels and the workflow.
+select wc.id, wc.conversation_id,
+       (c.archived_at is null and c.deleted_at is null and exists (
+           select 1
+           from conversation_members cm
+           where cm.space_id = w.space_id
+             and cm.conversation_id = wc.conversation_id
+             and cm.member_id = w.member_id))::boolean as runs
+from workflow_channels wc
+join workflows w on w.space_id = wc.space_id and w.id = wc.workflow_id
+join conversations c on c.space_id = wc.space_id and c.id = wc.conversation_id
+where wc.space_id = @space_id
+  and wc.workflow_id = @workflow_id
+  and wc.conversation_id = any (@conversation_ids::uuid[])
+  and wc.activated_at <= @due_at::timestamptz
+order by wc.conversation_id;

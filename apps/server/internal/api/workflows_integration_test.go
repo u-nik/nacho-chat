@@ -327,8 +327,8 @@ func TestAWorkflowIsSavedWithTheVersionThatWasRead(t *testing.T) {
 		"a long description":  {object{"description": strings.Repeat("d", workflows.MaxWorkflowDescriptionLength+1)}, []string{"description: too_long"}},
 		"text as an emoji":    {object{"emoji": "sun"}, []string{"emoji: invalid"}},
 		"an unknown zone":     {object{"timeZone": "Mars/Olympus"}, []string{"timeZone: invalid"}},
-		"an unknown trigger":  {object{"trigger": object{"kind": "schedule"}}, []string{"trigger.kind: invalid"}},
-		"an unknown step":     {object{"steps": []object{{"id": uuid.NewString(), "type": "form"}}}, []string{"steps[0].type: invalid"}},
+		"an unknown trigger":  {object{"trigger": object{"kind": "form_submitted"}}, []string{"trigger.kind: invalid"}},
+		"an unknown step":     {object{"steps": []object{{"id": uuid.NewString(), "type": "loop"}}}, []string{"steps[0].type: invalid"}},
 		"too many steps":      {object{"steps": manySteps(workflows.MaxStepsPerWorkflow + 1)}, []string{"steps: too_long"}},
 		"a text too long":     {object{"steps": []object{sendStep(strings.Repeat("t", 10001), nil)}}, []string{"steps[0].text: too_long"}},
 		"a field of no kind":  {object{"steps": []object{sendStep("Hi", object{"kind": "run_channel", "memberId": uuid.NewString()})}}, []string{"steps[0].to.memberId: not_allowed"}},
@@ -398,7 +398,7 @@ func TestPublishingChecksEverythingAndADraftNothing(t *testing.T) {
 		{"a member who is not there", []object{sendStep("Hi", to("member", "memberId", uuid.NewString()))}, []string{"steps[0].to.memberId: invalid"}},
 		{"a member who was removed", []object{sendStep("Hi", to("member", "memberId", former.Id))}, []string{"steps[0].to.memberId: invalid"}},
 		{"the bot itself", []object{sendStep("Hi", to("member", "memberId", deploy.Id))}, []string{"steps[0].to.memberId: invalid"}},
-		{"a variable that is no member", []object{sendStep("Hi", to("variable", "variable", "trigger.channel"))}, []string{"steps[0].to.variable: invalid"}},
+		{"a variable that is neither a member nor a channel", []object{sendStep("Hi", to("variable", "variable", "workflow.name"))}, []string{"steps[0].to.variable: invalid"}},
 		{"the second step", []object{sendStep("Hi", nil), sendStep("Hi", to("member", "memberId", former.Id))}, []string{"steps[1].to.memberId: invalid"}},
 	}
 	for _, gap := range gaps {
@@ -1537,8 +1537,22 @@ func TestTheChannelHearsWhenItsWorkflowsChange(t *testing.T) {
 	heard("a published workflow that calls a host", general.Id, side.Id)
 	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://hooks.example.com/b", nil)}})
 	heard("another path of the same host")
-	a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://other.example.org/b", nil)}})
+	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://other.example.org/b", nil)}})
 	heard("another host", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{sendStep("Hi", nil)}})
+	heard("no host any more", general.Id, side.Id)
+	// The form a start by hand opens they show as well (since v0.60), not the key of its step or a form further down.
+	where := []object{formField("where", "text", nil)}
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("trip", "Trip", where, nil)}})
+	heard("a form at the start", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("trip", "Journey", where, nil)}})
+	heard("another title of the form at the start", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("travel", "Journey", where, nil)}})
+	heard("another key of the step")
+	a.save(t, ada, acme, published, object{"steps": []object{
+		sendStep("Hi", nil), formStep("travel", "Journey", where, object{"to": object{"kind": "run_channel"}}),
+	}})
+	heard("no form at the start any more", general.Id, side.Id)
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, draft.Id, "/channels/", side.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("switch off: status %d, body %q", got.status, got.body)
 	}

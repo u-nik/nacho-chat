@@ -8,6 +8,7 @@ import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { fieldErrors, hasErrorCode } from "@/lib/api/errors";
 import { removeListItem, replaceListItem } from "@/lib/lists";
+import { adoptCancellingRead } from "@/lib/queries/changes";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import {
   draftProblems,
@@ -66,9 +67,10 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(null);
   useUnsavedGuard(form.dirty);
 
-  // The record changed: the editor, the list and its count of channels show it.
+  // The record changed: the editor, the list and its count of channels show it. A load still in flight, such as the one
+  // after a next run came (scheduleRefresh), started before and would bring back the record from before.
   const adopt = (saved: Workflow) => {
-    queryClient.setQueryData(detail.queryKey, saved);
+    void adoptCancellingRead(queryClient, detail.queryKey, saved);
     queryClient.setQueryData(workflowQueries.list(space.id).queryKey, (list) => replaceListItem(list, saved));
     void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
   };
@@ -82,11 +84,16 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
 
   const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     onSuccess: (answer) => {
+      // Another kind of trigger ends the addresses of its activations (to or from `webhook`): they say so.
+      const kindBefore = queryClient.getQueryData(detail.queryKey)?.trigger.kind;
       // The first web request step gave the workflow its secret: it is shown once and kept nowhere.
       const saved = withoutSecret(answer);
       form.adopt(saved);
       setAttempt(null);
       adopt(saved);
+      if (kindBefore !== saved.trigger.kind) {
+        void queryClient.invalidateQueries({ queryKey: workflowQueries.channels(space.id, workflow.id).queryKey });
+      }
       // A pod of the previous release answers without the field: it made no secret.
       if (answer.secret != null) {
         setSecret({ value: answer.secret, reissued: false });

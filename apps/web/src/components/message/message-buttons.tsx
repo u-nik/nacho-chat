@@ -14,24 +14,30 @@ interface MessageButtonsProps {
   space: Space;
   // In an archived channel nobody chooses.
   archived: boolean;
+  // The one button of a form opens it: the dialog belongs to the list, so that it stays open while the row scrolls away.
+  onOpenForm: () => void;
 }
 
-// What stands in place of the buttons once they are no longer open; null while they are.
+// What stands in place of the buttons once they are no longer open (null while open); a form names who, never what.
 function outcomeText(actions: MessageActions, texts: Messages): string | null {
   const outcome = buttonsOutcome(actions);
+  const form = actions.kind === "form";
   switch (outcome.state) {
     case "open":
       return null;
     case "decided": {
       const name = memberLabel(outcome.member, texts.members.deletedAccount);
+      if (form) {
+        return texts.messageButtons.filled(name);
+      }
       return outcome.button === null
         ? texts.messageButtons.choseGone(name)
         : texts.messageButtons.chose(name, outcome.button.label);
     }
     case "expired":
-      return texts.messageButtons.expired;
+      return form ? texts.messageButtons.expiredForm : texts.messageButtons.expired;
     case "closed":
-      return texts.messageButtons.closed;
+      return form ? texts.messageButtons.closedForm : texts.messageButtons.closed;
   }
 }
 
@@ -39,14 +45,15 @@ const OUTCOME_ICONS = { decided: CircleCheck, expired: Clock, closed: Ban } as c
 
 // The buttons of a message below its text (specification 3.7), as real buttons in the order of the message. Whoever may
 // choose sees them enabled; everybody else disabled, with a line that says who may. A click shows the button busy until
-// the server answers. Once decided, expired or closed, a line stands in their place, and screen readers hear it if it
-// changes while the message is shown.
-export function MessageButtons({ message, actions, space, archived }: MessageButtonsProps) {
+// the server answers; the one button of a form opens it in a dialog instead. Once decided, expired or closed, a line
+// stands in their place, and screen readers hear it if it changes while the message is shown.
+export function MessageButtons({ message, actions, space, archived, onOpenForm }: MessageButtonsProps) {
   const texts = useMessages();
   const words = texts.messageButtons;
   const allowed = mayChoose(actions, space.membership.memberId);
   const { choosing, choose } = useMessageButtons(space.id, message);
   const outcome = outcomeText(actions, texts);
+  const form = actions.kind === "form";
   const areaRef = useRef<HTMLFieldSetElement>(null);
   const [announced, setAnnounced] = useState<{ id: number; text: string } | null>(null);
   const shownState = useRef(actions.state);
@@ -76,7 +83,9 @@ export function MessageButtons({ message, actions, space, archived }: MessageBut
       aria-label={words.label}
       className="flex min-w-0 flex-col items-start gap-2 py-1"
       data-testid="message-buttons"
+      data-message-buttons
       data-state={actions.state}
+      data-kind={form ? "form" : "buttons"}
       data-may-choose={allowed}
     >
       {outcome === null ? (
@@ -94,7 +103,7 @@ export function MessageButtons({ message, actions, space, archived }: MessageBut
                   aria-disabled={busy || undefined}
                   aria-busy={busy || undefined}
                   className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-center"
-                  onClick={() => choose(button.id)}
+                  onClick={() => (form ? onOpenForm() : choose(button.id))}
                   data-testid="message-button"
                   data-button-id={button.id}
                   data-style={button.style}
@@ -108,7 +117,13 @@ export function MessageButtons({ message, actions, space, archived }: MessageBut
           </div>
           {!allowed && (
             <p className="text-caption text-muted" data-testid="message-buttons-choosers">
-              {choosers.length === 0 ? words.onlyNamed : words.onlyChoosers(choosers)}
+              {form
+                ? choosers.length === 0
+                  ? words.onlyNamedFillers
+                  : words.onlyFillers(choosers)
+                : choosers.length === 0
+                  ? words.onlyNamed
+                  : words.onlyChoosers(choosers)}
             </p>
           )}
         </>

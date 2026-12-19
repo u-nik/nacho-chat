@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
+import { scheduleRefresh } from "@/lib/workflows";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 const WORKFLOWS_PATH = "/api/v1/spaces/{spaceId}/workflows" satisfies keyof paths;
@@ -9,7 +10,8 @@ const RUNS_PATH = "/api/v1/spaces/{spaceId}/workflows/{workflowId}/runs" satisfi
 
 export const workflowQueries = {
   // The workflows of a Space by name, for whoever may manage bots (3.25). No event keeps it current: it loads whenever
-  // the list opens; the route's loader loads it, and the view does not load it a second time when it mounts.
+  // the list opens; the route's loader loads it, and the view does not load it a second time when it mounts. While it
+  // is shown, it loads again when a next run it shows has come (scheduleRefresh).
   list: (spaceId: string) =>
     infiniteQueryOptions({
       ...cursorQueryOptions(
@@ -24,14 +26,21 @@ export const workflowQueries = {
       ),
       staleTime: 0,
       refetchOnMount: false,
+      refetchInterval: (query) =>
+        scheduleRefresh(
+          query.state.data?.pages.flatMap((page) => page.items.map((workflow) => workflow.nextRunAt)) ?? [],
+          Date.now(),
+        ),
     }),
   // The whole record the editor saves with its ETag. It loads whenever the editor opens, through the route's loader,
-  // so that a save does not start from a version another tab has replaced since.
+  // so that a save does not start from a version another tab has replaced since. While it is shown, it loads again when
+  // its next run has come (scheduleRefresh); the job of a schedule changes no version.
   detail: (spaceId: string, workflowId: string) =>
     queryOptions({
       ...$api.queryOptions("get", WORKFLOW_PATH, { params: { path: { spaceId, workflowId } } }),
       staleTime: 0,
       refetchOnMount: false,
+      refetchInterval: (query) => scheduleRefresh([query.state.data?.nextRunAt], Date.now()),
     }),
   // Where the workflow is switched on. No event tells the editor about a channel that was archived or a bot that left
   // one: the list loads again whenever the editor opens.

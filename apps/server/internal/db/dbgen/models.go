@@ -370,6 +370,8 @@ type MessageAction struct {
 	ExpiresAt time.Time
 	JobID     *int64
 	CreatedAt time.Time
+	Form      []byte
+	Answers   []byte
 }
 
 type MessageCopy struct {
@@ -561,25 +563,28 @@ type UserGroupMember struct {
 }
 
 type Workflow struct {
-	SpaceID        uuid.UUID
-	ID             uuid.UUID
-	Name           string
-	Description    string
-	Emoji          string
-	TimeZone       string
-	MemberID       uuid.UUID
-	Trigger        []byte
-	Steps          []byte
-	State          string
-	StateReason    *string
-	MentionChannel bool
-	FailedRuns     int32
-	Version        int32
-	CreatedBy      uuid.UUID
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	RemovedAt      *time.Time
-	Secret         []byte
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	Name            string
+	Description     string
+	Emoji           string
+	TimeZone        string
+	MemberID        uuid.UUID
+	Trigger         []byte
+	Steps           []byte
+	State           string
+	StateReason     *string
+	MentionChannel  bool
+	FailedRuns      int32
+	Version         int32
+	CreatedBy       uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	RemovedAt       *time.Time
+	Secret          []byte
+	ScheduleJobID   *int64
+	NextRunAt       *time.Time
+	LastScheduledAt *time.Time
 }
 
 type WorkflowCappedStart struct {
@@ -596,6 +601,8 @@ type WorkflowChannel struct {
 	ConversationID uuid.UUID
 	ActivatedBy    uuid.UUID
 	ActivatedAt    time.Time
+	SecretHash     []byte
+	ReissuedAt     *time.Time
 }
 
 type WorkflowRequestBudget struct {
@@ -639,6 +646,7 @@ type WorkflowRunStep struct {
 	At         time.Time
 	Status     *int32
 	DurationMs *int32
+	MemberID   *uuid.UUID
 	Branch     *int16
 	BranchName *string
 }

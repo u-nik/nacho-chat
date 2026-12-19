@@ -192,7 +192,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	// reaches the bots that subscribed to it, as what api changes does (docs/specification.md 3.26).
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
 	tenants.Subscribe(spacesService)
-	workflowService := workflows.NewService(tenants, jobs, chatService)
+	workflowService := workflows.NewService(tenants, jobs, chatService, deps.Public)
 	// So does the start of the workflows a job's change starts, such as a scheduled message with a keyword
 	// (docs/specification.md 3.25).
 	tenants.Subscribe(workflowService)
@@ -330,6 +330,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, workflows.NewScheduleWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {

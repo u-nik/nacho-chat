@@ -7,10 +7,21 @@ export const TRIGGER_KINDS: readonly Schema<"WorkflowTrigger">["kind"][] = [
   "message_posted",
   "reaction_added",
   "member_joined",
+  "webhook",
+  "schedule",
+];
+
+// The types of a variable that a call of the trigger `webhook` hands over, in the order the editor offers them.
+export const TRIGGER_VARIABLE_TYPES: readonly Schema<"WorkflowTriggerVariableType">[] = [
+  "text",
+  "member",
+  "member_email",
+  "channel",
 ];
 export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "send_message",
   "send_buttons",
+  "form",
   "delay",
   "condition",
   "add_reaction",
@@ -18,6 +29,32 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "web_request",
   "branch",
 ];
+
+// How often a schedule runs, and the days of a week as a weekly one names them, Monday first, as the server keeps them.
+export const SCHEDULE_REPEATS: readonly Schema<"WorkflowTriggerSchedule">["repeat"][] = [
+  "once",
+  "daily",
+  "weekly",
+  "monthly",
+];
+export const WEEKDAYS: readonly Schema<"Weekday">[] = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
+
+// The day of a monthly schedule that stands for the last day of every month.
+export const LAST_DAY_OF_MONTH = -1;
+
+// When a view of workflows loads again for a next run it shows (scheduleRefresh): this long after it, so that its job
+// has run; this often while it is late; and at most this far ahead, which a timer can wait.
+export const SCHEDULE_REFRESH_AFTER_MS = 5_000;
+export const SCHEDULE_LATE_REFRESH_MS = 30_000;
+export const SCHEDULE_REFRESH_MAX_MS = 86_400_000;
 
 // Where a step that sends a message sends it, in the order the editor offers it.
 export const DESTINATION_KINDS: readonly Schema<"WorkflowDestination">["kind"][] = [
@@ -50,6 +87,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "recipient_gone",
   "thread_gone",
   "message_gone",
+  "invalid_input",
   "invalid",
   "request_failed",
   "error",

@@ -1,8 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { $api } from "@/lib/api/client";
-import { messageQueries } from "@/lib/queries/messages";
-import { applyMessage } from "@/lib/queries/sync";
-import { threadQueries } from "@/lib/queries/threads";
+import { applyMessage, reloadMessage } from "@/lib/queries/sync";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
@@ -14,29 +12,11 @@ export function useMessageButtons(spaceId: string, message: Message) {
   const texts = useMessages();
   const queryClient = useQueryClient();
 
-  // After an error, the message has usually changed meanwhile (somebody chose first, the buttons expired): whatever shows
-  // it reloads.
-  const reload = () => {
-    const { conversationId, threadRootId } = message;
-    const stale = [
-      messageQueries.history(spaceId, conversationId).queryKey,
-      threadQueries.detail(spaceId, conversationId, message.id).queryKey,
-      ...(threadRootId === null
-        ? []
-        : [
-            threadQueries.replies(spaceId, conversationId, threadRootId).queryKey,
-            threadQueries.detail(spaceId, conversationId, threadRootId).queryKey,
-          ]),
-    ];
-    for (const queryKey of stale) {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    }
-  };
-
   const { mutate, isPending, variables } = $api.useMutation("post", CHOICE_PATH, {
     meta: { errorToast: texts.messageButtons.chooseFailed },
     onSuccess: (chosen) => applyMessage(queryClient, spaceId, chosen, false),
-    onError: reload,
+    // After an error, the message has usually changed meanwhile (somebody chose first, the buttons expired).
+    onError: () => reloadMessage(queryClient, spaceId, message),
   });
 
   return {

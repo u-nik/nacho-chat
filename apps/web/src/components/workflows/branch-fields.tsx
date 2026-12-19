@@ -21,7 +21,6 @@ import {
   newBranch,
   problemAt,
   proposedBranchName,
-  variableLabels,
   variablesAt,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
@@ -29,6 +28,7 @@ import type { WorkflowBranch, WorkflowStep } from "@/types";
 import { ComparisonList } from "./comparison-list";
 import type { StepContext } from "./step-context";
 import { StepList } from "./step-list";
+import { useVariableNames } from "./use-variable-names";
 
 interface BranchFieldsProps {
   step: BranchStep;
@@ -106,8 +106,9 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
     editBranches((current) => current.filter((_, at) => at !== index));
     setFocusAt(index < branches.length - 1 ? index : index > 0 ? index - 1 : "add");
   };
+  const variableNames = useVariableNames(context.trigger);
   const summaryLabels = {
-    variables: variableLabels(context.trigger.kind, editor.variableNames, editor.triggerMemberNames),
+    variables: variableNames,
     stepVariables: editor.stepVariableNames,
   };
   const words = { ...texts.summary, operators: editor.condition.operators };

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
+  adoptCancellingRead,
   adoptResponse,
   cacheStamp,
   fetchSettled,
@@ -689,4 +690,30 @@ test("a write by hand keeps the stale mark of a reload that is still pending, an
   // Without it, the write alone would have taken the mark away.
   queryClient.setQueryData(KEY, { n: 3 });
   assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, false);
+});
+
+test("the record a change returned is not overwritten by a read that started before it", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { version: 1 });
+  const read = pending();
+  const fetching = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => read.promise, staleTime: 0 }).catch(() => {});
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "fetching");
+  const adopted = adoptCancellingRead(queryClient, KEY, { version: 2 });
+  read.answer({ version: 1 });
+  await Promise.all([fetching, adopted]);
+  assert.deepEqual(queryClient.getQueryData(KEY), { version: 2 });
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "idle");
+});
+
+test("nor by a read that answered just before the change returned and is still being written", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { version: 1 });
+  const read = pending();
+  const fetching = queryClient.fetchQuery({ queryKey: KEY, queryFn: () => read.promise, staleTime: 0 }).catch(() => {});
+  // The read's answer is in and past its retryer, which a cancel no longer stops; the cache writes it a microtask later.
+  read.answer({ version: 1 });
+  await Promise.resolve();
+  await adoptCancellingRead(queryClient, KEY, { version: 2 });
+  await fetching;
+  assert.deepEqual(queryClient.getQueryData(KEY), { version: 2 });
 });

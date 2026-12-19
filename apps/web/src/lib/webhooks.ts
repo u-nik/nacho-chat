@@ -98,11 +98,15 @@ function shellQuoted(value: string): string {
 
 // The call a person tries the address with, ready for a terminal: a POST with a JSON body that holds the text.
 export function curlExample(url: string, text: string): string {
-  const body = JSON.stringify({ text });
+  return curlCall(url, { text });
+}
+
+// A POST of one JSON object to an address, ready for a terminal: an incoming webhook's text, a workflow's variables.
+export function curlCall(url: string, body: Readonly<Record<string, string>>): string {
   return [
     "curl -X POST",
     `  -H ${shellQuoted("Content-Type: application/json")}`,
-    `  -d ${shellQuoted(body)}`,
+    `  -d ${shellQuoted(JSON.stringify(body))}`,
     `  ${shellQuoted(url)}`,
   ].join(" \\\n");
 }

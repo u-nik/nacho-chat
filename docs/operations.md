@@ -462,6 +462,11 @@ traces the route, never the path.
   switches none on. Where an installation keeps them, it treats them like the secrets, or drops the path for `/hooks/`.
 - Whoever fears an address got out gives the webhook a new address or revokes it in the channel's "Webhooks"; both
   work at once. The audit log shows who created, replaced and revoked webhooks, never an address.
+- The address of a workflow that starts from a webhook, `https://<app>/hooks/workflows/<ID>/<secret>` (specification
+  3.25), lies under `/hooks/` too: what is said above about the limit and the access logs applies to it as well.
+  Whoever fears one got out gives it "New address" in the workflow's channels, or switches the workflow off there;
+  both work at once. `api` brakes each address at a burst of 10 calls and one a second (`workflow_hooks`), and counts
+  a call the caps refuse in `nacho_workflow_runs_total` as `capped`.
 
 ## Custom slash commands
 
@@ -762,15 +767,49 @@ that starts by hand does not start through an `api` pod of the release before (`
 queue `workflow_requests` for a `worker` of the new release, and a run that a `worker` of the release before takes up is
 put off for five minutes (specification, section 9).
 
+The release that brings workflows starting on a schedule (its release notes say "workflows start on a schedule";
+specification 3.25) runs the job of a schedule, `workflow_schedule`, in the queue `workflows`, which a `worker` of the
+release before works as well. Such a `worker` fails the job as unknown and logs that ("Unhandled job kind"); the queue
+tries it again later, one of its 25 attempts, with pauses that grow from seconds to hours (the fifth try about 16
+minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time
+that comes due during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour
+can delay it by over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day
+or more after rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five
+minutes. An `api` pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or
+removes such a workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up
+the attempts of a job: the queue then discards it while the workflow still shows its time as the next run, and nothing
+runs until the workflow is planned anew, by making it a draft and publishing it again or by saving it with another time
+or time zone. The same happens to a job that is stuck as running during a rollback when a leader of the release before,
+which does not know the kind, rescues it, and to a job whose `worker` is killed during its last attempt (specification,
+section 9).
+
+The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs a precaution as well. A
+pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
+one, and answers the routes of a form with `404 not_found`. It shows the button of a form as an ordinary button, and a
+click there decides the form without answers: the run that waits for it ends as cancelled. Let the rollout of `api`
+finish before a workflow with a step "Collect answers in a form" is published, or before such a step is saved into a
+workflow that is published already. A `worker` of the release before it
+leaves every run of such a workflow to a new `worker`, as it does with every step it does not know, but it starts no
+such workflow on a message, a reaction or a person joining: what happens in a channel while it takes the job starts no
+run of it. It puts the job of a schedule of such a workflow off until a new `worker` takes it, and an `api` pod of the
+release before answers a call of the address of such a workflow with `500 internal`. A `worker` of the release before
+can fail a run whose step sends into a channel that a variable holds (`invalid`), which this release allows, also
+without a form. Let the rollout of `api` and `worker` finish before a workflow with a form starts by itself, and before
+a step is set to send to such a variable, such as `trigger.channel`. A run cancelled through a pod of the release before
+it leaves the answers of a form sent just before at the message, and so does a workflow removed while a `worker` of the
+release before closes its forms (specification, section 9).
+
 The release that brings workflow branches (its release notes say "workflow branches"; specification 3.25) needs the
 same precaution. A `worker` of the release before starts no run of a workflow with a step "Branch" on what happens in a
-channel, and nothing starts that run later. Let the rollout of `api` and `worker` finish (`kubectl rollout status
-deployment/<name>`) before a workflow that starts on a message, a reaction or a person joining gets such a step, by
-publishing it or by saving it while it is published. A rollback to the release before has the same effect for as long
-as it lasts. A workflow with such a step that starts by hand does not start through an `api` pod of the release before
-(`500 internal`); during the rollout, starting it again may reach a new pod. A run with such a step that a `worker` of
-the release before takes up is put off for five minutes, also after a choice or at the end of a wait inside a branch,
-and goes on with a new `worker` (specification, section 9).
+channel, and nothing starts that run later. It puts the job of a schedule of such a workflow off until a new `worker`
+takes it, and an `api` pod of the release before answers a call of the address of such a workflow with
+`500 internal`. Let the rollout of `api` and `worker` finish (`kubectl rollout status deployment/<name>`) before a
+workflow that starts by itself (on a message, a reaction, a person joining, a schedule or the call of its address) gets
+such a step, by publishing it or by saving it while it is published. A rollback to the release before has the same
+effect for as long as it lasts. A workflow with such a step that starts by hand does not start through an `api` pod of
+the release before (`500 internal`); during the rollout, starting it again may reach a new pod. A run with such a step
+that a `worker` of the release before takes up is put off for five minutes, also after a choice, the answers of a form
+or at the end of a wait inside a branch, and goes on with a new `worker` (specification, section 9).
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

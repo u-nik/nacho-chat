@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LIMITS } from "../../src/constants/limits.ts";
 import { ApiError, clientError } from "../../src/lib/api/errors.ts";
 import {
   activatableChannels,
@@ -7,22 +8,31 @@ import {
   cancellationOutcome,
   channelEntry,
   channelWorkflowRights,
+  chooserKindsOffered,
   choosersOf,
   createDraftChanged,
   createProblems,
+  DATA_VARIABLE,
+  dataVariableType,
+  dateRefusal,
   delayMaxAmount,
   destinationOf,
   draftProblems,
   EMPTY_WORKFLOW_CREATE,
   hasMessage,
   hasProblemUnder,
+  hookCallExample,
   hostsCalled,
   insertText,
+  isDate,
+  isStartForm,
   mergeProblems,
+  messageSettingsProblem,
   moveItem,
   NEW_BOT,
   newStep,
   newTrigger,
+  newTriggerVariable,
   offeredStepTypes,
   placeholderFor,
   placeholders,
@@ -33,8 +43,12 @@ import {
   runFailure,
   runOpen,
   runState,
+  scheduleNote,
+  scheduleRefresh,
+  sendsDirect,
   sendsMessageText,
   startableWorkflows,
+  startFormOf,
   startListProblem,
   stepNotAllowed,
   stepSummary,
@@ -42,6 +56,7 @@ import {
   stepVariable,
   storedStepText,
   timeZoneOptions,
+  todayIn,
   triggerDetail,
   variableLabel,
   variableLabels,
@@ -50,6 +65,8 @@ import {
   withDestination,
   withMentionChannel,
   withoutSecret,
+  withRepeat,
+  withWeekday,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -135,11 +152,11 @@ test("a draft may be incomplete; publishing wants a step with destination, text 
   assert.deepEqual(draftProblems(unknown, false), []);
 });
 
-test("each destination needs its own field, and a direct message by variable a member", () => {
+test("each destination needs its own field, and a variable one that holds a member or a channel", () => {
   const steps = [
     send(STEP_A, { kind: "channel" }, "a"),
     send(STEP_B, { kind: "member" }, "b"),
-    send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "trigger.channel" }, "c"),
+    send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "workflow.name" }, "c"),
     send("00000000-0000-4000-8000-00000000000d", { kind: "variable" }, "d"),
   ];
   assert.deepEqual(draftProblems(draft(steps), true), [
@@ -152,6 +169,7 @@ test("each destination needs its own field, and a direct message by variable a m
     send(STEP_A, { kind: "channel", conversationId: CHANNEL }, "a"),
     send(STEP_B, { kind: "member", memberId: MEMBER }, "b"),
     send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "trigger.member" }, "c"),
+    send("00000000-0000-4000-8000-00000000000d", { kind: "variable", variable: "trigger.channel" }, "d"),
   ];
   assert.deepEqual(draftProblems(draft(named), true), []);
 });
@@ -258,6 +276,7 @@ const TEXTS = {
     member: (name) => `Direktnachricht an ${name}`,
     someMember: "Direktnachricht",
     variable: (label) => `Direktnachricht an ${label}`,
+    channelVariable: (label) => `Nachricht an den Channel ${label}`,
     nowhere: "Nachricht senden",
   },
   sendButtons: {
@@ -267,8 +286,21 @@ const TEXTS = {
     member: (name) => `Buttons an ${name}`,
     someMember: "Buttons als Direktnachricht",
     variable: (label) => `Buttons an ${label}`,
+    channelVariable: (label) => `Buttons an den Channel ${label}`,
     nowhere: "Buttons senden",
   },
+  form: {
+    runChannel: "Formular in diesen Channel",
+    channel: (name) => `Formular an #${name}`,
+    someChannel: "Formular an einen Channel",
+    member: (name) => `Formular an ${name}`,
+    someMember: "Formular als Direktnachricht",
+    variable: (label) => `Formular an ${label}`,
+    channelVariable: (label) => `Formular an den Channel ${label}`,
+    nowhere: "Formular senden",
+  },
+  formStart: (title) => `Beim Start: ${title}`,
+  formStartUntitled: "Beim Start ein Formular",
   other: {
     delay: (amount, unit) => `${amount} ${unit} warten`,
     delayUnset: "Warten",
@@ -281,11 +313,13 @@ const TEXTS = {
     channel: (name) => `#${name}`,
     someChannel: "einem Channel",
   },
-  variables: { "trigger.member": "wer den Lauf startet" },
+  variables: { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel des Laufs" },
   stepVariables: {
     button: (key) => `der Button aus ${key}`,
     member: (key) => `wer in ${key} wählte`,
     output: (key, name) => `Antwort ${name} aus ${key}`,
+    answer: (key, label) => `${label} aus ${key}`,
+    filler: (key) => `wer ${key} ausfüllte`,
   },
 };
 const NAMES = {
@@ -415,7 +449,7 @@ test("the composer offers what starts by hand and can be started now", () => {
   const workflows = [
     { id: "a", trigger: MANUAL, startable: true },
     { id: "b", trigger: MANUAL, startable: false },
-    { id: "c", trigger: { kind: "schedule" }, startable: true },
+    { id: "c", trigger: { kind: "webhook" }, startable: true },
   ];
   assert.deepEqual(
     startableWorkflows(workflows).map((entry) => entry.id),
@@ -510,9 +544,14 @@ test("a workflow switched on in a channel is listed there as it starts, until th
     description: "",
     trigger: MANUAL,
     startable: true,
+    form: null,
     hosts: ["hooks.example.com"],
     sendsMessageText: true,
   });
+  // A form as the first step opens at the start: the entry carries it, as the channel's answer will.
+  const fields = [{ key: "topic", label: "Thema", hint: "", type: "text", required: true }];
+  const asking = { ...workflow, steps: [{ id: STEP_A, type: "form", key: "ask", title: "Wunsch", intro: "", fields }] };
+  assert.deepEqual(channelEntry(asking).form, { title: "Wunsch", intro: "", fields });
   assert.deepEqual(channelEntry({ ...workflow, steps: [] }).hosts, []);
 });
 
@@ -530,6 +569,17 @@ test("the composer keeps quiet only about the 404 of a pod that does not know th
 const POSTED = { kind: "message_posted", keywords: ["outage"], includeReplies: false };
 const REACTED = { kind: "reaction_added", emoji: "🎫" };
 const JOINED = { kind: "member_joined" };
+const WEEKLY = { kind: "schedule", repeat: "weekly", time: "09:00", weekdays: ["monday"] };
+
+const HOOKED = {
+  kind: "webhook",
+  variables: [
+    { key: "who", type: "member_email", required: true },
+    { key: "boss", type: "member", required: false },
+    { key: "room", type: "channel", required: false },
+    { key: "note", type: "text", required: false },
+  ],
+};
 
 test("each trigger provides its own variables, and only one with a message takes a reply in its thread", () => {
   const names = (trigger) => variablesAt(trigger, [send(STEP_A)], STEP_A).map((variable) => variable.name);
@@ -603,14 +653,108 @@ test("another kind of trigger starts without what the one before took", () => {
   assert.deepEqual(newTrigger("message_posted"), { kind: "message_posted", keywords: [], includeReplies: false });
   assert.deepEqual(newTrigger("reaction_added"), { kind: "reaction_added", emoji: "" });
   assert.deepEqual(newTrigger("member_joined"), { kind: "member_joined" });
+  assert.deepEqual(newTrigger("webhook"), { kind: "webhook", variables: [] });
+  assert.deepEqual(newTriggerVariable(), { key: "", type: "text", required: false });
+  assert.deepEqual(newTrigger("schedule"), { kind: "schedule", repeat: "weekly", time: "09:00", weekdays: ["monday"] });
 });
 
 test("whoever `trigger.member` is depends on the trigger", () => {
   const labels = { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel" };
   const members = { reaction_added: "wer reagiert hat", member_joined: "wer dazukommt" };
-  assert.equal(variableLabels("manual", labels, members)["trigger.member"], "wer den Lauf startet");
-  assert.equal(variableLabels("reaction_added", labels, members)["trigger.member"], "wer reagiert hat");
-  assert.equal(variableLabels("member_joined", labels, members)["trigger.channel"], "der Channel");
+  const times = { schedule: "wann der Lauf geplant war" };
+  const data = (key) => `„${key}“ aus dem Aufruf`;
+  assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.member"], "wer den Lauf startet");
+  assert.equal(variableLabels(REACTED, labels, members, times, data)["trigger.member"], "wer reagiert hat");
+  assert.equal(variableLabels(JOINED, labels, members, times, data)["trigger.channel"], "der Channel");
+  // `trigger.time` of a schedule is the time the run was planned for.
+  assert.equal(variableLabels(WEEKLY, labels, members, times, data)["trigger.time"], "wann der Lauf geplant war");
+  assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.time"], undefined);
+  // A variable a call hands over goes by its key.
+  const hooked = variableLabels(HOOKED, labels, members, times, data);
+  assert.equal(hooked["trigger.data.who"], "„who“ aus dem Aufruf");
+  assert.equal(hooked["trigger.data.room"], "„room“ aus dem Aufruf");
+  assert.equal(hooked["trigger.data.manual"], undefined);
+});
+
+test("a webhook provides the variables it declares, by their keys and as what they are in a step", () => {
+  const variables = variablesAt(HOOKED, [send(STEP_A)], STEP_A);
+  assert.deepEqual(variables, [
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+    { name: "trigger.data.who", type: "member" },
+    { name: "trigger.data.boss", type: "member" },
+    { name: "trigger.data.room", type: "channel" },
+    { name: "trigger.data.note", type: "text" },
+  ]);
+  assert.equal(DATA_VARIABLE, "trigger.data.");
+  assert.deepEqual(["text", "member", "member_email", "channel"].map(dataVariableType), [
+    "text",
+    "member",
+    "member",
+    "channel",
+  ]);
+  // Nobody starts a run by calling an address: no `trigger.member`, and no thread to reply in.
+  assert.equal(hasMessage("webhook"), false);
+  const step = (to, text) => draft([send(STEP_A, to, text)], { trigger: HOOKED });
+  assert.deepEqual(draftProblems(step({ kind: "run_channel" }, "{{trigger.member}}"), true), [
+    { field: "steps[0].text", code: "invalid" },
+  ]);
+  assert.deepEqual(
+    draftProblems(step({ kind: "variable", variable: "trigger.data.who" }, "{{trigger.data.note}}"), true),
+    [],
+  );
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.boss" }, "Hallo"), true), []);
+  // A message goes into a channel a variable holds; a text holds neither a member nor a channel.
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.room" }, "Hallo"), true), []);
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.note" }, "Hallo"), true), [
+    { field: "steps[0].to.variable", code: "invalid" },
+  ]);
+  // A variable without a key yet is none, and a key twice is one variable.
+  const unnamed = {
+    ...HOOKED,
+    variables: [{ key: "", type: "member", required: false }, ...HOOKED.variables.slice(0, 1), HOOKED.variables[0]],
+  };
+  assert.deepEqual(
+    variablesAt(unnamed, [], STEP_A).map((variable) => variable.name),
+    ["trigger.channel", "trigger.time", "workflow.name", "trigger.data.who"],
+  );
+});
+
+test("a webhook takes up to 20 variables, each with a key of its own; a draft may leave a key empty", () => {
+  const step = [send(STEP_A, { kind: "run_channel" }, "Hallo")];
+  const problems = (variables, complete) =>
+    draftProblems(draft(step, { trigger: { kind: "webhook", variables } }), complete);
+  const variable = (key, type = "text") => ({ key, type, required: false });
+  assert.deepEqual(problems([], true), []);
+  assert.deepEqual(problems(HOOKED.variables, true), []);
+  assert.deepEqual(problems([variable("")], false), []);
+  assert.deepEqual(problems([variable("")], true), [{ field: "trigger.variables[0].key", code: "required" }]);
+  assert.deepEqual(problems([variable("a".repeat(32)), variable("b".repeat(33))], false), [
+    { field: "trigger.variables[1].key", code: "too_long" },
+  ]);
+  for (const key of ["Who", "1st", "_who", "who-else", "wer ist", "ü"]) {
+    assert.deepEqual(problems([variable(key)], false), [{ field: "trigger.variables[0].key", code: "invalid" }], key);
+  }
+  assert.deepEqual(problems([variable("who"), variable("who", "member")], false), [
+    { field: "trigger.variables[1].key", code: "invalid" },
+  ]);
+  const many = Array.from({ length: 21 }, (_, index) => variable(`v${index}`));
+  assert.deepEqual(problems(many.slice(0, 20), true), []);
+  assert.deepEqual(problems(many, false), [{ field: "trigger.variables", code: "too_long" }]);
+});
+
+test("the example call hands over each declared variable with an example of its type", () => {
+  const samples = { text: "Hallo", member: "ID eines Mitglieds", member_email: "name@example.com", channel: "ID" };
+  assert.deepEqual(hookCallExample(HOOKED, samples), {
+    who: "name@example.com",
+    boss: "ID eines Mitglieds",
+    room: "ID",
+    note: "Hallo",
+  });
+  assert.deepEqual(hookCallExample({ kind: "webhook", variables: [] }, samples), {});
+  assert.deepEqual(hookCallExample({ kind: "webhook", variables: [newTriggerVariable()] }, samples), {});
+  assert.deepEqual(hookCallExample(MANUAL, samples), {});
 });
 
 test("a channel's list says what starts a workflow, with its keywords or its emoji", () => {
@@ -618,6 +762,8 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
     message_posted: (keywords) => `Stichwörter: ${keywords}`,
     reaction_added: (emoji) => `Reaktion ${emoji}`,
     member_joined: "Wer dazukommt",
+    webhook: "Wenn ein System die Adresse aufruft",
+    schedule: "Zu festen Zeiten",
   };
   assert.equal(
     triggerDetail({ ...POSTED, keywords: ["outage", " ", " Störung "] }, texts),
@@ -625,9 +771,158 @@ test("a channel's list says what starts a workflow, with its keywords or its emo
   );
   assert.equal(triggerDetail(REACTED, texts), "Reaktion 🎫");
   assert.equal(triggerDetail(JOINED, texts), "Wer dazukommt");
+  assert.equal(triggerDetail(HOOKED, texts), "Wenn ein System die Adresse aufruft");
+  assert.equal(triggerDetail(WEEKLY, texts), "Zu festen Zeiten");
   assert.equal(triggerDetail(MANUAL, texts), null);
   // A kind a later server added says nothing; the list names it by its label or as another trigger.
-  assert.equal(triggerDetail({ kind: "schedule" }, texts), null);
+  assert.equal(triggerDetail({ kind: "form_submitted" }, texts), null);
+});
+
+test("a schedule provides the channel, the planned time and the name, and nobody who started the run", () => {
+  const names = variablesAt(WEEKLY, [send(STEP_A)], STEP_A).map((variable) => variable.name);
+  assert.deepEqual(names, ["trigger.channel", "trigger.time", "workflow.name"]);
+  assert.equal(hasMessage("schedule"), false);
+  const toWhoever = draft([send(STEP_A, { kind: "variable", variable: "trigger.member" }, "Hallo")], {
+    trigger: WEEKLY,
+  });
+  assert.deepEqual(draftProblems(toWhoever, true), [{ field: "steps[0].to.variable", code: "invalid" }]);
+  const greeting = draft([send(STEP_A, { kind: "run_channel" }, "Hallo {{trigger.member}}")], { trigger: WEEKLY });
+  assert.deepEqual(draftProblems(greeting, true), [{ field: "steps[0].text", code: "invalid" }]);
+  const reply = draft([send(STEP_A, { kind: "thread" }, "Hallo")], { trigger: WEEKLY });
+  assert.deepEqual(draftProblems(reply, true), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  const plans = draft([send(STEP_A, { kind: "run_channel" }, "Pläne für {{trigger.time}} in {{trigger.channel}}?")], {
+    trigger: WEEKLY,
+  });
+  assert.deepEqual(draftProblems(plans, true), []);
+  // `trigger.time` is the time the run was planned for.
+  const labels = { "trigger.time": "Start des Laufs", "trigger.channel": "Channel" };
+  assert.equal(
+    variableLabels(WEEKLY, labels, {}, { schedule: "Geplante Zeit" }, String)["trigger.time"],
+    "Geplante Zeit",
+  );
+  assert.equal(
+    variableLabels(MANUAL, labels, {}, { schedule: "Geplante Zeit" }, String)["trigger.time"],
+    "Start des Laufs",
+  );
+});
+
+test("a schedule takes a time and the field of its repetition; a draft may leave them out, publishing asks for them", () => {
+  const step = [send(STEP_A, { kind: "run_channel" }, "Hallo")];
+  const problems = (trigger, complete) => draftProblems(draft(step, { trigger }), complete);
+  const once = { kind: "schedule", repeat: "once", time: "23:59", date: "2028-02-29" };
+  const daily = { kind: "schedule", repeat: "daily", time: "00:00" };
+  const monthly = { kind: "schedule", repeat: "monthly", time: "09:00", dayOfMonth: -1 };
+  for (const trigger of [WEEKLY, once, daily, monthly, { ...monthly, dayOfMonth: 31 }]) {
+    assert.deepEqual(problems(trigger, true), [], trigger.repeat);
+  }
+  const bare = { kind: "schedule", repeat: "weekly", time: "", weekdays: [] };
+  assert.deepEqual(problems(bare, false), []);
+  assert.deepEqual(problems(bare, true), [
+    { field: "trigger.time", code: "required" },
+    { field: "trigger.weekdays", code: "required" },
+  ]);
+  assert.deepEqual(problems({ ...once, date: "" }, true), [{ field: "trigger.date", code: "required" }]);
+  assert.deepEqual(problems({ kind: "schedule", repeat: "monthly", time: "09:00" }, true), [
+    { field: "trigger.dayOfMonth", code: "required" },
+  ]);
+  for (const time of ["24:00", "9:00", "09:00:00", "09:60"]) {
+    assert.deepEqual(problems({ ...daily, time }, false), [{ field: "trigger.time", code: "invalid" }], time);
+  }
+  assert.deepEqual(problems({ ...once, date: "2027-02-29" }, false), [{ field: "trigger.date", code: "invalid" }]);
+  assert.deepEqual(problems({ ...once, date: "29.02.2028" }, false), [{ field: "trigger.date", code: "invalid" }]);
+  // As the server reads it: the years before 100 are years too, which publishing refuses as passed.
+  assert.deepEqual(problems({ ...once, date: "0099-12-31" }, false), []);
+  for (const dayOfMonth of [0, 32, -2]) {
+    assert.deepEqual(problems({ ...monthly, dayOfMonth }, false), [{ field: "trigger.dayOfMonth", code: "invalid" }]);
+  }
+  assert.deepEqual(problems({ ...daily, date: "2028-01-01", weekdays: ["monday"], dayOfMonth: 1 }, false), [
+    { field: "trigger.date", code: "not_allowed" },
+    { field: "trigger.weekdays", code: "not_allowed" },
+    { field: "trigger.dayOfMonth", code: "not_allowed" },
+  ]);
+  // Empty, another repetition's field is refused all the same, as the server does.
+  assert.deepEqual(problems({ ...daily, date: "", weekdays: [] }, false), [
+    { field: "trigger.date", code: "not_allowed" },
+    { field: "trigger.weekdays", code: "not_allowed" },
+  ]);
+});
+
+test("another repetition keeps the time and only the field it takes", () => {
+  const nine = { kind: "schedule", repeat: "weekly", time: "08:30", weekdays: ["friday"] };
+  assert.deepEqual(withRepeat(nine, "weekly"), nine);
+  assert.deepEqual(withRepeat(nine, "once"), { kind: "schedule", repeat: "once", time: "08:30", date: "" });
+  assert.deepEqual(withRepeat(nine, "daily"), { kind: "schedule", repeat: "daily", time: "08:30" });
+  assert.deepEqual(withRepeat(nine, "monthly"), { kind: "schedule", repeat: "monthly", time: "08:30", dayOfMonth: 1 });
+  assert.deepEqual(withRepeat(withRepeat(nine, "daily"), "weekly"), { ...nine, weekdays: ["monday"] });
+  // The weekdays stay each once and Monday first, as the server keeps them.
+  assert.deepEqual(withWeekday(["friday"], "monday", true), ["monday", "friday"]);
+  assert.deepEqual(withWeekday(["monday", "friday"], "friday", false), ["monday"]);
+  assert.deepEqual(withWeekday(["monday"], "monday", true), ["monday"]);
+});
+
+test("a schedule says when it runs next, when a once ran, and that a draft runs once published", () => {
+  const at = "2027-01-18T08:00:00Z";
+  const of = (extra) => ({ trigger: WEEKLY, state: "published", nextRunAt: null, lastScheduledAt: null, ...extra });
+  assert.deepEqual(scheduleNote(of({ nextRunAt: at })), { kind: "next", at });
+  assert.deepEqual(scheduleNote(of({ state: "draft" })), { kind: "draft" });
+  // Switched off or its bot gone: the state of the workflow says why it does not run.
+  assert.equal(scheduleNote(of({ state: "disabled", lastScheduledAt: at })), null);
+  const once = { kind: "schedule", repeat: "once", time: "09:00", date: "2027-01-18" };
+  assert.deepEqual(scheduleNote(of({ trigger: once, lastScheduledAt: at })), { kind: "ran", at });
+  // A draft that ran before runs once it is published again, on whatever schedule it has then.
+  assert.deepEqual(scheduleNote(of({ trigger: once, state: "draft", lastScheduledAt: at })), { kind: "draft" });
+  assert.deepEqual(scheduleNote(of({ trigger: once, nextRunAt: at, lastScheduledAt: at })), { kind: "next", at });
+  assert.equal(scheduleNote(of({ trigger: MANUAL, nextRunAt: at })), null);
+  // Next to a pod of the previous release the fields are absent.
+  assert.deepEqual(scheduleNote({ trigger: WEEKLY, state: "draft" }), { kind: "draft" });
+  assert.equal(scheduleNote({ trigger: WEEKLY, state: "published", inactiveReason: null }), null);
+  // Published and running, but without a next time: its job gave up, and publishing again plans it anew. Not where
+  // the bot is gone, which the workflow says itself.
+  assert.deepEqual(scheduleNote(of({ inactiveReason: null })), { kind: "stopped" });
+  assert.deepEqual(scheduleNote(of({ trigger: once, inactiveReason: null })), { kind: "stopped" });
+  assert.equal(scheduleNote(of({ inactiveReason: "bot_gone" })), null);
+  // A web request step where outbound integrations are off: it runs nowhere, and the workflow says so itself.
+  assert.equal(scheduleNote(of({ inactiveReason: "integrations_off" })), null);
+});
+
+test("the earliest date of a once is today in the workflow's time zone", () => {
+  // 23:30 in UTC on the 17th is already the 18th in Berlin and still the 17th in New York.
+  const now = new Date("2027-01-17T23:30:00Z");
+  assert.equal(todayIn("Europe/Berlin", now), "2027-01-18");
+  assert.equal(todayIn("America/New_York", now), "2027-01-17");
+  assert.equal(todayIn("Nowhere/Never", now), undefined);
+  assert.equal(isDate("2027-02-29"), false);
+  assert.equal(isDate("2028-02-29"), true);
+});
+
+test("a refused date of a once has passed up to today, is no day, or lies beyond what can be planned", () => {
+  assert.equal(dateRefusal("2027-01-17", "2027-01-18"), "passed");
+  // Today: its time has passed.
+  assert.equal(dateRefusal("2027-01-18", "2027-01-18"), "passed");
+  assert.equal(dateRefusal("9999-12-31", "2027-01-18"), "beyond");
+  assert.equal(dateRefusal("2027-02-30", "2027-01-18"), "not_a_date");
+  assert.equal(dateRefusal("9999-12-31", undefined), "passed");
+});
+
+test("whoever started the run may choose only where the trigger has somebody, or while a step names it", () => {
+  const at = (trigger, steps = []) => variablesAt(trigger, steps, STEP_A).filter((one) => one.type === "member");
+  const schedule = { kind: "schedule", repeat: "daily", time: "09:00" };
+  assert.deepEqual(chooserKindsOffered(at(MANUAL), "everyone"), ["everyone", "starter", "members"]);
+  assert.deepEqual(chooserKindsOffered(at(schedule), "everyone"), ["everyone", "members"]);
+  // A draft switched to a schedule keeps it on offer, so that it can be changed.
+  assert.deepEqual(chooserKindsOffered(at(schedule), "starter"), ["everyone", "starter", "members"]);
+});
+
+test("a view of workflows loads again shortly after a next run it shows, and often while that run is late", () => {
+  const now = Date.parse("2027-01-18T07:59:00Z");
+  assert.equal(scheduleRefresh([], now), false);
+  assert.equal(scheduleRefresh([null, undefined], now), false);
+  // The earliest one, a minute ahead, and five seconds for the job to run.
+  assert.equal(scheduleRefresh(["2027-01-25T08:00:00Z", "2027-01-18T08:00:00Z", null], now), 65_000);
+  // Late: every half minute until the job moves it on.
+  assert.equal(scheduleRefresh(["2027-01-18T07:58:00Z"], now), 30_000);
+  // Weeks ahead: at most a day, which a timer can wait.
+  assert.equal(scheduleRefresh(["2027-03-01T08:00:00Z"], now), 86_400_000);
 });
 
 function buttons(id, extra = {}) {
@@ -758,12 +1053,18 @@ test("a key names its variables once: a later step with the same key is wrong", 
 
 test("a direct message lets the person it goes to choose; another kind of choosers starts empty", () => {
   const step = buttons(STEP_A, { choosers: { kind: "members", memberIds: [MEMBER] } });
-  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" });
+  const available = variablesAt(MANUAL, [step], step.id);
+  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" }, available);
   assert.deepEqual(direct.choosers, { kind: "everyone" });
   assert.deepEqual(direct.to, { kind: "variable", variable: "trigger.member" });
-  assert.equal(withDestination(step, { kind: "channel" }).choosers, step.choosers);
+  assert.equal(withDestination(step, { kind: "channel" }, available).choosers, step.choosers);
+  // A variable that holds a channel sends to the channel, where the choosers stay.
+  assert.equal(
+    withDestination(step, { kind: "variable", variable: "trigger.channel" }, available).choosers,
+    step.choosers,
+  );
   const message = send(STEP_B);
-  assert.deepEqual(withDestination(message, { kind: "member" }), { ...message, to: { kind: "member" } });
+  assert.deepEqual(withDestination(message, { kind: "member" }, available), { ...message, to: { kind: "member" } });
   assert.deepEqual(choosersOf("members", { kind: "everyone" }), { kind: "members", memberIds: [], variables: [] });
   assert.deepEqual(choosersOf("starter", step.choosers), { kind: "starter" });
   assert.equal(choosersOf("members", step.choosers), step.choosers);
@@ -784,6 +1085,137 @@ test("a step with buttons sums itself up by where it asks; its variables are nam
   assert.equal(variableLabel("steps.choice.button", {}, TEXTS.stepVariables), "der Button aus choice");
   assert.equal(variableLabel("steps.choice.other", {}, TEXTS.stepVariables), "steps.choice.other");
   assert.equal(variableLabel("steps.choice.button", {}), "steps.choice.button");
+});
+
+function ask(id, extra = {}) {
+  return {
+    id,
+    type: "form",
+    key: "ask",
+    title: "Wunsch",
+    intro: "",
+    fields: [
+      { key: "topic", label: "Thema", hint: "", type: "text", required: true },
+      { key: "who", label: "Wer", hint: "", type: "member", required: false },
+      { key: "room", label: "Raum", hint: "", type: "channel", required: false },
+    ],
+    to: { kind: "run_channel" },
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+    ...extra,
+  };
+}
+
+test("a new form asks for one text and is sent to the run's channel unless it opens at the start", () => {
+  const step = newStep("form", STEP_A);
+  assert.equal(step.type, "form");
+  assert.equal(step.key, "form");
+  assert.deepEqual(step.fields, [{ key: "answer", label: "", hint: "", type: "text", required: false }]);
+  assert.deepEqual(step.to, { kind: "run_channel" });
+  assert.equal(newStep("form", STEP_B, [step]).key, "form_2");
+});
+
+test("a form provides each answer by the type of its field, and who filled it in, to the steps after it", () => {
+  const steps = [ask(STEP_A), send(STEP_B, { kind: "run_channel" }, "{{steps.ask.topic}}")];
+  assert.deepEqual(variablesAt(MANUAL, steps, STEP_B).slice(-4), [
+    { name: "steps.ask.topic", type: "text", field: { type: "text", label: "Thema" } },
+    { name: "steps.ask.who", type: "member", field: { type: "member", label: "Wer" } },
+    { name: "steps.ask.room", type: "channel", field: { type: "channel", label: "Raum" } },
+    { name: "steps.ask.member", type: "member" },
+  ]);
+  assert.deepEqual(draftProblems(draft(steps), true), []);
+  // An answer goes only to the steps after the form.
+  assert.deepEqual(
+    variablesAt(MANUAL, steps, STEP_A).filter((known) => known.name.startsWith("steps.")),
+    [],
+  );
+  // A draft that repeats a key names each variable once, as the first field gives it.
+  const twice = ask(STEP_A, {
+    fields: [
+      { key: "topic", label: "Thema", hint: "", type: "text", required: true },
+      { key: "topic", label: "Wer", hint: "", type: "member", required: false },
+    ],
+  });
+  assert.deepEqual(variablesAt(MANUAL, [twice, send(STEP_B)], STEP_B).slice(-2), [
+    { name: "steps.ask.topic", type: "text", field: { type: "text", label: "Thema" } },
+    { name: "steps.ask.member", type: "member" },
+  ]);
+});
+
+test("a form that opens at the start needs no destination and no choosers; anywhere else it is a message", () => {
+  const bare = { to: undefined, choosers: { kind: "members", memberIds: [], variables: [] } };
+  assert.deepEqual(draftProblems(draft([ask(STEP_A, bare)]), true), []);
+  assert.deepEqual(draftProblems(draft([send(STEP_B, { kind: "run_channel" }, "x"), ask(STEP_A, bare)]), true), [
+    { field: "steps[1].to", code: "required" },
+    { field: "steps[1].choosers.memberIds", code: "required" },
+  ]);
+});
+
+test("a form first in a workflow that starts by itself is a message, also in the thread of the trigger's message", () => {
+  const problems = (trigger, steps) => draftProblems(draft(steps, { trigger }), true);
+  const thread = ask(STEP_A, { to: { kind: "thread" } });
+  assert.deepEqual(problems(POSTED, [thread]), []);
+  assert.deepEqual(problems(REACTED, [thread]), []);
+  assert.deepEqual(problems(JOINED, [thread]), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  assert.deepEqual(problems(MANUAL, [send(STEP_B, { kind: "run_channel" }, "x"), thread]), [
+    { field: "steps[1].to.kind", code: "invalid" },
+  ]);
+  assert.deepEqual(problems(POSTED, [ask(STEP_A, { to: undefined })]), [{ field: "steps[0].to", code: "required" }]);
+  assert.equal(isStartForm(POSTED, [thread], thread), false);
+  assert.deepEqual(problems(REACTED, [ask(STEP_A, { to: { kind: "thread" }, choosers: { kind: "starter" } })]), []);
+});
+
+test("a form is checked by its key, title, fields and the label of its button", () => {
+  const wrong = ask(STEP_A, {
+    key: "Ask",
+    title: "",
+    fields: [{ key: "member", label: "Wer", hint: "", type: "text", required: false }],
+    buttonLabel: "x".repeat(LIMITS.buttonLabelLength + 1),
+  });
+  assert.deepEqual(draftProblems(draft([wrong]), true), [
+    { field: "steps[0].key", code: "invalid" },
+    { field: "steps[0].title", code: "required" },
+    { field: "steps[0].fields[0].key", code: "invalid" },
+    { field: "steps[0].buttonLabel", code: "too_long" },
+  ]);
+  // A draft keeps what is missing, only not what is wrong.
+  assert.deepEqual(draftProblems(draft([ask(STEP_A, { title: "", fields: [] })]), false), []);
+});
+
+test("a variable that holds a channel sends to it; only a member's sends a direct message", () => {
+  const steps = [ask(STEP_A), buttons(STEP_B)];
+  const available = variablesAt(MANUAL, steps, STEP_B);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.who" }, available), true);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.room" }, available), false);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.topic" }, available), false);
+  assert.equal(sendsDirect({ kind: "member" }, available), true);
+  assert.equal(sendsDirect({ kind: "run_channel" }, available), false);
+  const toText = [ask(STEP_A), send(STEP_B, { kind: "variable", variable: "steps.ask.topic" }, "x")];
+  assert.deepEqual(draftProblems(draft(toText), true), [{ field: "steps[1].to.variable", code: "invalid" }]);
+  const toRoom = [ask(STEP_A), send(STEP_B, { kind: "variable", variable: "steps.ask.room" }, "x")];
+  assert.deepEqual(draftProblems(draft(toRoom), true), []);
+});
+
+test("a form sums itself up by its title where it opens at the start, otherwise by where it is sent", () => {
+  const steps = [ask(STEP_A), ask(STEP_B, { key: "more", to: { kind: "variable", variable: "steps.ask.room" } })];
+  assert.equal(stepSummary(steps[0], TEXTS, NAMES, MANUAL, steps), "Beim Start: Wunsch");
+  assert.equal(
+    stepSummary(ask(STEP_A, { title: " " }), TEXTS, NAMES, MANUAL, [ask(STEP_A, { title: " " })]),
+    "Beim Start ein Formular",
+  );
+  assert.equal(stepSummary(steps[1], TEXTS, NAMES, MANUAL, steps), "Formular an den Channel Raum aus ask");
+  assert.equal(stepSummary(steps[0], TEXTS, NAMES), "Formular in diesen Channel");
+  assert.equal(variableLabel("steps.ask.topic", {}, TEXTS.stepVariables, false, steps), "Thema aus ask");
+  assert.equal(variableLabel("steps.ask.gone", {}, TEXTS.stepVariables, false, steps), "gone aus ask");
+  assert.equal(variableLabel("steps.ask.member", {}, TEXTS.stepVariables, false, steps), "wer ask ausfüllte");
+});
+
+test("the form a workflow opens at its start is its first step, and only for a start by hand", () => {
+  const steps = [ask(STEP_A, { title: "Wunsch", intro: "Bitte" }), send(STEP_B, { kind: "run_channel" }, "x")];
+  assert.deepEqual(startFormOf(MANUAL, steps), { title: "Wunsch", intro: "Bitte", fields: steps[0].fields });
+  assert.equal(startFormOf(MANUAL, [steps[1], steps[0]]), null);
+  assert.equal(startFormOf(MANUAL, []), null);
+  assert.equal(startFormOf({ kind: "schedule" }, steps), null);
 });
 
 function call(id, fields = {}) {
@@ -1042,8 +1474,11 @@ test("a reaction needs a trigger with a message: the editor offers it disabled o
 
 test("adding to a channel names whom and where; publishing wants both, each with the field of its kind", () => {
   const adding = (member, channel) => ({ id: STEP_A, type: "add_to_channel", member, channel });
-  const fresh = newStep("add_to_channel", STEP_A);
+  const fresh = newStep("add_to_channel", STEP_A, [], variablesAt({ kind: "manual" }, [], ""));
   assert.deepEqual(fresh, adding({ kind: "variable", variable: "trigger.member" }, { kind: "channel" }));
+  // Nobody starts the run of a schedule: the step starts with a member still to choose.
+  const scheduled = variablesAt({ kind: "schedule", repeat: "daily", time: "09:00" }, [], "");
+  assert.deepEqual(newStep("add_to_channel", STEP_A, [], scheduled), adding({ kind: "member" }, { kind: "channel" }));
   assert.deepEqual(draftProblems(draft([fresh]), false), []);
   assert.deepEqual(draftProblems(draft([fresh]), true), [
     { field: "steps[0].channel.conversationId", code: "required" },
@@ -1134,6 +1569,23 @@ test("the summaries of the steps that wait, compare, react and add", () => {
   assert.equal(adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" }), "Ben zu diesem Channel");
   assert.equal(adding({ kind: "member" }, { kind: "channel", conversationId: MEMBER }), "jemand zu einem Channel");
   assert.equal(adding(undefined, undefined), "jemand zu einem Channel");
+  // Whom a form gives is named by the label of its field, and who filled it in as such, as in the other summaries.
+  const form = {
+    id: STEP_B,
+    type: "form",
+    key: "trip",
+    fields: [{ key: "who", label: "Reviewer", type: "member", required: false }],
+  };
+  const addingFrom = (variable) =>
+    stepSummary(
+      { id: STEP_A, type: "add_to_channel", member: { kind: "variable", variable }, channel: { kind: "run_channel" } },
+      TEXTS,
+      NAMES,
+      { kind: "manual" },
+      [form],
+    );
+  assert.equal(addingFrom("steps.trip.who"), "Reviewer aus trip zu diesem Channel");
+  assert.equal(addingFrom("steps.trip.member"), "wer trip ausfüllte zu diesem Channel");
 });
 
 test('the texts of the steps that send follow "May address everybody"; the other steps stay as they are', () => {
@@ -1141,4 +1593,26 @@ test('the texts of the steps that send follow "May address everybody"; the other
   const changed = withMentionChannel(draft([send(STEP_A, { kind: "run_channel" }, "@here"), wait]), true);
   assert.equal(changed.steps[0].text, "<@here>");
   assert.deepEqual(changed.steps[1], wait);
+});
+
+test("what a start form keeps for a message stays in view while it has a problem, and only then", () => {
+  const draftOf = (form) => draft([form]);
+  const at = (form) => messageSettingsProblem(draftProblems(draftOf(form), false), "steps[0]");
+  const form = {
+    id: STEP_A,
+    type: "form",
+    key: "trip",
+    title: "Trip",
+    fields: [{ key: "where", label: "Where", type: "text" }],
+  };
+  assert.ok(isStartForm({ kind: "manual" }, [form], form));
+  assert.equal(at(form), false);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength + 1) }), true);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength) }), false);
+  assert.equal(at({ ...form, expiresInHours: 0 }), true);
+  assert.equal(
+    messageSettingsProblem([{ field: "steps[0].choosers.variables[0]", code: "invalid" }], "steps[0]"),
+    true,
+  );
+  assert.equal(messageSettingsProblem([{ field: "steps[0].title", code: "required" }], "steps[0]"), false);
 });

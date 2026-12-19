@@ -8,6 +8,14 @@ select *
 from spaces
 where id = @id;
 
+-- name: HoldSpace :one
+-- Holds a Space shared and reads it as it is now, for a job that decides by whether the Space is deleted after it
+-- waited its turn: deleting and restoring it (LockSpace) wait for the job, and the job for them.
+select *
+from spaces
+where id = @id
+for share;
+
 -- name: LockSpace :one
 -- Serializes everything that changes members, roles and invitations of a Space. The lock allows rows that
 -- refer to the Space: whoever only creates something in the Space does not wait for it.

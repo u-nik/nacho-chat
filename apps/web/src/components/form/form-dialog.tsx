@@ -10,7 +10,7 @@ interface FormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: string;
+  description: ReactNode;
   testId: string;
   // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
   fallbackFocus?: () => HTMLElement | null;

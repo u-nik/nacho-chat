@@ -20,3 +20,6 @@ export interface StepContext {
   moved: string | null;
   setMoved: (id: string | null) => void;
 }
+
+// A step whose message somebody answers: with buttons, or with a form.
+export type AnsweredStep = Extract<WorkflowStep, { type: "send_buttons" | "form" }>;

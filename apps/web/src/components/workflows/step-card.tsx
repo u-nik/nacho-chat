@@ -24,7 +24,6 @@ import {
   moveTargets,
   stepSummary,
   variableLabel,
-  variableLabels,
 } from "@/lib/workflows";
 import { type Messages, useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
@@ -33,10 +32,12 @@ import { AddToChannelFields } from "./add-to-channel-fields";
 import { BranchFields } from "./branch-fields";
 import { ConditionFields } from "./condition-fields";
 import { DelayFields } from "./delay-fields";
+import { FormStepFields } from "./form-step-fields";
 import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
 import { useSummaryTexts } from "./use-summary-texts";
+import { useVariableNames } from "./use-variable-names";
 import { WebRequestFields } from "./web-request-fields";
 
 interface StepCardProps {
@@ -95,9 +96,9 @@ export function StepCard({
   const movedByMenu = useRef(false);
   const shownAt = useRef(index);
   const position = index + 1;
-  const summary = stepSummary(step, useSummaryTexts(context.trigger.kind), context.names);
+  const summary = stepSummary(step, useSummaryTexts(context.trigger), context.names, context.trigger, context.root);
   const editor = messages.workflows.editor;
-  const labels = variableLabels(context.trigger.kind, editor.variableNames, editor.triggerMemberNames);
+  const labels = useVariableNames(context.trigger);
   const misplaced = [
     ...new Set(
       misplacedVariables(context.trigger, context.root, step).map(({ name }) =>
@@ -286,6 +287,8 @@ function StepFields({ step, path, level, context, onChange, onEdit }: StepFields
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
     case "send_buttons":
       return <SendButtonsFields step={step} path={path} context={context} onChange={onChange} />;
+    case "form":
+      return <FormStepFields step={step} path={path} context={context} onChange={onChange} />;
     case "delay":
       return <DelayFields step={step} path={path} context={context} onChange={onChange} />;
     case "condition":

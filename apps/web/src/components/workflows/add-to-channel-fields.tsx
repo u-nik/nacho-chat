@@ -6,11 +6,12 @@ import { MemberPicker } from "@/components/members/member-picker";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { memberQueries } from "@/lib/queries/members";
-import { problemAt, problemUnder, variableLabel, variableLabels, variablesAt } from "@/lib/workflows";
+import { problemAt, problemUnder, variableLabel, variablesAt } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import type { StepContext } from "./step-context";
 import { useOwnChannels } from "./use-own-channels";
+import { useVariableNames } from "./use-variable-names";
 
 type AddToChannelStep = Extract<WorkflowStep, { type: "add_to_channel" }>;
 
@@ -29,11 +30,7 @@ const NAMED = "member";
 export function AddToChannelFields({ step, path, context, onChange }: AddToChannelFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.addToChannel;
-  const names = variableLabels(
-    context.trigger.kind,
-    messages.workflows.editor.variableNames,
-    messages.workflows.editor.triggerMemberNames,
-  );
+  const names = useVariableNames(context.trigger);
   const stepNames = messages.workflows.editor.stepVariableNames;
   const memberLegend = useId();
   const { space, problems } = context;
@@ -83,11 +80,13 @@ export function AddToChannelFields({ step, path, context, onChange }: AddToChann
               {member === undefined && <option value="">{texts.chooseWho}</option>}
               {memberVariables.map((variable) => (
                 <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {variableLabel(variable.name, names, stepNames)}
+                  {variableLabel(variable.name, names, stepNames, false, context.root)}
                 </option>
               ))}
               {member?.kind === "variable" && !known && (
-                <option value={choice}>{variableLabel(member.variable ?? "", names, stepNames)}</option>
+                <option value={choice}>
+                  {variableLabel(member.variable ?? "", names, stepNames, false, context.root)}
+                </option>
               )}
               <option value={NAMED}>{texts.member}</option>
             </NativeSelect>

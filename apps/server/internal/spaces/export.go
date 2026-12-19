@@ -396,6 +396,9 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 					exported.Label = button.Label
 				}
 			}
+			if exported.Answers, err = exportWaitingAnswers(choice.Form, choice.Answers); err != nil {
+				return err
+			}
 			w.Value("", exported)
 		}
 		if err := w.Flush(); err != nil {
@@ -407,8 +410,114 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		choiceAt, choiceMessage = page[len(page)-1].ChosenAt, page[len(page)-1].MessageID
 	}
 	w.End()
+	w.Array("formAnswers")
+	afterForm := uuid.Nil
+	for {
+		var page []dbgen.ListOwnFormAnswersForExportRow
+		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnFormAnswersForExport(ctx, dbgen.ListOwnFormAnswersForExportParams{
+				SpaceID: space.ID, MemberID: author.String(), After: afterForm, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own answers of forms: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, run := range page {
+			answers, err := exportFormAnswers(run, author)
+			if err != nil {
+				return err
+			}
+			for _, one := range answers {
+				w.Value("", one)
+			}
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterForm = page[len(page)-1].ID
+	}
+	w.End()
 	w.End()
 	return w.Err()
+}
+
+// exportFormAnswers reads the answers member gave in the forms of a run that has not ended (docs/specification.md 3.1,
+// 3.25): each form step of the run's copy of its steps whose variable steps.<key>.member names them, with the answer of
+// each of its fields. The variables of buttons name who chose the same way; the type of the step tells them apart.
+func exportFormAnswers(run dbgen.ListOwnFormAnswersForExportRow, member uuid.UUID) ([]openapi.ExportedFormAnswers, error) {
+	var steps []openapi.WorkflowStep
+	if err := json.Unmarshal(run.Steps, &steps); err != nil {
+		return nil, fmt.Errorf("read steps of run: %w", err)
+	}
+	// A variable as the engine keeps it (workflows' value: its type and its value); spaces cannot import workflows,
+	// which imports spaces. The access request's integration test reads the answers back through this.
+	type held struct {
+		Type  string `json:"type"`
+		Value string `json:"value"`
+	}
+	values := map[string]held{}
+	if err := json.Unmarshal(run.Variables, &values); err != nil {
+		return nil, fmt.Errorf("read variables of run: %w", err)
+	}
+	var found []openapi.ExportedFormAnswers
+	for _, step := range steps {
+		if kind, err := step.Discriminator(); err != nil || kind != string(openapi.WorkflowStepFormTypeForm) {
+			continue
+		}
+		form, err := step.AsWorkflowStepForm()
+		if err != nil || form.Key == nil {
+			continue
+		}
+		prefix := "steps." + *form.Key + "."
+		if filler := values[prefix+chat.FormFiller]; filler.Type != "member" || filler.Value != member.String() {
+			continue
+		}
+		exported := openapi.ExportedFormAnswers{
+			RunId: run.ID, WorkflowId: run.WorkflowID, WorkflowName: run.WorkflowName, StepId: form.Id,
+			Answers: []openapi.ExportedFormAnswer{},
+		}
+		if form.Title != nil {
+			exported.Title = *form.Title
+		}
+		if form.Fields != nil {
+			for _, field := range *form.Fields {
+				exported.Answers = append(exported.Answers, openapi.ExportedFormAnswer{
+					Key: field.Key, Label: field.Label, Value: values[prefix+field.Key].Value,
+				})
+			}
+		}
+		found = append(found, exported)
+	}
+	return found, nil
+}
+
+// exportWaitingAnswers reads the answers of a form sent that wait for the run that takes them, each with the label of
+// its field; nil for buttons and once the run has them.
+func exportWaitingAnswers(rawForm, rawAnswers []byte) (*[]openapi.ExportedFormAnswer, error) {
+	if rawForm == nil || rawAnswers == nil {
+		return nil, nil
+	}
+	var form openapi.Form
+	if err := json.Unmarshal(rawForm, &form); err != nil {
+		return nil, fmt.Errorf("read form: %w", err)
+	}
+	answers := map[string]string{}
+	if err := json.Unmarshal(rawAnswers, &answers); err != nil {
+		return nil, fmt.Errorf("read answers of form: %w", err)
+	}
+	found := make([]openapi.ExportedFormAnswer, 0, len(form.Fields))
+	for _, field := range form.Fields {
+		found = append(found, openapi.ExportedFormAnswer{Key: field.Key, Label: field.Label, Value: answers[field.Key]})
+	}
+	return &found, nil
 }
 
 // exportScheduled reads a page of the member's scheduled messages after (afterAt, afterID), with their files.
@@ -547,8 +656,11 @@ func exportActions(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID, no
 	found := make(map[uuid.UUID]*openapi.ExportedActions, len(rows))
 	for _, row := range rows {
 		exported := &openapi.ExportedActions{
-			State: chat.ShownState(row.State, row.ExpiresAt, now), Everyone: row.Choosers == nil, MemberIds: []uuid.UUID{},
-			ExpiresAt: row.ExpiresAt,
+			Kind: openapi.ActionsButtons, State: chat.ShownState(row.State, row.ExpiresAt, now), Everyone: row.Choosers == nil,
+			MemberIds: []uuid.UUID{}, ExpiresAt: row.ExpiresAt,
+		}
+		if row.IsForm {
+			exported.Kind = openapi.ActionsForm
 		}
 		if err := json.Unmarshal(row.Buttons, &exported.Buttons); err != nil {
 			return nil, fmt.Errorf("read buttons: %w", err)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
 
 const (
@@ -91,6 +93,23 @@ func TestATextValueKeepsNoToken(t *testing.T) {
 	}
 }
 
+// A text that fills to more than a message may hold is none to send, however many values it repeats; up to the
+// limit, every token in its values is broken.
+func TestAFilledTextStaysWithinAMessage(t *testing.T) {
+	half := map[string]value{"v": {Type: typeText, Value: strings.Repeat("<@here>", chat.MaxMessageLength/14)}}
+	got, ok := render("{{v}}{{v}}", half, time.UTC)
+	if want := strings.Repeat(`<\@here>`, chat.MaxMessageLength/7); !ok || got != want {
+		t.Errorf("up to the limit: %d characters, %v", len(got), ok)
+	}
+	long := map[string]value{"v": {Type: typeText, Value: strings.Repeat("ä<@here>", 1000)}}
+	if _, ok := render(strings.Repeat("{{v}}", chat.MaxMessageLength/5), long, time.UTC); ok {
+		t.Error("a text a thousand times too long was filled")
+	}
+	if _, ok := render("x{{v}}", map[string]value{"v": {Type: typeText, Value: strings.Repeat("ä", chat.MaxMessageLength)}}, time.UTC); ok {
+		t.Error("a text one character too long was filled")
+	}
+}
+
 // A text value longer than a message is refused before its tokens are broken; the step fails as invalid either way.
 func TestATextTooLongIsRefusedBeforeItsTokensAreBroken(t *testing.T) {
 	quote := strings.Repeat("<#"+general+"> ", 200)
@@ -100,5 +119,18 @@ func TestATextTooLongIsRefusedBeforeItsTokensAreBroken(t *testing.T) {
 	}
 	if got, ok := render("{{v}}", map[string]value{"v": {Type: typeText, Value: "<@here>"}}, time.UTC); !ok || got != `<\@here>` {
 		t.Errorf("a short text value = %q, %v", got, ok)
+	}
+}
+
+// A member or a channel a call of a webhook left out is empty: a text shows nothing for it.
+func TestAnEmptyMemberOrChannelShowsNothing(t *testing.T) {
+	values := map[string]value{
+		"trigger.data.owner": {Type: typeMember},
+		"trigger.data.room":  {Type: typeChannel},
+		"trigger.data.note":  {Type: typeText},
+	}
+	if got, ok := render("Owner: {{trigger.data.owner}}, room: {{trigger.data.room}}, note: {{trigger.data.note}}.", values, time.UTC); !ok ||
+		got != "Owner: , room: , note: ." {
+		t.Errorf("render = %q, %v", got, ok)
 	}
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import {
+  curlCall,
   curlExample,
   EMPTY_WEBHOOK_DRAFT,
   NEW_BOT,
@@ -98,4 +99,21 @@ test("the example call is one a shell runs as it reads", () => {
     JSON.stringify({ text: "It's done" }),
     url,
   ]);
+});
+
+test("the call of a workflow's address sends its variables as one object, as the shell reads it", () => {
+  const url = "https://chat.example/hooks/workflows/0190aaaa-0000-7000-8000-000000000001/nacho_secret";
+  const body = { who: "o'brien@example.com", note: "It's done" };
+  const example = curlCall(url, body);
+  const args = execFileSync("sh", ["-c", `curl() { printf '%s\\n' "$@"; }\n${example}`], { encoding: "utf8" });
+  assert.deepEqual(args.trimEnd().split("\n"), [
+    "-X",
+    "POST",
+    "-H",
+    "Content-Type: application/json",
+    "-d",
+    JSON.stringify(body),
+    url,
+  ]);
+  assert.equal(curlExample(url, "Hallo"), curlCall(url, { text: "Hallo" }));
 });

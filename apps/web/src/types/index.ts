@@ -80,6 +80,10 @@ export type {
 } from "./space";
 export type {
   ChannelWorkflow,
+  Form,
+  FormAnswers,
+  FormField,
+  FormFieldType,
   SendMessageStep,
   WebRequestStep,
   Workflow,
@@ -94,4 +98,6 @@ export type {
   WorkflowRunDetail,
   WorkflowStep,
   WorkflowTrigger,
+  WorkflowTriggerVariable,
+  WorkflowTriggerVariableType,
 } from "./workflow";

@@ -74,6 +74,16 @@ export const LIMITS = {
   buttonsDefaultHours: 168,
   buttonsMinHours: 1,
   buttonsMaxHours: 720,
+  formFields: 20,
+  formTitleLength: 80,
+  formIntroLength: 1000,
+  formLabelLength: 80,
+  formHintLength: 200,
+  formOptionLength: 80,
+  formOptionsMin: 2,
+  formOptionsMax: 50,
+  formTextLength: 200,
+  formLongTextLength: 3000,
   triggerKeywords: 10,
   triggerKeywordLength: 50,
   delayMaxDays: 30,
@@ -88,6 +98,11 @@ export const LIMITS = {
   webRequestOutputNameLength: 32,
   stepKeyLength: 32,
   webRequestTimeoutSeconds: 5,
+  triggerVariables: 20,
+  triggerVariableKeyLength: 32,
+  triggerTextLength: 2000,
+  triggerEmailLength: 255,
+  workflowHookBurst: 10,
   branchesMinPerStep: 2,
   branchesPerStep: 5,
   branchNameLength: 40,
@@ -123,6 +138,8 @@ export const TRIGGER_KEYWORD_INPUT_MAX_LENGTH = LIMITS.triggerKeywordLength * 2;
 export const COMPARISON_VALUE_INPUT_MAX_LENGTH = LIMITS.comparisonValueLength * 2;
 export const WEB_REQUEST_URL_INPUT_MAX_LENGTH = LIMITS.webRequestUrlLength * 2;
 export const WEB_REQUEST_TEXT_INPUT_MAX_LENGTH = LIMITS.webRequestTextLength * 2;
+// A key is ASCII only, one unit a character; a longer one the field takes and marks as too long.
+export const TRIGGER_VARIABLE_KEY_INPUT_MAX_LENGTH = LIMITS.triggerVariableKeyLength * 2;
 export const BRANCH_NAME_INPUT_MAX_LENGTH = LIMITS.branchNameLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;

@@ -38,6 +38,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -90,11 +91,13 @@ type Service struct {
 	channels *chat.Service
 	// requests is how web request steps call out (WebRequests); until it is set, none does.
 	requests requestSettings
-	now      func() time.Time
-	ended    *prometheus.CounterVec
+	// public builds the address of an activation of the trigger webhook.
+	public *urls.Public
+	now    func() time.Time
+	ended  *prometheus.CounterVec
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Service {
+func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, public *urls.Public) *Service {
 	ended := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_workflow_runs_total",
 		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended, and runs a cap kept from starting (capped).",
@@ -105,7 +108,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Ser
 			ended.WithLabelValues(trigger, result)
 		}
 	}
-	return &Service{tenants: tenants, jobs: jobs, channels: channels, now: time.Now, ended: ended}
+	return &Service{tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended}
 }
 
 func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }
@@ -211,22 +214,29 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 	}
 	for _, one := range rows {
 		row := one.row
+		off := s.switchedOff(row.Steps)
 		view := openapi.Workflow{
-			Id:             row.ID,
-			Etag:           etag.Of(row.Version),
-			Name:           row.Name,
-			Description:    row.Description,
-			Emoji:          row.Emoji,
-			TimeZone:       row.TimeZone,
-			Bot:            refs[row.MemberID],
-			State:          openapi.WorkflowState(row.State),
-			InactiveReason: inactiveReason(row.State, one.botActive, s.switchedOff(row.Steps)),
-			MentionChannel: row.MentionChannel,
-			ChannelCount:   int(one.channelCount),
-			HasSecret:      row.Secret != nil,
-			CreatedBy:      refs[row.CreatedBy],
-			CreatedAt:      row.CreatedAt,
-			UpdatedAt:      row.UpdatedAt,
+			Id:              row.ID,
+			Etag:            etag.Of(row.Version),
+			Name:            row.Name,
+			Description:     row.Description,
+			Emoji:           row.Emoji,
+			TimeZone:        row.TimeZone,
+			Bot:             refs[row.MemberID],
+			State:           openapi.WorkflowState(row.State),
+			InactiveReason:  inactiveReason(row.State, one.botActive, off),
+			MentionChannel:  row.MentionChannel,
+			ChannelCount:    int(one.channelCount),
+			HasSecret:       row.Secret != nil,
+			LastScheduledAt: row.LastScheduledAt,
+			CreatedBy:       refs[row.CreatedBy],
+			CreatedAt:       row.CreatedAt,
+			UpdatedAt:       row.UpdatedAt,
+		}
+		// A workflow that runs nowhere has no next time, even while its job waits: its bot is gone, or it calls a
+		// system outside while outbound integrations are off.
+		if row.State == statePublished && one.botActive && !off {
+			view.NextRunAt = row.NextRunAt
 		}
 		if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {
 			return nil, fmt.Errorf("read trigger of workflow: %w", err)
@@ -698,6 +708,12 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if read.mentionChannel && !row.MentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
 			return apierror.Forbidden()
 		}
+		// Another schedule or time zone of a published workflow replaces the job of its next time.
+		if row.State == statePublished && (slices.Contains(changed, "trigger") || slices.Contains(changed, "timeZone")) {
+			if err := s.plan(ctx, scope, row, made.trigger, read.timeZone); err != nil {
+				return err
+			}
+		}
 		// The first web request step brings the secret of the workflow, one for all its steps.
 		if calls && row.Secret == nil {
 			created, sealed, err := s.newSecret()
@@ -720,17 +736,26 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err != nil {
 			return fmt.Errorf("update workflow: %w", err)
 		}
+		// A draft that no longer starts from a webhook keeps no address: one that got out would start it again once
+		// the trigger is set back. Switching back leaves its activations without one until "New address", and also
+		// ends what a pod of the previous release left behind when it changed the trigger without ending them.
+		if (before == triggerWebhook) != (made.trigger.kind == triggerWebhook) {
+			if err := scope.Queries.EndWorkflowAddresses(ctx, dbgen.EndWorkflowAddressesParams{SpaceID: spaceID, WorkflowID: workflowID}); err != nil {
+				return fmt.Errorf("end addresses of workflow: %w", err)
+			}
+		}
 		if err := record(ctx, scope, audit.WorkflowUpdated, workflowID, map[string]any{"changed": changed}); err != nil {
 			return err
 		}
-		// What the channels show of a published workflow: its name, emoji, description and trigger, and of its steps
-		// the hosts they call and whether they send the text of a message there.
+		// What the channels show of a published workflow: its name, emoji, description and trigger, of its steps the
+		// hosts they call and whether they send the text of a message there, and the form a start by hand opens.
 		shows := func(field string) bool {
 			return slices.Contains([]string{"name", "emoji", "description", "trigger"}, field)
 		}
 		was := requestsOf(row.Steps)
 		sends := !slices.Equal(hostsCalled(was), hostsCalled(made.steps)) || sendsMessageText(was) != sendsMessageText(made.steps)
-		if row.State == statePublished && (slices.ContainsFunc(changed, shows) || sends) {
+		asks := made.trigger.kind == triggerManual && !reflect.DeepEqual(startForm(row.Steps), startForm(list))
+		if row.State == statePublished && (slices.ContainsFunc(changed, shows) || sends || asks) {
 			if err := tellChannels(ctx, scope, workflowID); err != nil {
 				return err
 			}
@@ -785,6 +810,10 @@ func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, wo
 			return err
 		}
 		if row.State != statePublished {
+			// A schedule starts with the job of its next time; one whose time has passed is refused first.
+			if err := s.plan(ctx, scope, row, made.trigger, row.TimeZone); err != nil {
+				return err
+			}
 			// The hosts it calls, never a path, a query or the secret.
 			var data map[string]any
 			if len(hosts) > 0 {
@@ -812,6 +841,9 @@ func (s *Service) Unpublish(ctx context.Context, who tenant.Principal, spaceID, 
 		}
 		row, err := lockWorkflow(ctx, scope, workflowID)
 		if err != nil || row.State == stateDraft {
+			return err
+		}
+		if err := s.unplan(ctx, scope, row); err != nil {
 			return err
 		}
 		return s.setState(ctx, scope, row, stateDraft, audit.WorkflowUnpublished, nil)
@@ -881,6 +913,9 @@ func (s *Service) Remove(ctx context.Context, who tenant.Principal, spaceID, wor
 		if err := tellChannels(ctx, scope, workflowID); err != nil {
 			return err
 		}
+		if err := s.unplan(ctx, scope, row); err != nil {
+			return err
+		}
 		if err := scope.Queries.RemoveWorkflow(ctx, dbgen.RemoveWorkflowParams{SpaceID: spaceID, ID: workflowID}); err != nil {
 			return fmt.Errorf("remove workflow: %w", err)
 		}
@@ -925,8 +960,8 @@ func (s *Service) closeButtons(ctx context.Context, scope *tenant.Scope, message
 	return nil
 }
 
-// dropJob deletes the job a run no longer needs. One that is running right now stays: it finds that it is no
-// longer the one due.
+// dropJob deletes the job a run or a schedule no longer needs. One that is running right now stays: it finds that it
+// is no longer the one due.
 func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64) error {
 	if jobID == nil {
 		return nil
@@ -935,5 +970,5 @@ func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64
 	if err == nil || errors.Is(err, rivertype.ErrNotFound) || errors.Is(err, rivertype.ErrJobRunning) {
 		return nil
 	}
-	return fmt.Errorf("drop job of run: %w", err)
+	return fmt.Errorf("drop job of workflow: %w", err)
 }
