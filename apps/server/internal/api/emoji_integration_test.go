@@ -480,3 +480,74 @@ func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
 		}
 	}
 }
+
+// removeEmoji removes an emoji and moves its removal two days back: as far as emoji_cleanup goes, the day it waits has
+// passed.
+func (a *app) removeEmoji(t *testing.T, who *person, space openapi.Space, emoji uuid.UUID) {
+	t.Helper()
+	if got := a.call(t, who, http.MethodDelete, spacePath(space, "/emoji/", emoji.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	a.sql(t, `update custom_emoji set removed_at = now() - interval '2 days' where id = $1`, emoji)
+}
+
+// The text of a message alone keeps a removed emoji, and so does an edit that put the token into a message while the
+// emoji was there: its use is noted with the edit. An edit that took the token out of the text lets the emoji go,
+// although the note of its use is still there (docs/specification.md 3.28).
+func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+	parrot := a.customEmoji(t, ada, acme, "parrot", picture)
+	taco := a.customEmoji(t, ada, acme, "taco", picture)
+	edit := func(message uuid.UUID, body string) openapi.Message {
+		t.Helper()
+		return into[openapi.Message](t, a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, message), object{"body": body}), http.StatusOK)
+	}
+	pictureOf := func(emoji openapi.CustomEmoji) int {
+		t.Helper()
+		return a.call(t, bob, http.MethodGet, emoji.ImageUrl, nil).status
+	}
+
+	// Only the text of a message carries parrot: no reaction anywhere.
+	written := a.say(t, bob, acme, general.Id, "only words "+emojiToken(parrot.Id))
+	// taco comes into a message only through an edit.
+	edited := a.say(t, bob, acme, general.Id, "hello")
+	if names := customEmojiOf(edit(edited.Id, "hello "+emojiToken(taco.Id))); !slices.Equal(names, []string{"taco"}) {
+		t.Fatalf("the edited message names the emoji %v", names)
+	}
+
+	a.removeEmoji(t, ada, acme, parrot.Id)
+	a.removeEmoji(t, ada, acme, taco.Id)
+	a.cleanUpEmoji(t)
+	for _, emoji := range []openapi.CustomEmoji{parrot, taco} {
+		if status := pictureOf(emoji); status != http.StatusOK {
+			t.Errorf("the picture of %s, which a text still carries, after the cleanup: status %d", emoji.Name, status)
+		}
+	}
+	if names := customEmojiOf(a.message(t, bob, acme, general.Id, written.Id)); !slices.Equal(names, []string{"parrot"}) {
+		t.Errorf("the message that wrote parrot names %v after its removal", names)
+	}
+	if names := customEmojiOf(a.message(t, bob, acme, general.Id, edited.Id)); !slices.Equal(names, []string{"taco"}) {
+		t.Errorf("the message that got taco by an edit names %v after its removal", names)
+	}
+
+	// An edit takes parrot out of the text: its use is still noted, but nothing carries it any more.
+	edit(written.Id, "only words")
+	if n := a.count(t, `select count(*) from custom_emoji_uses where emoji_id = $1`, parrot.Id); n != 1 {
+		t.Fatalf("%d notes of the use of parrot before the cleanup, want 1", n)
+	}
+	a.cleanUpEmoji(t)
+	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the picture of parrot, which nothing carries any more, after the cleanup: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, `select count(*) from custom_emoji where id = $1`, parrot.Id); n != 0 {
+		t.Errorf("parrot is still stored %d times", n)
+	}
+	if status := pictureOf(taco); status != http.StatusOK {
+		t.Errorf("the picture of taco after the second cleanup: status %d", status)
+	}
+}

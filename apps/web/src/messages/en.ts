@@ -1514,6 +1514,11 @@ export const en: Messages = {
       languages: { de: "German", en: "English" },
     },
     saved: "Settings saved",
+    emoji: {
+      title: "Emoji",
+      text: "Add and remove the emoji of this space. Whether members may add emoji you set among the permissions above.",
+      open: "Manage emoji",
+    },
     auditLog: {
       title: "Audit log",
       text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",

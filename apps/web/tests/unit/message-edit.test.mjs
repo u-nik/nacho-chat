@@ -152,3 +152,23 @@ test("an edit shows the space's emoji by name and saves them as the same emoji, 
   const typed = type(edit, "m-e", `${edit.text} :taco:`);
   assert.equal(editedBody(typed, false, [{ id: NEWER, name: "taco" }]), `${message.body} <:${NEWER}>`);
 });
+
+test("an edit shows a removed emoji the message names by its name, and saves it as that emoji, not as a newer one", () => {
+  const OLD = "66666666-6666-4666-8666-666666666666";
+  const NEW = "77777777-7777-4777-8777-777777777777";
+  const message = {
+    id: "m-r",
+    body: `Hurra <:${OLD}>`,
+    mentions: [],
+    customEmoji: [{ id: OLD, name: "party", imageUrl: "/old" }],
+  };
+  const live = [{ id: NEW, name: "party", imageUrl: "/new" }];
+  const edit = startedEdit(message, unknown, live);
+  assert.equal(edit.text, "Hurra :party:");
+  assert.equal(editedBody(edit, false, live), message.body);
+  // Two emoji of one name in one text keep their tokens: the name would not tell them apart.
+  const both = { ...message, body: `<:${OLD}> <:${NEW}>` };
+  const ambiguous = startedEdit(both, unknown, live);
+  assert.equal(ambiguous.text, both.body);
+  assert.equal(editedBody(ambiguous, false, live), both.body);
+});

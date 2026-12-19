@@ -25,10 +25,21 @@ export interface EmojiNamed {
   name: string;
 }
 
+// Whether a name between colons that starts at `index` stands on its own: not right behind a letter or a digit (a time of
+// day) or a slash, and not in an address (a word with `://` or that starts with `www.`), whose link it would break.
+function standsAlone(text: string, index: number): boolean {
+  const before = text[index - 1] ?? "";
+  if (WORD.test(before) || before === "/") {
+    return false;
+  }
+  const word = /\S*$/u.exec(text.slice(0, index))?.[0] ?? "";
+  return !word.includes("://") && !/^\W*www\./iu.test(word);
+}
+
 // Whether the name of an emoji inserted at `at` needs a space in front to stand on its own, as encodeCustomEmoji wants
-// it: right behind a letter or a digit it would stay text.
+// it.
 export function needsSpaceBefore(text: string, at: number): boolean {
-  return WORD.test(text[at - 1] ?? "");
+  return !standsAlone(text, at);
 }
 
 export function customEmojiToken(id: string): string {
@@ -65,8 +76,8 @@ export function usedCustomEmoji<T extends EmojiNamed>(text: string, emoji: reado
   return customEmojiIn(text).flatMap((id) => emoji.filter((entry) => entry.id === id));
 }
 
-// Turns `:name:` into the token of the Space's emoji of that name, where it stands on its own: not right behind a letter
-// or a digit (a time of day), and not in code, where what was typed goes out. A name no emoji has stays as typed.
+// Turns `:name:` into the token of the Space's emoji of that name, where it stands on its own (standsAlone) and not in
+// code, where what was typed goes out. A name no emoji has stays as typed.
 export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf = codeRanges): string {
   if (emoji.length === 0 || !text.includes(":")) {
     return text;
@@ -83,7 +94,7 @@ export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], co
   const colonName = new RegExp(COLON_NAME);
   for (let match = colonName.exec(text); match !== null; match = colonName.exec(text)) {
     const id = byName.get(match[1] ?? "");
-    if (id === undefined || WORD.test(text[match.index - 1] ?? "") || inCode(match.index)) {
+    if (id === undefined || !standsAlone(text, match.index) || inCode(match.index)) {
       continue;
     }
     encoded += text.slice(end, match.index) + customEmojiToken(id);

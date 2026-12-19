@@ -30,6 +30,9 @@ interface Editable {
   mentions: readonly { id: string; name: string }[];
   // A message of a server from before groups carries none.
   groupMentions?: readonly { id: string; handle: string }[];
+  // The emoji of the Space the message shows, a removed one included (Message.customEmoji); a scheduled message names
+  // none, and a server from before them neither.
+  customEmoji?: readonly EmojiNamed[] | undefined;
 }
 
 // What the client knows beyond a message: the name of a member and the handle of a group by ID, null if unknown.
@@ -64,16 +67,22 @@ export function withKnownNames<M extends Editable>(message: M, known: KnownNames
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even
 // where two people have the same name, and a group with its handle. `channelName` gives a channel's name if it is
-// known. `emoji` are the emoji the Space has now: only theirs become `:name:`, which saving turns back. The token of one
-// that was removed stays as it is, so that saving does not take it from the message or give it the emoji that has its
-// name now.
+// known. An emoji becomes `:name:` where the message names it (a removed one included) or the Space has it now
+// (`emoji`); the edit remembers which emoji each name stood for, so that saving turns it back into the same one, even
+// where another emoji has that name by now. Two emoji of one name in one text keep their tokens: a name would not tell
+// them apart.
 export function startedEdit(
   message: Editable,
   channelName: (id: string) => string | null,
   emoji: readonly EmojiNamed[] = [],
 ): MessageEdit {
-  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, emoji);
-  const shown = usedCustomEmoji(message.body, emoji).map(({ id, name }) => ({ id, name }));
+  const named = message.customEmoji ?? [];
+  const known = [...named, ...emoji.filter((entry) => !named.some((own) => own.id === entry.id))];
+  const used = usedCustomEmoji(message.body, known);
+  const shown = used
+    .filter((entry) => !used.some((other) => other.name === entry.name && other.id !== entry.id))
+    .map(({ id, name }) => ({ id, name }));
+  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, shown);
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
 

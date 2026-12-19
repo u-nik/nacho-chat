@@ -45,6 +45,17 @@ test(":name: becomes the token of the space's emoji of that name, where it stand
   assert.equal(encodeCustomEmoji("```\n:taco:\n```", EMOJI), "```\n:taco:\n```");
   assert.equal(encodeCustomEmoji(":unknown: :Taco:", EMOJI), ":unknown: :Taco:");
   assert.equal(encodeCustomEmoji(":taco:", []), ":taco:");
+  // An address keeps its name: the link would break.
+  for (const text of [
+    "https://example.com/:taco:",
+    "[Karte](https://example.com/x?a=:taco:)",
+    "www.example.com/a,:taco:",
+    "<https://example.com/:taco:>",
+    "pfad/:taco:",
+  ]) {
+    assert.equal(encodeCustomEmoji(text, EMOJI), text, text);
+  }
+  assert.equal(encodeCustomEmoji("(:taco:) und *:taco:*", EMOJI), `(<:${TACO}>) und *<:${TACO}>*`);
 });
 
 test("a stored text names its emoji once each, and those of a list it uses", () => {
@@ -148,6 +159,8 @@ test("the name of an emoji picked right behind a letter or a digit gets a space,
   assert.equal(needsSpaceBefore("Danke ", 6), false);
   assert.equal(needsSpaceBefore("", 0), false);
   assert.equal(needsSpaceBefore("(", 1), false);
+  assert.equal(needsSpaceBefore("https://example.com/", 20), true);
+  assert.equal(needsSpaceBefore("siehe https://example.com?", 26), true);
   // What the spacing gives is what the encoding takes.
   assert.equal(encodeCustomEmoji("Danke :taco:", EMOJI), `Danke <:${TACO}>`);
 });

@@ -1588,6 +1588,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    emoji: {
+      title: "Emoji",
+      text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Ob Mitglieder Emoji hinzufügen dürfen, stellst du oben bei den Rechten ein.",
+      open: "Emoji verwalten",
+    },
     auditLog: {
       title: "Audit-Protokoll",
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",

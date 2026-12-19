@@ -131,7 +131,11 @@ test("whoever added an emoji removes it: what used it keeps it, and only owners 
   await expect(bensPage.getByTestId("space-emoji-none")).toBeVisible();
   await bensPage.keyboard.press("Escape");
 
-  // Anna turns the switch off: Ben's Emoji page no longer offers to add one, without a reload.
+  // Anna turns the switch off: Ben's Emoji page no longer offers to add one, without a reload. The settings lead to the
+  // Emoji page as well.
+  await openView(page, "settings");
+  await page.getByTestId("space-emoji-link").click();
+  await expect(page.getByTestId("emoji")).toBeVisible();
   await openView(page, "settings");
   await page.getByTestId("setting-membersMayAddEmoji").click();
   await page.getByTestId("settings-save").click();

@@ -756,7 +756,8 @@ export interface paths {
          * Remove an emoji
          * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
          *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-         *     to it any more; a message sent or edited afterwards does not take it up, and nobody reacts with it any more.
+         *     to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+         *     and nobody reacts with it any more.
          *     Every member and guest hears `emoji.changed`.
          */
         delete: operations["deleteCustomEmoji"];
