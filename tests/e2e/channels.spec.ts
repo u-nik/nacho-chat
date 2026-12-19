@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import {
   addMember,
   apiError,
@@ -17,6 +17,7 @@ import {
 import {
   addToChannel,
   bodyAt,
+  call,
   changeChannel,
   channelMemberRow,
   channelRow,
@@ -167,6 +168,50 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(row.getByTestId("channel-join")).toHaveCount(0);
   await row.getByTestId("channel-open").click();
   await expectConversation(bensPage, name);
+});
+
+test("the start of a channel names its creator only while the reader sees them as a member", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const name = `start-${unique()}`;
+  const channel = await createChannel(bensPage, space, name);
+  await postMessages(bensPage, channel, ["Hallo"]);
+  await joinChannel(page, space, channel);
+  await openConversation(page, name);
+  const created = page.getByTestId("history-created");
+  const byBen = new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ von ${ben.name} angelegt\\.$`, "u");
+  const dayOnly = new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ angelegt\\.$`, "u");
+  await expect(created).toHaveText(byBen);
+
+  // Whom the reader does not see (a guest, specification 3.16), the line leaves unnamed.
+  const creator = `/api/v1/spaces/${channel.spaceId}/members/${await ownMemberId(bensPage, space)}`;
+  const isCreator = (url: URL) => url.pathname === creator;
+  const failing = (status: number, code: string) => (route: Route) =>
+    route.request().method() === "GET" ? route.fulfill(apiError(status, code)) : route.fallback();
+  guard.allowStatus(404, creator);
+  await page.route(isCreator, failing(404, "not_found"));
+  await page.reload();
+  await expect(created).toHaveText(dayOnly);
+  await page.unroute(isCreator);
+
+  // A lookup that fails otherwise does not pass for that: the line stays away.
+  guard.allowStatus(403, creator);
+  await page.route(isCreator, failing(403, "forbidden"));
+  const refused = page.waitForResponse((response) => isCreator(new URL(response.url())));
+  await page.reload();
+  await refused;
+  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(created).toHaveCount(0);
+  await page.unroute(isCreator);
+
+  // Once Ben is removed from the Space, the open channel names only the day, without a reload.
+  await page.reload();
+  await expect(created).toHaveText(byBen);
+  await call(page, "DELETE", creator);
+  await expect(created).toHaveText(dayOnly, SPREAD_TIMEOUT);
 });
 
 test("a private channel stays hidden from outsiders and appears as soon as someone adds them", async ({

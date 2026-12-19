@@ -1,4 +1,4 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
@@ -175,6 +175,18 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({
     queryKey: memberKeys.detailsOf(spaceId),
     predicate: (query) => query.state.status === "error",
+  });
+  // One that was loaded may have left: the creator at the start of a channel then goes unnamed (specification 3.16).
+  // What is shown loads again after its own delay, the rest when it is shown next.
+  const loaded = {
+    queryKey: memberKeys.detailsOf(spaceId),
+    predicate: (query: Query) => query.state.status === "success",
+  };
+  void queryClient.invalidateQueries({ ...loaded, refetchType: "none" });
+  spread(() => {
+    if (isMemberOf(queryClient, spaceId)) {
+      void queryClient.refetchQueries({ ...loaded, type: "active" });
+    }
   });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.
   void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
