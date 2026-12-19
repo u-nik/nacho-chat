@@ -102,3 +102,13 @@ test("the token of an invitation into a shared channel has the length of every i
   assert.equal(schemas.SharedChannelCreate.properties.token.maxLength, INVITATION_TOKEN_LENGTH);
   assert.equal(schemas.SharedChannelCreate.properties.memberIds.maxItems, LIMITS.sharedChannelPeoplePerRequest);
 });
+
+test("a step branch: its branches, the name of a branch and the comparisons of a branch", () => {
+  const { branches, otherwise } = schemas.WorkflowStepBranch.properties;
+  const { name, conditions, steps } = schemas.WorkflowBranch.properties;
+  assert.equal(branches.maxItems, LIMITS.branchesPerStep);
+  assert.equal(name.maxLength, LIMITS.branchNameLength);
+  assert.equal(conditions.maxItems, LIMITS.conditionsPerStep);
+  assert.equal(steps.maxItems, LIMITS.stepsPerWorkflow);
+  assert.equal(otherwise.maxItems, LIMITS.stepsPerWorkflow);
+});

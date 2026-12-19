@@ -647,4 +647,6 @@ type WorkflowRunStep struct {
 	Status     *int32
 	DurationMs *int32
 	MemberID   *uuid.UUID
+	Branch     *int16
+	BranchName *string
 }
