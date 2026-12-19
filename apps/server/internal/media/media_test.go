@@ -226,8 +226,9 @@ func TestParticipantsAndRemove(t *testing.T) {
 	if err != nil || len(people) != 2 || people[0] != (Participant{Identity: "member-1", Session: "PA_member-1"}) {
 		t.Fatalf("participants = %+v, %v", people, err)
 	}
-	if _, err := s.Participants(ctx, "room-2"); !errors.Is(err, ErrNoRoom) {
-		t.Errorf("a room that does not exist: %v", err)
+	// A room that does not exist has nobody in it.
+	if people, err := s.Participants(ctx, "room-2"); err != nil || len(people) != 0 {
+		t.Errorf("a room that does not exist: %+v, %v", people, err)
 	}
 	if err := s.Remove(ctx, "room-1", "member-1"); err != nil {
 		t.Fatal(err)

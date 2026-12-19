@@ -93,6 +93,8 @@ type app struct {
 	// limits brakes frequent actions once a test puts rules in place; until then nothing is braked, as
 	// many tests send long histories in a moment.
 	limits *testLimits
+	// chats is the service of conversations and calls, as api runs it.
+	chats *chat.Service
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
@@ -371,7 +373,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, livekit: livekit, media: mediaServer,
+		integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},

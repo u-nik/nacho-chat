@@ -102,8 +102,6 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   }
 }
 
-// What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all
-// would ask at once.
 // Somebody joined or left a call, or it started or ended (3.29). All members of the conversation hear it at the same
 // moment: the reloads are spread out. Whoever is in the call learns the rest from the media server.
 function callChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
@@ -117,6 +115,8 @@ function callChanged(queryClient: QueryClient, spaceId: string, conversationId: 
   }
 }
 
+// What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all
+// would ask at once.
 function spread(reload: () => void): void {
   setTimeout(reload, Math.random() * SPACE_RELOAD_SPREAD_MS);
 }

@@ -26,6 +26,25 @@ func (a *app) startCall(t *testing.T, who *person, space openapi.Space, conversa
 	return into[openapi.Call](t, started, started.status)
 }
 
+// checkCallsNow makes the next check of the running calls due now, once the last one has put it off.
+func (a *app) checkCallsNow(t *testing.T) {
+	t.Helper()
+	eventually(t, "a check of a call waiting", func() bool {
+		return a.count(t, `with due as (
+			update river.river_job set scheduled_at = now() where kind = 'call_check' and state = 'scheduled' returning 1)
+			select count(*) from due`) > 0
+	})
+}
+
+// callsChecked waits until a check made due has run and put off the next one.
+func (a *app) callsChecked(t *testing.T) {
+	t.Helper()
+	eventually(t, "the check of a call done", func() bool {
+		return a.count(t, `select count(*) from river.river_job
+			where kind = 'call_check' and state = 'scheduled' and scheduled_at > now() + interval '30 seconds'`) > 0
+	})
+}
+
 func callPath(space openapi.Space, conversation, call uuid.UUID, rest ...string) string {
 	return conversationPath(space, conversation, append([]string{"/calls/", call.String()}, rest...)...)
 }
@@ -303,6 +322,13 @@ func TestWhoMayNoLongerBeInACallIsTakenOut(t *testing.T) {
 		t.Fatalf("deactivate: status %d, body %q", got.status, got.body)
 	}
 	eventually(t, "cy out of the call when deactivated", removed(generalRoom, cyMember))
+	// A guest whose end date has come leaves the call with the Space.
+	gus := a.person(t, "gus")
+	gusMember := a.guest(t, ada, acme, gus, secret.Id).Id
+	a.enter(t, secretRoom, gusMember)
+	a.sql(t, "update memberships set guest_until = now() - interval '1 minute' where id = $1", gusMember)
+	a.expireGuests(t)
+	eventually(t, "gus out of the call when his time as a guest ended", removed(secretRoom, gusMember))
 	if slices.ContainsFunc(a.livekit.Removed(), func(r string) bool { return r == generalRoom+" "+acme.Membership.MemberId.String() }) {
 		t.Error("ada was taken out of the call as well")
 	}
@@ -319,30 +345,46 @@ func TestWorkerComparesACallWithItsRoom(t *testing.T) {
 	lounge := a.channel(t, ada, acme, "lounge", nil)
 	a.addTo(t, ada, acme, lounge.Id, miaMember)
 	bobMember := a.join(t, ada, acme, bob, "member").Id
-	// checkNow makes the next check of the running call due now, once the last one has put it off.
-	checkNow := func() {
-		t.Helper()
-		eventually(t, "a check of the call waiting", func() bool {
-			return a.count(t, `with due as (
-				update river.river_job set scheduled_at = now() where kind = 'call_check' and state = 'scheduled' returning 1)
-				select count(*) from due`) > 0
-		})
-	}
 
 	call := a.startCall(t, ada, acme, lounge.Id)
 	name := room(acme, lounge.Id, call.Id)
 	// Neither report arrives.
 	a.livekit.Join(name, miaMember.String())
 	a.livekit.Join(name, bobMember.String())
-	checkNow()
+	a.checkCallsNow(t)
 	eventually(t, "mia noted as present", func() bool {
 		return slices.Equal(presentIDs(a.conversation(t, ada, acme, lounge.Id).Call), []uuid.UUID{miaMember})
 	})
 	eventually(t, "bob taken out", func() bool { return slices.Contains(a.livekit.Removed(), name+" "+bobMember.String()) })
 
-	// The room closes, and its report is lost.
+	gone := func(what string) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			shown := a.conversation(t, ada, acme, lounge.Id).Call
+			return shown != nil && shown.Id == call.Id && len(shown.Present) == 0
+		})
+	}
+	// The media server restarts: the room is empty, and no report says so. The media server answers for it as for a
+	// room everybody left. However long ago the last change was, the call notes the departure and waits for people
+	// to join again.
+	a.sql(t, "update calls set started_at = now() - interval '10 minutes' where id = $1", call.Id)
+	a.sql(t, "update call_participants set changed_at = now() - interval '10 minutes' where call_id = $1", call.Id)
 	a.livekit.Finish(name)
-	checkNow()
+	a.checkCallsNow(t)
+	gone("mia noted as gone")
+	// She is back in time, without a report: the call runs on.
+	a.livekit.Join(name, miaMember.String())
+	a.checkCallsNow(t)
+	eventually(t, "mia noted as back", func() bool {
+		return slices.Equal(presentIDs(a.conversation(t, ada, acme, lounge.Id).Call), []uuid.UUID{miaMember})
+	})
+	// Then the room closes for good, and the report of its end is lost: once the room has had nobody in it for two
+	// minutes since the departure, the call ends.
+	a.livekit.Finish(name)
+	a.checkCallsNow(t)
+	gone("mia noted as gone again")
+	a.sql(t, "update call_participants set changed_at = now() - interval '5 minutes' where call_id = $1", call.Id)
+	a.checkCallsNow(t)
 	eventually(t, "the call ended", func() bool { return a.conversation(t, ada, acme, lounge.Id).Call == nil })
 	eventually(t, "the check of the ended call done", func() bool {
 		return a.count(t, "select count(*) from river.river_job where kind = 'call_check' and state <> 'completed'") == 0
@@ -350,18 +392,69 @@ func TestWorkerComparesACallWithItsRoom(t *testing.T) {
 
 	// A call nobody joined ends after a moment; before that it waits.
 	waiting := a.startCall(t, mia, acme, lounge.Id)
-	checkNow()
-	time.Sleep(2 * time.Second)
+	a.checkCallsNow(t)
+	a.callsChecked(t)
 	if shown := a.conversation(t, ada, acme, lounge.Id).Call; shown == nil || shown.Id != waiting.Id {
 		t.Fatalf("the new call ended at once: %+v", shown)
 	}
 	a.sql(t, "update calls set started_at = now() - interval '5 minutes' where id = $1", waiting.Id)
-	checkNow()
+	a.checkCallsNow(t)
 	eventually(t, "the call nobody joined ended", func() bool { return a.conversation(t, ada, acme, lounge.Id).Call == nil })
 	history := a.history(t, ada, acme, lounge.Id, "")
 	if entry := history[len(history)-1]; entry.Call == nil || entry.Call.EndedAt == nil || entry.Call.People != 0 {
 		t.Errorf("the entry of the call nobody joined: %+v", entry.Call)
 	}
+}
+
+// A channel archived or a Space deleted while its call runs loses everybody with the next comparison; the call ends
+// once they are out of its room, not before.
+func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	lounge := a.channel(t, ada, acme, "lounge", nil)
+	a.addTo(t, ada, acme, lounge.Id, miaMember)
+	general := a.mainChannel(t, ada, acme)
+	ended := func(call uuid.UUID) func() bool {
+		return func() bool {
+			return a.count(t, "select count(*) from calls where id = $1 and ended_at is not null", call) == 1
+		}
+	}
+	removed := func(room string) func() bool {
+		return func() bool { return slices.Contains(a.livekit.Removed(), room+" "+miaMember.String()) }
+	}
+	// goes runs a check that takes mia out, and once nothing has changed for long enough, one that ends the call.
+	goes := func(what string, call uuid.UUID, room string) {
+		t.Helper()
+		a.checkCallsNow(t)
+		eventually(t, "mia out of the call when "+what, removed(room))
+		a.callsChecked(t)
+		if ended(call)() {
+			t.Fatalf("the call ended when %s before it took mia out", what)
+		}
+		a.sql(t, "update calls set started_at = now() - interval '10 minutes' where id = $1", call)
+		a.sql(t, "update call_participants set changed_at = now() - interval '5 minutes' where call_id = $1", call)
+		a.checkCallsNow(t)
+		eventually(t, "the call ended when "+what, ended(call))
+	}
+
+	inLounge := a.startCall(t, ada, acme, lounge.Id)
+	loungeRoom := room(acme, lounge.Id, inLounge.Id)
+	a.enter(t, loungeRoom, miaMember)
+	if got := a.patchChannel(t, ada, acme, a.conversation(t, ada, acme, lounge.Id), object{"archived": true}); got.status != http.StatusOK {
+		t.Fatalf("archive: status %d, body %q", got.status, got.body)
+	}
+	goes("the channel was archived", inLounge.Id, loungeRoom)
+
+	inGeneral := a.startCall(t, ada, acme, general.Id)
+	generalRoom := room(acme, general.Id, inGeneral.Id)
+	a.enter(t, generalRoom, miaMember)
+	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": acme.Slug}); got.status != http.StatusCreated {
+		t.Fatalf("delete space: status %d, body %q", got.status, got.body)
+	}
+	goes("the space was deleted", inGeneral.Id, generalRoom)
 }
 
 // A call in a direct message rings: the other person is notified, and the notification offers to join while the call

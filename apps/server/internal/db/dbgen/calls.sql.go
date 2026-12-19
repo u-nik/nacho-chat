@@ -12,26 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countPresentInCall = `-- name: CountPresentInCall :one
-select count(*)
-from call_participants
-where space_id = $1
-  and call_id = $2
-  and present
-`
-
-type CountPresentInCallParams struct {
-	SpaceID uuid.UUID
-	CallID  uuid.UUID
-}
-
-func (q *Queries) CountPresentInCall(ctx context.Context, arg CountPresentInCallParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPresentInCall, arg.SpaceID, arg.CallID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createCall = `-- name: CreateCall :one
 
 insert into calls (space_id, id, conversation_id, message_id, started_by)
@@ -163,33 +143,6 @@ func (q *Queries) GetRunningCall(ctx context.Context, arg GetRunningCallParams) 
 	return i, err
 }
 
-const isActiveConversationMember = `-- name: IsActiveConversationMember :one
-select exists (
-    select 1
-    from conversation_members cm
-    join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
-    where cm.space_id = $1
-      and cm.conversation_id = $2
-      and cm.member_id = $3
-      and m.status = 'active'
-      and m.kind = 'person'
-)
-`
-
-type IsActiveConversationMemberParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-	MemberID       uuid.UUID
-}
-
-// Whether somebody may be in a call of the conversation: an active person, not a bot, who belongs to it.
-func (q *Queries) IsActiveConversationMember(ctx context.Context, arg IsActiveConversationMemberParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isActiveConversationMember, arg.SpaceID, arg.ConversationID, arg.MemberID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const joinCall = `-- name: JoinCall :exec
 insert into call_participants (space_id, call_id, member_id, session, present, joined_at, changed_at)
 values ($1, $2, $3, $4, true, $5, $5)
@@ -276,7 +229,9 @@ const listActiveConversationMembersAmong = `-- name: ListActiveConversationMembe
 select cm.member_id
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+join spaces s on s.id = cm.space_id
 where cm.space_id = $1
+  and s.deleted_at is null
   and cm.conversation_id = $2
   and cm.member_id = any ($3::uuid[])
   and m.status = 'active'
@@ -289,7 +244,8 @@ type ListActiveConversationMembersAmongParams struct {
 	Ids            []uuid.UUID
 }
 
-// Who of @ids may be in a call of the conversation (IsActiveConversationMember).
+// Who of @ids may be in a call of the conversation: an active person, not a bot, who belongs to it, in a Space that is
+// not deleted.
 func (q *Queries) ListActiveConversationMembersAmong(ctx context.Context, arg ListActiveConversationMembersAmongParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listActiveConversationMembersAmong, arg.SpaceID, arg.ConversationID, arg.Ids)
 	if err != nil {

@@ -198,7 +198,7 @@ func runAPI(ctx context.Context) error {
 	registry.MustRegister(assets)
 	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
-		Calls: cfg.Calls.PublicURL, CallParticipants: cfg.Calls.MaxParticipants,
+		Calls: cfg.Calls.PublicURL,
 	}, assets)
 	if err != nil {
 		return err

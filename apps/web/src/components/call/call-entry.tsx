@@ -15,7 +15,8 @@ interface CallEntryProps {
 }
 
 // The entry of a call in the history: while it runs, who is in it and a way in; afterwards how long it took and how
-// many people took part ("Call, 12 minutes, 4 people").
+// many people took part ("Call, 12 minutes, 4 people"). Who is in it comes from the conversation, which call.changed
+// reloads; the message changes only when the call ends.
 export function CallEntry({ message, space, conversation }: CallEntryProps) {
   const texts = useMessages().call;
   const actions = useCallActions(space);
@@ -33,7 +34,7 @@ export function CallEntry({ message, space, conversation }: CallEntryProps) {
     <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="call-entry" data-running="true">
       <Phone aria-hidden="true" className="size-4 shrink-0 text-success" />
       <span>{texts.started}</span>
-      <CallPeople people={call.present} />
+      <CallPeople people={conversation.call?.id === call.id ? conversation.call.present : call.present} />
       {inCall !== call.id && offersCall(conversation, publicConfig.calls) && (
         <Button
           size="sm"

@@ -929,7 +929,7 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 func (a *app) expireGuests(t *testing.T) {
 	t.Helper()
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	err := spaces.NewGuestExpiryWorker(tenants).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
+	err := spaces.NewGuestExpiryWorker(tenants, a.chats).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

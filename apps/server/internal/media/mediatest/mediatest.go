@@ -186,6 +186,11 @@ func (l *LiveKit) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	people, ok := l.rooms[body["room"]]
+	if !ok && r.URL.Path == "/twirp/livekit.RoomService/ListParticipants" {
+		// As LiveKit: a room that does not exist has nobody in it.
+		_, _ = w.Write([]byte(`{"participants":[]}`))
+		return
+	}
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"code":"not_found","msg":"requested room does not exist"}`))

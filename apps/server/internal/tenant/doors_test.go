@@ -39,7 +39,6 @@ var doors = map[string][]string{
 		"internal/chat/actions.go: ActionsExpireWorker.Work",
 		"internal/chat/calls.go: CallEvent",
 		"internal/chat/calls.go: CallLeaveWorker.Work",
-		"internal/chat/calls.go: anybodyJoined",
 		"internal/chat/calls.go: checkCall",
 		"internal/chat/calls.go: endNow",
 		"internal/chat/file_jobs.go: FileScanWorker.Work",

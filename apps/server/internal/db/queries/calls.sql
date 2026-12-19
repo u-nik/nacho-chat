@@ -86,13 +86,6 @@ where space_id = @space_id
   and call_id = @call_id
 order by joined_at, member_id;
 
--- name: CountPresentInCall :one
-select count(*)
-from call_participants
-where space_id = @space_id
-  and call_id = @call_id
-  and present;
-
 -- name: ListRunningCallsOfConversations :many
 -- The calls that run in the conversations, with who is in each now, in the order they joined.
 select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at,
@@ -116,25 +109,16 @@ where c.space_id = @space_id
   and c.message_id = any (@message_ids::uuid[])
 group by c.space_id, c.id;
 
--- name: IsActiveConversationMember :one
--- Whether somebody may be in a call of the conversation: an active person, not a bot, who belongs to it.
-select exists (
-    select 1
-    from conversation_members cm
-    join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
-    where cm.space_id = @space_id
-      and cm.conversation_id = @conversation_id
-      and cm.member_id = @member_id
-      and m.status = 'active'
-      and m.kind = 'person'
-);
 
 -- name: ListActiveConversationMembersAmong :many
--- Who of @ids may be in a call of the conversation (IsActiveConversationMember).
+-- Who of @ids may be in a call of the conversation: an active person, not a bot, who belongs to it, in a Space that is
+-- not deleted.
 select cm.member_id
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+join spaces s on s.id = cm.space_id
 where cm.space_id = @space_id
+  and s.deleted_at is null
   and cm.conversation_id = @conversation_id
   and cm.member_id = any (@ids::uuid[])
   and m.status = 'active'

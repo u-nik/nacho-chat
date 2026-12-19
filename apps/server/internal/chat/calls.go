@@ -40,9 +40,11 @@ const QueueCalls = "calls"
 const (
 	// callCheckInterval is how often worker compares a running call with its room.
 	callCheckInterval = time.Minute
-	// callJoinGrace is how long a call waits for its first person: a room exists only once somebody joined.
-	callJoinGrace = 2 * time.Minute
-	callAttempts  = 10
+	// callEmptyGrace is how long a call runs with nobody in its room before the comparison ends it: for the first
+	// person to join, and for people to join again after the media server lost them. The report of the room's end,
+	// which ends a call at once, may get lost.
+	callEmptyGrace = 2 * time.Minute
+	callAttempts   = 10
 )
 
 // Media is the media server, as the service needs it (media.Server).
@@ -409,9 +411,16 @@ func (s *Service) JoinCall(ctx context.Context, who tenant.Principal, spaceID, c
 // CallEvent takes what the media server reports: somebody joined or left a room, or a room finished. A report about
 // a room this installation knows nothing of, or that comes too late, changes nothing.
 func (s *Service) CallEvent(ctx context.Context, event media.Event) error {
+	switch event.Kind {
+	case media.ParticipantJoined, media.ParticipantLeft, media.RoomFinished:
+	default:
+		// A track published or the like says nothing of who is in the call.
+		return nil
+	}
 	spaceID, conversationID, callID, ok := parseRoom(event.Room)
 	if !ok {
-		slog.WarnContext(ctx, "the media server reports a room of no call", "kind", event.Kind)
+		// A media server shared with other applications reports their rooms as well.
+		slog.DebugContext(ctx, "the media server reports a room of no call", "kind", event.Kind)
 		return nil
 	}
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
@@ -575,7 +584,7 @@ func (s *Service) LeaveCalls(ctx context.Context, change Change, memberID uuid.U
 
 // CallCheckArgs compares a running call with its room at the media server, every minute until the call has ended:
 // it notes whoever joined or left without a report, takes out whoever may no longer be there, and ends a call whose
-// room is gone, or that nobody joined in time.
+// room has had nobody in it for callEmptyGrace, since its start or the last change.
 type CallCheckArgs struct {
 	SpaceID uuid.UUID `json:"spaceId"`
 	CallID  uuid.UUID `json:"callId"`
@@ -635,33 +644,32 @@ func (s *Service) checkCall(ctx context.Context, args CallCheckArgs) (bool, erro
 		return true, s.endNow(ctx, args)
 	}
 	room := roomOf(call.SpaceID, call.ConversationID, call.ID)
+	// An empty room is no sign of its end by itself: it exists only from the first join on, and after a restart of the
+	// media server it is empty until people join again.
 	participants, err := s.media.Participants(ctx, room)
-	if errors.Is(err, media.ErrNoRoom) {
-		// The room is gone without a report of its end, or nobody joined yet: the room exists only from the first
-		// one on. A call nobody joined waits a moment for them.
-		joined, err := s.anybodyJoined(ctx, call)
-		if err != nil {
-			return false, err
-		}
-		if !joined && s.now().Sub(call.StartedAt) < callJoinGrace {
-			return false, nil
-		}
-		return true, s.endNow(ctx, args)
-	}
 	if err != nil {
 		return false, err
 	}
 	var out []uuid.UUID
+	ended := false
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		locked, err := scope.Queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: args.SpaceID, ID: args.CallID})
 		if err != nil {
 			return fmt.Errorf("lock call: %w", err)
 		}
 		if locked.EndedAt != nil {
+			ended = true
 			return nil
 		}
-		out, err = s.reconcile(ctx, scope, locked, participants)
-		return err
+		var present int
+		var quiet time.Time
+		out, present, quiet, err = s.reconcile(ctx, scope, locked, participants)
+		// Whoever is taken out leaves first: a call that ended would no longer try again should that fail.
+		if err != nil || present > 0 || len(out) > 0 || s.now().Sub(quiet) < callEmptyGrace {
+			return err
+		}
+		ended = true
+		return s.endCall(ctx, scope, locked, s.now())
 	})
 	if err != nil {
 		return false, err
@@ -671,23 +679,13 @@ func (s *Service) checkCall(ctx context.Context, args CallCheckArgs) (bool, erro
 			return false, err
 		}
 	}
-	return false, nil
+	return ended, nil
 }
 
-// anybodyJoined reports whether anybody has been in the call.
-func (s *Service) anybodyJoined(ctx context.Context, call dbgen.Call) (bool, error) {
-	var joined bool
-	err := s.tenants.InSpaceAsSystem(ctx, call.SpaceID, func(scope *tenant.Scope) error {
-		rows, err := scope.Queries.ListCallParticipants(ctx, dbgen.ListCallParticipantsParams{SpaceID: call.SpaceID, CallID: call.ID})
-		joined = len(rows) > 0
-		return err
-	})
-	return joined, err
-}
-
-// reconcile makes what the database says of who is in a call what the room says, and returns whom to take out. The
-// caller holds the call.
-func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen.Call, participants []media.Participant) ([]uuid.UUID, error) {
+// reconcile makes what the database says of who is in a call what the room says, and returns whom to take out, how
+// many who may be there are, and since when nothing changed: the start or the last join or departure. The caller
+// holds the call.
+func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen.Call, participants []media.Participant) ([]uuid.UUID, int, time.Time, error) {
 	inRoom := map[uuid.UUID]string{}
 	var ids []uuid.UUID
 	for _, p := range participants {
@@ -700,22 +698,36 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 	}
 	allowed, err := allowedInCall(ctx, scope.Queries, call, ids)
 	if err != nil {
-		return nil, err
+		return nil, 0, time.Time{}, err
 	}
 	rows, err := scope.Queries.ListCallParticipants(ctx, dbgen.ListCallParticipantsParams{SpaceID: call.SpaceID, CallID: call.ID})
 	if err != nil {
-		return nil, fmt.Errorf("load participants of call: %w", err)
+		return nil, 0, time.Time{}, fmt.Errorf("load participants of call: %w", err)
 	}
 	noted := make(map[uuid.UUID]dbgen.CallParticipant, len(rows))
+	quiet := call.StartedAt
 	for _, row := range rows {
 		noted[row.MemberID] = row
+		if row.ChangedAt.After(quiet) {
+			quiet = row.ChangedAt
+		}
 	}
 	now := s.now()
 	changed := false
 	var out []uuid.UUID
 	for _, id := range ids {
 		if !slices.Contains(allowed, id) {
+			// Out of the call already, also while the media server has yet to take them out of its room.
 			out = append(out, id)
+			if row, ok := noted[id]; ok && row.Present {
+				left, err := scope.Queries.LeaveCall(ctx, dbgen.LeaveCallParams{
+					SpaceID: call.SpaceID, CallID: call.ID, MemberID: id, Session: row.Session, At: now,
+				})
+				if err != nil {
+					return nil, 0, time.Time{}, fmt.Errorf("note departure from call: %w", err)
+				}
+				changed = changed || left > 0
+			}
 			continue
 		}
 		row, ok := noted[id]
@@ -724,7 +736,7 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 		}
 		err := scope.Queries.JoinCall(ctx, dbgen.JoinCallParams{SpaceID: call.SpaceID, CallID: call.ID, MemberID: id, Session: inRoom[id], At: now})
 		if err != nil {
-			return nil, fmt.Errorf("note joining of call: %w", err)
+			return nil, 0, time.Time{}, fmt.Errorf("note joining of call: %w", err)
 		}
 		changed = true
 	}
@@ -736,14 +748,15 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 			SpaceID: call.SpaceID, CallID: call.ID, MemberID: row.MemberID, Session: row.Session, At: now,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("note departure from call: %w", err)
+			return nil, 0, time.Time{}, fmt.Errorf("note departure from call: %w", err)
 		}
 		changed = changed || left > 0
 	}
 	if changed {
 		callChanged(scope, call.ConversationID, call.ID)
+		quiet = now
 	}
-	return out, nil
+	return out, len(ids) - len(out), quiet, nil
 }
 
 // endNow ends a call at once.

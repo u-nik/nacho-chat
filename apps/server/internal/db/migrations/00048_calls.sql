@@ -25,8 +25,8 @@ create unique index calls_running_idx on calls (space_id, conversation_id) where
 
 -- Who took part in a call: a row from the first time somebody joined. present says whether they are in it now, and
 -- session which connection of theirs the media server knows: who joins again after a lost connection comes back with a
--- new one, and the report that the old one left must not take them out. changed_at is when the media server reported
--- the last change; it ends the call at the last departure.
+-- new one, and the report that the old one left must not take them out. changed_at is when the last change was noted;
+-- a call whose room has stayed empty for a while since then ends.
 create table call_participants (
     space_id   uuid        not null references spaces (id) on delete cascade,
     call_id    uuid        not null,
@@ -39,9 +39,6 @@ create table call_participants (
     foreign key (space_id, call_id) references calls (space_id, id) on delete cascade,
     foreign key (space_id, member_id) references memberships (space_id, id)
 );
-
--- Who of a member is in a call now, for taking them out when they leave the conversation or the Space.
-create index call_participants_member_idx on call_participants (space_id, member_id) where present;
 
 alter table calls enable row level security;
 alter table call_participants enable row level security;

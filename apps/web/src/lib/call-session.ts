@@ -74,7 +74,7 @@ const IDLE = {
 export const useCallStore = create<CallState>(() => ({ ...IDLE, end: null, wanted: null }));
 
 // Something the person wanted in the call did not work; the view says what.
-export type CallProblemReason = "microphone" | "camera" | "screen" | "screen_taken";
+export type CallProblemReason = "microphone" | "camera" | "screen" | "screen_taken" | "device";
 
 export class CallProblem extends Error {
   readonly reason: CallProblemReason;
@@ -370,8 +370,17 @@ export async function chooseDevice(kind: CallDevice, deviceId: string): Promise<
   if (room === null) {
     return;
   }
-  await room.switchActiveDevice(kind, deviceId);
+  // An unplugged device, or one another application holds, fails. The switch stopped the one before already: the call
+  // goes back to it.
+  const previous = room.getActiveDevice(kind);
+  const switched = await room.switchActiveDevice(kind, deviceId).catch(() => false);
+  if (!switched && previous !== undefined && previous !== deviceId) {
+    await room.switchActiveDevice(kind, previous).catch(() => false);
+  }
   await refreshDevices();
+  if (!switched) {
+    throw new CallProblem("device");
+  }
 }
 
 // The click that lets the browser play the others' voices.

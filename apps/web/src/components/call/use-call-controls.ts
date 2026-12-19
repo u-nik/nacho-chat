@@ -37,7 +37,7 @@ export function useCallControls(): CallControls {
     microphone: () => void toggleMicrophone().catch(report),
     camera: () => void toggleCamera().catch(report),
     screen: () => void toggleScreen().catch(report),
-    device: (kind, deviceId) => void chooseDevice(kind, deviceId).catch(() => {}),
+    device: (kind, deviceId) => void chooseDevice(kind, deviceId).catch(report),
     leave: () => void leaveCall(),
   };
 }

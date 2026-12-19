@@ -288,7 +288,8 @@ func (s *Server) Event(authorization string, body []byte) (Event, error) {
 	return event, nil
 }
 
-// Participants is who is in room now. A room that does not exist is ErrNoRoom.
+// Participants is who is in room now. A room that does not exist has nobody in it: LiveKit answers it with an empty
+// list, as for a room everybody left, and a 404 counts the same.
 func (s *Server) Participants(ctx context.Context, room string) ([]Participant, error) {
 	var answer struct {
 		Participants []struct {
@@ -296,7 +297,11 @@ func (s *Server) Participants(ctx context.Context, room string) ([]Participant, 
 			Identity string `json:"identity"`
 		} `json:"participants"`
 	}
-	if err := s.call(ctx, opParticipants, "ListParticipants", room, map[string]string{"room": room}, &answer); err != nil {
+	err := s.call(ctx, opParticipants, "ListParticipants", room, map[string]string{"room": room}, &answer)
+	if errors.Is(err, ErrNoRoom) {
+		return []Participant{}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	participants := make([]Participant, 0, len(answer.Participants))

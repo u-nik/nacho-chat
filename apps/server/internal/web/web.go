@@ -74,19 +74,16 @@ type PublicConfig struct {
 	// command, and the client says so where they are managed.
 	OutboundIntegrations bool `json:"outboundIntegrations"`
 	// Calls says whether the installation has a media server for audio and video calls; without, the client offers
-	// none. CallParticipants is how many people may be in one call at once.
-	Calls            bool `json:"calls"`
-	CallParticipants int  `json:"callParticipants,omitempty"`
+	// none.
+	Calls bool `json:"calls"`
 }
 
 // Features are what an installation can switch off and the client needs to know about.
 type Features struct {
 	LinkPreviews         bool
 	OutboundIntegrations bool
-	// Calls is where browsers reach the media server of calls, nil where the installation has none; CallParticipants
-	// how many people may be in one call at once.
-	Calls            *url.URL
-	CallParticipants int
+	// Calls is where browsers reach the media server of calls, nil where the installation has none.
+	Calls *url.URL
 }
 
 type Site struct {
@@ -149,7 +146,6 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		LinkPreviews:         features.LinkPreviews,
 		OutboundIntegrations: features.OutboundIntegrations,
 		Calls:                features.Calls != nil,
-		CallParticipants:     callParticipants(features),
 	})
 	if err != nil {
 		return nil, err
@@ -277,13 +273,6 @@ func renderManifest(root fs.FS, appName string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return rendered, appName, nil
-}
-
-func callParticipants(features Features) int {
-	if features.Calls == nil {
-		return 0
-	}
-	return features.CallParticipants
 }
 
 // mediaOrigins are the origins under which the page reaches the media server: its signalling over WebSocket, and

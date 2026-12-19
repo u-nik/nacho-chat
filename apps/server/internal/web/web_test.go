@@ -345,7 +345,7 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	}
 	calls := &url.URL{Scheme: "https", Host: "calls.nacho.example"}
 	site, err = NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "https://files.nacho.example",
-		installation.Registration{}, "", Features{Calls: calls, CallParticipants: 50}, nil)
+		installation.Registration{}, "", Features{Calls: calls}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, want) {
 		t.Errorf("with calls: policy %q lacks %q", policy, want)
 	}
-	if body := response.Body.String(); !strings.Contains(body, `"calls":true,"callParticipants":50}`) {
+	if body := response.Body.String(); !strings.Contains(body, `"calls":true}`) {
 		t.Errorf("with calls: public configuration %s", body)
 	}
 }

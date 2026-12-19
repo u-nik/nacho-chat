@@ -63,6 +63,12 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
   await expect(bensPage.getByTestId("call-bar")).toHaveCount(0);
   await expect(page.getByTestId("call-tile")).toHaveCount(2, MEDIA);
   await expect(bensPage.getByTestId("call-tile")).toHaveCount(2, MEDIA);
+  // The entry in the history shows who is in the call now.
+  for (const p of [page, bensPage]) {
+    const people = p.getByTestId("call-entry").getByTestId("call-people").locator("li");
+    await expect(people).toHaveCount(2, MEDIA);
+    await expect(people.and(p.locator(`[data-member-id="${bensId}"]`))).toHaveCount(1);
+  }
 
   // Camera and microphone reach the other side.
   await page.getByTestId("call-camera").click();

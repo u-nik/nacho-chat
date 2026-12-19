@@ -825,7 +825,6 @@ export const en: Messages = {
     start: "Start a call",
     join: "Join",
     joinCall: "Join the call",
-    inCall: "You are in this call",
     running: "Call in progress",
     people: (count) => (plural.select(count) === "one" ? `${count} person` : `${count} people`),
     started: "started a call",
@@ -864,6 +863,7 @@ export const en: Messages = {
       microphone: "The microphone cannot be turned on. Allow it in the browser.",
       camera: "The camera cannot be turned on. Allow it in the browser.",
       screen: "The screen cannot be shared.",
+      device: "This device cannot be used. It may be unplugged or in use by another app.",
     },
     screenTaken: (name) => `${name} is sharing their screen right now. Only one person shares at a time.`,
     end: {

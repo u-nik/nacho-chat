@@ -886,7 +886,6 @@ export const de = {
     start: "Anruf starten",
     join: "Beitreten",
     joinCall: "Dem Anruf beitreten",
-    inCall: "Du bist in diesem Anruf",
     // Die Leiste über dem Verlauf, solange ein Anruf läuft, in dem die Person nicht ist.
     running: "Anruf läuft",
     people: (count: number) => (plural.select(count) === "one" ? `${count} Person` : `${count} Personen`),
@@ -927,6 +926,8 @@ export const de = {
       microphone: "Das Mikrofon lässt sich nicht einschalten. Erlaube es im Browser.",
       camera: "Die Kamera lässt sich nicht einschalten. Erlaube sie im Browser.",
       screen: "Der Bildschirm lässt sich nicht teilen.",
+      device:
+        "Dieses Gerät lässt sich nicht verwenden. Vielleicht ist es nicht angeschlossen oder von einer anderen App belegt.",
     },
     screenTaken: (name: string) => `${name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.`,
     end: {

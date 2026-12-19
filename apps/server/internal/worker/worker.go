@@ -241,7 +241,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
