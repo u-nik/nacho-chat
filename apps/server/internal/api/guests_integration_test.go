@@ -279,7 +279,9 @@ func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
 	}
 
 	// Allowed and filtered: the guest gets the answer a member gets in the same place, writing ones last,
-	// those that delete at the very end.
+	// those that delete at the very end. A call runs in the shared channel already: starting one answers both with
+	// it, as putting in somebody who is in already answers both the same.
+	a.startCall(t, kim, g.space, g.shared.Id)
 	ordered := slices.Clone(operations)
 	rank := func(op api.Operation) int {
 		switch op.Method {

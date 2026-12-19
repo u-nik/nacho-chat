@@ -31,10 +31,17 @@ var doors = map[string][]string{
 	// the message as the bot, through InSpace (chat.Quote). So does the call of the address of a workflow, once its
 	// secret matched (VerifyHook): it starts the run of that one activation; every step then sends as the bot. So does
 	// the job of a schedule: nobody acts when its time comes, and the runs send as the bot; when it gives up, it ends the
-	// schedule of its workflow as the system.
+	// schedule of its workflow as the system. The media server reports who joins and leaves a call, and nobody of the
+	// space acts: the report notes it, or ends the call, as the system once its signature matched; so do the jobs that
+	// compare a call with its room and take out who may no longer be there (docs/specification.md 3.29).
 	"InSpaceAsSystem": {
 		"internal/chat/actions.go: ActionsCloseWorker.Work",
 		"internal/chat/actions.go: ActionsExpireWorker.Work",
+		"internal/chat/calls.go: CallEvent",
+		"internal/chat/calls.go: CallLeaveWorker.Work",
+		"internal/chat/calls.go: anybodyJoined",
+		"internal/chat/calls.go: checkCall",
+		"internal/chat/calls.go: endNow",
 		"internal/chat/file_jobs.go: FileScanWorker.Work",
 		"internal/chat/file_jobs.go: FileScanWorker.block",
 		"internal/chat/file_jobs.go: FileScanWorker.release",

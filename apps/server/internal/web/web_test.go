@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"calls":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -318,5 +318,46 @@ func TestNewSiteRefusesDocumentWithoutMarkers(t *testing.T) {
 		if _, err := newSite(t, index); err == nil {
 			t.Errorf("%s: NewSite accepted the document", name)
 		}
+	}
+}
+
+// Where the installation has calls, the page reaches the media server and may use camera, microphone and screen; it
+// alone, nothing it embeds. Without calls, nobody may.
+func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
+	site, err := newSite(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := serve(site, http.MethodGet, "/")
+	if got := response.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), display-capture=()" {
+		t.Errorf("without calls: Permissions-Policy %q", got)
+	}
+	if policy := response.Header().Get("Content-Security-Policy"); strings.Contains(policy, "calls.") {
+		t.Errorf("without calls, the policy names a media server: %q", policy)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(document), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.webmanifest"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls := &url.URL{Scheme: "https", Host: "calls.nacho.example"}
+	site, err = NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "https://files.nacho.example",
+		installation.Registration{}, "", Features{Calls: calls, CallParticipants: 50}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response = serve(site, http.MethodGet, "/")
+	if got := response.Header().Get("Permissions-Policy"); got != "camera=(self), microphone=(self), display-capture=(self)" {
+		t.Errorf("with calls: Permissions-Policy %q", got)
+	}
+	want := "connect-src 'self' wss://app.nacho.example https://files.nacho.example wss://calls.nacho.example https://calls.nacho.example"
+	if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, want) {
+		t.Errorf("with calls: policy %q lacks %q", policy, want)
+	}
+	if body := response.Body.String(); !strings.Contains(body, `"calls":true,"callParticipants":50}`) {
+		t.Errorf("with calls: public configuration %s", body)
 	}
 }

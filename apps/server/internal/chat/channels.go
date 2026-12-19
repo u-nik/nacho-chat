@@ -121,6 +121,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
 		}
+		if err := annotateCalls(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
+		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
 				return err
@@ -218,6 +221,9 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
 		}
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
+		}
+		if err := annotateCalls(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
 		}
 		if more {

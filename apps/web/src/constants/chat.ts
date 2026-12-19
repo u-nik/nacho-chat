@@ -152,3 +152,6 @@ export const APP_BADGE_PACE_MS = 2000;
 // for its menu. Whoever moves the finger further than LONG_PRESS_SLOP_PX meanwhile is scrolling.
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP_PX = 10;
+
+// How long a call in a direct message rings in the open window before the toast goes; the entry and the bar stay.
+export const CALL_RING_MS = 30_000;

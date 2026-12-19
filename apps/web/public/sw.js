@@ -317,8 +317,8 @@ function texts(locale) {
     .map((language) => String(language).toLowerCase().split("-")[0])
     .find((base) => base === "de" || base === "en");
   return chosen === "de"
-    ? { unknown: "Es gibt Neues für dich.", read: "Als gelesen markieren" }
-    : { unknown: "There is something new for you.", read: "Mark as read" };
+    ? { unknown: "Es gibt Neues für dich.", read: "Als gelesen markieren", join: "Beitreten" }
+    : { unknown: "There is something new for you.", read: "Mark as read", join: "Join" };
 }
 
 function isSeq(value) {
@@ -330,17 +330,29 @@ function offersActions() {
   return typeof self.Notification === "function" && self.Notification.maxActions > 0;
 }
 
+// The notification's buttons: for the entry of a call that runs, joining it (3.29); otherwise marking as read.
+function actionsFor(notification, readable, locale) {
+  if (!offersActions()) {
+    return [];
+  }
+  if (isId(notification.callId)) {
+    return [{ action: "join", title: texts(locale).join }];
+  }
+  return readable ? [{ action: "read", title: texts(locale).read }] : [];
+}
+
 // The writer's picture, from the address the API gives: only one of this origin. A pod of an earlier release names
-// none, nor the sequence number. `locale`: the account's language, where the worker knows it.
+// none, nor the sequence number, nor a call. `locale`: the account's language, where the worker knows it.
 function show(notification, locale) {
   const picture = notification.avatarUrl;
   const readable = isSeq(notification.seq);
+  const actions = actionsFor(notification, readable, locale);
   return self.registration.showNotification(notification.title, {
     body: notification.body,
     tag: notification.messageId,
     ...(typeof picture === "string" && picture.startsWith("/") && !picture.startsWith("//") ? { icon: picture } : {}),
     badge: BADGE,
-    ...(readable && offersActions() ? { actions: [{ action: "read", title: texts(locale).read }] } : {}),
+    ...(actions.length > 0 ? { actions } : {}),
     data: {
       spaceId: notification.spaceId,
       conversationId: notification.conversationId,
@@ -349,6 +361,7 @@ function show(notification, locale) {
       ...(readable
         ? { seq: notification.seq, threadRootId: isId(notification.threadRootId) ? notification.threadRootId : null }
         : {}),
+      ...(isId(notification.callId) ? { callId: notification.callId } : {}),
     },
   });
 }
@@ -652,7 +665,8 @@ function ask(client, request) {
   });
 }
 
-async function open(data) {
+// `join`: the person chose "Join" on the notification of a call; the window that opens its entry joins it too.
+async function open(data, join = false) {
   const given = data !== null && typeof data === "object" ? data : {};
   const url = typeof given.url === "string" ? given.url : "/";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -672,6 +686,7 @@ async function open(data) {
     spaceId: given.spaceId,
     conversationId: given.conversationId,
     messageId: given.messageId,
+    ...(join && isId(given.callId) ? { callId: given.callId } : {}),
   };
   // All are asked at once: a window that does not answer does not hold up the others. The first one that can is asked
   // to do it.
@@ -722,5 +737,5 @@ self.addEventListener("notificationclick", (event) => {
     return;
   }
   event.notification.close();
-  event.waitUntil(open(event.notification.data));
+  event.waitUntil(open(event.notification.data, event.action === "join"));
 });

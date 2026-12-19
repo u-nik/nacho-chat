@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { onWorkerRequest, tellWorker, watchNotificationAccess, workerRegistration } from "@/lib/browser-notifications";
+import { wantCall } from "@/lib/call-session";
 import { useNotificationStore } from "@/lib/notification-store";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { usePushRegistration } from "./use-push-registration";
@@ -37,6 +38,10 @@ export function useNotificationSetup(): void {
           return null;
         }
         return () => {
+          // "Join" on the notification of a call: the conversation joins it once it shows it.
+          if (request.callId !== undefined) {
+            wantCall(request.callId);
+          }
           void navigate({
             to: "/s/$slug/c/$conversationId/m/$messageId",
             params: { slug: space.slug, conversationId: request.conversationId, messageId: request.messageId },

@@ -5,6 +5,7 @@ import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { RefusalReason } from "@/lib/attachments";
 import type { AuditParts } from "@/lib/audit";
 import type { LoginFailedReason } from "@/lib/auth";
+import type { CallDevice, CallEnd } from "@/lib/call-session";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
@@ -161,6 +162,9 @@ export const de = {
     closed: "Keine Verbindung. Nacho versucht es erneut.",
   } satisfies Record<ConnectionStatus, string>,
   errors: {
+    call_ended: "Dieser Anruf ist beendet. Starte einen neuen, wenn ihr sprechen wollt.",
+    call_full: "Dieser Anruf ist voll. Erst wenn jemand geht, kannst du dazukommen.",
+    calls_off: "Diese Installation bietet gerade keine Anrufe an.",
     challenge_failed:
       "Die Adresse hat die Challenge nicht beantwortet. Sie muss rechtzeitig mit dem Wert der Challenge antworten.",
     channel_has_guests: "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
@@ -878,6 +882,59 @@ export const de = {
     unreadTotal: threadsWithReplies,
     failed: "Die Threads konnten nicht geladen werden.",
   },
+  call: {
+    start: "Anruf starten",
+    join: "Beitreten",
+    joinCall: "Dem Anruf beitreten",
+    inCall: "Du bist in diesem Anruf",
+    // Die Leiste über dem Verlauf, solange ein Anruf läuft, in dem die Person nicht ist.
+    running: "Anruf läuft",
+    people: (count: number) => (plural.select(count) === "one" ? `${count} Person` : `${count} Personen`),
+    // Der Eintrag im Verlauf: solange der Anruf läuft, und danach.
+    started: "hat einen Anruf gestartet",
+    summary: (minutes: number, people: number) =>
+      people === 0
+        ? "Anruf, niemand ist beigetreten"
+        : `Anruf, ${minutes === 0 ? "unter einer Minute" : plural.select(minutes) === "one" ? `${minutes} Minute` : `${minutes} Minuten`}, ${plural.select(people) === "one" ? `${people} Person` : `${people} Personen`}`,
+    microphoneOn: "Mikrofon ausschalten",
+    microphoneOff: "Mikrofon einschalten",
+    cameraOn: "Kamera ausschalten",
+    cameraOff: "Kamera einschalten",
+    screenOn: "Bildschirm nicht mehr teilen",
+    screenOff: "Bildschirm teilen",
+    devices: "Geräte wählen",
+    device: {
+      audioinput: "Mikrofon",
+      videoinput: "Kamera",
+      audiooutput: "Lautsprecher",
+    } satisfies Record<CallDevice, string>,
+    defaultDevice: "Standard",
+    leave: "Anruf verlassen",
+    open: "Zum Anruf",
+    audio: "Ton einschalten",
+    joining: "Verbinde …",
+    reconnecting: "Verbindung wird wiederhergestellt …",
+    you: (name: string) => `${name} (du)`,
+    muted: "Mikrofon aus",
+    sharing: (name: string) => `${name} teilt den Bildschirm`,
+    region: (name: string) => `Anruf in ${name}`,
+    ringing: (name: string) => `Anruf mit ${name}`,
+    ringingText: "Jemand ruft dich an.",
+    dismiss: "Später",
+    startFailed: "Der Anruf wurde nicht gestartet",
+    joinFailed: "Du bist dem Anruf nicht beigetreten",
+    problem: {
+      microphone: "Das Mikrofon lässt sich nicht einschalten. Erlaube es im Browser.",
+      camera: "Die Kamera lässt sich nicht einschalten. Erlaube sie im Browser.",
+      screen: "Der Bildschirm lässt sich nicht teilen.",
+    },
+    screenTaken: (name: string) => `${name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.`,
+    end: {
+      removed: "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr.",
+      ended: "Der Anruf ist beendet.",
+      lost: "Die Verbindung zum Anruf ist abgebrochen.",
+    } satisfies Record<CallEnd, string>,
+  },
   pins: {
     title: "Angeheftet",
     // Der Knopf im Kopf einer Konversation; ohne Zahl, wo ein Server der vorigen Version keine nennt.
@@ -1099,6 +1156,7 @@ export const de = {
     groups: {
       navigation: "Navigation",
       emoji: "Emoji",
+      calls: "Anrufe",
       help: "Hilfe",
     } satisfies Record<HotkeyGroup, string>,
     names: {
@@ -1111,6 +1169,7 @@ export const de = {
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
+      "call.microphone": "Im Anruf das Mikrofon ein- oder ausschalten",
       "shortcuts.show": "Tastenkürzel anzeigen",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",

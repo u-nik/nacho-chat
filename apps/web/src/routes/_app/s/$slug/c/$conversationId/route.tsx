@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { CallBar } from "@/components/call/call-bar";
+import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
@@ -35,6 +37,7 @@ import { useSpace } from "@/components/space/use-active-space";
 import { ThreadPanel } from "@/components/thread/thread-panel";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { HOTKEYS } from "@/constants/hotkeys";
+import { useCallStore } from "@/lib/call-session";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
@@ -311,6 +314,9 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins }: Conten
   const actions = useChannelActions(space);
   const state = useConversation(space, conversationId, actions.departing);
   const member = state.status === "ready" && state.conversation.membership !== null;
+  const nameOf = useConversationName(space);
+  // The call of this conversation that the person is in shows above the history; elsewhere it is compact (CallDock).
+  const inCall = useCallStore((call) => call.place?.conversationId === conversationId && call.status !== "idle");
   const gone = state.status === "gone";
   useLastConversation(space.id, conversationId, member);
 
@@ -337,6 +343,11 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins }: Conten
   return (
     <>
       <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} />
+      {inCall ? (
+        <CallStage conversation={conversation} name={nameOf(conversation)} />
+      ) : (
+        <CallBar space={space} conversation={conversation} />
+      )}
       {/* Another permalink reopens the history at its message. */}
       <Area key={anchorId} pending={<HistoryPending />}>
         <MessageHistory space={space} conversation={conversation} anchorId={anchorId} onOpenThread={onOpenThread} />

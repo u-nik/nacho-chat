@@ -1224,3 +1224,36 @@ test("sign-out and another account take away the number the worker has put on th
   await empty.dispatch("message", { data: { type: "forget" } });
   assert.deepEqual(empty.made.badges, [0]);
 });
+
+test("the notification of a call that runs offers to join it; the window that opens its entry joins it too", async () => {
+  const ringing = { ...note(1), seq: 7, threadRootId: null, callId: n(8) };
+  const worker = world({ maxActions: 2, routes: { [ACCOUNT]: account(), [detail(1)]: ringing } });
+  await worker.hand(1).done;
+  assert.deepEqual(worker.made.shown, [
+    {
+      ...shownFor(1),
+      actions: [{ action: "join", title: "Beitreten" }],
+      data: { ...shownFor(1).data, seq: 7, threadRootId: null, callId: n(8) },
+    },
+  ]);
+  const english = world({ maxActions: 1, routes: { [ACCOUNT]: { ...account(), locale: "en" }, [detail(1)]: ringing } });
+  await english.hand(1).done;
+  assert.deepEqual(english.made.shown[0].actions, [{ action: "join", title: "Join" }]);
+  // A browser without actions keeps the call in the notification's data: a click opens its entry, with the button.
+  const plain = world({ routes: { [ACCOUNT]: account(), [detail(1)]: ringing } });
+  await plain.hand(1).done;
+  assert.equal(plain.made.shown[0].actions, undefined);
+
+  // "Join" asks the windows to open the entry and join the call; a plain click only opens it.
+  const front = windowClient({ focused: true });
+  const clicked = world({ windows: [front] });
+  const notification = click({ ...CLICKED, callId: n(8) });
+  await clicked.dispatch("notificationclick", { action: "join", notification });
+  assert.equal(notification.closed, 1);
+  await clicked.dispatch("notificationclick", { notification: click({ ...CLICKED, callId: n(8) }) });
+  assert.deepEqual(front.asked, [{ ...REQUEST, callId: n(8) }, REQUEST]);
+  // Without a window, "Join" opens the entry; its button joins.
+  const alone = world();
+  await alone.dispatch("notificationclick", { action: "join", notification: click({ ...CLICKED, callId: n(8) }) });
+  assert.deepEqual(alone.made.opened, [CLICKED.url]);
+});

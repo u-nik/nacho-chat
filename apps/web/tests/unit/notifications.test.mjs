@@ -105,6 +105,10 @@ test("from the service worker the page reads only the request to open a message"
   for (const data of [null, undefined, "open", 5, []]) {
     assert.equal(parseWorkerRequest(data), null);
   }
+  // "Join" on the notification of a call names the call; a call that cannot be read is left out.
+  assert.deepEqual(parseWorkerRequest({ ...request, callId: "k1" }), { ...request, callId: "k1" });
+  assert.deepEqual(parseWorkerRequest({ ...request, callId: "" }), request);
+  assert.deepEqual(parseWorkerRequest({ ...request, callId: 5 }), request);
 });
 
 test("the page opens a message only on the service worker's go-ahead", () => {

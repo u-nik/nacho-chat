@@ -1,0 +1,219 @@
+{{- if .Values.calls.enabled }}
+{{- /* Refuses calls.enabled together with calls.external.publicURL. */}}
+{{- $_ := include "nacho.calls" . }}
+{{- /*
+The media server of calls (docs/specification.md 3.29, 5.15): LiveKit as one pod, an SFU that receives every
+browser's microphone, camera and screen once and forwards them to the others in the call, with the TURN server
+built into it.
+
+- Signalling and API on 7880: browsers through the Ingress under hosts.calls (templates/routes.yaml, only /rtc), api
+  and worker inside the cluster through the Service <prefix>-livekit.
+- Media on UDP 7882 (one port for every call) and ICE over TCP on 7881, through the Service <prefix>-livekit-media
+  on the same port numbers: the media server names these ports to the browsers.
+- TURN over TLS on 443 for browsers that reach neither: the ingress controller terminates TLS for hosts.turn and
+  passes the stream to 5349 (below). The TURN server relays into this pod by its own address, which is why the pod
+  names it as a candidate as well (advertise_internal_ip) and lets TURN reach it, and nothing else in private
+  networks (allow_restricted_peer_cidrs), which assumes an IPv4 address for the pod. LiveKit names TURN to the
+  browsers always on port 443.
+- Rooms are created at the first join and removed 20 seconds after the last person left, at most
+  calls.maxParticipants people each; joins and leaves go, signed with the key pair, to api's internal port.
+- Metrics on 6789 (templates/observability.yaml).
+
+Without Redis there is exactly one pod: two would each run a room of the same name, and the people of one call would
+not meet. That is also why an update stops the old pod before the new one starts (Recreate): the calls that run break
+off, and people join again.
+
+The configuration goes to LiveKit as an environment variable rather than a file: Kubernetes puts the pod's address
+and the API key into it ($(…)), which a file could not take. The key pair comes from the Secret secrets.calls and
+never stands in the manifest.
+*/}}
+{{- $fullname := include "nacho.fullname" . }}
+{{- $secrets := include "nacho.secrets" . | fromYaml }}
+{{- $calls := .Values.calls }}
+{{- $media := $calls.media }}
+{{- if and $media.nodeIP $media.useExternalIP }}
+{{- fail "calls.media.nodeIP and calls.media.useExternalIP: LiveKit would replace the address with the one STUN finds; set useExternalIP to false" }}
+{{- end }}
+{{- $people := int $calls.maxParticipants }}
+{{- if or (lt $people 2) (gt $people 1000) }}
+{{- fail "calls.maxParticipants: a whole number from 2 to 1000" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-livekit
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "livekit") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.podLabels" (dict "root" . "component" "livekit" "values" $calls) | nindent 8 }}
+      {{- with include "nacho.podAnnotations" (dict "root" . "values" $calls) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" . "component" "livekit" "values" $calls) | nindent 6 }}
+      securityContext:
+        {{- include "nacho.podSecurityContext" . | nindent 8 }}
+        # The image sets no user.
+        runAsUser: 65532
+        runAsGroup: 65532
+      # LiveKit waits for the rooms to empty when it stops; the calls end with the pod either way, and the new one
+      # starts only after it (Recreate).
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: livekit
+          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.livekit) | quote }}
+          ports:
+            - name: http
+              containerPort: 7880
+            - name: rtc-tcp
+              containerPort: 7881
+              protocol: TCP
+            - name: rtc-udp
+              containerPort: 7882
+              protocol: UDP
+            # TURN after the ingress controller has terminated TLS.
+            - name: turn
+              containerPort: 5349
+            - name: metrics
+              containerPort: 6789
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef: { fieldPath: status.podIP }
+            - name: NACHO_CALLS_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "calls" | quote }}, key: apiKey }
+            - name: NACHO_CALLS_API_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "calls" | quote }}, key: apiSecret }
+            - name: LIVEKIT_CONFIG
+              value: |
+                port: 7880
+                prometheus:
+                  port: 6789
+                logging:
+                  level: {{ .Values.logLevel }}
+                  json: true
+                keys:
+                  "$(NACHO_CALLS_API_KEY)": "$(NACHO_CALLS_API_SECRET)"
+                rtc:
+                  udp_port: 7882
+                  tcp_port: 7881
+                  use_external_ip: {{ $media.useExternalIP }}
+                  {{- with $media.nodeIP }}
+                  node_ip: {{ . | quote }}
+                  {{- end }}
+                  advertise_internal_ip: true
+                turn:
+                  enabled: true
+                  domain: {{ .Values.hosts.turn | lower | quote }}
+                  tls_port: 5349
+                  external_tls: true
+                  allow_restricted_peer_cidrs: ["$(POD_IP)/32"]
+                room:
+                  auto_create: true
+                  departure_timeout: 20
+                  max_participants: {{ $people }}
+                webhook:
+                  api_key: "$(NACHO_CALLS_API_KEY)"
+                  urls: ["http://{{ $fullname }}-api:9090/calls/events"]
+          startupProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml $calls.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-livekit
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+spec:
+  selector:
+    {{- include "nacho.selectorLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+  ports:
+    - name: http
+      port: 7880
+      targetPort: http
+    - name: turn
+      port: 5349
+      targetPort: turn
+---
+# The media from outside the cluster. One Service for both protocols: the media server names one address for both.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-livekit-media
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+  {{- with $media.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $media.service.type }}
+  {{- if eq $media.service.type "LoadBalancer" }}
+  externalTrafficPolicy: {{ $media.service.externalTrafficPolicy }}
+  {{- with $media.service.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  selector:
+    {{- include "nacho.selectorLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+  ports:
+    - name: rtc-udp
+      port: 7882
+      targetPort: rtc-udp
+      protocol: UDP
+    - name: rtc-tcp
+      port: 7881
+      targetPort: rtc-tcp
+      protocol: TCP
+{{- if eq $calls.turn.route "traefik" }}
+---
+# TURN over TLS on 443: Traefik recognizes hosts.turn by the name in the TLS handshake, terminates TLS with its
+# certificate and passes the stream to LiveKit's TURN port.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata:
+  name: {{ $fullname }}-turn
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    {{- toYaml (required "calls.turn.entryPoints is empty" $calls.turn.entryPoints) | nindent 4 }}
+  routes:
+    - match: HostSNI(`{{ .Values.hosts.turn | lower }}`)
+      services:
+        - name: {{ $fullname }}-livekit
+          port: 5349
+  tls:
+    {{- with $calls.turn.tlsSecret }}
+    secretName: {{ . | quote }}
+    {{- else }}
+    {}
+    {{- end }}
+{{- end }}
+{{- end }}

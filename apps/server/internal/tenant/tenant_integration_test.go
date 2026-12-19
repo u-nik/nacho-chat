@@ -169,6 +169,12 @@ func newWorld(t *testing.T) *world {
 			exec("insert into message_actions (space_id, message_id, buttons, expires_at) values ($1, $2, '[]', now() + interval '1 hour')", spaceID, messageID)
 			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
 				spaceID, conversationID, messageID, members[0])
+			// It is also the entry of a call that runs, with its author in it.
+			callID := id(t)
+			exec("insert into calls (space_id, id, conversation_id, message_id, started_by) values ($1, $2, $3, $4, $5)",
+				spaceID, callID, conversationID, messageID, members[0])
+			exec(`insert into call_participants (space_id, call_id, member_id, session, present, joined_at, changed_at)
+			      values ($1, $2, $3, 'PA_1', true, now(), now())`, spaceID, callID, members[0])
 			exec(`insert into mentions (space_id, message_id, conversation_id, seq, author_id, member_id)
 			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
 			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
@@ -426,6 +432,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
+			"calls": 2, "call_participants": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
@@ -460,6 +467,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
 			"delete from pinned_messages where space_id = $1",
+			"update calls set ended_at = now() where space_id = $1",
+			"update call_participants set present = false where space_id = $1",
 			"update link_previews set title = 'taken over' where space_id = $1",
 			"delete from link_previews where space_id = $1",
 			"update link_preview_budgets set used = 99 where space_id = $1",
@@ -587,6 +596,33 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				SpaceID: w.globex, ConversationID: w.globexGeneral, MessageID: id(t), PinnedBy: w.eveInGlobex,
 			})
 			return err
+		},
+		"call": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into calls (space_id, id, conversation_id, message_id, started_by, ended_at)
+				select space_id, gen_random_uuid(), conversation_id, id, author_id, now() from messages where space_id = $1 and seq = 2 limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a call in the own space: %w", err)
+			}
+			_, err = scope.Queries.CreateCall(ctx, dbgen.CreateCallParams{
+				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, MessageID: id(t), StartedBy: w.eveInGlobex,
+			})
+			return err
+		},
+		"call participant": func(scope *tenant.Scope) error {
+			_, err := scope.Tx.Exec(ctx, `
+				insert into call_participants (space_id, call_id, member_id, session, present, joined_at, changed_at)
+				select c.space_id, c.id, m.id, 'PA_2', true, now(), now()
+				from calls c join memberships m on m.space_id = c.space_id
+				where c.space_id = $1 and not exists (
+					select 1 from call_participants p where p.space_id = c.space_id and p.call_id = c.id and p.member_id = m.id)
+				limit 1`, w.acme)
+			if err != nil {
+				return fmt.Errorf("a participant in the own space: %w", err)
+			}
+			return scope.Queries.JoinCall(ctx, dbgen.JoinCallParams{
+				SpaceID: w.globex, CallID: id(t), MemberID: w.eveInGlobex, Session: "PA_3", At: time.Now(),
+			})
 		},
 		"buttons": func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, `
@@ -717,7 +753,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
-			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
+			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls", "call_participants",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)
@@ -1238,6 +1274,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	for _, table := range []string{
 		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
 		"reactions", "message_actions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
+		"calls", "call_participants",
 		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
 		"shared_conversations", "channel_invitations", "external_members", "message_copies",
 	} {

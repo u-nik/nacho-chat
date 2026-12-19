@@ -12,7 +12,7 @@ groups:
       - alert: NachoDeploymentUnavailable
         expr: |
           max by (namespace, deployment) (
-            kube_deployment_status_replicas_available{deployment=~"nacho-(api|realtime|worker|keycloak|clamd)"}
+            kube_deployment_status_replicas_available{deployment=~"nacho-(api|realtime|worker|keycloak|clamd|livekit)"}
           ) == 0
         for: 5m
         labels:
@@ -70,7 +70,7 @@ groups:
             keeps reading and writing but does not survive another failure; the pod catches up on what it missed as soon
             as it is back.
       - alert: NachoMetricsMissing
-        expr: up{component=~"api|realtime|worker|keycloak|postgres"} == 0
+        expr: up{component=~"api|realtime|worker|keycloak|postgres|livekit"} == 0
         for: 10m
         labels:
           severity: warning
@@ -220,6 +220,26 @@ groups:
           description: >-
             For a quarter of an hour every scan has ended without a result. New files stay blocked until clamd responds
             again (5.10).
+
+  - name: nacho.calls
+    rules:
+      # api and worker ask the media server who is in a call (participants) and take people out of it (remove);
+      # the media server reports who joins and leaves (event). As with the virus scan: every attempt fails.
+      - alert: NachoMediaRequestsFailing
+        expr: |
+          sum by (namespace, operation) (rate(nacho_media_requests_total{result="error"}[15m])) > 0
+          unless sum by (namespace, operation) (rate(nacho_media_requests_total{result="ok"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Calls: {{ $labels.operation }} with the media server fails every time"
+          description: >-
+            For a quarter of an hour every attempt of {{ $labels.operation }} between api or worker and the media
+            server has failed. participants and remove: the media server does not answer, so calls everybody has left
+            stay open and people removed from a conversation stay in its call. event: api rejects the media server's
+            reports, usually because its key pair is not the one in secrets.calls; conversations then no longer show
+            who is in a call (5.15).
 
   - name: nacho.backup
     rules:

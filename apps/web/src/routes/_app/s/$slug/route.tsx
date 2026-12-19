@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router"
 import { Fragment, type RefObject, useEffect, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { CallRinging } from "@/components/call/call-ringing";
 import { Area } from "@/components/layout/area";
 import { NO_PANEL_FRAME, PANEL_FRAME } from "@/components/layout/frame";
 import { useSidebarWidth } from "@/components/layout/use-sidebar-width";
@@ -72,6 +73,7 @@ function SpaceColumns({ space }: { space: Space }) {
   return (
     // The sidebar lies on the shell up to the window's edge.
     <div className={cn("flex min-h-0 min-w-0 flex-1", wide && NO_PANEL_FRAME)}>
+      <CallRinging space={space} />
       <ResizablePanelGroup id="space-columns" onLayoutChanged={onLayoutChanged}>
         {wide && <SidebarColumn space={space} sidebarRef={sidebarRef} />}
         {wide && <ResizableHandle aria-label={messages.sidebar.resize} data-testid="sidebar-resize" />}

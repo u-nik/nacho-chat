@@ -21,7 +21,8 @@ export type RealtimeEvent =
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
-  | Schemas["WorkflowsChangedEvent"];
+  | Schemas["WorkflowsChangedEvent"]
+  | Schemas["CallChangedEvent"];
 
 type Fields = Record<string, unknown>;
 
@@ -114,6 +115,33 @@ function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
     participants: parseMembers(value.participants),
   };
 }
+
+// The call a message of the kind `call` stands for (3.29). Missing in events from an older server, which knows no
+// calls; one that cannot be read shows the entry without it.
+function parseCall(value: unknown): Schemas["Call"] | null {
+  if (
+    !isRecord(value) ||
+    !isId(value.id) ||
+    !isId(value.conversationId) ||
+    !isId(value.messageId) ||
+    typeof value.startedAt !== "string" ||
+    !isTime(value.endedAt) ||
+    !isSeq(value.people, 0)
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    conversationId: value.conversationId,
+    messageId: value.messageId,
+    startedAt: value.startedAt,
+    endedAt: value.endedAt,
+    people: value.people,
+    present: parseMembers(value.present),
+  };
+}
+
+const MESSAGE_KINDS: readonly Schemas["MessageKind"][] = ["text", "action", "call"];
 
 const FILE_STATUSES: readonly Schemas["FileStatus"][] = ["uploading", "scanning", "released", "blocked"];
 
@@ -303,9 +331,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
 }
 
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
-// groups (groupMentions), with webhooks (label), with buttons (actions) and with the emoji of a Space (customEmoji) is
-// missing in events from an older server and
-// then gets the value of a message without any of it.
+// groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji) and
+// with calls (call) is missing in events from an older server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -331,7 +358,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     seq: value.seq,
     clientId: value.clientId,
     author,
-    kind: value.kind === "action" ? "action" : "text",
+    kind: MESSAGE_KINDS.find((candidate) => candidate === value.kind) ?? "text",
     body: value.body,
     mentions: parseMembers(value.mentions),
     mentionsAll: value.mentionsAll === true,
@@ -350,6 +377,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     label: parseLabel(value.label),
     pinned: parsePin(value.pinned),
     actions: parseActions(value.actions),
+    call: parseCall(value.call),
   };
 }
 
@@ -398,6 +426,10 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ...(pin === undefined ? {} : { pin }),
       };
     }
+    case "call.changed":
+      return isId(spaceId) && isId(conversationId) && isId(record.callId)
+        ? { type, spaceId, conversationId, callId: record.callId }
+        : null;
     case "threads.changed":
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)
         ? { type, spaceId, conversationId, messageId: record.messageId }

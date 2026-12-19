@@ -1,6 +1,7 @@
 import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
+import { CallEntry } from "@/components/call/call-entry";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
 import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
@@ -248,6 +249,8 @@ export const MessageRow = memo(function MessageRow({
             onSave={(text) => handlers.saveEdit(message, text)}
             onCancel={handlers.cancelEdit}
           />
+        ) : message.kind === "call" ? (
+          <CallEntry message={message} space={space} conversation={conversation} />
         ) : message.kind === "action" ? (
           // An action (`/me`): the text follows the name, which is bold.
           <div className="flex min-w-0 gap-1 italic" data-testid="message-action">
@@ -321,7 +324,8 @@ export const MessageRow = memo(function MessageRow({
           <MessageMenu
             message={message}
             author={author}
-            canEdit={!archived && canEditMessage(actor, message.author.id)}
+            // The entry of a call is written by the server (3.29).
+            canEdit={!archived && message.kind !== "call" && canEditMessage(actor, message.author.id)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
             canPin={!archived}

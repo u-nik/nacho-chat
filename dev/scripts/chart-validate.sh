@@ -19,6 +19,7 @@ apis=(
   postgresql.cnpg.io/v1/Cluster
   barmancloud.cnpg.io/v1/ObjectStore
   traefik.io/v1alpha1/Middleware
+  traefik.io/v1alpha1/IngressRouteTCP
   gateway.networking.k8s.io/v1/HTTPRoute
   monitoring.coreos.com/v1/PodMonitor
   monitoring.coreos.com/v1/PrometheusRule
@@ -30,8 +31,8 @@ for api in "${apis[@]}"; do api_args+=(--api-versions "$api"); done
 
 # Release name and values per set: the minimal defaults, the local cluster over the production profile and over the
 # defaults, the profile with the example of a production environment, every data store external and an existing
-# Keycloak under a release without "nacho", and every extension point for existing clusters (all three over the
-# profile).
+# Keycloak under a release without "nacho", every extension point for existing clusters, and calls through the chart's
+# media server and through an existing one (all five over the profile).
 profile=.infra/values-production.yaml
 sets=(
   "nacho --set smtp.host=smtp.mail.example"
@@ -41,6 +42,8 @@ sets=(
   "nacho --values $profile --values tests/chart/external.yaml"
   "chat --values $profile --values tests/chart/existing-keycloak.yaml"
   "nacho --values $profile --values tests/chart/extensions.yaml"
+  "nacho --values $profile --values tests/chart/calls.yaml"
+  "nacho --values $profile --values tests/chart/calls-external.yaml"
 )
 
 failed=0
