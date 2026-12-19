@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.43.0](https://github.com/u-nik/nacho-chat/compare/v0.42.0...v0.43.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chart:** minimal defaults and a production profile that comes with the chart ([#140](https://github.com/u-nik/nacho-chat/issues/140))
+* **chart:** extension points for existing clusters, helm test and chart metadata ([#139](https://github.com/u-nik/nacho-chat/issues/139))
+
+### Features
+
+* buttons in messages and the workflow step that waits for a choice ([#108](https://github.com/u-nik/nacho-chat/issues/108)) ([#133](https://github.com/u-nik/nacho-chat/issues/133)) ([e8ad6d5](https://github.com/u-nik/nacho-chat/commit/e8ad6d572366d65e339bc20abb63be6ca6c1ca73))
+* **chart:** a job generates the Secrets that need only random values ([#143](https://github.com/u-nik/nacho-chat/issues/143)) ([8ca0304](https://github.com/u-nik/nacho-chat/commit/8ca030473c065e95a183c77728e17b61c8df0e8e))
+* **chart:** extension points for existing clusters, helm test and chart metadata ([#139](https://github.com/u-nik/nacho-chat/issues/139)) ([54aa970](https://github.com/u-nik/nacho-chat/commit/54aa970f18aabbc71bab748f38e617c55893bd00))
+* **chart:** minimal defaults and a production profile that comes with the chart ([#140](https://github.com/u-nik/nacho-chat/issues/140)) ([5f5707f](https://github.com/u-nik/nacho-chat/commit/5f5707f749e959b7658314e0922e5822f4069a7c))
+* event subscriptions of bots (outgoing webhooks) ([#122](https://github.com/u-nik/nacho-chat/issues/122)) ([4984c30](https://github.com/u-nik/nacho-chat/commit/4984c3041127740aedcaedece82c05b95d821384))
+* guest access ([#81](https://github.com/u-nik/nacho-chat/issues/81)) ([f9fed07](https://github.com/u-nik/nacho-chat/commit/f9fed07cce8eb267a85ccacb7514ce3c3d70256c))
+* keyboard shortcuts as sequences and across devices; sidebar width in pixels ([#131](https://github.com/u-nik/nacho-chat/issues/131)) ([fad6924](https://github.com/u-nik/nacho-chat/commit/fad692413a422db697dbb63403ab676e19e090f4))
+* members see each other's email addresses inside a Space ([#129](https://github.com/u-nik/nacho-chat/issues/129)) ([4e4b94b](https://github.com/u-nik/nacho-chat/commit/4e4b94beffb3a95393d64d64efd11f8d2c463219))
+* shared channels between Spaces ([#54](https://github.com/u-nik/nacho-chat/issues/54)) ([#128](https://github.com/u-nik/nacho-chat/issues/128)) ([4ea9dc6](https://github.com/u-nik/nacho-chat/commit/4ea9dc6f462c17c919c19b0c5d419adabb0a734d))
+* thumbnails for lossless and animated WebP ([#130](https://github.com/u-nik/nacho-chat/issues/130)) ([bdf904e](https://github.com/u-nik/nacho-chat/commit/bdf904e3eeefcea1689ef034342e0c83beef19cf))
+* **web:** workflows: list, editor, activation and start ([#102](https://github.com/u-nik/nacho-chat/issues/102)) ([#123](https://github.com/u-nik/nacho-chat/issues/123)) ([ba2001d](https://github.com/u-nik/nacho-chat/commit/ba2001d69f67f1a93f3fb84ce1d3311c7aeb64f0))
+* workflow forms collect answers in a dialog ([#109](https://github.com/u-nik/nacho-chat/issues/109)) ([#137](https://github.com/u-nik/nacho-chat/issues/137)) ([7bc7831](https://github.com/u-nik/nacho-chat/commit/7bc7831e6025e391384feb9281380232adfd7646))
+* workflow step that sends a signed web request ([#107](https://github.com/u-nik/nacho-chat/issues/107)) ([#142](https://github.com/u-nik/nacho-chat/issues/142)) ([09bd6b0](https://github.com/u-nik/nacho-chat/commit/09bd6b0405f0974be3a0acf8284a36165b09b71b))
+* workflow steps that wait, continue only if, react and add to a channel ([#138](https://github.com/u-nik/nacho-chat/issues/138)) ([a82a8fe](https://github.com/u-nik/nacho-chat/commit/a82a8fe4cd887e428d5e279fbf54eb9a082795f4))
+* workflow triggers on a keyword, a reaction or a person joining ([#132](https://github.com/u-nik/nacho-chat/issues/132)) ([a0a4287](https://github.com/u-nik/nacho-chat/commit/a0a4287e79381249aedcfc7b14ae35d33470e800))
+* workflows start from a webhook, with variables ([#105](https://github.com/u-nik/nacho-chat/issues/105)) ([#136](https://github.com/u-nik/nacho-chat/issues/136)) ([84b2a7b](https://github.com/u-nik/nacho-chat/commit/84b2a7b31d09cfc54c48c5b7bd10f020a4cc5896))
+* workflows start on a schedule ([#104](https://github.com/u-nik/nacho-chat/issues/104)) ([#134](https://github.com/u-nik/nacho-chat/issues/134)) ([3aa9818](https://github.com/u-nik/nacho-chat/commit/3aa98182aa3916c214eb0610d28d88bcf27139db))
+* workflows: definition, activation per channel, runs and the start by hand ([#101](https://github.com/u-nik/nacho-chat/issues/101)) ([#120](https://github.com/u-nik/nacho-chat/issues/120)) ([a3ba3d3](https://github.com/u-nik/nacho-chat/commit/a3ba3d3a53f6aeadba1579f5250c12df7f04ed66))
+
 ## [0.42.0](https://github.com/u-nik/nacho-chat/compare/v0.41.0...v0.42.0) (2026-12-14)
 
 
