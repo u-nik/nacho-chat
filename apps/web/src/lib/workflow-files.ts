@@ -463,15 +463,19 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 // The field of a place inside its step as it stands now: inside a branch, in the branch that has the name its branch
-// had, if exactly one has it; otherwise where it was.
-function anchored(place: TrackedGap, step: unknown): string {
+// had, if exactly one has it, or where it was if that branch still has the name there; null once its branch is gone.
+function anchored(place: TrackedGap, step: unknown): string | null {
   if (place.branch === undefined || !isObject(step) || !Array.isArray(step.branches)) {
     return place.inner;
   }
-  const named = step.branches.flatMap((branch, index) =>
-    isObject(branch) && branch.name === place.branch ? [index] : [],
-  );
-  return named.length === 1 ? place.inner.replace(/^branches\[\d+\]/, `branches[${named[0]}]`) : place.inner;
+  const branches: unknown[] = step.branches;
+  const named = branches.flatMap((branch, index) => (isObject(branch) && branch.name === place.branch ? [index] : []));
+  if (named.length === 1) {
+    return place.inner.replace(/^branches\[\d+\]/, `branches[${named[0]}]`);
+  }
+  const was = /^branches\[(\d+)\]/.exec(place.inner);
+  const there = was === null ? undefined : branches[Number(was[1])];
+  return isObject(there) && there.name === place.branch && named.length > 1 ? place.inner : null;
 }
 
 // The places a draft still needs, as long as they need it, each at the field where its step stands now: a channel, a
@@ -491,7 +495,11 @@ export function openGaps(
     if (path === undefined) {
       return null;
     }
-    const field = `${path}.${anchored(place, valueAt({ steps }, path))}`;
+    const inner = anchored(place, valueAt({ steps }, path));
+    if (inner === null) {
+      return null;
+    }
+    const field = `${path}.${inner}`;
     if (gapKind(field) === "text" || field.endsWith(".memberIds")) {
       const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
       const open = unchanged || (field.endsWith(".memberIds") && required.includes(field));
@@ -569,6 +577,21 @@ export function sourceRefusal(
   return null;
 }
 
+// The field of a text place, by the test ID its fields carry in a step's card and its position among them: the text of
+// a message, a field of the data of a call; null for another text, which takes the card's first field.
+export function textControl(field: string): { testId: string; index: number } | null {
+  const step = gapStep(field);
+  if (step === null) {
+    return null;
+  }
+  const inner = field.slice(step.length);
+  if (inner === ".text") {
+    return { testId: "step-text", index: 0 };
+  }
+  const data = /^\.data\[(\d+)\]\.text$/.exec(inner);
+  return data === null ? null : { testId: "step-data-text", index: Number(data[1]) };
+}
+
 // Gives focus to a place that still needs a choice, inside the steps of the editor (region): in the card of its step,
 // the control next to the first field that is marked, the first field of a text that came with a mention, or the
 // card's first control.
@@ -581,13 +604,11 @@ export function focusGap(region: HTMLElement, field: string): void {
   if (gapKind(field) === "text") {
     // The text of a message has a field of its own, and so has each field of the data of a call; another text, the
     // card's first field.
-    const data = /\.data\[(\d+)\]\.text$/.exec(field);
+    const control = textControl(field);
     const own =
-      field === `${step}.text`
-        ? card.querySelector<HTMLElement>('[data-testid="step-text"]')
-        : data !== null
-          ? (card.querySelectorAll<HTMLElement>('[data-testid="step-data-text"]')[Number(data[1])] ?? null)
-          : null;
+      control === null
+        ? null
+        : (card.querySelectorAll<HTMLElement>(`[data-testid="${control.testId}"]`)[control.index] ?? null);
     (own ?? card.querySelector<HTMLElement>("textarea, input") ?? card.querySelector<HTMLElement>("button"))?.focus();
     return;
   }

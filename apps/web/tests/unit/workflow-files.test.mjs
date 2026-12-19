@@ -13,6 +13,7 @@ import {
   refusedType,
   sourceRefusal,
   stepPaths,
+  textControl,
   trackGaps,
   valueAt,
 } from "../../src/lib/workflow-files.ts";
@@ -456,6 +457,36 @@ test("a place inside a branch is found by the name of its branch after the branc
   assert.deepEqual(openGaps(tracked, asked(0), [step(["Declined", "Approved"], { Approved: "m-1" })]), [
     { field: "steps[0].branches[0].conditions[0].memberId", name: "Bob" },
   ]);
+});
+
+test("a place inside a branch goes with its branch, and stays nowhere else", () => {
+  const branch = (name, memberId) => ({
+    name,
+    conditions: [{ variable: "trigger.member", operator: "is", ...(memberId === null ? {} : { memberId }) }],
+    steps: [],
+  });
+  const step = (...branches) => ({ id: "s", type: "branch", branches, otherwise: [] });
+  const tracked = trackGaps(
+    [{ field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" }],
+    [step(branch("Approved", null), branch("Declined", "m-2"))],
+  );
+  const asked = [{ field: "steps[0].branches[0].conditions[0].memberId", code: "required" }];
+  // Ada's branch removed, and another with an empty comparison moved into its place: Ada's place is gone with it.
+  assert.deepEqual(openGaps(tracked, asked, [step(branch("Declined", null))]), []);
+  // Two branches renamed alike: the place stays where its branch still has the name.
+  assert.deepEqual(openGaps(tracked, asked, [step(branch("Approved", null), branch("Approved", "m-2"))]), [
+    { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
+  ]);
+});
+
+test("a text place focuses its own field: the text of a message, a field of a call's data", () => {
+  assert.deepEqual(textControl("steps[0].text"), { testId: "step-text", index: 0 });
+  assert.deepEqual(textControl("steps[1].branches[0].steps[2].text"), { testId: "step-text", index: 0 });
+  assert.deepEqual(textControl("steps[0].data[3].text"), { testId: "step-data-text", index: 3 });
+  // Another text takes the card's first field.
+  assert.equal(textControl("steps[0].intro"), null);
+  assert.equal(textControl("steps[0].branches[1].name"), null);
+  assert.equal(textControl("trigger.keywords[0]"), null);
 });
 
 test("a template or a file names the draft and its bot until the person writes names of their own", () => {

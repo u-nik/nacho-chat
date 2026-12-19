@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
-import { confirmAlert, createSpace, openView, type SpaceSeed, signUp } from "./support/app.ts";
+import { confirmAlert, createSpace, holdResponses, openView, type SpaceSeed, signUp } from "./support/app.ts";
 import { type Conversation, call, createChannel, mainChannel, openConversation, postMessages } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -101,22 +101,27 @@ test("a workflow is duplicated, exported, and imported into another space after 
   const { space } = await spaceOfOne(page);
   const news = await createChannel(page, space, `news-${randomUUID().slice(0, 8)}`);
   const name = `Weiterleitung ${randomUUID().slice(0, 6)}`;
-  const created = await call<{ id: string }>(page, "POST", `/api/v1/spaces/${news.spaceId}/workflows`, {
-    name,
-    emoji: "📡",
-    trigger: { kind: "manual" },
-    bot: { name: "Weiterleiter" },
-    mentionChannel: false,
-    steps: [
-      { id: randomUUID(), type: "send_message", to: { kind: "channel", conversationId: news.id }, text: "Weiter" },
-      {
-        id: randomUUID(),
-        type: "web_request",
-        url: "https://hooks.example.com/relay",
-        data: [{ key: "text", text: "{{workflow.name}}" }],
-      },
-    ],
-  });
+  const created = await call<{ id: string; bot: { id: string } }>(
+    page,
+    "POST",
+    `/api/v1/spaces/${news.spaceId}/workflows`,
+    {
+      name,
+      emoji: "📡",
+      trigger: { kind: "manual" },
+      bot: { name: "Weiterleiter" },
+      mentionChannel: false,
+      steps: [
+        { id: randomUUID(), type: "send_message", to: { kind: "channel", conversationId: news.id }, text: "Weiter" },
+        {
+          id: randomUUID(),
+          type: "web_request",
+          url: "https://hooks.example.com/relay",
+          data: [{ key: "text", text: "{{workflow.name}}" }],
+        },
+      ],
+    },
+  );
   await openView(page, "workflows");
   await page
     .locator(`[data-testid="workflow-row"][data-name=${JSON.stringify(name)}]`)
@@ -135,11 +140,17 @@ test("a workflow is duplicated, exported, and imported into another space after 
   await editor.getByTestId("workflow-description").fill("");
   await expect(editor.getByTestId("workflow-form")).not.toHaveAttribute("data-unsaved");
 
-  // "Duplicate" proposes a name that says so; closing it untouched asks nothing.
+  // "Duplicate" proposes a name that says so and the original's bot, which shows also while the list of bots is not
+  // there yet; closing it untouched asks nothing.
+  const bots = await holdResponses(page, /^\/api\/v1\/spaces\/[^/]+\/bots$/);
   await editor.getByTestId("workflow-menu").click();
   await page.getByTestId("workflow-duplicate").click();
   const duplicate = page.getByTestId("duplicate-workflow-dialog");
   await expect(duplicate.getByTestId("workflow-name-input")).toHaveValue(`${name} (Kopie)`);
+  await expect.poll(() => bots.waiting()).toBe(1);
+  await expect(duplicate.getByTestId("workflow-bot")).toHaveValue(created.bot.id);
+  await expect(duplicate.locator('[data-testid="workflow-bot"] option:checked')).toHaveText("Weiterleiter");
+  await bots.release();
   await page.keyboard.press("Escape");
   await expect(duplicate).toBeHidden();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
