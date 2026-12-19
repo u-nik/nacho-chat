@@ -21,6 +21,7 @@ import { OutgoingMessage } from "./outgoing-message";
 import { ReactionsDialog } from "./reactions-dialog";
 import { UnreadDivider } from "./unread-divider";
 import { useAnnouncement } from "./use-announcement";
+import { useCreator } from "./use-creator";
 import { useHistory } from "./use-history";
 import { useHistoryScroll } from "./use-history-scroll";
 import { useMessageActions } from "./use-message-actions";
@@ -86,6 +87,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
+  const creator = useCreator(space.id, conversation);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
   const unread = conversation.membership?.unreadCount ?? 0;
@@ -163,7 +165,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <HistoryStart spaceId={space.id} conversation={conversation} />
+                    <HistoryStart conversation={conversation} creator={creator} />
                   )}
                   {row.startsDay && (
                     <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
