@@ -213,6 +213,22 @@ test("the start of a channel names its creator only while the reader sees them a
   await expect(created).toHaveText(dayOnly, SPREAD_TIMEOUT);
 });
 
+test("at 320 px, the start of a channel whose name has no break wraps instead of scrolling sideways", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  // As long as a name may be, without a hyphen to break at.
+  const name = "w".repeat(80);
+  const channel = await createChannel(page, space, name);
+  await postMessages(page, channel, ["Hallo"]);
+  await openConversation(page, name);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByTestId("history-created")).toHaveText(new RegExp(`^#${name} wurde am .+ angelegt\\.$`));
+  const scroller = page.getByTestId("history-scroller");
+  expect(await scroller.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
 test("a private channel stays hidden from outsiders and appears as soon as someone adds them", async ({
   page,
   newSession,

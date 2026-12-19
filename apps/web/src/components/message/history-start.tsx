@@ -22,7 +22,7 @@ export function HistoryStart({ conversation, creator }: HistoryStartProps) {
         {texts.start}
       </h2>
       {line !== null ? (
-        <p className="text-caption text-muted" data-testid="history-created">
+        <p className="text-caption text-muted wrap-anywhere" data-testid="history-created">
           {line}
         </p>
       ) : (

@@ -292,7 +292,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 
 - Server data goes through React Query; no custom fetch effects, promise caches or revision counters. Loading, error and
   empty states are visible in every view; errors are not swallowed. Only the suggestion lists on the composer
-  (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. A search whose
+  (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. So may the
+  lookup of a single member for a name within a message or the history: a mention the message does not name keeps its
+  text (`MemberReference` in `mention.tsx`), and the start of a channel leaves out the line about its creator
+  (`use-creator.ts`, `docs/specification.md` 3.16). A caption is not worth an error notice in the history. A search whose
   response is pending shows that instead of reporting "no results". The only exception to counting is `noteChange` in
   `src/lib/queries/changes.ts`: it records in the cache what arrived for a query and could not be written there,
   because nothing is stored yet or what is stored does not show it (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not

@@ -34,8 +34,12 @@ export function isObserved(queryClient: QueryClient, queryKey: QueryKey): boolea
 
 // A fetch already in flight overwrites what was just written with an older state: after it, the query counts as stale.
 // Whoever shows it reloads it at once; whoever shows it only afterwards (a loader fetches it for the first time) loads
-// it when it appears.
-export function reloadAfterFetch(queryClient: QueryClient, queryKey: QueryKey): void {
+// it when it appears. `later`: whoever shows it does not reload it at once either, the caller reloads it after a delay.
+export function reloadAfterFetch(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  { later = false }: { later?: boolean } = {},
+): void {
   const query = queryClient.getQueryCache().find({ queryKey, exact: true });
   if (query === undefined || query.state.fetchStatus === "idle") {
     return;
@@ -46,7 +50,12 @@ export function reloadAfterFetch(queryClient: QueryClient, queryKey: QueryKey): 
     () => undefined,
     () => undefined,
   );
-  void settled.then(() => queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false }));
+  void settled.then(() =>
+    queryClient.invalidateQueries(
+      { queryKey, exact: true, refetchType: later ? "none" : "active" },
+      { cancelRefetch: false },
+    ),
+  );
 }
 
 // A query that nobody shows and nothing is fetching goes, instead of being shown as it was the next time.

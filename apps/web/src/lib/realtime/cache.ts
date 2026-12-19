@@ -1,4 +1,4 @@
-import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
@@ -171,25 +171,32 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
-  // A member being loaded right now may come as they were before: they load again afterwards.
-  for (const query of queryClient.getQueryCache().findAll({ queryKey: memberKeys.detailsOf(spaceId) })) {
-    reloadAfterFetch(queryClient, query.queryKey);
+  const lookups = memberKeys.detailsOf(spaceId);
+  // A member being loaded right now may come as they were before: they count as stale once the fetch is over, and what
+  // shows them loads again below, with the others.
+  const loading = new Set<string>();
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: lookups })) {
+    if (query.state.fetchStatus !== "idle") {
+      loading.add(query.queryHash);
+      reloadAfterFetch(queryClient, query.queryKey, { later: true });
+    }
   }
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
-  void queryClient.invalidateQueries({
-    queryKey: memberKeys.detailsOf(spaceId),
-    predicate: (query) => query.state.status === "error",
-  });
+  void queryClient.invalidateQueries({ queryKey: lookups, predicate: (query) => query.state.status === "error" });
   // One that was loaded may have left: the creator at the start of a channel then goes unnamed (specification 3.16).
   // What is shown loads again after its own delay, the rest when it is shown next.
-  const loaded = {
-    queryKey: memberKeys.detailsOf(spaceId),
-    predicate: (query: Query) => query.state.status === "success",
-  };
-  void queryClient.invalidateQueries({ ...loaded, refetchType: "none" });
+  void queryClient.invalidateQueries({
+    queryKey: lookups,
+    predicate: (query) => query.state.status === "success",
+    refetchType: "none",
+  });
   spread(() => {
     if (isMemberOf(queryClient, spaceId)) {
-      void queryClient.refetchQueries({ ...loaded, type: "active" });
+      void queryClient.refetchQueries({
+        queryKey: lookups,
+        type: "active",
+        predicate: (query) => query.state.status === "success" || loading.has(query.queryHash),
+      });
     }
   });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.

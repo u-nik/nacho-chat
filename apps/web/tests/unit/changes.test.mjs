@@ -133,6 +133,31 @@ test("a first fetch that nobody shows is awaited until it is there; afterwards i
   assert.equal(state?.isInvalidated, true);
 });
 
+test("whoever shows a query reloads it after the fetch in flight, unless the caller reloads it later itself", async () => {
+  for (const later of [false, true]) {
+    const queryClient = client();
+    const responses = [];
+    const hide = show(queryClient, () => {
+      const response = pending();
+      responses.push(response);
+      return response.promise;
+    });
+    await turn();
+    assert.equal(responses.length, 1);
+    reloadAfterFetch(queryClient, KEY, { later });
+    responses[0]?.answer({ n: 1 });
+    await turn();
+    // A reload at once would fetch alongside the caller's own a moment later (members.changed spreads it out).
+    assert.equal(responses.length, later ? 1 : 2, later ? "only marked" : "reloaded at once");
+    if (later) {
+      assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+    }
+    responses[1]?.answer({ n: 2 });
+    await turn();
+    hide();
+  }
+});
+
 test("after a failed fetch the query counts as stale too", async () => {
   const queryClient = client();
   queryClient.setQueryData(KEY, { n: 0 });
