@@ -188,6 +188,41 @@ export function reloadUnder(queryClient: QueryClient, prefixes: readonly QueryKe
   }
 }
 
+// What under the prefix was loaded, or is being loaded right now, may be out of date: it counts as stale at once, a query
+// in flight once its fetch is over. Whoever shows it reloads it when `later` calls back (an event spreads its reloads
+// out), after a fetch in flight: a refetch would only join a first fetch, not replace it. If it was idle at the event, a
+// fetch since then that has landed brought it up to date; one in flight at the event reloads in any case. What nobody
+// shows loads when it is shown next. What failed or never loaded is left to the caller.
+export function reloadLaterUnder(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  later: (reload: () => void) => void,
+): void {
+  const due = queryClient
+    .getQueryCache()
+    .findAll({
+      queryKey,
+      predicate: (query) => query.state.status === "success" || query.state.fetchStatus !== "idle",
+    })
+    .map((query) => ({ queryKey: query.queryKey, loading: query.state.fetchStatus !== "idle" }));
+  for (const { queryKey: key, loading } of due) {
+    if (loading) {
+      reloadAfterFetch(queryClient, key, { later: true });
+    } else {
+      void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: "none" });
+    }
+  }
+  later(() => {
+    for (const { queryKey: key, loading } of due) {
+      // Only a fetch that started after the event takes the stale mark away; the answer of one in flight at the event
+      // may be from before it.
+      void fetchSettled(queryClient, key).then(() =>
+        queryClient.refetchQueries({ queryKey: key, exact: true, type: "active", ...(loading ? {} : { stale: true }) }),
+      );
+    }
+  });
+}
+
 // The fetch currently in flight under the key. One that waits for the network does not count: nobody knows when it
 // ends.
 function runningFetch(queryClient: QueryClient, queryKey: QueryKey): Promise<unknown> | undefined {

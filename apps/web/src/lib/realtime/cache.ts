@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
-import { fetchSettled, isObserved, reloadAfterFetch, reloadShownOrDrop } from "@/lib/queries/changes";
+import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
@@ -172,33 +172,21 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   const lookups = memberKeys.detailsOf(spaceId);
-  // A member being loaded right now may come as they were before: they count as stale once the fetch is over, and what
-  // shows them loads again below, with the others.
-  const loading = new Set<string>();
-  for (const query of queryClient.getQueryCache().findAll({ queryKey: lookups })) {
-    if (query.state.fetchStatus !== "idle") {
-      loading.add(query.queryHash);
-      reloadAfterFetch(queryClient, query.queryKey, { later: true });
-    }
-  }
+  // A member who was loaded, or is being loaded right now, may have left: the creator at the start of a channel then
+  // goes unnamed (specification 3.16). What is shown loads again after its own delay, the rest when it is shown next.
+  reloadLaterUnder(queryClient, lookups, (reload) =>
+    spread(() => {
+      void (async () => {
+        // The person may have lost the Space themselves (below).
+        await fetchSettled(queryClient, spaceQueries.list().queryKey);
+        if (isMemberOf(queryClient, spaceId)) {
+          reload();
+        }
+      })();
+    }),
+  );
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
   void queryClient.invalidateQueries({ queryKey: lookups, predicate: (query) => query.state.status === "error" });
-  // One that was loaded may have left: the creator at the start of a channel then goes unnamed (specification 3.16).
-  // What is shown loads again after its own delay, the rest when it is shown next.
-  void queryClient.invalidateQueries({
-    queryKey: lookups,
-    predicate: (query) => query.state.status === "success",
-    refetchType: "none",
-  });
-  spread(() => {
-    if (isMemberOf(queryClient, spaceId)) {
-      void queryClient.refetchQueries({
-        queryKey: lookups,
-        type: "active",
-        predicate: (query) => query.state.status === "success" || loading.has(query.queryHash),
-      });
-    }
-  });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.
   void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
