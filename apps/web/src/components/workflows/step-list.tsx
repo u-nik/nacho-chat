@@ -11,6 +11,7 @@ import {
 import { LIMITS } from "@/constants/limits";
 import { STEP_TYPES } from "@/constants/workflows";
 import { publicConfig } from "@/lib/public-config";
+import { cn } from "@/lib/utils";
 import { moveItem, newStep, offeredStepTypes, stepNotAllowed, variablesAt, webRequests } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
@@ -21,16 +22,20 @@ interface StepListProps {
   steps: readonly WorkflowStep[];
   // Where the list stands in the record, as the server names fields: `steps`; a list inside a step adds to it.
   path: string;
+  // How deep the list stands: 0 for the list of the workflow, one more for each step branch around it.
+  level: number;
+  // What a screen reader calls the list; the list of the workflow is "Steps".
+  label?: string;
   // Changes the list as it stands when the change happens, not as it was rendered: a confirmation takes its time, and
   // the form may meanwhile follow a newer record.
   onChange: (edit: (steps: readonly WorkflowStep[]) => WorkflowStep[]) => void;
   context: StepContext;
 }
 
-// The steps of a list in their order, each a card, and "Add step" with the kinds of step; one the trigger does not take
-// is offered disabled, with the reason. A step's menu moves and removes it: the way that always works, also without a
-// pointer. A later kind of step holds lists of its own and renders this list again inside its card.
-export function StepList({ steps, path, onChange, context }: StepListProps) {
+// The steps of a list in their order, each a card, and "Add step" with the kinds of step; one the trigger or the depth of
+// the list does not take is offered disabled, with the reason. A step's menu moves and removes it: the way that always
+// works, also without a pointer. A step branch holds lists of its own and renders this list again inside its card.
+export function StepList({ steps, path, level, label, onChange, context }: StepListProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.steps;
   // A step added just now opens to be filled in.
@@ -38,17 +43,26 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
   const full = context.total >= LIMITS.stepsPerWorkflow;
   const requestsFull =
     publicConfig.outboundIntegrations && webRequests(context.root).length >= LIMITS.webRequestStepsPerWorkflow;
+  const nested = level > 0;
   return (
-    <FocusKeeper className="gap-4" testId="workflow-step-region">
+    <FocusKeeper className={nested ? "gap-3" : "gap-4"} testId="workflow-step-region">
       {steps.length === 0 ? (
         <p
-          className="rounded-surface border border-dashed border-control p-6 text-center text-muted"
+          className={cn(
+            "rounded-surface border border-dashed border-control text-center text-muted",
+            nested ? "p-3 text-caption" : "p-6",
+          )}
           data-testid="workflow-steps-empty"
         >
-          {texts.empty}
+          {nested ? texts.emptyList : texts.empty}
         </p>
       ) : (
-        <ol aria-label={texts.list} className="flex flex-col gap-3" data-testid="workflow-step-list">
+        <ol
+          aria-label={label ?? texts.list}
+          className="flex flex-col gap-3"
+          data-testid="workflow-step-list"
+          data-level={level}
+        >
           {steps.map((step, index) => (
             <StepCard
               key={step.id}
@@ -56,9 +70,11 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
               index={index}
               count={steps.length}
               path={`${path}[${index}]`}
+              level={level}
               context={context}
               initiallyOpen={step.id === added}
               onChange={(next) => onChange((list) => list.map((entry) => (entry.id === next.id ? next : entry)))}
+              onEdit={(edit) => onChange((list) => list.map((entry) => (entry.id === step.id ? edit(entry) : entry)))}
               onMove={(offset) =>
                 onChange((list) => {
                   const from = list.findIndex((entry) => entry.id === step.id);
@@ -74,22 +90,29 @@ export function StepList({ steps, path, onChange, context }: StepListProps) {
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={full}
-            className={buttonVariants({ variant: "secondary" })}
+            className={buttonVariants({ variant: "secondary", size: nested ? "sm" : "md" })}
             data-testid="workflow-step-add"
+            data-level={level}
           >
             <Plus aria-hidden="true" />
             {texts.add}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" data-testid="workflow-step-add-content">
             {offeredStepTypes(STEP_TYPES, context.root, publicConfig.outboundIntegrations).map(({ type, full }) => {
-              const reason = stepNotAllowed(type, context.trigger.kind);
+              const reason = stepNotAllowed(type, context.trigger.kind, level);
               return (
                 <DropdownMenuItem
                   key={type}
                   disabled={full || reason !== null}
                   onSelect={() => {
                     // A comparison begins with a variable of the trigger: those of the steps come with the step's place.
-                    const step = newStep(type, crypto.randomUUID(), context.root, variablesAt(context.trigger, [], ""));
+                    const step = newStep(
+                      type,
+                      crypto.randomUUID(),
+                      context.root,
+                      variablesAt(context.trigger, [], ""),
+                      messages.workflows.editor.branch.defaultName,
+                    );
                     setAdded(step.id);
                     onChange((list) => [...list, step]);
                   }}
