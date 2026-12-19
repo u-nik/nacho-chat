@@ -169,6 +169,8 @@ func (w world) bodies() map[string]struct {
 		"createWorkflowRun": {body: object{"workflowId": w.workflow.Id, "clientId": uuid.NewString()}},
 		// The message of the world carries no buttons: the owner would choose one of a message that does.
 		"createMessageChoice": {body: object{"buttonId": uuid.NewString()}},
+		// Nor a form: the owner would send the answers to the form of a message that has one.
+		"createFormSubmission": {body: object{"answers": object{}}},
 
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}

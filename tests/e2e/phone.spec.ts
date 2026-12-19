@@ -651,3 +651,57 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   await expect(outcome).toHaveAttribute("data-state", "decided");
   await expect(outcome).toContainText("Release");
 });
+
+test("on a phone, the dialog of a form fits the window, takes a finger and sends by touch", async ({ page }) => {
+  const anna = newPerson();
+  await signUpOnPhone(page, anna);
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  const workflows = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: "Urlaubsantrag",
+    trigger: { kind: "manual" },
+    bot: { name: "Antrags-Bot" },
+    steps: [
+      { id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text: "Neuer Antrag" },
+      {
+        id: randomUUID(),
+        type: "form",
+        key: "leave",
+        title: "Urlaub beantragen",
+        intro: "Bitte vor dem Monatsende einreichen.",
+        to: { kind: "run_channel" },
+        fields: [
+          { key: "from", label: "Erster Tag", type: "date", required: true },
+          { key: "kind", label: "Art", type: "select", options: ["Erholung", "Sonderurlaub"], required: true },
+          { key: "note", label: "Anmerkung für die Vertretung, die etwas länger ausfallen darf", type: "long_text" },
+          { key: "agreed", label: "Mit dem Team abgesprochen", type: "checkbox" },
+        ],
+      },
+    ],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+
+  const request = history(page).locator('[data-testid="message"]', { hasText: "Urlaub beantragen" });
+  await expect(request.getByTestId("message-buttons")).toHaveAttribute("data-kind", "form");
+  await request.getByTestId("message-button").tap();
+  const dialog = page.getByTestId("message-form-dialog");
+  await expect(dialog.getByTestId("form-answer-from-input")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  // The dialog lies outside the app shell and scrolls by itself: nothing in it is wider than it.
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expectTouchTargets(dialog);
+
+  await dialog.getByTestId("form-answer-from-input").fill("2026-12-24");
+  await dialog.getByTestId("form-answer-kind-input").selectOption("Erholung");
+  await dialog.getByTestId("form-answer-agreed-input").tap();
+  await dialog.getByTestId("form-answers-submit").tap();
+  await expect(page.getByTestId("toast-form-sent")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(request.getByTestId("message-buttons-outcome")).toHaveAttribute("data-state", "decided");
+});

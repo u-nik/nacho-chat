@@ -13,10 +13,11 @@ import (
 )
 
 const addWorkflowRunStep = `-- name: AddWorkflowRunStep :exec
-insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms)
+insert into workflow_run_steps (space_id, run_id, step_id, ordinal, type, outcome, failure, status, duration_ms,
+                                member_id)
 select $1, $2, $3,
        (select count(*) from workflow_run_steps s where s.space_id = $1 and s.run_id = $2),
-       $4, $5, $6, $7, $8
+       $4, $5, $6, $7, $8, $9
 on conflict do nothing
 `
 
@@ -29,10 +30,11 @@ type AddWorkflowRunStepParams struct {
 	Failure    *string
 	Status     *int32
 	DurationMs *int32
+	MemberID   *uuid.UUID
 }
 
-// What a step of a run came to; for a call, the status of the answer and how long it took. A repeated attempt of the
-// job notes it once.
+// What a step of a run came to; for a call, the status of the answer and how long it took; for a form, who filled it
+// in. A repeated attempt of the job notes it once.
 func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStepParams) error {
 	_, err := q.db.Exec(ctx, addWorkflowRunStep,
 		arg.SpaceID,
@@ -43,6 +45,7 @@ func (q *Queries) AddWorkflowRunStep(ctx context.Context, arg AddWorkflowRunStep
 		arg.Failure,
 		arg.Status,
 		arg.DurationMs,
+		arg.MemberID,
 	)
 	return err
 }
@@ -1321,6 +1324,71 @@ func (q *Queries) ListListeningWorkflows(ctx context.Context, arg ListListeningW
 	return items, nil
 }
 
+const listOwnFormAnswersForExport = `-- name: ListOwnFormAnswersForExport :many
+select r.id, r.workflow_id, w.name as workflow_name, r.steps, r.variables
+from workflow_runs r
+join workflows w on w.space_id = r.space_id and w.id = r.workflow_id
+where r.space_id = $1
+  and r.ended_at is null
+  and r.id > $2
+  and exists (select 1
+              from jsonb_each(r.variables) v
+              where v.key like 'steps.%.member'
+                and v.value ->> 'type' = 'member'
+                and v.value ->> 'value' = $3::text)
+order by r.id
+limit $4
+`
+
+type ListOwnFormAnswersForExportParams struct {
+	SpaceID  uuid.UUID
+	After    uuid.UUID
+	MemberID string
+	MaxRows  int32
+}
+
+type ListOwnFormAnswersForExportRow struct {
+	ID           uuid.UUID
+	WorkflowID   uuid.UUID
+	WorkflowName string
+	Steps        []byte
+	Variables    []byte
+}
+
+// One page of the runs that have not ended in which @member_id filled in a form: one of their variables
+// steps.<key>.member holds them. The caller tells forms from buttons, which name who chose the same way, by the run's
+// copy of its steps.
+func (q *Queries) ListOwnFormAnswersForExport(ctx context.Context, arg ListOwnFormAnswersForExportParams) ([]ListOwnFormAnswersForExportRow, error) {
+	rows, err := q.db.Query(ctx, listOwnFormAnswersForExport,
+		arg.SpaceID,
+		arg.After,
+		arg.MemberID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnFormAnswersForExportRow
+	for rows.Next() {
+		var i ListOwnFormAnswersForExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkflowID,
+			&i.WorkflowName,
+			&i.Steps,
+			&i.Variables,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnWorkflowRunsForExport = `-- name: ListOwnWorkflowRunsForExport :many
 select r.id, r.workflow_id, w.name as workflow_name, r.conversation_id, r.state, r.started_at, r.ended_at
 from workflow_runs r
@@ -1776,7 +1844,7 @@ func (q *Queries) ListWorkflowChannelsForExport(ctx context.Context, arg ListWor
 }
 
 const listWorkflowRunSteps = `-- name: ListWorkflowRunSteps :many
-select step_id, type, outcome, failure, status, duration_ms, at
+select step_id, type, outcome, failure, status, duration_ms, at, member_id
 from workflow_run_steps
 where space_id = $1
   and run_id = $2
@@ -1796,6 +1864,7 @@ type ListWorkflowRunStepsRow struct {
 	Status     *int32
 	DurationMs *int32
 	At         time.Time
+	MemberID   *uuid.UUID
 }
 
 // The executed steps of a run, in the order of execution.
@@ -1816,6 +1885,7 @@ func (q *Queries) ListWorkflowRunSteps(ctx context.Context, arg ListWorkflowRunS
 			&i.Status,
 			&i.DurationMs,
 			&i.At,
+			&i.MemberID,
 		); err != nil {
 			return nil, err
 		}
@@ -2018,7 +2088,7 @@ type ListWorkflowsOfChannelRow struct {
 
 // The published workflows that are switched on in a channel, by name, with whether each runs there now: its bot
 // an active member and in the channel. The caller knows whether the channel is archived. The steps say which hosts
-// a workflow calls.
+// a workflow calls and whether it opens a form when it starts.
 func (q *Queries) ListWorkflowsOfChannel(ctx context.Context, arg ListWorkflowsOfChannelParams) ([]ListWorkflowsOfChannelRow, error) {
 	rows, err := q.db.Query(ctx, listWorkflowsOfChannel, arg.SpaceID, arg.ConversationID)
 	if err != nil {

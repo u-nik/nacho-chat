@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"time"
 
@@ -146,7 +147,9 @@ func showRun(ctx context.Context, scope *tenant.Scope, run storedRun) (openapi.W
 
 // Start starts a workflow by hand in a channel it is switched on in, for a person who may write there. clientId
 // names the run: the same one again returns the run of the first call, and started is false. The start refuses at
-// once what it can check; what a step refuses later is in the history.
+// once what it can check; what a step refuses later is in the history. A workflow that begins with a form starts with
+// its answers, checked as sending a form checks them, which become variables of the run; the engine then notes the
+// form as filled in by whoever started the run.
 func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.WorkflowRunStart) (run openapi.WorkflowRun, started bool, err error) {
 	fields := &validate.Fields{}
 	if body.WorkflowId == uuid.Nil {
@@ -239,6 +242,29 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 			// A published workflow has a step; this would be a row nobody checked.
 			return fmt.Errorf("published workflow %s has no step", row.ID)
 		}
+		values := map[string]value{
+			variableMember:       {Type: typeMember, Value: scope.Member.ID.String()},
+			variableChannel:      {Type: typeChannel, Value: conversationID.String()},
+			variableTime:         {Type: typeTime, Value: s.now().UTC().Format(time.RFC3339Nano)},
+			variableWorkflowName: {Type: typeText, Value: row.Name},
+		}
+		if first := made.steps[0]; first.start {
+			if body.Answers == nil {
+				return invalidField("answers", apierror.FieldRequired)
+			}
+			answers, err := chat.CheckAnswers(ctx, scope, formView(first.form), *body.Answers)
+			if err != nil {
+				return err
+			}
+			given := make(map[string]string, len(answers))
+			for key, answer := range answers {
+				given[key] = answer.Value
+			}
+			maps.Copy(values, answerValues(first.form, given, scope.Member.ID))
+		} else if body.Answers != nil {
+			// Answers for a form the workflow does not begin with (any more): the client read an older list.
+			return invalidField("answers", apierror.FieldNotAllowed)
+		}
 		counts, err := scope.Queries.CountUnfinishedWorkflowRuns(ctx, dbgen.CountUnfinishedWorkflowRunsParams{SpaceID: spaceID, WorkflowID: row.ID})
 		if err != nil {
 			return fmt.Errorf("count unfinished runs: %w", err)
@@ -246,12 +272,7 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		if counts.OfWorkflow >= MaxUnfinishedRunsPerWorkflow || counts.OfSpace >= MaxUnfinishedRunsPerSpace {
 			return apierror.RateLimited(capRetry)
 		}
-		variables, err := json.Marshal(map[string]value{
-			variableMember:       {Type: typeMember, Value: scope.Member.ID.String()},
-			variableChannel:      {Type: typeChannel, Value: conversationID.String()},
-			variableTime:         {Type: typeTime, Value: s.now().UTC().Format(time.RFC3339Nano)},
-			variableWorkflowName: {Type: typeText, Value: row.Name},
-		})
+		variables, err := json.Marshal(values)
 		if err != nil {
 			return err
 		}
@@ -381,6 +402,17 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 		EndedAt: view.EndedAt, WaitingFor: view.WaitingFor, WaitingUntil: view.WaitingUntil,
 		StoppedStepId: view.StoppedStepId, Steps: make([]openapi.WorkflowRunStep, 0, len(steps)),
 	}
+	// Who filled in a form, never what: only for a run whose channel the reader sees, as who started it.
+	var fillers []uuid.UUID
+	for _, one := range steps {
+		if one.MemberID != nil && row.Visible {
+			fillers = append(fillers, *one.MemberID)
+		}
+	}
+	refs, err := chat.MemberRefs(ctx, scope, fillers)
+	if err != nil {
+		return detail, err
+	}
 	for _, one := range steps {
 		// The run and its steps are read one after the other: a step that came to its end in between belongs to a
 		// later read than a run that still waits at it.
@@ -388,6 +420,11 @@ func showRunDetail(ctx context.Context, scope *tenant.Scope, workflowID, runID u
 			continue
 		}
 		executed := openapi.WorkflowRunStep{StepId: one.StepID, Type: one.Type, Outcome: one.Outcome, At: one.At}
+		if one.MemberID != nil && row.Visible {
+			if ref, ok := refs[*one.MemberID]; ok {
+				executed.Member = &ref
+			}
+		}
 		if one.Status != nil {
 			status := int(*one.Status)
 			executed.Status = &status

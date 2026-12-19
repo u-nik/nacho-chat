@@ -326,6 +326,7 @@ function DataRow({ field, position, path, context, variables, onChange, onRemove
           onChange={(text) => onChange({ ...field, text })}
           variables={variables}
           trigger={context.trigger}
+          root={context.root}
           testId="step-data"
         />
       </div>

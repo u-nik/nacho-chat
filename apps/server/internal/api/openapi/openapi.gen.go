@@ -760,6 +760,39 @@ func (e FocusSignalType) Valid() bool {
 	}
 }
 
+// Defines values for FormFieldType.
+const (
+	FormFieldChannel  FormFieldType = "channel"
+	FormFieldCheckbox FormFieldType = "checkbox"
+	FormFieldDate     FormFieldType = "date"
+	FormFieldLongText FormFieldType = "long_text"
+	FormFieldMember   FormFieldType = "member"
+	FormFieldSelect   FormFieldType = "select"
+	FormFieldText     FormFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormFieldType enum.
+func (e FormFieldType) Valid() bool {
+	switch e {
+	case FormFieldChannel:
+		return true
+	case FormFieldCheckbox:
+		return true
+	case FormFieldDate:
+		return true
+	case FormFieldLongText:
+		return true
+	case FormFieldMember:
+		return true
+	case FormFieldSelect:
+		return true
+	case FormFieldText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HelloEventType.
 const (
 	Hello HelloEventType = "hello"
@@ -931,6 +964,24 @@ const (
 func (e MembershipsChangedEventType) Valid() bool {
 	switch e {
 	case MembershipsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageActionsKind.
+const (
+	ActionsButtons MessageActionsKind = "buttons"
+	ActionsForm    MessageActionsKind = "form"
+)
+
+// Valid indicates whether the value is a known member of the MessageActionsKind enum.
+func (e MessageActionsKind) Valid() bool {
+	switch e {
+	case ActionsButtons:
+		return true
+	case ActionsForm:
 		return true
 	default:
 		return false
@@ -1723,6 +1774,21 @@ func (e WorkflowStepDelayUnit) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowStepFormType.
+const (
+	WorkflowStepFormTypeForm WorkflowStepFormType = "form"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepFormType enum.
+func (e WorkflowStepFormType) Valid() bool {
+	switch e {
+	case WorkflowStepFormTypeForm:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowStepMemberKind.
 const (
 	StepMemberNamed    WorkflowStepMemberKind = "member"
@@ -2046,9 +2112,13 @@ type AccountExportSpace struct {
 
 	// DeletedAt When the Space was deleted; missing for one that exists. Until it is finally removed it can be
 	// restored, and for that long it is in the export.
-	DeletedAt  *time.Time         `json:"deletedAt,omitempty"`
-	Id         openapi_types.UUID `json:"id"`
-	Membership ExportedMembership `json:"membership"`
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+
+	// FormAnswers The answers the account gave in forms of runs of workflows that have not ended (a run deletes them when
+	// it ends), by run. Missing in a file of a server that did not know forms yet.
+	FormAnswers *[]ExportedFormAnswers `json:"formAnswers,omitempty"`
+	Id          openapi_types.UUID     `json:"id"`
+	Membership  ExportedMembership     `json:"membership"`
 
 	// Messages What the account wrote, in every conversation that still exists, including one it no longer
 	// belongs to; by time.
@@ -2406,6 +2476,11 @@ type ChannelInvitationPreview struct {
 type ChannelWorkflow struct {
 	Description string `json:"description"`
 	Emoji       string `json:"emoji"`
+
+	// Form The form that opens when the workflow is started by hand, its first step (`WorkflowStepForm`): the start
+	// carries its answers. `null` for a workflow that starts without one; missing in the answers of a pod of an
+	// earlier release, which knows no forms.
+	Form *Form `json:"form"`
 
 	// Hosts The hosts its web request steps call, each once and in order; empty if it calls none.
 	Hosts []string           `json:"hosts"`
@@ -3141,12 +3216,17 @@ type ExportedAccount struct {
 type ExportedActions struct {
 	Buttons []MessageButton `json:"buttons"`
 
-	// Choice Set once the buttons are `decided`.
+	// Choice Set once the buttons are `decided`; for a form, who sent it, never its answers.
 	Choice *ExportedChoice `json:"choice"`
 
 	// Everyone Whether everybody in the conversation may choose.
 	Everyone  bool      `json:"everyone"`
 	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Kind `buttons`: each button decides by itself (`createMessageChoice`). `form`: the one button opens a form
+	// (`getMessageForm`), and sending it decides (`createFormSubmission`); `choice` then names who filled it in.
+	// Missing in the answers and events of a pod of an earlier release, which sends only `buttons`.
+	Kind MessageActionsKind `json:"kind"`
 
 	// MemberIds The members who may choose, when not everybody may.
 	MemberIds []openapi_types.UUID `json:"memberIds"`
@@ -3247,6 +3327,27 @@ type ExportedFile struct {
 	UploaderId openapi_types.UUID `json:"uploaderId"`
 }
 
+// ExportedFormAnswer defines model for ExportedFormAnswer.
+type ExportedFormAnswer struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+
+	// Value As `FormAnswers` carries it; empty for a field left empty.
+	Value string `json:"value"`
+}
+
+// ExportedFormAnswers The answers to one form of a run of a workflow, each with the label of its field.
+type ExportedFormAnswers struct {
+	Answers []ExportedFormAnswer `json:"answers"`
+	RunId   openapi_types.UUID   `json:"runId"`
+	StepId  openapi_types.UUID   `json:"stepId"`
+
+	// Title The title of the form.
+	Title        string             `json:"title"`
+	WorkflowId   openapi_types.UUID `json:"workflowId"`
+	WorkflowName string             `json:"workflowName"`
+}
+
 // ExportedMember defines model for ExportedMember.
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
@@ -3328,9 +3429,11 @@ type ExportedMessage struct {
 
 // ExportedOwnChoice defines model for ExportedOwnChoice.
 type ExportedOwnChoice struct {
-	ButtonId       openapi_types.UUID `json:"buttonId"`
-	ChosenAt       time.Time          `json:"chosenAt"`
-	ConversationId openapi_types.UUID `json:"conversationId"`
+	// Answers The answers of a form sent, each with the label of its field, as long as they wait for the run that takes them; from then on formAnswers carries them, with the run.
+	Answers        *[]ExportedFormAnswer `json:"answers,omitempty"`
+	ButtonId       openapi_types.UUID    `json:"buttonId"`
+	ChosenAt       time.Time             `json:"chosenAt"`
+	ConversationId openapi_types.UUID    `json:"conversationId"`
 
 	// Label The label of the chosen button.
 	Label     string             `json:"label"`
@@ -3577,6 +3680,62 @@ type FocusSignal struct {
 
 // FocusSignalType defines model for FocusSignal.Type.
 type FocusSignalType string
+
+// Form A form as the person who fills it in sees it: its title, its introduction and its fields
+// (`WorkflowStepForm`).
+type Form struct {
+	Fields []FormField `json:"fields"`
+
+	// Intro Empty if there is none.
+	Intro string `json:"intro"`
+	Title string `json:"title"`
+}
+
+// FormAnswers The answers to a form, by the key of their field, each as a text: for `text` and `long_text` what was
+// typed, for `select` one of its options, for `checkbox` `yes` or `no`, for `date` the day as `2026-12-24`,
+// for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
+// be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
+type FormAnswers map[string]string
+
+// FormField One field of a form. A draft may leave `key` and `label` empty and `options` out.
+type FormField struct {
+	// Hint At most `formHintLength` characters on one line; empty or missing if there is none.
+	Hint *string `json:"hint,omitempty"`
+
+	// Key Names the answer, `steps.<key of the step>.<key>`: lower case letters, digits and underscores, starting
+	// with a letter, unique within the form, and not `member`, which names who filled in the form.
+	Key string `json:"key"`
+
+	// Label 1 to `formLabelLength` characters on one line.
+	Label string `json:"label"`
+
+	// Options Only for `select` (`not_allowed` otherwise): `formOptionsMin` to `formOptionsMax` options, each 1 to
+	// `formOptionLength` characters on one line and each once.
+	Options *[]string `json:"options,omitempty"`
+
+	// Required Whether the field must be answered; a required `checkbox` must be ticked. An empty field that is not
+	// required is an empty text, a `checkbox` `no`.
+	Required *bool `json:"required,omitempty"`
+
+	// Type What a field asks for: `text`, one line of at most `formTextLength` characters; `long_text`, several lines
+	// of at most `formLongTextLength`; `select`, one of its options; `checkbox`, yes or no; `date`, a day; `member`,
+	// an active member of the Space; `channel`, a channel the person sees.
+	Type FormFieldType `json:"type"`
+}
+
+// FormFieldType What a field asks for: `text`, one line of at most `formTextLength` characters; `long_text`, several lines
+// of at most `formLongTextLength`; `select`, one of its options; `checkbox`, yes or no; `date`, a day; `member`,
+// an active member of the Space; `channel`, a channel the person sees.
+type FormFieldType string
+
+// FormSubmissionCreate defines model for FormSubmissionCreate.
+type FormSubmissionCreate struct {
+	// Answers The answers to a form, by the key of their field, each as a text: for `text` and `long_text` what was
+	// typed, for `select` one of its options, for `checkbox` `yes` or `no`, for `date` the day as `2026-12-24`,
+	// for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
+	// be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
+	Answers FormAnswers `json:"answers"`
+}
 
 // Group defines model for Group.
 type Group struct {
@@ -4118,7 +4277,7 @@ type Message struct {
 }
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
-// (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+// (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
 // Choosing, expiring and closing count as a change of the message (`revision`).
 type MessageActions struct {
 	Buttons []MessageButton `json:"buttons"`
@@ -4135,10 +4294,20 @@ type MessageActions struct {
 	// ExpiresAt When the buttons stop taking a choice, if nobody chose before.
 	ExpiresAt time.Time `json:"expiresAt"`
 
+	// Kind `buttons`: each button decides by itself (`createMessageChoice`). `form`: the one button opens a form
+	// (`getMessageForm`), and sending it decides (`createFormSubmission`); `choice` then names who filled it in.
+	// Missing in the answers and events of a pod of an earlier release, which sends only `buttons`.
+	Kind *MessageActionsKind `json:"kind,omitempty"`
+
 	// State `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
 	// `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
 	State MessageActionsState `json:"state"`
 }
+
+// MessageActionsKind `buttons`: each button decides by itself (`createMessageChoice`). `form`: the one button opens a form
+// (`getMessageForm`), and sending it decides (`createFormSubmission`); `choice` then names who filled it in.
+// Missing in the answers and events of a pod of an earlier release, which sends only `buttons`.
+type MessageActionsKind string
 
 // MessageActionsState `open`: whoever may choose can. `decided`: somebody chose (`choice`). `expired`: nobody chose before
 // `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
@@ -5336,11 +5505,12 @@ type WorkflowCreate struct {
 }
 
 // WorkflowDestination Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
-// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
-// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
-// field that does not belong to the kind is `not_allowed`.
+// (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+// `memberId`), to what a variable holds (`variable`, with `variable`): a member, as a direct message, such as
+// `trigger.member`, or a channel, such as the answer of a form, or as a reply in the thread of the message that
+// started the run (`thread`), for the triggers that have one (`message_posted`, `reaction_added`); a reply's
+// thread is the thread it stands in. A channel from a variable is one the bot must be in when the step runs
+// (`no_access` otherwise). A field that does not belong to the kind is `not_allowed`.
 type WorkflowDestination struct {
 	ConversationId *openapi_types.UUID     `json:"conversationId,omitempty"`
 	Kind           WorkflowDestinationKind `json:"kind"`
@@ -5434,17 +5604,17 @@ type WorkflowRun struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
-	// `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
-	// not hold) are the end. A string and no enumeration, because later versions add states: a client shows
-	// one it does not know by its code.
+	// somebody to choose a button of its message (`send_buttons`) or to fill in its form (`form`), or for the
+	// end of a `delay`. `succeeded`, `failed`, `cancelled`, `expired` (the buttons or the form a step waited
+	// for expired) and `stopped` (a `condition` did not hold) are the end. A string and no enumeration,
+	// because later versions add states: a client shows one it does not know by its code.
 	State string `json:"state"`
 
 	// StoppedStepId For a run that is `stopped`, the `condition` that did not hold; `null` otherwise. Missing in the answers
 	// of a pod of an earlier release.
 	StoppedStepId *openapi_types.UUID `json:"stoppedStepId"`
 
-	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+	// WaitingFor While the run is `waiting`, the message whose buttons or form it waits for, if the member sees its conversation
 	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
 	// earlier release.
 	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
@@ -5474,10 +5644,10 @@ type WorkflowRunDetail struct {
 	StartedBy *MemberRef `json:"startedBy"`
 
 	// State `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-	// somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
-	// `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
-	// not hold) are the end. A string and no enumeration, because later versions add states: a client shows
-	// one it does not know by its code.
+	// somebody to choose a button of its message (`send_buttons`) or to fill in its form (`form`), or for the
+	// end of a `delay`. `succeeded`, `failed`, `cancelled`, `expired` (the buttons or the form a step waited
+	// for expired) and `stopped` (a `condition` did not hold) are the end. A string and no enumeration,
+	// because later versions add states: a client shows one it does not know by its code.
 	State string `json:"state"`
 
 	// Steps The executed steps, in the order of execution.
@@ -5487,7 +5657,7 @@ type WorkflowRunDetail struct {
 	// of a pod of an earlier release.
 	StoppedStepId *openapi_types.UUID `json:"stoppedStepId"`
 
-	// WaitingFor While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+	// WaitingFor While the run is `waiting`, the message whose buttons or form it waits for, if the member sees its conversation
 	// (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
 	// earlier release.
 	WaitingFor *WorkflowRunWaiting `json:"waitingFor"`
@@ -5504,16 +5674,16 @@ type WorkflowRunDetail struct {
 // `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
 // direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
 // message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
-// step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed
-// over leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by
-// that ID), and the run fails before its first step; or a step needs a member the call left out: a direct
-// message, a chooser of buttons or whom it adds to a channel. `invalid`: the step could not be executed as it
-// stands, for example a text that is empty or longer than `messageLength` once its placeholders are filled.
-// `request_failed`: the call of a step `web_request` got no usable answer: a status other than 2xx, a refused
-// address, or still a timeout, a broken connection, `429` or a status from 500 on after its retries; also a
-// secret that can no longer be opened, until the workflow gets a new one. `error`: the server could not
-// execute the step for another reason, after several attempts. A client that does not know a value shows it
-// like `error`.
+// step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over
+// leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
+// and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
+// it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
+// be executed as it stands, for example a text that is empty or longer than `messageLength` once its
+// placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+// other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
+// after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
+// server could not execute the step for another reason, after several attempts. A client that does not know a
+// value shows it like `error`.
 type WorkflowRunFailure string
 
 // WorkflowRunList defines model for WorkflowRunList.
@@ -5528,6 +5698,11 @@ type WorkflowRunList struct {
 
 // WorkflowRunStart defines model for WorkflowRunStart.
 type WorkflowRunStart struct {
+	// Answers The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there. For a
+	// workflow that does not begin with a form (any more), answers are refused with `not_allowed` at
+	// `answers`.
+	Answers *FormAnswers `json:"answers,omitempty"`
+
 	// ClientId Chosen by the client; the same one again returns the run of the first call.
 	ClientId   openapi_types.UUID `json:"clientId"`
 	WorkflowId openapi_types.UUID `json:"workflowId"`
@@ -5541,9 +5716,13 @@ type WorkflowRunStep struct {
 	DurationMs *int                `json:"durationMs"`
 	Failure    *WorkflowRunFailure `json:"failure"`
 
-	// Outcome `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
-	// for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
-	// client shows one it does not know by its code.
+	// Member Who filled in the form of a step `form`, never the answers; `null` for every other step and for a run in
+	// a private channel the member does not belong to. Missing in the answers of a pod of an earlier release.
+	Member *MemberRef `json:"member"`
+
+	// Outcome `succeeded`, `failed`, `expired` for a step whose buttons or form expired before anybody chose or filled
+	// it in, or `stopped` for a `condition` that did not hold. A string and no enumeration, because later
+	// versions add outcomes: a client shows one it does not know by its code.
 	Outcome string `json:"outcome"`
 
 	// Status For a step `web_request`, the status of the last answer; `null` without one and for other steps.
@@ -5669,6 +5848,56 @@ type WorkflowStepDelayType string
 // WorkflowStepDelayUnit defines model for WorkflowStepDelay.Unit.
 type WorkflowStepDelayUnit string
 
+// WorkflowStepForm Collects answers in a form. As the first step of a workflow that starts by hand, the form opens when a
+// person starts the workflow (`ChannelWorkflow.form`), and the start carries the answers (`createWorkflowRun`);
+// `to`, `buttonLabel`, `choosers` and `expiresInHours` are kept there and not used. Anywhere else, the step
+// sends a message with the title and the introduction and one button, `buttonLabel`, to `to` like
+// `send_message`, and waits like `send_buttons` until somebody fills in the form (`createFormSubmission`):
+// the first form sent counts. Then it goes on with a variable per field, `steps.<key>.<field key>`, and
+// `steps.<key>.member` (who filled it in, a member). A `member` field gives a member, a `channel` field a
+// channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
+// `2026-12-24`; a field left empty is empty, of its type. A draft may leave out everything but `id` and `type`;
+// publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
+// `to` except as the first step of a workflow with the trigger `manual`.
+type WorkflowStepForm struct {
+	// ButtonLabel The label of the button that opens the form, 1 to `buttonLabelLength` characters; `Open form` unless set.
+	ButtonLabel *string `json:"buttonLabel,omitempty"`
+
+	// Choosers Who may fill in the form, as who may choose a button of `send_buttons`.
+	Choosers *WorkflowChoosers `json:"choosers,omitempty"`
+
+	// ExpiresInHours As `WorkflowStepSendButtons.expiresInHours`.
+	ExpiresInHours *int `json:"expiresInHours,omitempty"`
+
+	// Fields 1 to `formFields` fields, in the order the form shows them, each key once.
+	Fields *[]FormField `json:"fields,omitempty"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Intro At most `formIntroLength` characters on several lines, as text; empty if nobody wrote one.
+	Intro *string `json:"intro,omitempty"`
+
+	// Key As `WorkflowStepSendButtons.key`.
+	Key *string `json:"key,omitempty"`
+
+	// Title 1 to `formTitleLength` characters on one line, as text.
+	Title *string `json:"title,omitempty"`
+
+	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
+	// (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+	// `memberId`), to what a variable holds (`variable`, with `variable`): a member, as a direct message, such as
+	// `trigger.member`, or a channel, such as the answer of a form, or as a reply in the thread of the message that
+	// started the run (`thread`), for the triggers that have one (`message_posted`, `reaction_added`); a reply's
+	// thread is the thread it stands in. A channel from a variable is one the bot must be in when the step runs
+	// (`no_access` otherwise). A field that does not belong to the kind is `not_allowed`.
+	To   *WorkflowDestination `json:"to,omitempty"`
+	Type WorkflowStepFormType `json:"type"`
+}
+
+// WorkflowStepFormType defines model for WorkflowStepForm.Type.
+type WorkflowStepFormType string
+
 // WorkflowStepMember Whom a step means: a member the step names (`member`, with `memberId`: an active member and no guest, not
 // the bot of the workflow) or one a variable of the type member holds (`variable`, with `variable`, such as
 // `trigger.member`). A field that does not belong to the kind is `not_allowed`.
@@ -5716,11 +5945,12 @@ type WorkflowStepSendButtons struct {
 	Text *string `json:"text,omitempty"`
 
 	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-	// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
-	// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-	// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
-	// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
-	// field that does not belong to the kind is `not_allowed`.
+	// (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+	// `memberId`), to what a variable holds (`variable`, with `variable`): a member, as a direct message, such as
+	// `trigger.member`, or a channel, such as the answer of a form, or as a reply in the thread of the message that
+	// started the run (`thread`), for the triggers that have one (`message_posted`, `reaction_added`); a reply's
+	// thread is the thread it stands in. A channel from a variable is one the bot must be in when the step runs
+	// (`no_access` otherwise). A field that does not belong to the kind is `not_allowed`.
 	To   *WorkflowDestination        `json:"to,omitempty"`
 	Type WorkflowStepSendButtonsType `json:"type"`
 }
@@ -5743,11 +5973,12 @@ type WorkflowStepSendMessage struct {
 	Text *string `json:"text,omitempty"`
 
 	// To Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-	// (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
-	// `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-	// `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
-	// triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
-	// field that does not belong to the kind is `not_allowed`.
+	// (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+	// `memberId`), to what a variable holds (`variable`, with `variable`): a member, as a direct message, such as
+	// `trigger.member`, or a channel, such as the answer of a form, or as a reply in the thread of the message that
+	// started the run (`thread`), for the triggers that have one (`message_posted`, `reaction_added`); a reply's
+	// thread is the thread it stands in. A channel from a variable is one the bot must be in when the step runs
+	// (`no_access` otherwise). A field that does not belong to the kind is `not_allowed`.
 	To   *WorkflowDestination        `json:"to,omitempty"`
 	Type WorkflowStepSendMessageType `json:"type"`
 }
@@ -5902,9 +6133,9 @@ type WorkflowTriggerVariable struct {
 
 	// Required Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
 	// that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
-	// step that needs such a member (a direct message, a chooser of buttons, whom a step adds to a channel)
-	// fails the run (`invalid_input`), and a comparison `is` holds it as none of those it names, `is_not` as all
-	// of them.
+	// step that needs such a member or channel (a message to it or into it, a chooser of buttons or of a form,
+	// whom a step adds to a channel) fails the run (`invalid_input`), and a comparison `is` holds it as none of
+	// those it names, `is_not` as all of them.
 	Required bool `json:"required"`
 
 	// Type What a variable of the trigger `webhook` holds. `text`: a string of at most `triggerTextLength` characters; in a
@@ -6506,6 +6737,9 @@ type CreateMessageChoiceJSONRequestBody = MessageChoiceCreate
 // CreateReplyJSONRequestBody defines body for CreateReply for application/json ContentType.
 type CreateReplyJSONRequestBody = MessageCreate
 
+// CreateFormSubmissionJSONRequestBody defines body for CreateFormSubmission for application/json ContentType.
+type CreateFormSubmissionJSONRequestBody = FormSubmissionCreate
+
 // PutThreadReadStateJSONRequestBody defines body for PutThreadReadState for application/json ContentType.
 type PutThreadReadStateJSONRequestBody = ReadStateUpdate
 
@@ -6631,6 +6865,40 @@ func (t *WorkflowStep) MergeWorkflowStepSendButtons(v WorkflowStepSendButtons) e
 		return err
 	}
 	b, err = runtime.JSONMerge(b, []byte(`{"type":"send_buttons"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowStepForm returns the union data inside the WorkflowStep as a WorkflowStepForm
+func (t WorkflowStep) AsWorkflowStepForm() (WorkflowStepForm, error) {
+	var body WorkflowStepForm
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepForm overwrites any union data inside the WorkflowStep as the provided WorkflowStepForm
+func (t *WorkflowStep) FromWorkflowStepForm(v WorkflowStepForm) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"form"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepForm performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepForm
+func (t *WorkflowStep) MergeWorkflowStepForm(v WorkflowStepForm) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"form"}`))
 	if err != nil {
 		return err
 	}
@@ -6832,6 +7100,8 @@ func (t WorkflowStep) ValueByDiscriminator() (any, error) {
 		return t.AsWorkflowStepCondition()
 	case "delay":
 		return t.AsWorkflowStepDelay()
+	case "form":
+		return t.AsWorkflowStepForm()
 	case "send_buttons":
 		return t.AsWorkflowStepSendButtons()
 	case "send_message":
@@ -7322,6 +7592,9 @@ type ServerInterface interface {
 	// CreateMessageChoice Choose a button of a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
 	CreateMessageChoice(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// GetMessageForm The form of a message
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
+	GetMessageForm(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition)
@@ -7343,6 +7616,9 @@ type ServerInterface interface {
 	// CreateReply Reply in a thread
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	CreateReply(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// CreateFormSubmission Send the form of a message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions)
+	CreateFormSubmission(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// GetThread The thread of a message as the member sees it
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread)
 	GetThread(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
@@ -10421,6 +10697,50 @@ func (siw *ServerInterfaceWrapper) CreateMessageChoice(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetMessageForm operation middleware
+func (siw *ServerInterfaceWrapper) GetMessageForm(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMessageForm(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteLinkPreview operation middleware
 func (siw *ServerInterfaceWrapper) DeleteLinkPreview(w http.ResponseWriter, r *http.Request) {
 
@@ -10843,6 +11163,50 @@ func (siw *ServerInterfaceWrapper) CreateReply(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateReply(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFormSubmission operation middleware
+func (siw *ServerInterfaceWrapper) CreateFormSubmission(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFormSubmission(w, r, spaceId, conversationId, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14897,6 +15261,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.DeleteReaction)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.PutReaction)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices", wrapper.CreateMessageChoice)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form", wrapper.GetMessageForm)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions", wrapper.CreateFormSubmission)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
@@ -18331,6 +18697,47 @@ func (response CreateMessageChoicedefaultJSONResponse) VisitCreateMessageChoiceR
 	return err
 }
 
+type GetMessageFormRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type GetMessageFormResponseObject interface {
+	VisitGetMessageFormResponse(w http.ResponseWriter) error
+}
+
+type GetMessageForm200JSONResponse Form
+
+func (response GetMessageForm200JSONResponse) VisitGetMessageFormResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMessageFormdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetMessageFormdefaultJSONResponse) VisitGetMessageFormResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteLinkPreviewRequestObject struct {
 	SpaceId        SpaceId         `json:"spaceId"`
 	ConversationId ConversationId  `json:"conversationId"`
@@ -18651,6 +19058,62 @@ type CreateReplydefaultJSONResponse struct {
 }
 
 func (response CreateReplydefaultJSONResponse) VisitCreateReplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFormSubmissionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+	Body           *CreateFormSubmissionJSONRequestBody
+}
+
+type CreateFormSubmissionResponseObject interface {
+	VisitCreateFormSubmissionResponse(w http.ResponseWriter) error
+}
+
+type CreateFormSubmission201ResponseHeaders struct {
+	Location string
+}
+
+type CreateFormSubmission201JSONResponse struct {
+	Body    Message
+	Headers CreateFormSubmission201ResponseHeaders
+}
+
+func (response CreateFormSubmission201JSONResponse) VisitCreateFormSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFormSubmissiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateFormSubmissiondefaultJSONResponse) VisitCreateFormSubmissionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22941,6 +23404,9 @@ type StrictServerInterface interface {
 	// CreateMessageChoice Choose a button of a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
 	CreateMessageChoice(ctx context.Context, request CreateMessageChoiceRequestObject) (CreateMessageChoiceResponseObject, error)
+	// GetMessageForm The form of a message
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
+	GetMessageForm(ctx context.Context, request GetMessageFormRequestObject) (GetMessageFormResponseObject, error)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(ctx context.Context, request DeleteLinkPreviewRequestObject) (DeleteLinkPreviewResponseObject, error)
@@ -22962,6 +23428,9 @@ type StrictServerInterface interface {
 	// CreateReply Reply in a thread
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies)
 	CreateReply(ctx context.Context, request CreateReplyRequestObject) (CreateReplyResponseObject, error)
+	// CreateFormSubmission Send the form of a message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions)
+	CreateFormSubmission(ctx context.Context, request CreateFormSubmissionRequestObject) (CreateFormSubmissionResponseObject, error)
 	// GetThread The thread of a message as the member sees it
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread)
 	GetThread(ctx context.Context, request GetThreadRequestObject) (GetThreadResponseObject, error)
@@ -25384,6 +25853,34 @@ func (sh *strictHandler) CreateMessageChoice(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// GetMessageForm operation middleware
+func (sh *strictHandler) GetMessageForm(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request GetMessageFormRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMessageForm(ctx, request.(GetMessageFormRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMessageForm")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMessageFormResponseObject); ok {
+		if err := validResponse.VisitGetMessageFormResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteLinkPreview operation middleware
 func (sh *strictHandler) DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition) {
 	var request DeleteLinkPreviewRequestObject
@@ -25587,6 +26084,41 @@ func (sh *strictHandler) CreateReply(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateReplyResponseObject); ok {
 		if err := validResponse.VisitCreateReplyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFormSubmission operation middleware
+func (sh *strictHandler) CreateFormSubmission(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request CreateFormSubmissionRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	var body CreateFormSubmissionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateFormSubmission(ctx, request.(CreateFormSubmissionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFormSubmission")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFormSubmissionResponseObject); ok {
+		if err := validResponse.VisitCreateFormSubmissionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

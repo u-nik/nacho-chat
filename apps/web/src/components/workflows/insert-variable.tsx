@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { insertText, placeholderFor, type Variable, variableLabel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { WorkflowTrigger } from "@/types";
+import type { WorkflowStep, WorkflowTrigger } from "@/types";
 import { useVariableNames } from "./use-variable-names";
 
 type TextField = HTMLTextAreaElement | HTMLInputElement;
@@ -24,6 +24,8 @@ interface InsertVariableProps<F extends TextField> {
   // call hands over.
   variables: readonly Variable[];
   trigger: WorkflowTrigger;
+  // The steps of the workflow, whose forms name their answers by the labels of their fields.
+  root: readonly WorkflowStep[];
   // Prefixes the test IDs: `step` gives `step-insert-variable`, `step-variables` and `step-variable`.
   testId: string;
 }
@@ -36,11 +38,13 @@ export function InsertVariable<F extends TextField>({
   onChange,
   variables,
   trigger,
+  root,
   testId,
 }: InsertVariableProps<F>) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
   const stepNames = messages.workflows.editor.stepVariableNames;
+  const fieldTypes = messages.workflows.editor.formStep.types;
   const names = useVariableNames(trigger);
   // Where the caret goes once the placeholder is in the field and the menu has closed.
   const inserted = useRef<number | null>(null);
@@ -95,12 +99,15 @@ export function InsertVariable<F extends TextField>({
             data-testid={`${testId}-variable`}
             data-name={variable.name}
             data-type={variable.type}
+            data-field-type={variable.field?.type}
           >
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{variableLabel(variable.name, names, stepNames, variable.output)}</span>
+              <span className="truncate">{variableLabel(variable.name, names, stepNames, variable.output, root)}</span>
               <span className="truncate font-mono text-caption text-muted">{placeholderFor(variable.name)}</span>
             </span>
-            <span className="text-caption text-muted">{texts.types[variable.type]}</span>
+            <span className="text-caption text-muted">
+              {variable.field === undefined ? texts.types[variable.type] : fieldTypes[variable.field.type]}
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

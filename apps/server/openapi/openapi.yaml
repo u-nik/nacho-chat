@@ -240,6 +240,19 @@ x-limits:
   buttonsDefaultHours: 168
   buttonsMinHours: 1
   buttonsMaxHours: 720
+  # Forms (Form, the step `form` of a workflow): how many fields, how long the title, the introduction, a label, a
+  # hint and an option, how many options a `select` offers at the least and the most, and how long an answer of the
+  # types `text` and `long_text` is.
+  formFields: 20
+  formTitleLength: 80
+  formIntroLength: 1000
+  formLabelLength: 80
+  formHintLength: 200
+  formOptionLength: 80
+  formOptionsMin: 2
+  formOptionsMax: 50
+  formTextLength: 200
+  formLongTextLength: 3000
   # The steps that wait and that go on only if: the longest wait, how many comparisons a condition holds, and how long
   # the value of one is.
   delayMaxDays: 30
@@ -2057,8 +2070,8 @@ paths:
         whoever may use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no
         permission. The channels a published workflow is
         switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
-        web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
-        under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
+        web request steps call or whether they send the text of a message, or the form a start by hand opens
+        (`ChannelWorkflow`). A run that is under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
         removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
         was created with. Where the installation switched outbound integrations off, a workflow that is published or
         switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
@@ -3702,7 +3715,11 @@ paths:
         what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
         `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
         beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
-        `rate_limited`. `Location` names the run in the history, which those who manage bots read.
+        `rate_limited`. `Location` names the run in the history, which those who manage bots read. A workflow
+        whose first step is a form (`ChannelWorkflow.form`) starts only with `answers`: the start checks them as
+        sending a form does and refuses a start without them (`invalid_request` with the field `answers`) or with
+        answers that do not fit (a field per answer, `answers.<key>`); the run then begins with the form filled in.
+        For any other workflow, `answers` is refused (`invalid_request` with the field `answers`, `not_allowed`).
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -4302,6 +4319,90 @@ paths:
       responses:
         "201":
           description: The message with the choice
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getMessageForm
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: The form of a message
+      description: |
+        The form behind the button of a message whose `actions` are of the kind `form`, for whoever may fill it in:
+        what choosing a button needs (`forbidden` for who does not belong to the conversation or is not one of
+        those who may choose, `conversation_archived`), while the form is open (`action_closed` once somebody sent
+        it, it expired or it was closed). A message without a form, or a deleted one, is `not_found`. Closed to
+        tokens.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - not_found
+        - forbidden
+        - conversation_archived
+        - action_closed
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: The form
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Form"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    post:
+      operationId: createFormSubmission
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Send the form of a message
+      description: |
+        Sends the answers to the form of a message (`getMessageForm`). It refuses what choosing a button refuses
+        (`forbidden`, `conversation_archived`, `action_closed`, `not_found`), and answers that do not fit the form
+        with `invalid_request` and a field per answer, `answers.<key>`. The first form sent counts: the message then
+        shows who filled it in, for everybody (`actions.choice`), never the answers, and the conversation hears
+        `message.updated`. The workflow that waits goes on with the answers. Closed to tokens. `Location` names the
+        message.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - action_closed
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormSubmissionCreate"
+      responses:
+        "201":
+          description: The message, filled in
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -6444,6 +6545,47 @@ components:
             file of a server that did not know buttons yet.
           items:
             $ref: "#/components/schemas/ExportedOwnChoice"
+        formAnswers:
+          type: array
+          description: |
+            The answers the account gave in forms of runs of workflows that have not ended (a run deletes them when
+            it ends), by run. Missing in a file of a server that did not know forms yet.
+          items:
+            $ref: "#/components/schemas/ExportedFormAnswers"
+    ExportedFormAnswers:
+      type: object
+      description: The answers to one form of a run of a workflow, each with the label of its field.
+      required: [runId, workflowId, workflowName, stepId, title, answers]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        workflowId:
+          type: string
+          format: uuid
+        workflowName:
+          type: string
+        stepId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          description: The title of the form.
+        answers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedFormAnswer"
+    ExportedFormAnswer:
+      type: object
+      required: [key, label, value]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+          description: As `FormAnswers` carries it; empty for a field left empty.
     ExportedOwnChoice:
       type: object
       required: [messageId, conversationId, buttonId, label, chosenAt]
@@ -6463,6 +6605,13 @@ components:
         chosenAt:
           type: string
           format: date-time
+        answers:
+          type: array
+          description: >-
+            The answers of a form sent, each with the label of its field, as long as they wait for the run that takes
+            them; from then on formAnswers carries them, with the run.
+          items:
+            $ref: "#/components/schemas/ExportedFormAnswer"
     ExportedOwnPin:
       type: object
       required: [messageId, conversationId, pinnedAt]
@@ -6638,8 +6787,10 @@ components:
             file of a server that did not know buttons yet.
     ExportedActions:
       type: object
-      required: [state, buttons, everyone, memberIds, choice, expiresAt]
+      required: [kind, state, buttons, everyone, memberIds, choice, expiresAt]
       properties:
+        kind:
+          $ref: "#/components/schemas/MessageActionsKind"
         state:
           $ref: "#/components/schemas/MessageActionsState"
         buttons:
@@ -6659,7 +6810,7 @@ components:
           allOf:
             - $ref: "#/components/schemas/ExportedChoice"
           nullable: true
-          description: Set once the buttons are `decided`.
+          description: Set once the buttons are `decided`; for a form, who sent it, never its answers.
         expiresAt:
           type: string
           format: date-time
@@ -7713,9 +7864,9 @@ components:
           description: |
             Whether a call without the variable, or with an empty string, is refused (`invalid_request`). A variable
             that is not required and left out is empty: a text inserts nothing, and so do a member and a channel; a
-            step that needs such a member (a direct message, a chooser of buttons, whom a step adds to a channel)
-            fails the run (`invalid_input`), and a comparison `is` holds it as none of those it names, `is_not` as all
-            of them.
+            step that needs such a member or channel (a message to it or into it, a chooser of buttons or of a form,
+            whom a step adds to a channel) fails the run (`invalid_input`), and a comparison `is` holds it as none of
+            those it names, `is_not` as all of them.
     WorkflowTriggerVariableType:
       type: string
       x-enum-varnames: [VariableText, VariableMember, VariableMemberEmail, VariableChannel]
@@ -7801,6 +7952,7 @@ components:
       oneOf:
         - $ref: "#/components/schemas/WorkflowStepSendMessage"
         - $ref: "#/components/schemas/WorkflowStepSendButtons"
+        - $ref: "#/components/schemas/WorkflowStepForm"
         - $ref: "#/components/schemas/WorkflowStepDelay"
         - $ref: "#/components/schemas/WorkflowStepCondition"
         - $ref: "#/components/schemas/WorkflowStepAddReaction"
@@ -7811,6 +7963,7 @@ components:
         mapping:
           send_message: "#/components/schemas/WorkflowStepSendMessage"
           send_buttons: "#/components/schemas/WorkflowStepSendButtons"
+          form: "#/components/schemas/WorkflowStepForm"
           delay: "#/components/schemas/WorkflowStepDelay"
           condition: "#/components/schemas/WorkflowStepCondition"
           add_reaction: "#/components/schemas/WorkflowStepAddReaction"
@@ -7963,11 +8116,12 @@ components:
       type: object
       description: |
         Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
-        (`channel`, with `conversationId`), as a direct message to a member: one the step names (`member`, with
-        `memberId`) or one a variable of the type member names (`variable`, with `variable`, such as
-        `trigger.member`), or as a reply in the thread of the message that started the run (`thread`), for the
-        triggers that have one (`message_posted`, `reaction_added`); a reply's thread is the thread it stands in. A
-        field that does not belong to the kind is `not_allowed`.
+        (`channel`, with `conversationId`), as a direct message to a member the step names (`member`, with
+        `memberId`), to what a variable holds (`variable`, with `variable`): a member, as a direct message, such as
+        `trigger.member`, or a channel, such as the answer of a form, or as a reply in the thread of the message that
+        started the run (`thread`), for the triggers that have one (`message_posted`, `reaction_added`); a reply's
+        thread is the thread it stands in. A channel from a variable is one the bot must be in when the step runs
+        (`no_access` otherwise). A field that does not belong to the kind is `not_allowed`.
       required: [kind]
       properties:
         kind:
@@ -8027,6 +8181,143 @@ components:
           description: |
             How long the buttons stay open after the message is sent: `buttonsMinHours` to `buttonsMaxHours`,
             `buttonsDefaultHours` unless set.
+    WorkflowStepForm:
+      type: object
+      description: |
+        Collects answers in a form. As the first step of a workflow that starts by hand, the form opens when a
+        person starts the workflow (`ChannelWorkflow.form`), and the start carries the answers (`createWorkflowRun`);
+        `to`, `buttonLabel`, `choosers` and `expiresInHours` are kept there and not used. Anywhere else, the step
+        sends a message with the title and the introduction and one button, `buttonLabel`, to `to` like
+        `send_message`, and waits like `send_buttons` until somebody fills in the form (`createFormSubmission`):
+        the first form sent counts. Then it goes on with a variable per field, `steps.<key>.<field key>`, and
+        `steps.<key>.member` (who filled it in, a member). A `member` field gives a member, a `channel` field a
+        channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
+        `2026-12-24`; a field left empty is empty, of its type. A draft may leave out everything but `id` and `type`;
+        publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
+        `to` except as the first step of a workflow with the trigger `manual`.
+      required: [id, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [form]
+        key:
+          type: string
+          maxLength: 32
+          description: As `WorkflowStepSendButtons.key`.
+        title:
+          type: string
+          maxLength: 80
+          description: 1 to `formTitleLength` characters on one line, as text.
+        intro:
+          type: string
+          maxLength: 1000
+          description: At most `formIntroLength` characters on several lines, as text; empty if nobody wrote one.
+        fields:
+          type: array
+          maxItems: 20
+          description: 1 to `formFields` fields, in the order the form shows them, each key once.
+          items:
+            $ref: "#/components/schemas/FormField"
+        to:
+          $ref: "#/components/schemas/WorkflowDestination"
+        buttonLabel:
+          type: string
+          maxLength: 40
+          description: The label of the button that opens the form, 1 to `buttonLabelLength` characters; `Open form` unless set.
+        choosers:
+          allOf:
+            - $ref: "#/components/schemas/WorkflowChoosers"
+          description: Who may fill in the form, as who may choose a button of `send_buttons`.
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          description: As `WorkflowStepSendButtons.expiresInHours`.
+    FormFieldType:
+      type: string
+      enum: [text, long_text, select, checkbox, date, member, channel]
+      x-enum-varnames:
+        [FormFieldText, FormFieldLongText, FormFieldSelect, FormFieldCheckbox, FormFieldDate, FormFieldMember, FormFieldChannel]
+      description: |
+        What a field asks for: `text`, one line of at most `formTextLength` characters; `long_text`, several lines
+        of at most `formLongTextLength`; `select`, one of its options; `checkbox`, yes or no; `date`, a day; `member`,
+        an active member of the Space; `channel`, a channel the person sees.
+    FormField:
+      type: object
+      description: |
+        One field of a form. A draft may leave `key` and `label` empty and `options` out.
+      required: [key, label, type]
+      properties:
+        key:
+          type: string
+          maxLength: 32
+          description: |
+            Names the answer, `steps.<key of the step>.<key>`: lower case letters, digits and underscores, starting
+            with a letter, unique within the form, and not `member`, which names who filled in the form.
+        label:
+          type: string
+          maxLength: 80
+          description: 1 to `formLabelLength` characters on one line.
+        hint:
+          type: string
+          maxLength: 200
+          description: At most `formHintLength` characters on one line; empty or missing if there is none.
+        type:
+          $ref: "#/components/schemas/FormFieldType"
+        required:
+          type: boolean
+          default: false
+          description: |
+            Whether the field must be answered; a required `checkbox` must be ticked. An empty field that is not
+            required is an empty text, a `checkbox` `no`.
+        options:
+          type: array
+          maxItems: 50
+          description: |
+            Only for `select` (`not_allowed` otherwise): `formOptionsMin` to `formOptionsMax` options, each 1 to
+            `formOptionLength` characters on one line and each once.
+          items:
+            type: string
+            maxLength: 80
+    Form:
+      type: object
+      description: |
+        A form as the person who fills it in sees it: its title, its introduction and its fields
+        (`WorkflowStepForm`).
+      required: [title, intro, fields]
+      properties:
+        title:
+          type: string
+        intro:
+          type: string
+          description: Empty if there is none.
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/FormField"
+    FormAnswers:
+      type: object
+      description: |
+        The answers to a form, by the key of their field, each as a text: for `text` and `long_text` what was
+        typed, for `select` one of its options, for `checkbox` `yes` or `no`, for `date` the day as `2026-12-24`,
+        for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
+        be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
+      maxProperties: 20
+      additionalProperties:
+        type: string
+        maxLength: 3000
+    FormSubmissionCreate:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          $ref: "#/components/schemas/FormAnswers"
     WorkflowButton:
       type: object
       description: A button of a step; its label is text as it stands, without placeholders.
@@ -8507,6 +8798,14 @@ components:
             Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
             its bot is in the channel, the channel is not archived, and it has no web request step where the
             installation switched outbound integrations off.
+        form:
+          allOf:
+            - $ref: "#/components/schemas/Form"
+          nullable: true
+          description: |
+            The form that opens when the workflow is started by hand, its first step (`WorkflowStepForm`): the start
+            carries its answers. `null` for a workflow that starts without one; missing in the answers of a pod of an
+            earlier release, which knows no forms.
         hosts:
           type: array
           maxItems: 5
@@ -8535,16 +8834,16 @@ components:
         `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
         direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
         message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
-        step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed
-        over leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by
-        that ID), and the run fails before its first step; or a step needs a member the call left out: a direct
-        message, a chooser of buttons or whom it adds to a channel. `invalid`: the step could not be executed as it
-        stands, for example a text that is empty or longer than `messageLength` once its placeholders are filled.
-        `request_failed`: the call of a step `web_request` got no usable answer: a status other than 2xx, a refused
-        address, or still a timeout, a broken connection, `429` or a status from 500 on after its retries; also a
-        secret that can no longer be opened, until the workflow gets a new one. `error`: the server could not
-        execute the step for another reason, after several attempts. A client that does not know a value shows it
-        like `error`.
+        step reacts to was deleted. `invalid_input`: a member or a channel a call of the trigger `webhook` handed over
+        leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
+        and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
+        it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
+        be executed as it stands, for example a text that is empty or longer than `messageLength` once its
+        placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+        other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
+        after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
+        server could not execute the step for another reason, after several attempts. A client that does not know a
+        value shows it like `error`.
     WorkflowRun:
       type: object
       description: One execution of a workflow in one channel.
@@ -8572,10 +8871,10 @@ components:
           type: string
           description: |
             `queued`: started, no step executed yet. `running`: executing its steps. `waiting`: a step waits for
-            somebody to choose a button of its message (`send_buttons`), or for the end of a `delay`. `succeeded`,
-            `failed`, `cancelled`, `expired` (the buttons a step waited for expired) and `stopped` (a `condition` did
-            not hold) are the end. A string and no enumeration, because later versions add states: a client shows
-            one it does not know by its code.
+            somebody to choose a button of its message (`send_buttons`) or to fill in its form (`form`), or for the
+            end of a `delay`. `succeeded`, `failed`, `cancelled`, `expired` (the buttons or the form a step waited
+            for expired) and `stopped` (a `condition` did not hold) are the end. A string and no enumeration,
+            because later versions add states: a client shows one it does not know by its code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
@@ -8591,7 +8890,7 @@ components:
             - $ref: "#/components/schemas/WorkflowRunWaiting"
           nullable: true
           description: |
-            While the run is `waiting`, the message whose buttons it waits for, if the member sees its conversation
+            While the run is `waiting`, the message whose buttons or form it waits for, if the member sees its conversation
             (a public channel, or one they belong to); `null` otherwise. Missing in the answers of a pod of an
             earlier release.
         waitingUntil:
@@ -8658,13 +8957,20 @@ components:
         outcome:
           type: string
           description: |
-            `succeeded`, `failed`, `expired` for a step whose buttons expired before anybody chose, or `stopped`
-            for a `condition` that did not hold. A string and no enumeration, because later versions add outcomes: a
-            client shows one it does not know by its code.
+            `succeeded`, `failed`, `expired` for a step whose buttons or form expired before anybody chose or filled
+            it in, or `stopped` for a `condition` that did not hold. A string and no enumeration, because later
+            versions add outcomes: a client shows one it does not know by its code.
         failure:
           allOf:
             - $ref: "#/components/schemas/WorkflowRunFailure"
           nullable: true
+        member:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          nullable: true
+          description: |
+            Who filled in the form of a step `form`, never the answers; `null` for every other step and for a run in
+            a private channel the member does not belong to. Missing in the answers of a pod of an earlier release.
         status:
           type: integer
           nullable: true
@@ -8698,6 +9004,13 @@ components:
           type: string
           format: uuid
           description: Chosen by the client; the same one again returns the run of the first call.
+        answers:
+          allOf:
+            - $ref: "#/components/schemas/FormAnswers"
+          description: |
+            The answers to the form the workflow begins with (`ChannelWorkflow.form`); required there. For a
+            workflow that does not begin with a form (any more), answers are refused with `not_allowed` at
+            `answers`.
     ExportedWorkflow:
       type: object
       description: A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file.
@@ -9885,10 +10198,12 @@ components:
       type: object
       description: |
         Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
-        (`send_buttons`). The first choice decides; then `choice` says which button was chosen and by whom.
+        (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
         Choosing, expiring and closing count as a change of the message (`revision`).
       required: [state, buttons, choosers, choice, expiresAt]
       properties:
+        kind:
+          $ref: "#/components/schemas/MessageActionsKind"
         state:
           $ref: "#/components/schemas/MessageActionsState"
         buttons:
@@ -9908,6 +10223,14 @@ components:
           type: string
           format: date-time
           description: When the buttons stop taking a choice, if nobody chose before.
+    MessageActionsKind:
+      type: string
+      enum: [buttons, form]
+      x-enum-varnames: [ActionsButtons, ActionsForm]
+      description: |
+        `buttons`: each button decides by itself (`createMessageChoice`). `form`: the one button opens a form
+        (`getMessageForm`), and sending it decides (`createFormSubmission`); `choice` then names who filled it in.
+        Missing in the answers and events of a pod of an earlier release, which sends only `buttons`.
     MessageActionsState:
       type: string
       enum: [open, decided, expired, closed]

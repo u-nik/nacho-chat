@@ -17,6 +17,7 @@ import { AddReactionFields } from "./add-reaction-fields";
 import { AddToChannelFields } from "./add-to-channel-fields";
 import { ConditionFields } from "./condition-fields";
 import { DelayFields } from "./delay-fields";
+import { FormStepFields } from "./form-step-fields";
 import { SendButtonsFields } from "./send-buttons-fields";
 import { SendMessageFields } from "./send-message-fields";
 import type { StepContext } from "./step-context";
@@ -57,7 +58,7 @@ export function StepCard({
   const movedByMenu = useRef(false);
   const shownAt = useRef(index);
   const position = index + 1;
-  const summary = stepSummary(step, useSummaryTexts(context.trigger), context.names);
+  const summary = stepSummary(step, useSummaryTexts(context.trigger), context.names, context.trigger, context.root);
   const problem = hasProblemUnder(context.problems, path);
 
   useEffect(() => {
@@ -172,6 +173,8 @@ function StepFields({ step, path, context, onChange }: StepFieldsProps) {
       return <SendMessageFields step={step} path={path} context={context} onChange={onChange} />;
     case "send_buttons":
       return <SendButtonsFields step={step} path={path} context={context} onChange={onChange} />;
+    case "form":
+      return <FormStepFields step={step} path={path} context={context} onChange={onChange} />;
     case "delay":
       return <DelayFields step={step} path={path} context={context} onChange={onChange} />;
     case "condition":

@@ -151,6 +151,10 @@ func TestAWorkflowAsksAndGoesOnWithTheChoice(t *testing.T) {
 	if got := a.choose(t, mia, acme, asked, "Approve"); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("choice of somebody not named: status %d, body %q", got.status, got.body)
 	}
+	// The question mentions Mia, which a job tells her: done before she listens, it is not what she hears next.
+	eventually(t, "mia's notification of the question", func() bool {
+		return a.count(t, "select count(*) from notifications where member_id = $1 and message_id = $2", starter.Id, asked.Id) == 1
+	})
 	watching := l.open(t, mia)
 	chosen := a.choose(t, ben, acme, asked, "Approve")
 	message := into[openapi.Message](t, chosen, http.StatusCreated)
