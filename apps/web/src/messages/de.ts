@@ -2326,7 +2326,8 @@ export const de = {
       },
       refused: {
         file: "Die Datei ist kein Workflow, den diese Installation lesen kann.",
-        tooLong: (kilobytes: number) => `Die Datei ist zu groß: höchstens ${kilobytes} KB.`,
+        tooLong: (kilobytes: number) =>
+          `Die Datei ist zu groß: höchstens ${kilobytes} KB, und der Workflow darin muss sich im Editor speichern lassen.`,
         format: "Die Datei ist kein Workflow von Nacho.",
         version: "Die Datei stammt aus einer neueren Version von Nacho, die diese Installation noch nicht liest.",
         step: (type: string) => `Diese Installation kennt keinen Schritt der Art „${type}“.`,
@@ -2334,6 +2335,8 @@ export const de = {
         field: (field: string) => `Die Datei enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
         template: "Diese Vorlage gibt es hier nicht mehr. Wähle eine andere.",
         copy: "Diesen Workflow gibt es nicht mehr.",
+        draft: (field: string) => `Der Workflow enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
+        draftTooLong: "Der Workflow ist zu groß, um ihn im Editor zu speichern.",
       },
       preview: "Was die Datei tut",
       starts: (trigger: string) => `Startet: ${trigger}`,
@@ -2352,6 +2355,8 @@ export const de = {
         "Die Kopie ist ein Entwurf mit denselben Schritten, ohne die Channels, in denen das Original eingeschaltet ist, und mit einem eigenen Geheimnis.",
       name: (name: string) => `${name} (Kopie)`,
       submit: "Duplizieren und öffnen",
+      noMentionChannel:
+        "Das Original darf alle ansprechen. Die Kopie darf es nicht, denn nur wer @channel selbst verwenden darf, erlaubt es; Schritte mit @channel oder @here schlagen in ihr fehl.",
     },
     origin: {
       file: "Aus einer Datei angelegt",
@@ -2376,6 +2381,7 @@ export const de = {
       duplicate: "Duplizieren",
       export: "Exportieren",
       exportFailed: "Der Workflow wurde nicht exportiert",
+      saveFirst: "Nimmt, was gespeichert ist: Speichere zuerst.",
     },
     editor: {
       title: "Workflow",

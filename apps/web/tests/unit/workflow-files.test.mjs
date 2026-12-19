@@ -10,6 +10,8 @@ import {
   readWorkflowFile,
   refusedType,
   sourceRefusal,
+  stepPaths,
+  trackGaps,
   valueAt,
 } from "../../src/lib/workflow-files.ts";
 
@@ -155,10 +157,21 @@ test("a refusal of the server names the type of step or trigger the file holds",
   });
   assert.deepEqual(sourceRefusal([{ field: "source.key", code: "invalid" }], null), { kind: "template" });
   assert.deepEqual(sourceRefusal([{ field: "source.workflowId", code: "invalid" }], null), { kind: "copy" });
+  // A type the client knows is refused for where it stands, as any other field; a copy has no file.
+  const deep = JSON.stringify({ format: "nacho.workflow", version: 1, steps: [{ type: "branch" }] });
+  assert.deepEqual(sourceRefusal([{ field: "source.file.steps[0].type", code: "invalid" }], deep), {
+    kind: "field",
+    field: "steps[0].type",
+  });
+  assert.deepEqual(sourceRefusal([{ field: "source.steps[0].url", code: "not_allowed" }], null), {
+    kind: "draft",
+    field: "steps[0].url",
+  });
+  assert.deepEqual(sourceRefusal([{ field: "source", code: "too_long" }], null), { kind: "draft_too_long" });
   assert.equal(sourceRefusal([{ field: "name", code: "required" }], null), null);
 });
 
-test("a place stays open while publishing would still ask for it, a text while it reads as it came", () => {
+test("a place stays open while publishing would still ask for it, and follows its step when it moves", () => {
   const arrived = [
     { id: "a", type: "send_message", to: { kind: "channel" }, text: "Hi @Mia" },
     {
@@ -167,29 +180,65 @@ test("a place stays open while publishing would still ask for it, a text while i
       branches: [{ name: "A", conditions: [], steps: [{ id: "c", type: "send_message", to: { kind: "member" } }] }],
       otherwise: [],
     },
+    { id: "d", type: "send_buttons", choosers: { kind: "members", memberIds: ["m-2"] } },
   ];
   const gaps = [
     { field: "steps[0].text", name: "Mia" },
     { field: "steps[0].to.conversationId", name: "news" },
     { field: "steps[1].branches[0].steps[0].to.memberId", name: null },
+    { field: "steps[2].choosers.memberIds", name: "Ada" },
+    { field: "trigger.kind", name: null },
   ];
+  const tracked = trackGaps(gaps, arrived);
+  assert.deepEqual(
+    tracked.map(({ step, inner }) => `${step}:${inner}`),
+    ["a:text", "a:to.conversationId", "c:to.memberId", "d:choosers.memberIds"],
+  );
   const complete = [
     { field: "steps[0].to.conversationId", code: "required" },
     { field: "steps[1].branches[0].steps[0].to.memberId", code: "required" },
     { field: "steps[1].branches[0].steps[0].text", code: "required" },
   ];
-  assert.deepEqual(openGaps(gaps, complete, arrived, arrived), gaps);
-  assert.deepEqual(gapProblems(gaps), [
+  assert.deepEqual(openGaps(tracked, complete, arrived), gaps.slice(0, 4));
+  // A list that still names somebody shows in the notice, not at its field.
+  assert.deepEqual(gapProblems(gaps.slice(0, 4), complete), [
     { field: "steps[0].to.conversationId", code: "required" },
     { field: "steps[1].branches[0].steps[0].to.memberId", code: "required" },
   ]);
-  // The channel chosen, the text written anew: only the member is left.
-  const changed = [{ ...arrived[0], to: { kind: "channel", conversationId: "c" }, text: "Hi <@m>" }, arrived[1]];
-  assert.deepEqual(openGaps(gaps, complete.slice(1), changed, arrived), [gaps[2]]);
+  // The first step moved behind the branch: its places move with it, at its new place.
+  const moved = [arrived[1], arrived[0], arrived[2]];
+  const movedComplete = [
+    { field: "steps[0].branches[0].steps[0].to.memberId", code: "required" },
+    { field: "steps[1].to.conversationId", code: "required" },
+  ];
+  assert.deepEqual(
+    openGaps(tracked, movedComplete, moved).map(({ field }) => field),
+    [
+      "steps[1].text",
+      "steps[1].to.conversationId",
+      "steps[0].branches[0].steps[0].to.memberId",
+      "steps[2].choosers.memberIds",
+    ],
+  );
+  // The channel chosen, the text written anew, the list changed, the branch removed: nothing is left.
+  const done = [
+    { ...arrived[0], to: { kind: "channel", conversationId: "c" }, text: "Hi <@m>" },
+    { ...arrived[2], choosers: { kind: "members", memberIds: ["m-2", "m-3"] } },
+  ];
+  assert.deepEqual(openGaps(tracked, [], done), []);
   assert.equal(holdsGap(gaps, "steps[1]"), true);
   assert.equal(holdsGap(gaps, "steps[1].branches[0].steps[0]"), true);
-  assert.equal(holdsGap(gaps, "steps[2]"), false);
+  assert.equal(holdsGap(gaps, "steps[3]"), false);
   assert.equal(holdsGap(gaps, "steps[1"), false);
+  assert.deepEqual(
+    [...stepPaths(arrived)],
+    [
+      ["a", "steps[0]"],
+      ["b", "steps[1]"],
+      ["c", "steps[1].branches[0].steps[0]"],
+      ["d", "steps[2]"],
+    ],
+  );
 });
 
 test("a place names its step and what it needs", () => {
@@ -205,4 +254,33 @@ test("a place names its step and what it needs", () => {
   assert.equal(valueAt({ steps: [{ to: { kind: "thread" } }] }, "steps[0].to.kind"), "thread");
   assert.equal(valueAt({ steps: [] }, "steps[0].to.kind"), undefined);
   assert.equal(valueAt({ steps: "x" }, "steps[0]"), undefined);
+});
+
+test("a draft from a source takes its trigger and steps from there, and only a copy may address everybody", async () => {
+  const { sourceCreateBody, NEW_BOT } = await import("../../src/lib/workflows.ts");
+  const draft = { name: " Relay (copy) ", botId: NEW_BOT, botName: " Relay " };
+  assert.deepEqual(sourceCreateBody(draft, { kind: "file", file: "{}" }), {
+    name: "Relay (copy)",
+    source: { kind: "file", file: "{}" },
+    mentionChannel: false,
+    bot: { name: "Relay" },
+  });
+  assert.deepEqual(
+    sourceCreateBody(
+      { ...draft, botId: "b-1" },
+      { kind: "template", key: "weekly-check-in" },
+      { timeZone: "Europe/Berlin" },
+    ),
+    {
+      name: "Relay (copy)",
+      source: { kind: "template", key: "weekly-check-in" },
+      mentionChannel: false,
+      timeZone: "Europe/Berlin",
+      botId: "b-1",
+    },
+  );
+  assert.equal(
+    sourceCreateBody(draft, { kind: "copy", workflowId: "w-1" }, { mentionChannel: true }).mentionChannel,
+    true,
+  );
 });

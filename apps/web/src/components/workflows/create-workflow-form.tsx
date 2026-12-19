@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { BOT_NAME_INPUT_MAX_LENGTH, LIMITS, WORKFLOW_NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
+import { canMentionChannel } from "@/lib/permissions";
 import { botQueries } from "@/lib/queries/bots";
 import { NEW_BOT } from "@/lib/workflows";
 import { useMessages } from "@/messages";
@@ -177,6 +178,11 @@ export function CreateWorkflowForm({ space, copyOf, copyName }: CreateWorkflowFo
           </FormField>
         )}
       </fieldset>
+      {copyOf?.mentionChannel === true && !canMentionChannel(space.membership.role, space.settings, "public") && (
+        <p className="text-caption text-muted" data-testid="duplicate-workflow-no-mention-channel">
+          {messages.workflows.duplicate.noMentionChannel}
+        </p>
+      )}
       {copyOf !== undefined && form.refusal !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="create-workflow-refused">
           {refusalText(texts.refused, form.refusal)}

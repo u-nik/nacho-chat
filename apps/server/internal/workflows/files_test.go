@@ -244,7 +244,10 @@ func TestEveryTemplateReadsInEveryLanguage(t *testing.T) {
 				t.Errorf("%s in %s is %s, in %s %s", one.key, language, shape(made), templateLanguages[0], before)
 			}
 			shapes[one.key] = shape(made)
-			gaps := withOpenPlaces(nil, made)
+			gaps, err := withOpenPlaces(nil, made)
+			if err != nil {
+				t.Fatal(err)
+			}
 			filled := fillGaps(t, made, gaps)
 			complete := &validate.Fields{}
 			readDefinition(complete, one.trigger, filled, true, nil)
@@ -265,7 +268,11 @@ func TestEveryTemplateReadsInEveryLanguage(t *testing.T) {
 			}
 			steps := withNewIDs(t, one.doc)
 			var got []string
-			for _, gap := range withOpenPlaces(nil, readDefinition(&validate.Fields{}, one.trigger, steps, false, nil)) {
+			open, err := withOpenPlaces(nil, readDefinition(&validate.Fields{}, one.trigger, steps, false, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, gap := range open {
 				got = append(got, gap.Field)
 			}
 			if !slices.Equal(got, want) {
@@ -353,5 +360,70 @@ func TestATemplateThatCallsOutNeedsIntegrations(t *testing.T) {
 	}
 	if len(written) != 2 {
 		t.Error("runnable changed the list it was given")
+	}
+}
+
+// The walk over the steps of a file finds every member and channel the typed steps name, in every type of step, so
+// that an export names them and an import empties what is not there; a field a later step adds must reach both.
+func TestTheWalkFindsWhatTheStepsName(t *testing.T) {
+	ids := map[string]uuid.UUID{}
+	for _, name := range []string{"to", "dm", "chooser", "formTo", "formChooser", "added", "into", "compared", "seen", "branchMember", "branchChannel", "inner"} {
+		ids[name] = uuid.New()
+	}
+	steps := fmt.Sprintf(`[
+		{"id": %q, "type": "send_message", "to": {"kind": "channel", "conversationId": %q}, "text": "a"},
+		{"id": %q, "type": "send_message", "to": {"kind": "member", "memberId": %q}, "text": "b"},
+		{"id": %q, "type": "send_buttons", "key": "c", "to": {"kind": "run_channel"}, "text": "c", "buttons": [{"label": "Yes"}],
+		 "choosers": {"kind": "members", "memberIds": [%q]}},
+		{"id": %q, "type": "form", "key": "f", "title": "F", "fields": [{"key": "x", "label": "X", "type": "text"}],
+		 "to": {"kind": "channel", "conversationId": %q}, "choosers": {"kind": "members", "memberIds": [%q]}},
+		{"id": %q, "type": "add_to_channel", "member": {"kind": "member", "memberId": %q}, "channel": {"kind": "channel", "conversationId": %q}},
+		{"id": %q, "type": "condition", "conditions": [{"variable": "trigger.member", "operator": "is", "memberId": %q},
+		 {"variable": "trigger.channel", "operator": "is", "conversationId": %q}]},
+		{"id": %q, "type": "branch", "branches": [
+			{"name": "A", "conditions": [{"variable": "trigger.member", "operator": "is", "memberId": %q}], "steps": [
+				{"id": %q, "type": "send_message", "to": {"kind": "member", "memberId": %q}, "text": "d"}]},
+			{"name": "B", "conditions": [{"variable": "trigger.channel", "operator": "is", "conversationId": %q}], "steps": []}],
+		 "otherwise": []}
+	]`, uuid.New(), ids["to"], uuid.New(), ids["dm"], uuid.New(), ids["chooser"], uuid.New(), ids["formTo"], ids["formChooser"],
+		uuid.New(), ids["added"], ids["into"], uuid.New(), ids["compared"], ids["seen"], uuid.New(), ids["branchMember"],
+		uuid.New(), ids["inner"], ids["branchChannel"])
+	var given []openapi.WorkflowStep
+	if err := json.Unmarshal([]byte(steps), &given); err != nil {
+		t.Fatal(err)
+	}
+	var trigger openapi.WorkflowTrigger
+	if err := trigger.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual}); err != nil {
+		t.Fatal(err)
+	}
+	fields := &validate.Fields{}
+	made := readDefinition(fields, trigger, given, false, nil)
+	if err := fields.Err(); err != nil {
+		t.Fatalf("the steps are refused: %v", err)
+	}
+	typed := map[namedKind][]uuid.UUID{
+		namedMember:  membersNamed(made.steps),
+		namedChannel: append(channelsNamed(made.steps), channelsCompared(made.steps)...),
+	}
+	_, stored, err := made.stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := jsonSteps(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	walked := map[namedKind][]uuid.UUID{}
+	stepWalk{id: func(_ string, kind namedKind, id uuid.UUID) bool {
+		walked[kind] = append(walked[kind], id)
+		return true
+	}}.list("steps", list)
+	for kind, want := range typed {
+		if got := distinct(walked[kind]); !slices.Equal(got, distinct(want)) {
+			t.Errorf("of kind %d the walk finds %v, the typed steps name %v", kind, got, distinct(want))
+		}
+	}
+	if len(distinct(walked[namedMember]))+len(distinct(walked[namedChannel])) != len(ids) {
+		t.Errorf("the walk finds %d members and channels, want %d", len(distinct(walked[namedMember]))+len(distinct(walked[namedChannel])), len(ids))
 	}
 }

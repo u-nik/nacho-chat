@@ -289,6 +289,23 @@ func TestAFileThatCannotBeReadIsRefused(t *testing.T) {
 			t.Errorf("%s: status %d, body %.300q, want %s %s", name, got.status, got.body, test.field, test.code)
 		}
 	}
+	// A workflow its editor could not save is not made, from a file or from steps of the request, though the body of a
+	// creation may carry it.
+	var long []string
+	var steps []object
+	for range 10 {
+		text := strings.Repeat("y", 9000)
+		long = append(long, `{"type": "send_message", "to": {"kind": "run_channel"}, "text": "`+text+`"}`)
+		steps = append(steps, sendStep(text, nil))
+	}
+	got := a.fromSource(t, ada, acme, object{"kind": "file", "file": file(`, "trigger": {"kind": "manual"}, "steps": [` + strings.Join(long, ",") + `]`)}, nil)
+	if !refusesAt(t, got, "source.file", "too_long") {
+		t.Errorf("a file larger than a save: status %d, body %.300q", got.status, got.body)
+	}
+	got = a.call(t, ada, http.MethodPost, spacePath(acme, "/workflows"), object{"name": "Long", "bot": object{"name": "Long"}, "trigger": object{"kind": "manual"}, "steps": steps})
+	if !refusesAt(t, got, "steps", "too_long") {
+		t.Errorf("steps larger than a save: status %d, body %.300q", got.status, got.body)
+	}
 	if n := a.count(t, "select count(*) from workflows"); n != 0 {
 		t.Errorf("refused imports left %d workflows", n)
 	}

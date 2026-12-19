@@ -10,7 +10,7 @@ import { fieldErrors, hasErrorCode } from "@/lib/api/errors";
 import { removeListItem, replaceListItem } from "@/lib/lists";
 import { adoptCancellingRead } from "@/lib/queries/changes";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
-import { gapProblems, openGaps } from "@/lib/workflow-files";
+import { gapProblems, openGaps, trackGaps } from "@/lib/workflow-files";
 import { dropHandover, type Handover, peekHandover } from "@/lib/workflow-handover";
 import {
   draftProblems,
@@ -69,9 +69,9 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   // Which checks show: none before the first attempt, then those of the last one.
   const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
   // What the creation of this workflow handed over, if it opens right after it: where it came from, what still needs a
-  // choice, and the secret its answer showed. The steps as created tell a text that was changed since.
+  // choice, held by the steps as they were created, and the secret its answer showed.
   const [handover] = useState(() => peekHandover(workflow.id));
-  const [arrived] = useState(() => workflow.steps);
+  const [tracked] = useState(() => (handover === null ? [] : trackGaps(handover.gaps, workflow.steps)));
   useEffect(() => dropHandover(workflow.id), [workflow.id]);
   // Only in memory, and only until the person closes it: the server shows a secret once (3.25).
   const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(() =>
@@ -178,9 +178,9 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const checked =
     attempt === null ? refused : mergeProblems(refused, misplacedProblems(form.draft.trigger, form.draft.steps));
   // A place a draft from a file, a copy or a template still needs is marked from the start, until it is chosen.
-  const open =
-    handover === null ? [] : openGaps(handover.gaps, draftProblems(form.draft, true), form.draft.steps, arrived);
-  const problems = mergeProblems(checked, gapProblems(open));
+  const publishable = tracked.length === 0 ? [] : draftProblems(form.draft, true);
+  const open = openGaps(tracked, publishable, form.draft.steps);
+  const problems = mergeProblems(checked, gapProblems(open, publishable));
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(save.error, "precondition_failed") && form.outdated;
   const busy =

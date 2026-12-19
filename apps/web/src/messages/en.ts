@@ -2221,7 +2221,8 @@ export const en: Messages = {
       },
       refused: {
         file: "The file is no workflow this installation can read.",
-        tooLong: (kilobytes) => `The file is too large: at most ${kilobytes} KB.`,
+        tooLong: (kilobytes) =>
+          `The file is too large: at most ${kilobytes} KB, and the workflow in it must fit a save in the editor.`,
         format: "The file is no workflow of Nacho.",
         version: "The file comes from a later version of Nacho, which this installation cannot read yet.",
         step: (type) => `This installation knows no step of the type “${type}”.`,
@@ -2229,6 +2230,8 @@ export const en: Messages = {
         field: (field) => `The file holds something this installation does not take (at ${field}).`,
         template: "This template is no longer offered here. Choose another one.",
         copy: "This workflow no longer exists.",
+        draft: (field) => `The workflow holds something this installation does not take (at ${field}).`,
+        draftTooLong: "The workflow is too large to be saved in the editor.",
       },
       preview: "What the file does",
       starts: (trigger) => `Starts: ${trigger}`,
@@ -2246,6 +2249,8 @@ export const en: Messages = {
         "The copy is a draft with the same steps, without the channels the original is switched on in, and with a secret of its own.",
       name: (name) => `${name} (copy)`,
       submit: "Duplicate and open",
+      noMentionChannel:
+        "The original may address everybody. The copy may not, since only who may use @channel themselves allows it; steps with @channel or @here fail in it.",
     },
     origin: {
       file: "Created from a file",
@@ -2270,6 +2275,7 @@ export const en: Messages = {
       duplicate: "Duplicate",
       export: "Export",
       exportFailed: "The workflow was not exported",
+      saveFirst: "Takes what is saved: save first.",
     },
     editor: {
       title: "Workflow",

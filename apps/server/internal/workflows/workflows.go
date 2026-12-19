@@ -59,6 +59,11 @@ const (
 
 	// maxTimeZoneLength bounds the name of a time zone; the longest of the zone database has 32 characters.
 	maxTimeZoneLength = 64
+
+	// MaxRecordBytes bounds a workflow as its editor saves it, the whole record as JSON: a save carries no more in the
+	// body of a request (64 KiB, internal/api). A creation may carry more, a file of up to MaxFileBytes, and makes no
+	// workflow its editor could not save.
+	MaxRecordBytes = 64 << 10
 )
 
 // States of a workflow as the database stores them, and why the system switched one off.
@@ -524,6 +529,9 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 		if err != nil {
 			return err
 		}
+		if err := fitsASave(read, trigger, list, body.Source); err != nil {
+			return err
+		}
 		err = scope.Queries.CreateWorkflow(ctx, dbgen.CreateWorkflowParams{
 			SpaceID: spaceID, ID: workflowID, Name: read.name, Description: read.description, Emoji: read.emoji,
 			TimeZone: read.timeZone, MemberID: botID, Trigger: trigger, Steps: list,
@@ -559,6 +567,29 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 		return openapi.CreatedWorkflow{}, err
 	}
 	return createdWith(answer, gaps)
+}
+
+// fitsASave refuses a workflow larger than its editor could save (MaxRecordBytes): at the file it came from, at the
+// source of a copy or a template, or at the steps of the request.
+func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource) error {
+	record, err := json.Marshal(map[string]any{
+		"name": read.name, "description": read.description, "emoji": read.emoji, "timeZone": read.timeZone,
+		"trigger": json.RawMessage(trigger), "steps": json.RawMessage(steps), "mentionChannel": read.mentionChannel,
+	})
+	if err != nil {
+		return err
+	}
+	if len(record) <= MaxRecordBytes {
+		return nil
+	}
+	switch {
+	case source == nil:
+		return invalidField("steps", apierror.FieldTooLong)
+	case source.Kind == openapi.WorkflowSourceFile:
+		return invalidField("source.file", apierror.FieldTooLong)
+	default:
+		return invalidField("source", apierror.FieldTooLong)
+	}
 }
 
 // readSource checks where a new workflow comes from, as far as that goes without the database: its kind with the one

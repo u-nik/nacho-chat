@@ -1,5 +1,12 @@
 import { LIMITS } from "../constants/limits.ts";
-import { DELAY_UNITS, DESTINATION_KINDS, SCHEDULE_REPEATS, TRIGGER_KINDS, WEEKDAYS } from "../constants/workflows.ts";
+import {
+  DELAY_UNITS,
+  DESTINATION_KINDS,
+  SCHEDULE_REPEATS,
+  STEP_TYPES,
+  TRIGGER_KINDS,
+  WEEKDAYS,
+} from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import type { FieldProblem, SummaryNames } from "./workflows.ts";
 
@@ -356,26 +363,84 @@ export function gapStep(field: string): string | null {
   return match?.[1] ?? null;
 }
 
-// The places a draft made from a file, a copy or a template still needs, as long as they need it: a channel, a member
-// or an address while publishing would still ask for it there (`complete`, the draft's problems as publishing sees them),
-// a text while it still reads as it came (`steps` against `arrived`, the steps as the draft was created).
-export function openGaps(
-  gaps: readonly WorkflowGap[],
-  complete: readonly FieldProblem[],
-  steps: readonly WorkflowStep[],
-  arrived: readonly WorkflowStep[],
-): WorkflowGap[] {
-  return gaps.filter((gap) =>
-    gapKind(gap.field) === "text"
-      ? valueAt({ steps }, gap.field) === valueAt({ steps: arrived }, gap.field)
-      : complete.some((problem) => problem.field === gap.field && problem.code === "required"),
-  );
+// A place a draft from a file, a copy or a template still needs, held by the step it belongs to, so that it follows
+// the step when the step moves and goes with it: the step's ID, the field inside the step, and what stood there when
+// the draft was created.
+export interface TrackedGap {
+  gap: WorkflowGap;
+  step: string;
+  inner: string;
+  arrived: unknown;
 }
 
-// The open places as the fields show them: each field once, as publishing would refuse it. A text is no field to
-// choose; the notice names it.
-export function gapProblems(open: readonly WorkflowGap[]): FieldProblem[] {
-  const fields = new Set(open.filter((gap) => gapKind(gap.field) !== "text").map((gap) => gap.field));
+// The places of an answer, held by their steps in the draft as it was created; a place outside a step is none.
+export function trackGaps(gaps: readonly WorkflowGap[], arrived: readonly WorkflowStep[]): TrackedGap[] {
+  return gaps.flatMap((gap) => {
+    const path = gapStep(gap.field);
+    const step = path === null ? undefined : valueAt({ steps: arrived }, path);
+    if (path === null || !isObject(step) || typeof step.id !== "string") {
+      return [];
+    }
+    const inner = gap.field.slice(path.length + 1);
+    return [{ gap, step: step.id, inner, arrived: valueAt(step, inner) }];
+  });
+}
+
+// The path of every step of a tree by its ID, as a field error names it.
+export function stepPaths(
+  steps: readonly WorkflowStep[],
+  prefix = "steps",
+  into = new Map<string, string>(),
+): Map<string, string> {
+  for (const [index, step] of steps.entries()) {
+    const path = `${prefix}[${index}]`;
+    into.set(step.id, path);
+    if (step.type === "branch") {
+      for (const [at, branch] of step.branches.entries()) {
+        stepPaths(branch.steps, `${path}.branches[${at}].steps`, into);
+      }
+      stepPaths(step.otherwise, `${path}.otherwise`, into);
+    }
+  }
+  return into;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// The places a draft still needs, as long as they need it, each at the field where its step stands now: a channel, a
+// member or an address while publishing would still ask for it there (`complete`, the draft's problems as publishing
+// sees them); a member left out of a list that still names others, and a text with a mention that became a name, while
+// they stay as they came. A place whose step is gone is gone.
+export function openGaps(
+  tracked: readonly TrackedGap[],
+  complete: readonly FieldProblem[],
+  steps: readonly WorkflowStep[],
+): WorkflowGap[] {
+  const paths = stepPaths(steps);
+  return tracked.flatMap((place) => {
+    const path = paths.get(place.step);
+    if (path === undefined) {
+      return [];
+    }
+    const field = `${path}.${place.inner}`;
+    const required = complete.some((problem) => problem.field === field && problem.code === "required");
+    const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
+    const open =
+      gapKind(field) === "text" ? unchanged : field.endsWith(".memberIds") ? required || unchanged : required;
+    return open ? [{ ...place.gap, field }] : [];
+  });
+}
+
+// The open places as the fields show them: each field once, where publishing would refuse it as it is. A text, or a
+// list that still names others, the notice names instead.
+export function gapProblems(open: readonly WorkflowGap[], complete: readonly FieldProblem[]): FieldProblem[] {
+  const fields = new Set(
+    open
+      .map((gap) => gap.field)
+      .filter((field) => complete.some((problem) => problem.field === field && problem.code === "required")),
+  );
   return [...fields].map((field) => ({ field, code: "required" }));
 }
 
@@ -388,9 +453,9 @@ export function holdsGap(open: readonly WorkflowGap[], stepPath: string): boolea
 // whole, its size, its format, its version, a step or a trigger this installation does not know (named from the file),
 // another field of it, a template that is not offered, or a workflow to copy that is gone.
 export type SourceRefusal =
-  | { kind: "file" | "too_long" | "format" | "version" | "template" | "copy" }
+  | { kind: "file" | "too_long" | "format" | "version" | "template" | "copy" | "draft_too_long" }
   | { kind: "step" | "trigger"; type: string }
-  | { kind: "field"; field: string };
+  | { kind: "field" | "draft"; field: string };
 
 // The first refusal of a source among the field errors of an answer; null if it names none. content is the file as it
 // was sent, to name a type the server does not know.
@@ -399,10 +464,12 @@ export function sourceRefusal(
   content: string | null,
 ): SourceRefusal | null {
   for (const { field, code } of fields) {
-    if (!field.startsWith("source.")) {
+    if (field !== "source" && !field.startsWith("source.")) {
       continue;
     }
     switch (field) {
+      case "source":
+        return { kind: "draft_too_long" };
       case "source.file":
         return { kind: code === "too_long" ? "too_long" : "file" };
       case "source.file.format":
@@ -414,11 +481,16 @@ export function sourceRefusal(
       case "source.workflowId":
         return { kind: "copy" };
     }
+    // A type this client knows is refused for where it stands (a step branch too deep), not for being unknown.
+    const trigger = field === "source.file.trigger.kind";
     const type = content === null ? null : refusedType(content, field);
-    if (type !== null) {
-      return field === "source.file.trigger.kind" ? { kind: "trigger", type } : { kind: "step", type };
+    const known = trigger ? TRIGGER_KINDS.some((kind) => kind === type) : STEP_TYPES.some((kind) => kind === type);
+    if (type !== null && !known) {
+      return trigger ? { kind: "trigger", type } : { kind: "step", type };
     }
-    return { kind: "field", field: field.replace(/^source\.(file\.)?/, "") };
+    return field.startsWith("source.file.")
+      ? { kind: "field", field: field.slice("source.file.".length) }
+      : { kind: "draft", field: field.slice("source.".length) };
   }
   return null;
 }

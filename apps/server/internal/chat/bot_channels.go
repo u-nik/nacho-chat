@@ -110,21 +110,23 @@ func CheckChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.
 	return nil
 }
 
-// ChannelNames returns the names of those of these channels the acting member sees (SeesConversation), by ID, for the
-// file of a workflow, which names the channels of its steps (docs/specification.md 3.25). A direct message, a channel
-// they do not see and one that is gone are missing.
+// ChannelNames returns the names of those of these channels the acting member sees, by ID, as the notifications name
+// the channels of a message (channelNames), for the file of a workflow, which names the channels of its steps
+// (docs/specification.md 3.25). A direct message, a channel they do not see and one that is gone are missing.
 func ChannelNames(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	names := make(map[uuid.UUID]string, len(ids))
 	if len(ids) == 0 {
 		return names, nil
 	}
-	rows, err := scope.Queries.ListChannelNames(ctx, dbgen.ListChannelNamesParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID, Ids: ids})
+	rows, err := scope.Queries.ListVisibleChannelNames(ctx, dbgen.ListVisibleChannelNamesParams{
+		SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID, SeesPublic: scope.Member.SeesWholeSpace(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("load names of channels: %w", err)
 	}
 	for _, row := range rows {
-		if SeesConversation(scope.Member, row.Kind, row.Member) {
-			names[row.ID] = row.Name
+		if row.Name != nil {
+			names[row.ID] = *row.Name
 		}
 	}
 	return names, nil

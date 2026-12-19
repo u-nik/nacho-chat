@@ -113,6 +113,10 @@ export function refusalText(texts: RefusalTexts, refusal: SourceRefusal): string
       return texts.trigger(refusal.type);
     case "field":
       return texts.field(refusal.field);
+    case "draft":
+      return texts.draft(refusal.field);
+    case "draft_too_long":
+      return texts.draftTooLong;
     default:
       return texts[refusal.kind];
   }

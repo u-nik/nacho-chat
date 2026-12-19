@@ -387,20 +387,21 @@ func (s *Service) draftOf(ctx context.Context, scope *tenant.Scope, doc document
 	if fields.Within(at, checked) {
 		return made, nil, nil
 	}
-	return made, withOpenPlaces(gaps, made), nil
+	gaps, err = withOpenPlaces(gaps, made)
+	return made, gaps, err
 }
 
 // withOpenPlaces adds to gaps what still needs a choice before a definition can be published, as far as a person
 // chooses it: a channel, a member or an address that publishing would ask for (a template leaves them empty). It
 // returns them in the order of the steps, each field once with the name a gap of it has.
-func withOpenPlaces(gaps []openapi.WorkflowGap, made definition) []openapi.WorkflowGap {
+func withOpenPlaces(gaps []openapi.WorkflowGap, made definition) ([]openapi.WorkflowGap, error) {
 	trigger, err := made.trigger.api()
 	if err != nil {
-		return gaps
+		return nil, err
 	}
 	steps, err := listAPI(made.steps)
 	if err != nil {
-		return gaps
+		return nil, err
 	}
 	complete := &validate.Fields{}
 	readDefinition(complete, trigger, steps, true, nil)
@@ -421,7 +422,7 @@ func withOpenPlaces(gaps []openapi.WorkflowGap, made definition) []openapi.Workf
 	if gaps == nil {
 		gaps = []openapi.WorkflowGap{}
 	}
-	return gaps
+	return gaps, nil
 }
 
 // pathPart splits a path into its words and its numbers, so that steps[10] comes after steps[9].

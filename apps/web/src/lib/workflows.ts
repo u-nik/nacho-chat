@@ -2448,18 +2448,20 @@ export function workflowCreateBody(draft: WorkflowCreateDraft, timeZone: string)
 }
 
 // "New workflow" from a source: a file, a copy or a template, with the name and the bot the person chose. The trigger
-// and the steps come from the source; so does the time zone, except where it is given (a template names none).
+// and the steps come from the source; so does the time zone, except where it is given (a template names none). A file
+// and a template carry no permission to address everybody; a copy keeps it where the person may give it
+// (`mentionChannel`), since only who may use `@channel` sets it.
 export function sourceCreateBody(
   draft: WorkflowCreateDraft,
   source: Schema<"WorkflowSource">,
-  timeZone?: string,
+  options: { timeZone?: string; mentionChannel?: boolean } = {},
 ): Schema<"WorkflowCreate"> {
   const bot = draft.botId === NEW_BOT ? { bot: { name: trimSpace(draft.botName) } } : { botId: draft.botId };
   return {
     name: trimSpace(draft.name),
     source,
-    mentionChannel: false,
-    ...(timeZone === undefined ? {} : { timeZone }),
+    mentionChannel: options.mentionChannel ?? false,
+    ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
     ...bot,
   };
 }

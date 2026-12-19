@@ -5,6 +5,7 @@ import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-d
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, fieldErrors, hasOtherFieldErrors } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
+import { canMentionChannel } from "@/lib/permissions";
 import { botKeys } from "@/lib/queries/bots";
 import { memberKeys } from "@/lib/queries/members";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
@@ -64,7 +65,8 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const closeDialog = useCloseFormDialog();
-  const [draft, setDraft] = useState<WorkflowCreateDraft>(() =>
+  // What the form starts with: nothing for a new workflow, the proposed name and the original's bot for a copy.
+  const [initial] = useState<WorkflowCreateDraft>(() =>
     copyOf === undefined
       ? EMPTY_WORKFLOW_CREATE
       : {
@@ -73,12 +75,15 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
           botName: "",
         },
   );
+  const [draft, setDraft] = useState(initial);
   const [way, setWay] = useState<CreateWay>("empty");
   const [template, setTemplate] = useState<string | null>(null);
   const [file, setFile] = useState<ChosenFile | null>(null);
   // The name and the name of a new bot the client filled in last: a template or a file replaces them as long as the
   // person has not changed them.
   const filled = useRef({ name: "", botName: "" });
+  // Counts the files chosen: a read that finishes after another file was chosen changes nothing.
+  const reads = useRef(0);
   // Errors at the fields appear only after the first attempt to create.
   const [checked, setChecked] = useState(false);
 
@@ -111,7 +116,10 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
   // Disabled even after success: no second workflow may be created until the dialog closes.
   const busy = mutation.isPending || mutation.isSuccess;
   useFormDialogGuard({
-    dirty: createDraftChanged(draft) || way !== "empty" || template !== null || file !== null,
+    dirty:
+      copyOf === undefined
+        ? createDraftChanged(draft) || way !== "empty" || template !== null || file !== null
+        : draft.name !== initial.name || draft.botId !== initial.botId || draft.botName !== initial.botName,
     busy,
   });
   const local = createProblems(draft);
@@ -122,7 +130,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
     ...FIELDS,
     ...fieldErrors(mutation.error)
       .map(({ field }) => field)
-      .filter((field) => field.startsWith("source.")),
+      .filter((field) => field === "source" || field.startsWith("source.")),
   ];
   const fieldOnly =
     (server.name !== null || server.botName !== null || refusal !== null) &&
@@ -135,17 +143,13 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
   };
   // A template or a file names the draft, and a new bot after it, unless the person wrote names of their own.
   const fill = (name: string) => {
-    setDraft((current) => {
-      const next = { ...current };
-      if (current.name === "" || current.name === filled.current.name) {
-        next.name = name;
-      }
-      if (current.botName === "" || current.botName === filled.current.botName) {
-        next.botName = name;
-      }
-      filled.current = { name, botName: name };
-      return next;
-    });
+    const before = filled.current;
+    filled.current = { name, botName: name };
+    setDraft((current) => ({
+      ...current,
+      name: current.name === "" || current.name === before.name ? name : current.name,
+      botName: current.botName === "" || current.botName === before.botName ? name : current.botName,
+    }));
   };
 
   return {
@@ -168,6 +172,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
     file,
     chooseFile: (chosen) => {
       reset();
+      const read = ++reads.current;
       if (chosen === null) {
         setFile(null);
         return;
@@ -175,19 +180,21 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
       setFile({ name: chosen.name, content: null, reading: null });
       chosen.text().then(
         (content) => {
-          const reading = readWorkflowFile(content, chosen.size);
           // Another file chosen meanwhile wins.
-          setFile((current) => (current?.name === chosen.name ? { name: chosen.name, content, reading } : current));
+          if (reads.current !== read) {
+            return;
+          }
+          const reading = readWorkflowFile(content, chosen.size);
+          setFile({ name: chosen.name, content, reading });
           if (reading.ok && reading.preview.name.trim() !== "") {
             fill(reading.preview.name);
           }
         },
-        () =>
-          setFile((current) =>
-            current?.name === chosen.name
-              ? { name: chosen.name, content: null, reading: { ok: false, problem: "unreadable" } }
-              : current,
-          ),
+        () => {
+          if (reads.current === read) {
+            setFile({ name: chosen.name, content: null, reading: { ok: false, problem: "unreadable" } });
+          }
+        },
       );
     },
     submit: (event) => {
@@ -201,9 +208,18 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
       const zone = proposedTimeZone(timeZoneName());
       const path = { params: { path: { spaceId: space.id } } };
       if (copyOf !== undefined) {
-        mutation.mutate({ ...path, body: sourceCreateBody(draft, { kind: "copy", workflowId: copyOf.id }) });
+        // A copy may address everybody as its original does, where the person may let it (3.25).
+        const mentionChannel =
+          copyOf.mentionChannel && canMentionChannel(space.membership.role, space.settings, "public");
+        mutation.mutate({
+          ...path,
+          body: sourceCreateBody(draft, { kind: "copy", workflowId: copyOf.id }, { mentionChannel }),
+        });
       } else if (way === "template" && template !== null) {
-        mutation.mutate({ ...path, body: sourceCreateBody(draft, { kind: "template", key: template }, zone) });
+        mutation.mutate({
+          ...path,
+          body: sourceCreateBody(draft, { kind: "template", key: template }, { timeZone: zone }),
+        });
       } else if (way === "file" && file?.content != null) {
         mutation.mutate({ ...path, body: sourceCreateBody(draft, { kind: "file", file: file.content }) });
       } else {

@@ -8909,8 +8909,9 @@ components:
       type: object
       description: |
         A workflow as a file (specification 3.25), which `exportWorkflow` writes and `createWorkflow` reads. It leaves
-        out the bot, the activations, the secret, the addresses of a trigger `webhook`, the runs and every ID of the
-        workflow and its steps, which a draft made from it gets anew. The members, channels and groups its steps name
+        out the bot, the activations, the secret, the addresses of a trigger `webhook`, `mentionChannel`, the runs and
+        every ID of the workflow and its steps, which a draft made from it gets anew; the addresses of web request steps
+        are in it. The members, channels and groups its steps name
         stay IDs, with the names they had in `members`, `channels` and `groups`: in the same Space they are found
         again, elsewhere the names say what to choose. `version` lets a later release read the files of an earlier
         one; a release refuses a file of a later version.

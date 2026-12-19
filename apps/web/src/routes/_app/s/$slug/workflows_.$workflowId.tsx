@@ -108,7 +108,7 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
       actions={
         <>
           <WorkflowPublication workflow={workflow} editor={editor} />
-          <WorkflowMenu space={space} workflow={workflow} />
+          <WorkflowMenu space={space} workflow={workflow} unsaved={editor.form.dirty} />
         </>
       }
     >
