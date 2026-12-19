@@ -92,4 +92,6 @@ export type {
   WorkflowRunDetail,
   WorkflowStep,
   WorkflowTrigger,
+  WorkflowTriggerVariable,
+  WorkflowTriggerVariableType,
 } from "./workflow";

@@ -23,16 +23,17 @@ import (
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by hand,
-// what happens in a channel (a message with a keyword, a reaction, a person joining) and a schedule; the steps send a
-// message (send_message, send_buttons), wait (delay), go on only if (condition), react to the message of the trigger
-// (add_reaction), add somebody to a channel (add_to_channel) and call a system outside (web_request). Every later
-// part adds a kind here.
+// what happens in a channel (a message with a keyword, a reaction, a person joining), the call of a webhook and a
+// schedule; the steps send a message (send_message, send_buttons), wait (delay), go on only if (condition), react to the
+// message of the trigger (add_reaction), add somebody to a channel (add_to_channel) and call a system outside
+// (web_request). Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
 	triggerMessagePosted = string(openapi.MessagePosted)
 	triggerReactionAdded = string(openapi.ReactionAdded)
 	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
+	triggerWebhook       = string(openapi.Webhook)
 	triggerSchedule      = string(openapi.Schedule)
 	stepSendMessage      = string(openapi.SendMessage)
 	stepSendButtons      = string(openapi.SendButtons)
@@ -56,6 +57,8 @@ const (
 	// variableMessage holds the message of a trigger that has one, for the reply into its thread. No placeholder
 	// names it: it is no variable a trigger provides.
 	variableMessage = "trigger.message"
+	// variableData is in front of the key of each variable a call of the trigger webhook hands over.
+	variableData = "trigger.data."
 
 	// maxVariableNameLength bounds the name of a variable a destination names.
 	maxVariableNameLength = 80
@@ -77,10 +80,17 @@ const (
 	// MaxConditionsPerStep and MaxComparisonValueLength bound the comparisons of a step condition.
 	MaxConditionsPerStep     = 5
 	MaxComparisonValueLength = 200
+
+	// MaxTriggerVariables and MaxTriggerVariableKeyLength bound the variables of the trigger webhook;
+	// MaxTriggerTextLength (characters) and MaxTriggerEmailLength (bytes) bound what a call hands over.
+	MaxTriggerVariables         = 20
+	MaxTriggerVariableKeyLength = 32
+	MaxTriggerTextLength        = 2000
+	MaxTriggerEmailLength       = 255
 )
 
 // stepKey is how the key of a step is spelled: it names the step's variables, steps.<key>.<name>. The name of an
-// output of a web request step is spelled the same way.
+// output of a web request step and the key of a variable of the trigger webhook are spelled the same way.
 var stepKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // variableName is how the name of a variable is spelled: parts of lower case letters, digits and underscores, each
@@ -146,6 +156,12 @@ var triggerVariables = map[string]map[string]varType{
 		variableTime:         typeTime,
 		variableWorkflowName: typeText,
 	},
+	// And the variables the trigger declares, as trigger.data.<key> (trigger.available).
+	triggerWebhook: {
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
 	// Nobody starts a run of a schedule: there is no trigger.member, and trigger.time is the time it was planned for.
 	triggerSchedule: {
 		variableChannel:      typeChannel,
@@ -166,8 +182,39 @@ type trigger struct {
 	keywords       []string
 	includeReplies bool
 	emoji          string
+	// variables are those a call of the trigger webhook hands over.
+	variables []openapi.WorkflowTriggerVariable
 	// schedule is that of the trigger schedule.
 	schedule schedule
+}
+
+// dataType is the type a variable of the trigger webhook has in a step: a member also for an email address, which the
+// call resolves to the member.
+func dataType(given openapi.WorkflowTriggerVariableType) varType {
+	switch given {
+	case openapi.VariableMember, openapi.VariableMemberEmail:
+		return typeMember
+	case openapi.VariableChannel:
+		return typeChannel
+	default:
+		return typeText
+	}
+}
+
+// available returns the variables the trigger provides to every step, with their types: those of its kind, and for
+// the trigger webhook each variable it declares, by its key. A variable without a key yet is none. The map is the
+// caller's to change.
+func (t trigger) available() map[string]varType {
+	found := maps.Clone(triggerVariables[t.kind])
+	if found == nil {
+		found = map[string]varType{}
+	}
+	for _, one := range t.variables {
+		if one.Key != "" {
+			found[variableData+one.Key] = dataType(one.Type)
+		}
+	}
+	return found
 }
 
 // api returns the trigger as the API carries it and the database stores it.
@@ -187,6 +234,12 @@ func (t trigger) api() (openapi.WorkflowTrigger, error) {
 		err = kind.FromWorkflowTriggerReactionAdded(openapi.WorkflowTriggerReactionAdded{Kind: openapi.ReactionAdded, Emoji: t.emoji})
 	case triggerMemberJoined:
 		err = kind.FromWorkflowTriggerMemberJoined(openapi.WorkflowTriggerMemberJoined{Kind: openapi.WorkflowTriggerMemberJoinedKindMemberJoined})
+	case triggerWebhook:
+		variables := t.variables
+		if variables == nil {
+			variables = []openapi.WorkflowTriggerVariable{}
+		}
+		err = kind.FromWorkflowTriggerWebhook(openapi.WorkflowTriggerWebhook{Kind: openapi.Webhook, Variables: variables})
 	case triggerSchedule:
 		err = kind.FromWorkflowTriggerSchedule(t.schedule.api())
 	default:
@@ -384,8 +437,9 @@ func triggerOf(trigger []byte) (string, error) {
 // published workflow needs is checked: the trigger with what its kind takes, at least one step, every step with what
 // its type takes (a destination and a text, a key and buttons, a wait, comparisons, an emoji, a member and a
 // channel, an address and a key where it has outputs), a reaction only under a trigger with a message, and every
-// placeholder and every variable a step names available at its step. guard checks the addresses of web request
-// steps as the installation sees them now; nil leaves that to the call, for what was checked when it was saved.
+// placeholder and every variable a step names available at its step. A draft may leave the key of a variable of the
+// trigger webhook empty. guard checks the addresses of web request steps as the installation sees them now; nil
+// leaves that to the call, for what was checked when it was saved.
 func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool, guard URLGuard) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
@@ -405,11 +459,8 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 		fields.Add("steps", apierror.FieldRequired)
 	}
 	// What a step names must be available at it: the trigger's variables and those of the steps before it.
-	available := maps.Clone(triggerVariables[found.trigger.kind])
+	available := found.trigger.available()
 	withMessage := hasMessage(found.trigger.kind)
-	if available == nil {
-		available = map[string]varType{}
-	}
 	seen := map[uuid.UUID]bool{}
 	keys := map[string]bool{}
 	requests := 0
@@ -742,8 +793,8 @@ func readMemberVariable(fields *validate.Fields, field, name string, available m
 }
 
 // readTrigger checks what a trigger of a known kind takes: the keywords of message_posted, each on one line and
-// without the space around it, the emoji of reaction_added and the time of schedule (readSchedule). A draft may leave
-// out what its kind takes, and a keyword empty.
+// without the space around it, the emoji of reaction_added, the variables of webhook and the time of schedule
+// (readSchedule). A draft may leave out what its kind takes, and a keyword or the key of a variable empty.
 func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTrigger, complete bool) trigger {
 	found := trigger{kind: kind}
 	minLength := 0
@@ -782,6 +833,13 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 		case found.emoji != "" && !validate.IsEmoji(found.emoji):
 			fields.Add("trigger.emoji", apierror.FieldInvalid)
 		}
+	case triggerWebhook:
+		hook, err := given.AsWorkflowTriggerWebhook()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.variables = readVariables(fields, hook.Variables, complete)
 	case triggerSchedule:
 		planned, err := given.AsWorkflowTriggerSchedule()
 		if err != nil {
@@ -789,6 +847,36 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 			return found
 		}
 		found.schedule = readSchedule(fields, planned, complete)
+	}
+	return found
+}
+
+// readVariables checks the variables of the trigger webhook: at most MaxTriggerVariables, each with a key of its own
+// in the spelling of stepKey and a type this version knows. A draft may leave a key empty.
+func readVariables(fields *validate.Fields, given []openapi.WorkflowTriggerVariable, complete bool) []openapi.WorkflowTriggerVariable {
+	if len(given) > MaxTriggerVariables {
+		fields.Add("trigger.variables", apierror.FieldTooLong)
+		return nil
+	}
+	found := make([]openapi.WorkflowTriggerVariable, 0, len(given))
+	seen := map[string]bool{}
+	for i, one := range given {
+		path := "trigger.variables[" + strconv.Itoa(i) + "]"
+		switch {
+		case one.Key == "":
+			if complete {
+				fields.Add(path+".key", apierror.FieldRequired)
+			}
+		case utf8.RuneCountInString(one.Key) > MaxTriggerVariableKeyLength:
+			fields.Add(path+".key", apierror.FieldTooLong)
+		case !stepKey.MatchString(one.Key) || seen[one.Key]:
+			fields.Add(path+".key", apierror.FieldInvalid)
+		}
+		seen[one.Key] = true
+		if !one.Type.Valid() {
+			fields.Add(path+".type", apierror.FieldInvalid)
+		}
+		found = append(found, openapi.WorkflowTriggerVariable{Key: one.Key, Type: one.Type, Required: one.Required})
 	}
 	return found
 }

@@ -51,7 +51,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const texts = messages.workflows.editor.sendMessage;
   const stepNames = messages.workflows.editor.stepVariableNames;
   const { space, problems } = context;
-  const names = useVariableNames(context.trigger.kind);
+  const names = useVariableNames(context.trigger);
   const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
@@ -224,7 +224,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
           text={text}
           onChange={store}
           variables={variables}
-          trigger={context.trigger.kind}
+          trigger={context.trigger}
           testId="step"
         />
       </div>

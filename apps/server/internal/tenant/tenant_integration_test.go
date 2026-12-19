@@ -478,6 +478,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update workflow_capped_starts set count = 99 where space_id = $1",
 			"delete from workflow_capped_starts where space_id = $1",
 			"update workflow_request_budgets set used = 99 where space_id = $1",
+			"update workflow_channels set secret_hash = 'taken over'::bytea, reissued_at = now() where space_id = $1",
 			"delete from workflow_channels where space_id = $1",
 			"update workflows set name = 'taken over', removed_at = now() where space_id = $1",
 			"update shared_conversations set ended_at = now() where space_id = $1",
@@ -1703,6 +1704,65 @@ func TestAWebhookIsFoundWhileItPosts(t *testing.T) {
 	})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("an unknown webhook: %v", err)
+	}
+}
+
+// The address of a workflow started from a webhook is found without a space, and only while the activation has one
+// and its channel and its space are not deleted. Bound to nothing, a transaction sees no activation.
+func TestAWorkflowAddressIsFoundWhileItsChannelIsThere(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	var activation uuid.UUID
+	if err := w.owner.QueryRow(ctx, `update workflow_channels set secret_hash = 'secret-hash-of-the-acme-flow-1'::bytea
+	                                 where workflow_id = $1 returning id`, w.workflowInAcme).Scan(&activation); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(id uuid.UUID) (dbgen.WorkflowHookOfRow, error) {
+		var row dbgen.WorkflowHookOfRow
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			row, err = queries.WorkflowHookOf(ctx, id)
+			return err
+		})
+		return row, err
+	}
+	row, err := lookup(activation)
+	if err != nil || row.SpaceID != w.acme || row.ID != activation || string(row.SecretHash) != "secret-hash-of-the-acme-flow-1" {
+		t.Fatalf("lookup = %+v, %v", row, err)
+	}
+	var visible int
+	if err := w.database.Pool.QueryRow(ctx, "select count(*) from workflow_channels").Scan(&visible); err != nil || visible != 0 {
+		t.Errorf("a transaction bound to nothing sees %d activations (%v)", visible, err)
+	}
+	for name, change := range map[string]string{
+		"no address": "update workflow_channels set secret_hash = null",
+		"channel deleted": `update conversations set is_main = false, is_default = false, deleted_at = now()
+		                    where id = (select conversation_id from workflow_channels where secret_hash is not null)`,
+		"space deleted": "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where slug = 'acme'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			tx, err := w.owner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, change); err != nil {
+				t.Fatal(err)
+			}
+			var found int
+			if err := tx.QueryRow(ctx, "select count(*) from nacho_workflow_hook($1)", activation).Scan(&found); err != nil {
+				t.Fatal(err)
+			}
+			if found != 0 {
+				t.Errorf("an activation whose address leads nowhere is found")
+			}
+		})
+	}
+	if _, err := lookup(activation); err != nil {
+		t.Errorf("the address is gone after the changes were rolled back: %v", err)
+	}
+	if _, err := lookup(id(t)); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("an unknown activation: %v", err)
 	}
 }
 

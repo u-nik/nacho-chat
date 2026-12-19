@@ -33,8 +33,6 @@ import (
 const (
 	// MaxWebhooksPerChannel counts the webhooks of a channel that are not revoked, under the lock of the channel.
 	MaxWebhooksPerChannel = 10
-	// MaxIdempotencyKeyLength bounds the header Idempotency-Key of a call.
-	MaxIdempotencyKeyLength = 255
 
 	// maxWebhooksListed bounds the list of a channel: at most MaxWebhooksPerChannel count at a time, and the
 	// revoked ones follow behind them.
@@ -385,19 +383,6 @@ type HookPost struct {
 	IdempotencyKey *string
 }
 
-// idempotencyKey checks the header Idempotency-Key: 1 to MaxIdempotencyKeyLength visible ASCII characters.
-func idempotencyKey(key string) bool {
-	if key == "" || len(key) > MaxIdempotencyKeyLength {
-		return false
-	}
-	for i := range len(key) {
-		if key[i] < '!' || key[i] > '~' {
-			return false
-		}
-	}
-	return true
-}
-
 // hookClientID is the client ID of a message posted through a webhook. With an Idempotency-Key it follows from the
 // webhook and the key, so that the same key again finds the message the first call posted; without one, every call
 // posts anew. Two webhooks of the same bot keep their keys apart.
@@ -430,7 +415,7 @@ func (s *Service) PostThroughHook(ctx context.Context, hook Hook, post HookPost)
 	if err := fields.Err(); err != nil {
 		return openapi.IncomingWebhookPosted{}, err
 	}
-	if post.IdempotencyKey != nil && !idempotencyKey(*post.IdempotencyKey) {
+	if post.IdempotencyKey != nil && !validate.IdempotencyKey(*post.IdempotencyKey) {
 		return openapi.IncomingWebhookPosted{}, apierror.InvalidRequest("Idempotency-Key takes 1 to 255 visible ASCII characters")
 	}
 	clientID, err := hookClientID(hook.id, post.IdempotencyKey)

@@ -36,6 +36,9 @@ const (
 	Webhooks Class = "webhooks"
 	// Workflows: starting a workflow by hand. Each start is a run that sends as a bot.
 	Workflows Class = "workflows"
+	// WorkflowHooks: the calls of the address of a workflow that starts from a webhook, counted per address
+	// (the activation) instead of per account.
+	WorkflowHooks Class = "workflow_hooks"
 )
 
 // Rules says what each class allows.
@@ -55,6 +58,7 @@ func Defaults() Rules {
 		Exports:       {Burst: 5, Every: 5 * time.Minute},
 		Webhooks:      {Burst: 10, Every: time.Second},
 		Workflows:     {Burst: 5, Every: 2 * time.Second},
+		WorkflowHooks: {Burst: 10, Every: time.Second},
 	}
 }
 
