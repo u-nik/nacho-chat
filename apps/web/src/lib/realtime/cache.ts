@@ -176,13 +176,10 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
     reloadAfterFetch(queryClient, query.queryKey);
   }
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
-  // Shown, it loads again; not shown, it goes, so that whoever shows it next asks anew.
-  const failed = {
+  void queryClient.invalidateQueries({
     queryKey: memberKeys.detailsOf(spaceId),
-    predicate: (query: Query) => query.state.status === "error",
-  };
-  queryClient.removeQueries({ ...failed, type: "inactive" });
-  void queryClient.invalidateQueries(failed);
+    predicate: (query) => query.state.status === "error",
+  });
   // One that was loaded may have left: the creator at the start of a channel then goes unnamed (specification 3.16).
   // What is shown loads again after its own delay, the rest when it is shown next.
   const loaded = {
