@@ -5,9 +5,12 @@ import { isChannel } from "@/lib/conversations";
 import { memberQueries } from "@/lib/queries/members";
 import type { Conversation, Member } from "@/types";
 
-// Who created a channel, asked for as soon as its history has a message, so that the line at its start is ready
-// before the start comes into view: null for nobody the reader sees, undefined while open or failed otherwise.
-export function useCreator(spaceId: string, conversation: Conversation, written: boolean): Member | null | undefined {
+// Who created a conversation, as far as the line at its start needs it: once known, null for nobody the reader sees.
+export type CreatorLookup = { state: "pending" } | { state: "failed" } | { state: "known"; member: Member | null };
+
+// Asked for as soon as a channel's history has a message, so that the line at its start is ready before the start
+// comes into view.
+export function useCreator(spaceId: string, conversation: Conversation, written: boolean): CreatorLookup {
   const createdBy = isChannel(conversation) ? conversation.createdBy : null;
   const creator = useQuery({
     ...memberQueries.one(spaceId, createdBy ?? ""),
@@ -18,7 +21,10 @@ export function useCreator(spaceId: string, conversation: Conversation, written:
     retryOnMount: false,
   });
   if (createdBy === null || hasErrorCode(creator.error, "not_found")) {
-    return null;
+    return { state: "known", member: null };
   }
-  return creator.data;
+  if (creator.data !== undefined) {
+    return { state: "known", member: creator.data };
+  }
+  return { state: creator.isError ? "failed" : "pending" };
 }

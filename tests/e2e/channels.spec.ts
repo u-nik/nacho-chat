@@ -200,10 +200,8 @@ test("the start of a channel names its creator only while the reader sees them a
   // A lookup that fails otherwise does not pass for that: the line stays away.
   guard.allowStatus(403, creator);
   await page.route(isCreator, failing(403, "forbidden"));
-  const refused = page.waitForResponse((response) => isCreator(new URL(response.url())));
   await page.reload();
-  await refused;
-  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(page.getByTestId("history-start")).toHaveAttribute("data-creator", "failed");
   await expect(created).toHaveCount(0);
   await page.unroute(isCreator);
 
@@ -1229,7 +1227,7 @@ test("starting a direct message: with two and with three people, and whoever sta
   await sendMessage(page, "Hallo Ben");
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-unread", "1");
   // Its start says nothing about who opened it.
-  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(page.getByTestId("history-start")).toHaveAttribute("data-creator", "known");
   await expect(page.getByTestId("history-created")).toHaveCount(0);
 
   // Choosing the same person again lands in the same conversation; no second one is created.

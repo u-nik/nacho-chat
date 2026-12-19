@@ -171,6 +171,10 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
+  // A member being loaded right now may come as they were before: they load again afterwards.
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: memberKeys.detailsOf(spaceId) })) {
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
   void queryClient.invalidateQueries({
     queryKey: memberKeys.detailsOf(spaceId),
