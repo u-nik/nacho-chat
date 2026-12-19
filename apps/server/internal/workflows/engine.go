@@ -792,7 +792,8 @@ func choosersAt(given *openapi.WorkflowChoosers, values map[string]value, toOne 
 }
 
 // answerValues are the variables the answers of a form give a run: steps.<key>.<field key> for each field, typed by
-// its field, and steps.<key>.member, who filled it in. An answer left empty is an empty text, a checkbox "no".
+// its field, and steps.<key>.member, who filled it in. An answer left empty is empty, as a variable a call of a webhook
+// left out is, a checkbox "no".
 func answerValues(form openapi.WorkflowStepForm, answers map[string]string, filler uuid.UUID) map[string]value {
 	prefix := "steps." + *form.Key + "."
 	found := map[string]value{prefix + chat.FormFiller: {Type: typeMember, Value: filler.String()}}
@@ -801,11 +802,8 @@ func answerValues(form openapi.WorkflowStepForm, answers map[string]string, fill
 	}
 	for _, field := range *form.Fields {
 		answer, kind := answers[field.Key], answerType(field.Type)
-		if answer == "" {
-			kind = typeText
-			if field.Type == openapi.FormFieldCheckbox {
-				answer = "no"
-			}
+		if answer == "" && field.Type == openapi.FormFieldCheckbox {
+			answer = "no"
 		}
 		found[prefix+field.Key] = value{Type: kind, Value: answer}
 	}

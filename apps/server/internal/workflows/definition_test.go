@@ -540,8 +540,10 @@ func TestAFormStepIsChecked(t *testing.T) {
 }
 
 // A form first in a workflow that starts by itself sends its message like any later one, also as a reply in the thread
-// of the trigger's message, which only a trigger with a message has.
+// of the trigger's message, which only a trigger with a message has; on a schedule nobody started the run.
 func TestAFormFollowsItsTrigger(t *testing.T) {
+	scheduled := `{"kind":"schedule","repeat":"daily","time":"09:00"}`
+	hooked := `{"kind":"webhook","variables":[{"key":"room","type":"channel","required":true},{"key":"owner","type":"member","required":false}]}`
 	form := `,"key":"trip","title":"Trip","fields":[{"key":"where","label":"Where","type":"text"}]`
 	thread := fill(1, form+`,"to":{"kind":"thread"}`)
 	hello := send(1, `,"text":"Hi","to":{"kind":"run_channel"}`)
@@ -550,12 +552,18 @@ func TestAFormFollowsItsTrigger(t *testing.T) {
 		steps   []string
 		want    []string
 	}{
-		"in the thread of a message":       {posted, []string{thread}, nil},
-		"in the thread of a reaction":      {reacted, []string{thread}, nil},
-		"no thread when somebody joins":    {joined, []string{thread}, []string{"steps[0].to.kind: invalid"}},
-		"no thread by hand":                {manual, []string{hello, fill(2, form+`,"to":{"kind":"thread"}`)}, []string{"steps[1].to.kind: invalid"}},
-		"first on a message needs a place": {posted, []string{fill(1, form)}, []string{"steps[0].to: required"}},
-		"filled in by whoever reacted":     {reacted, []string{fill(1, form+`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)}, nil},
+		"in the thread of a message":        {posted, []string{thread}, nil},
+		"in the thread of a reaction":       {reacted, []string{thread}, nil},
+		"no thread when somebody joins":     {joined, []string{thread}, []string{"steps[0].to.kind: invalid"}},
+		"no thread by hand":                 {manual, []string{hello, fill(2, form+`,"to":{"kind":"thread"}`)}, []string{"steps[1].to.kind: invalid"}},
+		"first on a message needs a place":  {posted, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"filled in by whoever reacted":      {reacted, []string{fill(1, form+`,"to":{"kind":"thread"},"choosers":{"kind":"starter"}`)}, nil},
+		"first on a schedule needs a place": {scheduled, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"on a schedule nobody started it": {scheduled, []string{fill(1, form+`,"to":{"kind":"run_channel"},"choosers":{"kind":"starter"}`)},
+			[]string{"steps[0].choosers.kind: invalid"}},
+		"first from a webhook needs a place": {hooked, []string{fill(1, form)}, []string{"steps[0].to: required"}},
+		"from a webhook into its channel": {hooked, []string{fill(1, form+`,"to":{"kind":"variable","variable":"trigger.data.room"},"choosers":{"kind":"members","variables":["trigger.data.owner"]}`)},
+			nil},
 	} {
 		made, got := read(t, true, test.trigger, test.steps...)
 		if !slices.Equal(got, test.want) {
@@ -658,25 +666,28 @@ func TestAFormIsSentAsTheRunHasIt(t *testing.T) {
 	}
 }
 
-// The answers become the variables of the run: by the type of their field, an answer left empty an empty text and a
-// checkbox not ticked "no"; who filled the form in beside them.
+// The answers become the variables of the run: by the type of their field, an answer left empty empty and of its type,
+// a checkbox not ticked "no"; who filled the form in beside them.
 func TestTheAnswersBecomeVariables(t *testing.T) {
 	key := "trip"
 	fields := []openapi.FormField{
 		{Key: "where", Type: openapi.FormFieldText}, {Key: "who", Type: openapi.FormFieldMember}, {Key: "room", Type: openapi.FormFieldChannel},
 		{Key: "ok", Type: openapi.FormFieldCheckbox}, {Key: "day", Type: openapi.FormFieldDate}, {Key: "nobody", Type: openapi.FormFieldMember},
+		{Key: "nowhere", Type: openapi.FormFieldChannel}, {Key: "nothing", Type: openapi.FormFieldText},
 	}
 	got := answerValues(openapi.WorkflowStepForm{Key: &key, Fields: &fields}, map[string]string{
 		"where": "Rome", "who": id(1).String(), "room": id(2).String(), "day": "2026-12-24",
 	}, id(3))
 	want := map[string]value{
-		"steps.trip.where":  {Type: typeText, Value: "Rome"},
-		"steps.trip.who":    {Type: typeMember, Value: id(1).String()},
-		"steps.trip.room":   {Type: typeChannel, Value: id(2).String()},
-		"steps.trip.ok":     {Type: typeText, Value: "no"},
-		"steps.trip.day":    {Type: typeText, Value: "2026-12-24"},
-		"steps.trip.nobody": {Type: typeText, Value: ""},
-		"steps.trip.member": {Type: typeMember, Value: id(3).String()},
+		"steps.trip.where":   {Type: typeText, Value: "Rome"},
+		"steps.trip.who":     {Type: typeMember, Value: id(1).String()},
+		"steps.trip.room":    {Type: typeChannel, Value: id(2).String()},
+		"steps.trip.ok":      {Type: typeText, Value: "no"},
+		"steps.trip.day":     {Type: typeText, Value: "2026-12-24"},
+		"steps.trip.nobody":  {Type: typeMember, Value: ""},
+		"steps.trip.nowhere": {Type: typeChannel, Value: ""},
+		"steps.trip.nothing": {Type: typeText, Value: ""},
+		"steps.trip.member":  {Type: typeMember, Value: id(3).String()},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("variables = %v", got)
@@ -684,6 +695,14 @@ func TestTheAnswersBecomeVariables(t *testing.T) {
 	for name, one := range want {
 		if got[name] != one {
 			t.Errorf("%s = %+v, want %+v", name, got[name], one)
+		}
+	}
+	// A condition on an answer left empty holds it as none of those it names, as a member a call left out.
+	named := id(1)
+	for _, name := range []string{"steps.trip.nobody", "steps.trip.nowhere"} {
+		isNot := openapi.WorkflowComparison{Operator: openapi.CompareIsNot, MemberId: &named, ConversationId: &named}
+		if holds, ok := compare(isNot, got[name]); !ok || !holds {
+			t.Errorf("%s is not somebody: holds %v, ok %v", name, holds, ok)
 		}
 	}
 }

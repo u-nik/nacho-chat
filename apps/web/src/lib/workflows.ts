@@ -1629,17 +1629,22 @@ export function stepSummary(
       return host === null ? texts.webRequest.nowhere : texts.webRequest.to(host);
     }
     case "add_to_channel":
-      return other.add(memberSummary(step.member, texts, names), channelSummary(step.channel, other, names));
+      return other.add(memberSummary(step.member, texts, names, root), channelSummary(step.channel, other, names));
   }
 }
 
 // Whom a step that adds somebody means, by name or by what the variable holds.
-function memberSummary(member: WorkflowStepMember | undefined, texts: SummaryTexts, names: SummaryNames): string {
+function memberSummary(
+  member: WorkflowStepMember | undefined,
+  texts: SummaryTexts,
+  names: SummaryNames,
+  root: readonly WorkflowStep[],
+): string {
   if (member?.kind === "member" && member.memberId !== undefined) {
     return names.member(member.memberId) ?? texts.other.someMember;
   }
   if (member?.kind === "variable" && member.variable !== undefined && member.variable !== "") {
-    return variableLabel(member.variable, texts.variables, texts.stepVariables);
+    return variableLabel(member.variable, texts.variables, texts.stepVariables, false, root);
   }
   return texts.other.someMember;
 }

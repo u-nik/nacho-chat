@@ -8192,7 +8192,7 @@ components:
         the first form sent counts. Then it goes on with a variable per field, `steps.<key>.<field key>`, and
         `steps.<key>.member` (who filled it in, a member). A `member` field gives a member, a `channel` field a
         channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
-        `2026-12-24`, and a field left empty an empty text. A draft may leave out everything but `id` and `type`;
+        `2026-12-24`; a field left empty is empty, of its type. A draft may leave out everything but `id` and `type`;
         publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
         away from the first place `to`.
       required: [id, type]

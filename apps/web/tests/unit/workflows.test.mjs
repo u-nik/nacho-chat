@@ -1568,6 +1568,23 @@ test("the summaries of the steps that wait, compare, react and add", () => {
   assert.equal(adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" }), "Ben zu diesem Channel");
   assert.equal(adding({ kind: "member" }, { kind: "channel", conversationId: MEMBER }), "jemand zu einem Channel");
   assert.equal(adding(undefined, undefined), "jemand zu einem Channel");
+  // Whom a form gives is named by the label of its field, and who filled it in as such, as in the other summaries.
+  const form = {
+    id: STEP_B,
+    type: "form",
+    key: "trip",
+    fields: [{ key: "who", label: "Reviewer", type: "member", required: false }],
+  };
+  const addingFrom = (variable) =>
+    stepSummary(
+      { id: STEP_A, type: "add_to_channel", member: { kind: "variable", variable }, channel: { kind: "run_channel" } },
+      TEXTS,
+      NAMES,
+      { kind: "manual" },
+      [form],
+    );
+  assert.equal(addingFrom("steps.trip.who"), "Reviewer aus trip zu diesem Channel");
+  assert.equal(addingFrom("steps.trip.member"), "wer trip ausfüllte zu diesem Channel");
 });
 
 test('the texts of the steps that send follow "May address everybody"; the other steps stay as they are', () => {
