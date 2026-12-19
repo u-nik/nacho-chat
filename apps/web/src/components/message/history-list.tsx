@@ -87,7 +87,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
-  const creator = useCreator(space.id, conversation);
+  const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
   const unread = conversation.membership?.unreadCount ?? 0;
