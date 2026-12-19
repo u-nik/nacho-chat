@@ -47,6 +47,7 @@ type Settings struct {
 	GuestsMayMentionChannel bool
 	MembersMayManageBots    bool
 	MembersMayManageGroups  bool
+	MembersMayAddEmoji      bool
 }
 
 type Action int
@@ -82,6 +83,8 @@ const (
 	// of this Space takes part in a channel it shares and ends the connection (docs/specification.md 3.27). It
 	// lets the people of another company read along, so it is for whoever manages the space, and never for a bot.
 	ShareChannels
+	// AddEmoji adds an emoji to the space (docs/specification.md 3.28).
+	AddEmoji
 )
 
 func (m Member) manages() bool {
@@ -117,6 +120,8 @@ func (m Member) Can(action Action, settings Settings) bool {
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups)
 	case ShareChannels:
 		return !m.Bot && m.manages()
+	case AddEmoji:
+		return !m.Bot && (m.manages() || (m.Role == RoleMember && settings.MembersMayAddEmoji))
 	default:
 		return false
 	}
@@ -267,6 +272,12 @@ func (m Member) CanDescribeChannel(inChannel bool) bool {
 // manages the space, and a member the group of their own while the space lets members manage groups.
 func (m Member) CanManageGroup(createdBy uuid.UUID, settings Settings) bool {
 	return m.manages() || (m.Role == RoleMember && settings.MembersMayManageGroups && createdBy == m.ID)
+}
+
+// CanRemoveEmoji answers whether m may remove an emoji of the space: whoever manages the space, and whoever added it,
+// whatever the space allows its members now, as long as they are no guest.
+func (m Member) CanRemoveEmoji(createdBy uuid.UUID) bool {
+	return !m.Bot && (m.manages() || (m.Role == RoleMember && createdBy == m.ID))
 }
 
 // CanEditMessage answers whether m may change the text of a message: only its author.

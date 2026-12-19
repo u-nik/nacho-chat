@@ -128,6 +128,11 @@ func SpaceIcon(spaceID, picture string) string {
 	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
+// CustomEmojiImage is where a browser asks for the picture of an emoji of a space, like SpaceIcon.
+func CustomEmojiImage(spaceID, emojiID, picture string) string {
+	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/emoji/" + url.PathEscape(emojiID) + "/image?v=" + url.QueryEscape(picture)
+}
+
 // InvitationIcon and AccountInvitationIcon are where somebody who is invited asks for the icon of the space:
 // no member yet, they do not get it from SpaceIcon. The one names the invitation by the token of its link,
 // the other, for an invitation to the address of the account, by its id.

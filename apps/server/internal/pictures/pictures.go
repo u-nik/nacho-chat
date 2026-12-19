@@ -23,6 +23,13 @@ const (
 	MaxSourceSide = 1024
 	// Side is how many pixels a side of the picture the server keeps has at most.
 	Side = 256
+
+	// EmojiBytes is how large the uploaded picture of an emoji of a space may be (docs/specification.md 3.28).
+	EmojiBytes = 256 << 10
+	// EmojiSourceSide bounds a side of it, as MaxSourceSide does for the picture of an account.
+	EmojiSourceSide = 1024
+	// EmojiSide is the box the server fits the picture of an emoji into.
+	EmojiSide = 128
 )
 
 // field is the name under which the errors of an upload stand: the body is the picture and has no fields.
@@ -46,12 +53,17 @@ func refused(code string) error {
 
 // Read reads the body of an upload, as far as a picture may be large.
 func Read(body io.Reader) ([]byte, error) {
+	return ReadAtMost(body, MaxBytes)
+}
+
+// ReadAtMost reads the body of an upload of at most limit bytes.
+func ReadAtMost(body io.Reader, limit int) ([]byte, error) {
 	if body == nil {
 		return nil, refused(apierror.FieldRequired)
 	}
-	data, err := io.ReadAll(io.LimitReader(body, MaxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
 	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) || len(data) > MaxBytes {
+	if errors.As(err, &tooLarge) || len(data) > limit {
 		return nil, refused(apierror.FieldTooLong)
 	}
 	if err != nil {
@@ -74,6 +86,20 @@ func New(upload []byte) (Picture, error) {
 		return Picture{}, err
 	}
 	return Picture{ID: uuid.New(), ContentType: contentType, Data: data}, nil
+}
+
+// NewEmoji makes the picture of an emoji of a space out of an upload: a PNG that fits into EmojiSide by EmojiSide
+// pixels, written anew. A PNG, JPEG, GIF or WebP is taken, of a GIF its first frame; a WebP only if its header bounds
+// its decoding (docs/specification.md 5.10).
+func NewEmoji(upload []byte) (Picture, error) {
+	data, err := imaging.MakeFittedPNG(http.DetectContentType(upload), upload, EmojiSide, EmojiSourceSide)
+	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
+		return Picture{}, refused(apierror.FieldInvalid)
+	}
+	if err != nil {
+		return Picture{}, err
+	}
+	return Picture{ID: uuid.New(), ContentType: imaging.TypePNG, Data: data}, nil
 }
 
 // CacheControl says what a browser may do with the picture it asked for as version: keep it if that is

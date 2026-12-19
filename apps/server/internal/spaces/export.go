@@ -618,6 +618,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 			w.Value("space", space)
 			steps := []func(context.Context, uuid.UUID, uuid.UUID, []dbgen.ListConversationsForExportRow, *jsonstream.Writer) error{
 				s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents, s.exportWorkflows,
+				s.exportCustomEmoji,
 			}
 			for _, step := range steps {
 				if err := step(ctx, accountID, spaceID, conversations, w); err != nil {
@@ -789,6 +790,29 @@ func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid
 			return events, nil
 		},
 		func(event openapi.ExportedAuditEvent) any { return event })
+}
+
+// exportCustomEmoji writes the emoji of the space with their pictures, also the removed ones that are still kept: the
+// messages of the file may show them (docs/specification.md 3.28).
+func (s *Service) exportCustomEmoji(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	return exportPages(ctx, s, accountID, spaceID, w, "customEmoji", exportMemberPage,
+		func(scope *tenant.Scope, last *dbgen.ListCustomEmojiForExportRow) ([]dbgen.ListCustomEmojiForExportRow, error) {
+			after := uuid.Nil
+			if last != nil {
+				after = last.ID
+			}
+			rows, err := scope.Queries.ListCustomEmojiForExport(ctx, dbgen.ListCustomEmojiForExportParams{SpaceID: spaceID, After: after, MaxRows: exportMemberPage})
+			if err != nil {
+				return nil, fmt.Errorf("list emoji: %w", err)
+			}
+			return rows, nil
+		},
+		func(row dbgen.ListCustomEmojiForExportRow) any {
+			return openapi.ExportedCustomEmoji{
+				Id: row.ID, Name: row.Name, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, RemovedAt: row.RemovedAt,
+				Image: openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(row.MediaType), Data: row.Data},
+			}
+		})
 }
 
 // exportWorkflows writes the workflows of the space that are not removed, with trigger and steps as they are

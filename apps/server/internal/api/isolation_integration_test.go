@@ -58,6 +58,8 @@ type world struct {
 	// owner started and no worker has executed.
 	workflow openapi.Workflow
 	run      uuid.UUID
+	// emoji is an emoji of the space that the owner added.
+	emoji uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -91,6 +93,7 @@ func (a *app) world(t *testing.T) world {
 	delivery := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Subscription.Id, "/deliveries"), nil), http.StatusCreated)
 	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
+	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -98,7 +101,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id,
+		workflow: workflow, run: run.Id, emoji: emoji.Id,
 	}
 }
 
@@ -124,6 +127,7 @@ func (w world) bodies() map[string]struct {
 		"updateMember":       {body: object{"role": "admin"}},
 		"createInvitation":   {body: object{"kind": "link"}},
 		"putSpaceIcon":       {picture: w.picture},
+		"createCustomEmoji":  {picture: w.picture},
 		"putMemberAvatar":    {picture: w.picture},
 		"createGroup":        {body: object{"handle": "planted", "name": "Planted"}},
 		"updateGroup":        {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
@@ -175,7 +179,7 @@ func (w world) bodies() map[string]struct {
 }
 
 // queries are what an operation needs behind its path to succeed for the owner.
-var queries = map[string]string{"searchMessages": "?query=hello"}
+var queries = map[string]string{"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted"}
 
 // path fills the placeholders of a path of the description.
 func (w world) path(pattern string, space, member uuid.UUID) string {
@@ -202,6 +206,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{runId}", w.run.String(),
 		"{position}", "0",
 		"{key}", "hotkeys-other",
+		"{emojiId}", w.emoji.String(),
 	).Replace(pattern)
 }
 
@@ -274,6 +279,9 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
+			union all select 'emoji ' || (t.space_id, t.id, t.name, t.image_id, t.created_by, t.removed_at)::text || md5(t.data)
+				from custom_emoji t
+			union all select 'emoji use ' || t::text from custom_emoji_uses t
 			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
 			union all select 'bot ' || t::text from bots t
 			union all select 'token ' || (t.space_id, t.id, t.member_id, t.name, t.scopes, t.expires_at, t.revoked_at)::text

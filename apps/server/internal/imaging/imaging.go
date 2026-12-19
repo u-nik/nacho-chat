@@ -338,6 +338,48 @@ func MakeSquare(mediaType string, data []byte, side, maxSourceSide int) (content
 	return encode(turned(scaled, turn))
 }
 
+// MakeFittedPNG reads a still image of one of the formats a browser shows in place, of a GIF its first frame, and
+// returns it as a PNG that fits into box by box pixels, with its proportions and upright as a camera noted it: the
+// picture of an emoji of a space (docs/specification.md 5.10). A smaller image keeps its size, and a PNG keeps its
+// transparency whatever the image shows. Before anything is decoded, the header bounds what decoding takes: a side
+// longer than maxSourceSide is ErrTooLarge, and so is a WebP whose header does not bound its decoding (ErrUnbounded):
+// an animation, one stored losslessly or with a compressed alpha channel.
+func MakeFittedPNG(mediaType string, data []byte, box, maxSourceSide int) ([]byte, error) {
+	if !Inline(mediaType) {
+		return nil, ErrNotAnImage
+	}
+	config, err := decodeConfig(mediaType, data)
+	if err != nil || config.Width <= 0 || config.Height <= 0 {
+		return nil, ErrNotAnImage
+	}
+	if config.Width > maxSourceSide || config.Height > maxSourceSide {
+		return nil, ErrTooLarge
+	}
+	if mediaType == TypeWebP {
+		if _, err := webpBytesPerPixel(data); err != nil {
+			return nil, err
+		}
+	}
+	source, err := decode(mediaType, data)
+	if err != nil {
+		return nil, ErrNotAnImage
+	}
+	turn := 1
+	if mediaType == TypeJPEG {
+		turn = orientation(data)
+	}
+	bounds := source.Bounds()
+	// The box is square: however the camera was held, what fits lying fits upright.
+	width, height := fit(bounds.Dx(), bounds.Dy(), box, box)
+	scaled := image.NewNRGBA(image.Rect(0, 0, width, height))
+	scaleInto(scaled, source, bounds)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, turned(scaled, turn)); err != nil {
+		return nil, err
+	}
+	return encoded.Bytes(), nil
+}
+
 // turned returns the image the way a viewer is meant to see it, given the orientation a camera noted
 // (1 to 8, as in Exif).
 func turned(img *image.NRGBA, turn int) *image.NRGBA {

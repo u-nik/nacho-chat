@@ -1,0 +1,394 @@
+//go:build integration
+
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
+	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+)
+
+// addEmoji uploads the picture of an emoji the way the web client does: the name in the query, the picture as the body.
+func (a *app) addEmoji(t *testing.T, who *person, space openapi.Space, name string, picture []byte) answer {
+	t.Helper()
+	header := a.writing()
+	header["Content-Type"] = "application/octet-stream"
+	return a.request(t, who.client, http.MethodPost, spacePath(space, "/emoji?name="+url.QueryEscape(name)), header, bytes.NewReader(picture))
+}
+
+func (a *app) customEmoji(t *testing.T, who *person, space openapi.Space, name string, picture []byte) openapi.CustomEmoji {
+	t.Helper()
+	return into[openapi.CustomEmoji](t, a.addEmoji(t, who, space, name, picture), http.StatusCreated)
+}
+
+func (a *app) emojiNames(t *testing.T, who *person, space openapi.Space) []string {
+	t.Helper()
+	list := into[openapi.CustomEmojiList](t, a.call(t, who, http.MethodGet, spacePath(space, "/emoji?limit=100"), nil), http.StatusOK)
+	names := []string{}
+	for _, emoji := range list.Items {
+		names = append(names, emoji.Name)
+	}
+	return names
+}
+
+func emojiToken(id uuid.UUID) string {
+	return "<:" + id.String() + ">"
+}
+
+// reactWith puts a reaction on a message, the emoji escaped for the path as a browser does.
+func (a *app) reactWith(t *testing.T, who *person, space openapi.Space, conversation, message uuid.UUID, emoji string) answer {
+	t.Helper()
+	return a.call(t, who, http.MethodPut, messagePath(space, conversation, message)+"/reactions/"+url.PathEscape(emoji), nil)
+}
+
+// customEmojiOf returns the names of the emoji of the space a message shows.
+func customEmojiOf(message openapi.Message) []string {
+	names := []string{}
+	if message.CustomEmoji != nil {
+		for _, emoji := range *message.CustomEmoji {
+			names = append(names, emoji.Name)
+		}
+	}
+	return names
+}
+
+// cleanUpEmoji runs the job that deletes removed emoji nothing refers to, the way worker does.
+func (a *app) cleanUpEmoji(t *testing.T) {
+	t.Helper()
+	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
+	if err := spaces.NewEmojiCleanupWorker(tenants).Work(context.Background(), &river.Job[spaces.EmojiCleanupArgs]{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An emoji is added with a name and a picture, which the server writes anew as a PNG that fits 128 by 128 pixels. Every
+// member lists it; a name is taken once among the emoji that are not removed, and removing one frees it
+// (docs/specification.md 3.28).
+func TestAnEmojiIsAddedListedAndRemovedAndItsNameIsFreedAgain(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+
+	created := a.addEmoji(t, ada, acme, "party_parrot", asJPEG(t, plain(400, 200, color.NRGBA{R: 200, A: 255})))
+	parrot := into[openapi.CustomEmoji](t, created, http.StatusCreated)
+	if location := created.header.Get("Location"); location != spacePath(acme, "/emoji/", parrot.Id.String()) {
+		t.Errorf("Location = %q", location)
+	}
+	if parrot.Name != "party_parrot" || parrot.CreatedBy != a.mainMember(t, ada, acme) ||
+		!strings.HasPrefix(parrot.ImageUrl, spacePath(acme, "/emoji/", parrot.Id.String(), "/image?v=")) {
+		t.Errorf("created emoji = %+v", parrot)
+	}
+	got, size := a.shown(t, bob, parrot.ImageUrl)
+	if got.status != http.StatusOK || got.header.Get("Content-Type") != "image/png" || size != image.Pt(128, 64) {
+		t.Fatalf("the picture: status %d, %s, size %v, want a PNG of 128 by 64", got.status, got.header.Get("Content-Type"), size)
+	}
+	if keep := got.header.Get("Cache-Control"); keep != "private, max-age=31536000, immutable" {
+		t.Errorf("asked for by its version, the picture comes with Cache-Control %q", keep)
+	}
+	if got := into[openapi.CustomEmoji](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/emoji/", parrot.Id.String()), nil), http.StatusOK); got.Id != parrot.Id || got.Name != parrot.Name || got.ImageUrl != parrot.ImageUrl {
+		t.Errorf("bob reads %+v, created was %+v", got, parrot)
+	}
+	a.customEmoji(t, bob, acme, "ack", asPNG(t, plain(16, 16, color.NRGBA{G: 200, A: 255})))
+	if names := a.emojiNames(t, bob, acme); !slices.Equal(names, []string{"ack", "party_parrot"}) {
+		t.Errorf("bob lists %v", names)
+	}
+	// The list pages by name.
+	first := into[openapi.CustomEmojiList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/emoji?limit=1"), nil), http.StatusOK)
+	if len(first.Items) != 1 || first.Items[0].Name != "ack" || first.NextCursor == nil {
+		t.Fatalf("the first page = %+v", first)
+	}
+	second := into[openapi.CustomEmojiList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/emoji?limit=1&cursor="+url.QueryEscape(*first.NextCursor)), nil), http.StatusOK)
+	if len(second.Items) != 1 || second.Items[0].Name != "party_parrot" || second.NextCursor != nil {
+		t.Fatalf("the second page = %+v", second)
+	}
+
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+	if got := a.addEmoji(t, bob, acme, "party_parrot", picture); !got.failed(t, http.StatusConflict, "emoji_name_taken") {
+		t.Errorf("a name that is taken: status %d, body %q", got.status, got.body)
+	}
+	for _, name := range []string{"", "a", strings.Repeat("x", 33), "Party", "party parrot", "party:parrot", "ünicode", "😀"} {
+		got := a.addEmoji(t, bob, acme, name, picture)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || len(got.fields(t)) != 1 || !strings.HasPrefix(got.fields(t)[0], "name: ") {
+			t.Errorf("the name %q: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	for _, name := range []string{"ok", strings.Repeat("x", 32), "a-b_c9"} {
+		a.customEmoji(t, bob, acme, name, picture)
+	}
+
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", parrot.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", parrot.Id.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("removing it twice: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, bob, http.MethodGet, spacePath(acme, "/emoji/", parrot.Id.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("reading a removed emoji: status %d, body %q", got.status, got.body)
+	}
+	if names := a.emojiNames(t, bob, acme); slices.Contains(names, "party_parrot") {
+		t.Errorf("a removed emoji is listed: %v", names)
+	}
+	again := a.customEmoji(t, bob, acme, "party_parrot", picture)
+	if again.Id == parrot.Id {
+		t.Error("the name came back with the removed emoji")
+	}
+	// The removed one is kept until nothing refers to it: its picture still answers.
+	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); got.status != http.StatusOK {
+		t.Errorf("the picture of a removed emoji: status %d", got.status)
+	}
+
+	entries := a.allAuditEvents(t, ada, acme, "?action=emoji.created&action=emoji.removed", 100)
+	var described []string
+	for _, entry := range entries {
+		described = append(described, string(entry.Action)+" "+entry.Data["name"].(string)+" "+*entry.Target.Name)
+	}
+	if want := "emoji.removed party_parrot party_parrot"; len(described) != 7 || described[1] != want {
+		t.Errorf("the audit log holds %v, want the removal second to last of 7: %q", described, want)
+	}
+}
+
+// Who may add emoji is a setting of the space: every member by default, or only owners and admins. Whoever added an
+// emoji removes it whatever the setting says, and owners and admins remove every emoji; a guest uses the emoji of the
+// space but adds and removes none.
+func TestWhoMayAddEmojiIsASettingAndWhoAddedOneMayRemoveIt(t *testing.T) {
+	a := newApp(t)
+	ada, bob, cy, dan, gil := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "gil")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, cy, "admin")
+	a.join(t, ada, acme, dan, "member")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.guest(t, ada, acme, gil, lobby.Id)
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+
+	if !into[openapi.Space](t, a.call(t, bob, http.MethodGet, spacePath(acme), nil), http.StatusOK).Settings.MembersMayAddEmoji {
+		t.Fatal("members may not add emoji in a new space")
+	}
+	bobs := a.customEmoji(t, bob, acme, "bobs", picture)
+	if got := a.addEmoji(t, gil, acme, "gils", picture); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a guest adds an emoji: status %d, body %q", got.status, got.body)
+	}
+	if names := a.emojiNames(t, gil, acme); !slices.Equal(names, []string{"bobs"}) {
+		t.Errorf("the guest lists %v", names)
+	}
+	if got := a.call(t, gil, http.MethodGet, bobs.ImageUrl, nil); got.status != http.StatusOK {
+		t.Errorf("the guest asks for the picture: status %d", got.status)
+	}
+
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": false})
+	if got := a.addEmoji(t, bob, acme, "more", picture); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member adds an emoji against the setting: status %d, body %q", got.status, got.body)
+	}
+	cys := a.customEmoji(t, cy, acme, "cys", picture)
+	for name, who := range map[string]*person{"another member": dan, "the guest": gil} {
+		if got := a.call(t, who, http.MethodDelete, spacePath(acme, "/emoji/", bobs.Id.String()), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s removes the emoji of somebody else: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if got := a.call(t, bob, http.MethodDelete, spacePath(acme, "/emoji/", cys.Id.String()), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("a member removes the emoji of an admin: status %d, body %q", got.status, got.body)
+	}
+	// The setting is off, and bob still removes his own.
+	if got := a.call(t, bob, http.MethodDelete, spacePath(acme, "/emoji/", bobs.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Errorf("bob removes his own emoji: status %d, body %q", got.status, got.body)
+	}
+	if got := a.call(t, cy, http.MethodDelete, spacePath(acme, "/emoji/", cys.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Errorf("an admin removes an emoji: status %d, body %q", got.status, got.body)
+	}
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": true})
+	dans := a.customEmoji(t, dan, acme, "dans", picture)
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", dans.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Errorf("the owner removes the emoji of a member: status %d, body %q", got.status, got.body)
+	}
+	if !slices.Contains(a.auditActions(t, ada, acme, "?action=space.updated"), "space.updated") {
+		t.Error("the change of the setting is not in the audit log")
+	}
+}
+
+// A space has at most 500 emoji that are not removed.
+func TestASpaceHasAtMost500Emoji(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+	// The removed one does not count; the others are put in past the API.
+	removed := a.customEmoji(t, ada, acme, "gone", picture)
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", removed.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	a.sql(t, `
+		insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
+		select $1, gen_random_uuid(), 'e' || i, gen_random_uuid(), 'image/png', '\x00', m.id
+		from generate_series(1, $2::integer) i
+		cross join (select id from memberships where space_id = $1 limit 1) m`, acme.Id, spaces.MaxCustomEmojiPerSpace-1)
+	a.customEmoji(t, ada, acme, "last", picture)
+	if got := a.addEmoji(t, ada, acme, "one_more", picture); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("emoji beyond the limit: status %d, body %q", got.status, got.body)
+	}
+}
+
+// The picture is a still image of at most 256 KiB and 1024 pixels a side, in a format a browser shows; anything else
+// is refused at the field image, and nothing is stored.
+func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	cases := []struct {
+		name    string
+		picture []byte
+		want    string
+	}{
+		{"more than 256 KiB", asPNG(t, noise(300, 300)), "image: too_long"},
+		{"no image", []byte("just some text"), "image: invalid"},
+		{"more than 1024 pixels a side", asPNG(t, plain(1025, 10, color.NRGBA{A: 255})), "image: invalid"},
+		{"nothing", []byte{}, "image: required"},
+	}
+	for _, c := range cases {
+		if c.name == "more than 256 KiB" && len(c.picture) <= pictures.EmojiBytes {
+			t.Fatalf("the noise has only %d bytes", len(c.picture))
+		}
+		got := a.addEmoji(t, ada, acme, "pic", c.picture)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{c.want}) {
+			t.Errorf("%s: status %d, body %q, want %s", c.name, got.status, got.body, c.want)
+		}
+	}
+	if names := a.emojiNames(t, ada, acme); len(names) != 0 {
+		t.Errorf("refused pictures left the emoji %v", names)
+	}
+}
+
+// An emoji of the space is a token in the text and a reaction. A token of the emoji of another space, or of none, stays
+// text and is refused as a reaction. After the emoji is removed, what used it keeps showing it; a message written or a
+// reaction given afterwards does not take it up (docs/specification.md 3.28).
+func TestAnEmojiIsUsedInTextAndReactionsAndOutlivesItsRemovalWhereItWasUsed(t *testing.T) {
+	a := newApp(t)
+	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	globex := a.space(t, eve, "globex")
+	a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+	parrot := a.customEmoji(t, ada, acme, "parrot", picture)
+	foreign := a.customEmoji(t, eve, globex, "foreign", picture)
+
+	said := a.say(t, bob, acme, general.Id, "look "+emojiToken(parrot.Id)+" and "+emojiToken(foreign.Id))
+	if names := customEmojiOf(said); !slices.Equal(names, []string{"parrot"}) {
+		t.Errorf("the message names the emoji %v, want only the one of the space", names)
+	}
+	if ref := (*said.CustomEmoji)[0]; ref.Id != parrot.Id || ref.ImageUrl != parrot.ImageUrl {
+		t.Errorf("the message names %+v, the emoji is %+v", ref, parrot)
+	}
+	if !strings.Contains(said.Body, emojiToken(foreign.Id)) {
+		t.Errorf("the token of another space's emoji went from the text: %q", said.Body)
+	}
+
+	reacted := a.reactWith(t, ada, acme, general.Id, said.Id, emojiToken(parrot.Id))
+	shown := into[openapi.Message](t, reacted, http.StatusOK)
+	if len(shown.Reactions) != 1 || shown.Reactions[0].Emoji != emojiToken(parrot.Id) || shown.Reactions[0].Count != 1 {
+		t.Errorf("the reactions are %+v", shown.Reactions)
+	}
+	for name, emoji := range map[string]string{
+		"an emoji of another space": emojiToken(foreign.Id),
+		"an emoji that never was":   emojiToken(uuid.New()),
+		"a token and more":          emojiToken(parrot.Id) + "x",
+		"an upper-case token":       "<:" + strings.ToUpper(parrot.Id.String()) + ">",
+	} {
+		if got := a.reactWith(t, bob, acme, general.Id, said.Id, emoji); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("%s as a reaction: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	// A message whose only emoji is a reaction names it as well.
+	plainSaid := a.say(t, ada, acme, general.Id, "no emoji here")
+	if got := into[openapi.Message](t, a.reactWith(t, bob, acme, general.Id, plainSaid.Id, emojiToken(parrot.Id)), http.StatusOK); !slices.Equal(customEmojiOf(got), []string{"parrot"}) {
+		t.Errorf("a message with the emoji as a reaction names %v", customEmojiOf(got))
+	}
+
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", parrot.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	later := a.say(t, bob, acme, general.Id, "again "+emojiToken(parrot.Id))
+	history := a.history(t, bob, acme, general.Id, "")
+	for _, message := range history {
+		want := []string{"parrot"}
+		if message.Id == later.Id {
+			want = []string{}
+		}
+		if message.Id != said.Id && message.Id != plainSaid.Id && message.Id != later.Id {
+			continue
+		}
+		if names := customEmojiOf(message); !slices.Equal(names, want) {
+			t.Errorf("%q names the emoji %v after its removal, want %v", message.Body, names, want)
+		}
+	}
+	if got := a.reactWith(t, bob, acme, general.Id, said.Id, emojiToken(parrot.Id)); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("a removed emoji as a new reaction: status %d, body %q", got.status, got.body)
+	}
+	// Taking a reaction back works for a removed emoji as well.
+	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, said.Id)+"/reactions/"+url.PathEscape(emojiToken(parrot.Id)), nil); got.status != http.StatusNoContent {
+		t.Errorf("take back the reaction: status %d, body %q", got.status, got.body)
+	}
+
+	// The cleanup leaves it while a message or a reaction refers to it, also after a day.
+	a.sql(t, `update custom_emoji set removed_at = now() - interval '2 days' where id = $1`, parrot.Id)
+	a.cleanUpEmoji(t)
+	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); got.status != http.StatusOK {
+		t.Fatalf("the picture of an emoji still in use after the cleanup: status %d", got.status)
+	}
+	if got := a.call(t, bob, http.MethodDelete, messagePath(acme, general.Id, said.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete the message: status %d, body %q", got.status, got.body)
+	}
+	a.cleanUpEmoji(t)
+	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); got.status != http.StatusOK {
+		t.Fatalf("the picture of an emoji still a reaction after the cleanup: status %d", got.status)
+	}
+	if got := a.call(t, bob, http.MethodDelete, messagePath(acme, general.Id, plainSaid.Id)+"/reactions/"+url.PathEscape(emojiToken(parrot.Id)), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take back the last reaction: status %d, body %q", got.status, got.body)
+	}
+	a.cleanUpEmoji(t)
+	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("the picture of an emoji nothing refers to after the cleanup: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, `select count(*) from custom_emoji where id = $1`, parrot.Id); n != 0 {
+		t.Errorf("the emoji is still stored %d times", n)
+	}
+	if n := a.count(t, `select count(*) from custom_emoji_uses where emoji_id = $1`, parrot.Id); n != 0 {
+		t.Errorf("%d notes of its uses are left", n)
+	}
+	// A message that uses it now shows its token as text.
+	if names := customEmojiOf(a.message(t, bob, acme, general.Id, later.Id)); len(names) != 0 {
+		t.Errorf("a token whose emoji is gone names %v", names)
+	}
+}
+
+// The text of a notification shows an emoji of the space by its name, as the e-mail would.
+func TestANotificationShowsTheNameOfAnEmoji(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	parrot := a.customEmoji(t, ada, acme, "parrot", asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255})))
+	said := a.say(t, ada, acme, general.Id, "<@"+bobMember.Id.String()+"> look "+emojiToken(parrot.Id))
+	a.notify(t, acme, said.Id, 100)
+	shown := into[openapi.Notification](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/notifications/", said.Id.String()), nil), http.StatusOK)
+	if shown.Body != "@Bob look :parrot:" {
+		t.Errorf("the notification says %q", shown.Body)
+	}
+}

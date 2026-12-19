@@ -28,6 +28,7 @@ const (
 	CodeCommandNameTaken     Code = "command_name_taken"
 	CodeConversationArchived Code = "conversation_archived"
 	CodeDefaultChannel       Code = "default_channel"
+	CodeEmojiNameTaken       Code = "emoji_name_taken"
 	CodeFileNotReleased      Code = "file_not_released"
 	CodeForbidden            Code = "forbidden"
 	CodeGroupHandleTaken     Code = "group_handle_taken"
@@ -62,7 +63,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeFileNotReleased, CodeForbidden,
+	CodeActionClosed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
@@ -253,6 +254,11 @@ func ChallengeFailed(message string) *Error {
 // integrations off.
 func IntegrationsOff() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeIntegrationsOff, Message: "the installation switched outbound integrations off"}
+}
+
+// EmojiNameTaken answers an emoji whose name another emoji of the space has that is not removed.
+func EmojiNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeEmojiNameTaken, Message: "the space has an emoji of this name"}
 }
 
 // CommandNameTaken answers a custom command whose name another one of the space has.
