@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -570,5 +571,23 @@ func TestSeparatorsCountAsTheSaveCarriesThem(t *testing.T) {
 	// 39 KB as UTF-8, 78 KB escaped.
 	if err := fitsASave(read, trigger, raw, nil); err != nil {
 		t.Errorf("a workflow of %d bytes of separators is refused: %v", len(text), err)
+	}
+}
+
+// A long key over a long list costs no more than the file is long: the walk over the keys writes no path unless it
+// refuses one, and goes nowhere under a key no reader takes.
+func TestReadingAFileCostsWhatItIsLong(t *testing.T) {
+	list := strings.TrimSuffix(strings.Repeat("1,", 60000), ",")
+	for name, text := range map[string]string{
+		"a long key nobody takes": `{"format": "nacho.workflow", "version": 1, "name": "A", "` + strings.Repeat("k", 120000) + `": [` + list + `]}`,
+		"a long list of steps":    `{"format": "nacho.workflow", "version": 1, "name": "A", "steps": [` + list + `]}`,
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		readFile(&validate.Fields{}, "source.file", text)
+		runtime.ReadMemStats(&after)
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<20 {
+			t.Errorf("%s: reading a file of %d bytes allocates %d MB", name, len(text), allocated>>20)
+		}
 	}
 }

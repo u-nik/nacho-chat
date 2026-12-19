@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
+import { Button } from "@/components/ui/button";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { labelFor, triggerDetail } from "@/lib/workflows";
 import { useMessages } from "@/messages";
@@ -63,6 +65,20 @@ export function TemplateCards({ space, chosen, onChoose, error }: TemplateCardsP
         <p role="alert" className="text-caption text-danger" data-testid="workflow-templates-error">
           {error}
         </p>
+      )}
+      {/* A reload that failed leaves the templates that were read, with the error. */}
+      {query.isError && (
+        <div className="flex flex-col items-start gap-2">
+          <ErrorNote error={query.error} testId="workflow-templates-reload-error" />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void query.refetch()}
+            data-testid="workflow-templates-retry"
+          >
+            {messages.errorView.retry}
+          </Button>
+        </div>
       )}
     </fieldset>
   );

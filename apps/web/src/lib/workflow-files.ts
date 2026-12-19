@@ -5,6 +5,7 @@ import {
   SCHEDULE_REPEATS,
   STEP_TYPES,
   TRIGGER_KINDS,
+  TRIGGER_VARIABLE_TYPES,
   WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
@@ -125,7 +126,16 @@ function previewTrigger(value: unknown): WorkflowTrigger | null {
     case "member_joined":
       return { kind: "member_joined" };
     case "webhook":
-      return { kind: "webhook", variables: [] };
+      // Its variables tell what a later step sends to, a member or a channel.
+      return {
+        kind: "webhook",
+        variables: list(value.variables).flatMap((variable) => {
+          const type = isObject(variable) ? oneOf(TRIGGER_VARIABLE_TYPES, variable.type) : undefined;
+          return isObject(variable) && type !== undefined
+            ? [{ key: text(variable.key) ?? "", type, required: variable.required === true }]
+            : [];
+        }),
+      };
     case "schedule":
       return {
         kind: "schedule",

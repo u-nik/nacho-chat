@@ -98,7 +98,7 @@ func readFile(fields *validate.Fields, at, text string) (document, bool) {
 		fields.Add(at, apierror.FieldInvalid)
 		return document{}, false
 	}
-	return found, spelled(fields, at, "", whole)
+	return found, spelled(fields, at, whole)
 }
 
 // maxFileDepth bounds how deep the values of a file nest. A workflow nests about 15 deep (the file, its steps, a step
@@ -172,28 +172,66 @@ var fileTypes = []any{
 // spelled refuses a key that the API spells otherwise, at its path behind at (source.file.steps[0].URL), and reports
 // whether there was none. The server reads the steps as encoding/json does, which takes a key in any case and the
 // last of two such spellings, while the web client's summary of the file before it is created reads keys as they are
-// written: a file that wrote "URL" would call a host the summary does not name (docs/specification.md 3.25).
-func spelled(fields *validate.Fields, at, path string, value any) bool {
-	clean := true
+// written: a file that wrote "URL" would call a host the summary does not name (docs/specification.md 3.25). It walks
+// only under the keys of the API, which are all that any reader of the file takes, and writes a path only for a
+// refusal: a long key over a long list costs no more than the file is long.
+func spelled(fields *validate.Fields, at string, value any) bool {
+	known := map[string]bool{}
+	for _, key := range apiKeys() {
+		known[key] = true
+	}
+	walk := keyWalk{fields: fields, at: at, known: known, clean: true}
+	walk.value(value)
+	return walk.clean
+}
+
+// keyWalk is the walk of spelled: the path to where it stands, as parts (steps, [0], to), and whether it refused
+// anything.
+type keyWalk struct {
+	fields *validate.Fields
+	at     string
+	known  map[string]bool
+	path   []string
+	clean  bool
+}
+
+func (w *keyWalk) value(value any) {
 	switch given := value.(type) {
 	case map[string]any:
 		for _, key := range slices.Sorted(maps.Keys(given)) {
-			inner := key
-			if path != "" {
-				inner = path + "." + key
+			if !w.known[key] {
+				if slices.ContainsFunc(apiKeys(), func(known string) bool { return strings.EqualFold(key, known) }) {
+					w.path = append(w.path, key)
+					w.fields.Add(w.at+"."+w.joined(), apierror.FieldInvalid)
+					w.path = w.path[:len(w.path)-1]
+					w.clean = false
+				}
+				// A key no reader takes, or one refused already: what lies below it reads nobody.
+				continue
 			}
-			if !slices.Contains(apiKeys(), key) && slices.ContainsFunc(apiKeys(), func(known string) bool { return strings.EqualFold(key, known) }) {
-				fields.Add(at+"."+inner, apierror.FieldInvalid)
-				clean = false
-			}
-			clean = spelled(fields, at, inner, given[key]) && clean
+			w.path = append(w.path, key)
+			w.value(given[key])
+			w.path = w.path[:len(w.path)-1]
 		}
 	case []any:
 		for i, item := range given {
-			clean = spelled(fields, at, path+"["+strconv.Itoa(i)+"]", item) && clean
+			w.path = append(w.path, "["+strconv.Itoa(i)+"]")
+			w.value(item)
+			w.path = w.path[:len(w.path)-1]
 		}
 	}
-	return clean
+}
+
+// joined writes the path where the walk stands as a field error names it: steps[0].to.
+func (w *keyWalk) joined() string {
+	var out strings.Builder
+	for i, part := range w.path {
+		if i > 0 && !strings.HasPrefix(part, "[") {
+			out.WriteByte('.')
+		}
+		out.WriteString(part)
+	}
+	return out.String()
 }
 
 // readDocument reads the members of the object of a file. A member that is missing is empty; one of another kind of
@@ -561,7 +599,30 @@ func comparePaths(a, b string) int {
 // holds.
 func allObjects(steps []any) []map[string]any {
 	var found []map[string]any
-	stepWalk{step: func(object map[string]any) { found = append(found, object) }}.list("steps", steps)
+	// Only along the lists of steps, without paths: it runs on a file before anything else bounds what it holds.
+	var list func(items any)
+	list = func(items any) {
+		given, ok := items.([]any)
+		if !ok {
+			return
+		}
+		for _, item := range given {
+			object, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			found = append(found, object)
+			if branches, ok := object["branches"].([]any); ok {
+				for _, branch := range branches {
+					if held, ok := branch.(map[string]any); ok {
+						list(held["steps"])
+					}
+				}
+			}
+			list(object["otherwise"])
+		}
+	}
+	list(steps)
 	return found
 }
 

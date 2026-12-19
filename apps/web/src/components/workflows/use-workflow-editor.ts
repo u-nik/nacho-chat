@@ -310,6 +310,8 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       for (const key of [
         ["put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}"],
         ["post", "/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets"],
+        // The creation of a copy or an import with a web request step answered with it too.
+        ["post", "/api/v1/spaces/{spaceId}/workflows"],
       ]) {
         for (const done of mutations.findAll({ mutationKey: key, status: "success" })) {
           mutations.remove(done);

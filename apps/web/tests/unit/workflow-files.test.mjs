@@ -357,6 +357,26 @@ test("the preview of a step sending to an answer of a form knows it is a channel
   assert.equal(held?.type, "channel");
 });
 
+test("the preview of a step sending to a variable of a webhook knows it is a channel", async () => {
+  const { variablesAt } = await import("../../src/lib/workflows.ts");
+  const content = JSON.stringify({
+    format: "nacho.workflow",
+    version: 1,
+    trigger: { kind: "webhook", variables: [{ key: "room", type: "channel", required: true }] },
+    steps: [{ type: "send_message", to: { kind: "variable", variable: "trigger.data.room" }, text: "Hi" }],
+  });
+  const reading = readWorkflowFile(content, content.length);
+  assert.equal(reading.ok, true);
+  if (!reading.ok || reading.preview.trigger === null) {
+    return;
+  }
+  const first = reading.preview.steps[0];
+  const held = variablesAt(reading.preview.trigger, reading.preview.steps, first?.id ?? "").find(
+    (variable) => variable.name === "trigger.data.room",
+  );
+  assert.equal(held?.type, "channel");
+});
+
 test("a call inside a branch shows its host in the preview", async () => {
   const { hostsCalled } = await import("../../src/lib/workflows.ts");
   const content = JSON.stringify({
