@@ -142,6 +142,7 @@ func (w world) bodies() map[string]struct {
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
+		"createAppCode":          {body: object{"challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
 
 		"createBot":      {body: object{"name": "Planted"}},

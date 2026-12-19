@@ -46,6 +46,49 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 	return err
 }
 
+const createSessionFrom = `-- name: CreateSessionFrom :one
+insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
+                                 identity_provider, keycloak_session_id, platform_admin)
+select $1, $2, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
+       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin
+from sessions origin
+join accounts account on account.id = origin.account_id
+where origin.id = $3
+  and origin.expires_at > now()
+  and account.deleted_at is null
+for share of account
+returning created.id
+`
+
+type CreateSessionFromParams struct {
+	ID        uuid.UUID
+	TokenHash []byte
+	FromID    uuid.UUID
+}
+
+// The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
+// there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+// Waits for a deletion of the account that is under way, which then ends this session with the others.
+func (q *Queries) CreateSessionFrom(ctx context.Context, arg CreateSessionFromParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createSessionFrom, arg.ID, arg.TokenHash, arg.FromID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteExpiredAppSignInCodes = `-- name: DeleteExpiredAppSignInCodes :execrows
+delete from app_sign_in_codes
+where expires_at <= now()
+`
+
+func (q *Queries) DeleteExpiredAppSignInCodes(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredAppSignInCodes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
 delete from sessions
 where expires_at <= now()
@@ -203,6 +246,35 @@ func (q *Queries) PostponeSessionRefresh(ctx context.Context, arg PostponeSessio
 	return err
 }
 
+const replaceAppSignInCode = `-- name: ReplaceAppSignInCode :exec
+insert into app_sign_in_codes (code_hash, session_id, challenge, expires_at)
+values ($1, $2, $3, $4)
+on conflict (session_id) do update
+set code_hash  = excluded.code_hash,
+    challenge  = excluded.challenge,
+    expires_at = excluded.expires_at,
+    created_at = now()
+`
+
+type ReplaceAppSignInCodeParams struct {
+	CodeHash  []byte
+	SessionID uuid.UUID
+	Challenge []byte
+	ExpiresAt time.Time
+}
+
+// The code with which the person hands the desktop app a sign-in from this browser's session (specification 5.3). A
+// new one replaces the one the session still has.
+func (q *Queries) ReplaceAppSignInCode(ctx context.Context, arg ReplaceAppSignInCodeParams) error {
+	_, err := q.db.Exec(ctx, replaceAppSignInCode,
+		arg.CodeHash,
+		arg.SessionID,
+		arg.Challenge,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const sessionIsActive = `-- name: SessionIsActive :one
 select exists (select 1 from sessions where id = $1 and expires_at > now())
 `
@@ -212,6 +284,26 @@ func (q *Queries) SessionIsActive(ctx context.Context, id uuid.UUID) (bool, erro
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const takeAppSignInCode = `-- name: TakeAppSignInCode :one
+delete from app_sign_in_codes
+where code_hash = $1
+returning session_id, challenge, expires_at
+`
+
+type TakeAppSignInCodeRow struct {
+	SessionID uuid.UUID
+	Challenge []byte
+	ExpiresAt time.Time
+}
+
+// A code holds once: whoever presents it uses it up, whether it is still valid or not.
+func (q *Queries) TakeAppSignInCode(ctx context.Context, codeHash []byte) (TakeAppSignInCodeRow, error) {
+	row := q.db.QueryRow(ctx, takeAppSignInCode, codeHash)
+	var i TakeAppSignInCodeRow
+	err := row.Scan(&i.SessionID, &i.Challenge, &i.ExpiresAt)
+	return i, err
 }
 
 const updateSessionTokens = `-- name: UpdateSessionTokens :exec

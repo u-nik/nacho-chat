@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
+import { Route as AppSignInRouteImport } from './routes/app-sign-in'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -43,6 +44,11 @@ const AppRoute = AppRouteImport.update({
 const AccountDeletedRoute = AccountDeletedRouteImport.update({
   id: '/account-deleted',
   path: '/account-deleted',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppSignInRoute = AppSignInRouteImport.update({
+  id: '/app-sign-in',
+  path: '/app-sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginFailedRoute = LoginFailedRouteImport.update({
@@ -174,6 +180,7 @@ const AppSSlugCConversationIdMMessageIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
@@ -200,6 +207,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
@@ -227,6 +235,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/_app/account': typeof AppAccountRoute
@@ -257,6 +266,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/account'
@@ -283,6 +293,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/account'
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/_app/account'
@@ -338,6 +350,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccountDeletedRoute: typeof AccountDeletedRoute
+  AppSignInRoute: typeof AppSignInRoute
   LoginFailedRoute: typeof LoginFailedRoute
   SignedOutRoute: typeof SignedOutRoute
 }
@@ -356,6 +369,13 @@ declare module '@tanstack/react-router' {
       path: '/account-deleted'
       fullPath: '/account-deleted'
       preLoaderRoute: typeof AccountDeletedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app-sign-in': {
+      id: '/app-sign-in'
+      path: '/app-sign-in'
+      fullPath: '/app-sign-in'
+      preLoaderRoute: typeof AppSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login-failed': {
@@ -608,6 +628,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AccountDeletedRoute: AccountDeletedRoute,
+  AppSignInRoute: AppSignInRoute,
   LoginFailedRoute: LoginFailedRoute,
   SignedOutRoute: SignedOutRoute,
 }

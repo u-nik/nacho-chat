@@ -196,7 +196,8 @@ func InvitationToken(target string) (string, bool) {
 	return token, true
 }
 
-// notPages are the paths under the public host that do not lead to a page of the web client.
+// notPages are the paths under the public host that do not lead to a page of the web client. The desktop app keeps the
+// same list for its links (apps/desktop/src-tauri/src/links.rs, NOT_PAGES).
 var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix}
 
 // LocalPath returns target if it is a page of the application and fallback otherwise. A return address

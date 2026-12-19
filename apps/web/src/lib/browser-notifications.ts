@@ -1,4 +1,5 @@
 import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS, WORKER_TAKEN_MS, WORKER_VERDICT_MS } from "../constants/chat.ts";
+import { inDesktopApp, setDesktopBadge } from "./desktop.ts";
 import {
   type HeardNotice,
   isWorkerGo,
@@ -28,16 +29,21 @@ let retrying = false;
 const watchers = new Set<(access: NotificationAccess) => void>();
 
 // Without a service worker the browser shows no notification, whatever the person has allowed: then the browser counts
-// as one that cannot.
+// as one that cannot. In the desktop app, the app shows them; whether it may is up to the system's settings.
 export function notificationAccess(): NotificationAccess {
+  if (inDesktopApp()) {
+    return "granted";
+  }
   if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || refused) {
     return "unsupported";
   }
   return Notification.permission;
 }
 
+// The desktop app shows notifications itself and gets no push (src/lib/realtime/notifier.ts): a service worker there
+// would only show them a second time.
 async function register(): Promise<ServiceWorkerRegistration | null> {
-  if (!("serviceWorker" in navigator)) {
+  if (inDesktopApp() || !("serviceWorker" in navigator)) {
     return null;
   }
   let registration: ServiceWorkerRegistration | null = null;
@@ -74,8 +80,9 @@ export function workerRegistration(): Promise<ServiceWorkerRegistration | null> 
 // Asks the person whether the browser may show notifications. The browser asks only once; after that the person decides
 // in its settings.
 export async function requestNotificationAccess(): Promise<NotificationAccess> {
-  if (notificationAccess() === "unsupported") {
-    return "unsupported";
+  const access = notificationAccess();
+  if (access === "unsupported" || inDesktopApp()) {
+    return access;
   }
   try {
     return await Notification.requestPermission();
@@ -242,9 +249,13 @@ export async function unsubscribeFromPush(): Promise<boolean> {
   }
 }
 
-// The number on the app's icon (Badging API); 0 removes it. Where the browser lacks the API or refuses it (iOS without
-// the permission for notifications), the icon stays as it is.
+// The number on the app's icon (Badging API, in the desktop app the app's own); 0 removes it. Where the browser lacks the
+// API or refuses it (iOS without the permission for notifications), the icon stays as it is.
 export async function showAppBadge(count: number): Promise<void> {
+  if (inDesktopApp()) {
+    await setDesktopBadge(count);
+    return;
+  }
   if (!("setAppBadge" in navigator)) {
     return;
   }
@@ -256,9 +267,10 @@ export async function showAppBadge(count: number): Promise<void> {
 }
 
 export function appBadgeSupported(): boolean {
-  return "setAppBadge" in navigator;
+  return inDesktopApp() || "setAppBadge" in navigator;
 }
 
+// The desktop app keeps its connection while its window is closed; it needs no push.
 export function pushSupported(): boolean {
-  return notificationAccess() !== "unsupported" && "PushManager" in window;
+  return !inDesktopApp() && notificationAccess() !== "unsupported" && "PushManager" in window;
 }

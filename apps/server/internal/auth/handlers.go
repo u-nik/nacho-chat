@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -23,6 +24,16 @@ import (
 // CallbackPath is where Keycloak sends the browser back; it is registered as redirect URI of the client.
 const CallbackPath = "/auth/callback"
 
+// AppPath is where the desktop app sends the system browser to sign in for it; AppSessionPath is where the app
+// exchanges the code the person handed it there for a session of its own (docs/specification.md 5.3, apps.go). Apps
+// of every earlier release rely on both, with their parameters and answers, and on /auth/login and /auth/register,
+// which the app takes to the system browser (apps/desktop/src-tauri/src/signin.rs, policy.rs, check.rs): a change keeps
+// the old way working next to the new one (docs/specification.md 5.12).
+const (
+	AppPath        = "/auth/app"
+	AppSessionPath = "/auth/app/session"
+)
+
 // BackchannelLogoutPath is where Keycloak reports sessions it has ended. The route is served on the
 // internal port only (BackchannelLogout); the client in the realm points at it.
 const BackchannelLogoutPath = "/auth/backchannel-logout"
@@ -35,10 +46,15 @@ const (
 	purposeLogin = "login-state"
 	// A registration waits for an e-mail in the middle: its link is valid for 30 minutes and setting the
 	// password follows (.infra/templates/keycloak-realm.yaml). The login state has to outlast both.
-	loginLifetime    = time.Hour
+	loginLifetime = time.Hour
+	// The desktop app holds a return address to the same limit (apps/desktop/src-tauri/src/signin.rs, MAX_RETURN_TO).
 	maxReturnToBytes = 2000
 	// failedPath is a route of the web client; it shows why the sign-in did not work.
 	failedPath = "/login-failed"
+	// appConfirmPath is a route of the web client: there the person confirms that the desktop app may sign in.
+	appConfirmPath = "/app-sign-in"
+	// maxAppSessionBytes bounds the form with which the app exchanges its code.
+	maxAppSessionBytes = 4 << 10
 )
 
 // Reasons the web client can show on its sign-in error page. They are part of the contract with the
@@ -61,6 +77,10 @@ type loginState struct {
 	Verifier string `json:"v"`
 	ReturnTo string `json:"r"`
 	Expires  int64  `json:"e"`
+	// App is set when the browser signs in for the desktop app (AppPath): the end leads to the page where the person
+	// confirms the app instead of opening ReturnTo. A pod of the previous release does not know the field and opens
+	// ReturnTo.
+	App *appRequest `json:"a,omitempty"`
 }
 
 // InvitationLookup tells the sign-in whom the invitation behind a token is for: the invited address and
@@ -89,6 +109,8 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	// Where nobody registers, an old link or bookmark to the registration leads to the sign-in.
 	mux.HandleFunc("GET /auth/register", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, h.registration.Offered()) })
 	mux.HandleFunc("GET "+CallbackPath, h.callback)
+	mux.HandleFunc("GET "+AppPath, h.appBegin)
+	mux.HandleFunc("POST "+AppSessionPath, h.appSession)
 }
 
 func (h *Handlers) redirect(w http.ResponseWriter, r *http.Request, target string) {
@@ -130,13 +152,19 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 		h.fail(w, r, reasonUnavailable)
 		return
 	}
+	h.signIn(w, r, returnTo, register, nil)
+}
 
+// signIn sends the browser to Keycloak; the encrypted cookie remembers what the callback needs. app is set when the
+// browser signs in for the desktop app.
+func (h *Handlers) signIn(w http.ResponseWriter, r *http.Request, returnTo string, register bool, app *appRequest) {
 	state := loginState{
 		State:    secret.RandomString(32),
 		Nonce:    secret.RandomString(32),
 		Verifier: oauth2.GenerateVerifier(),
 		ReturnTo: returnTo,
 		Expires:  h.now().Add(loginLifetime).Unix(),
+		App:      app,
 	}
 	request := AuthRequest{State: state.State, Nonce: state.Nonce, Verifier: state.Verifier, Register: register}
 	h.presetInvited(r.Context(), returnTo, &request)
@@ -295,5 +323,81 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, NewSessionCookie(token))
+	if state.App != nil {
+		h.confirmApp(w, r, *state.App)
+		return
+	}
 	h.redirect(w, r, urls.LocalPath(state.ReturnTo, "/"))
+}
+
+// appBegin signs the browser in for the desktop app (docs/specification.md 5.3). A browser that is signed in goes to
+// the page where the person confirms the app; otherwise the sign-in at Keycloak comes first, with the registration if
+// the app asks for it and the installation offers it. returnTo is the page that wanted the sign-in in the app: an
+// invitation there presets the form, as on the web.
+func (h *Handlers) appBegin(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	app, ok := parseAppRequest(query.Get("challenge"), query.Get("state"))
+	if !ok {
+		h.fail(w, r, reasonExpired)
+		return
+	}
+	_, err := h.sessions.Authenticate(r.Context(), r)
+	if errors.Is(err, ErrNoSession) {
+		returnTo := query.Get("returnTo")
+		if len(returnTo) > maxReturnToBytes {
+			returnTo = ""
+		}
+		h.signIn(w, r, urls.LocalPath(returnTo, "/"), query.Get("register") == "1" && h.registration.Offered(), &app)
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "check session before sign-in of the desktop app", "requestId", httpx.RequestID(r.Context()), "error", err)
+		h.fail(w, r, reasonUnavailable)
+		return
+	}
+	h.confirmApp(w, r, app)
+}
+
+// confirmApp leads the browser to the page of the web client where the person confirms that the desktop app may sign
+// in with this browser's session. Only a click there gives the app a code (POST /api/v1/session/app-codes, which
+// needs the origin and the CSRF header): a program that merely opens AppPath in the browser gets nothing.
+func (h *Handlers) confirmApp(w http.ResponseWriter, r *http.Request, app appRequest) {
+	h.redirect(w, r, appConfirmPath+"?"+url.Values{"challenge": {app.Challenge}, "state": {app.State}}.Encode())
+}
+
+// appSession is where the desktop app exchanges a code and its verifier for a session of its own. The app calls it
+// itself, not from its web view: the answer carries the cookie for the app to put into its web view and sets none. A
+// browser sent here with someone else's code and verifier therefore does not end up signed in as that person.
+func (h *Handlers) appSession(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, maxAppSessionBytes)
+	if err := r.ParseForm(); err != nil {
+		apierror.Write(w, r, apierror.InvalidRequest("request cannot be read"))
+		return
+	}
+	token, err := h.sessions.StartFromAppCode(ctx, r.PostForm.Get("code"), r.PostForm.Get("verifier"))
+	if errors.Is(err, ErrInvalidAppCode) {
+		slog.InfoContext(ctx, "code of the desktop sign-in rejected", "requestId", httpx.RequestID(ctx))
+		apierror.Write(w, r, apierror.InvalidRequest("the code is unknown, used up or expired, or the verifier does not fit it"))
+		return
+	}
+	if err != nil {
+		apierror.Write(w, r, fmt.Errorf("start session of the desktop app: %w", err))
+		return
+	}
+	payload, err := json.Marshal(AppSession{Cookie: NewSessionCookie(token).String()})
+	if err != nil {
+		apierror.Write(w, r, fmt.Errorf("encode session of the desktop app: %w", err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(payload)
+}
+
+// AppSession is the answer of AppSessionPath: the session cookie as a Set-Cookie value, which the app puts into its
+// web view as it is (apps/desktop/src-tauri/src/check.rs, session_cookie). The server alone decides its name and
+// attributes.
+type AppSession struct {
+	Cookie string `json:"cookie"`
 }

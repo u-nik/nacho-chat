@@ -26,7 +26,8 @@ Rules for the web client are in `apps/web/AGENTS.md` and are binding for every c
 The root holds only these folders and the files that operate from there (`Taskfile.yml`, README, LICENSE,
 AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
-- `apps/`: everything that ships: `server`, `web`, `keycloak`.
+- `apps/`: everything that ships: `server`, `web`, `keycloak`, and `desktop`, the desktop client (Tauri, Rust), which
+  shows an installation's own web client in a window of its own.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
   secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
@@ -58,7 +59,15 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   Whoever changes how the chart uses an external data store or an existing Keycloak runs `task test:install:external`
   or `task test:install:keycloak`; CI runs them, and the bundled installation on the oldest Kubernetes, on every build
   of `main`. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built
-  files runs `task test:rollout`; CI does not run it.
+  files runs `task test:rollout`; CI does not run it. Whoever changes `apps/desktop` runs `task desktop:check` (needs
+  Rust; not part of `task check`, specification 7.5), and whoever changes how the app and the web client talk to each
+  other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
+  apps do not update with the server, and an installation meets apps of any earlier release. What they rely on stays
+  as it is: the bridge (version 1), `/auth/login` and `/auth/register`, `/auth/app` with its parameters and its
+  redirect without a challenge, `/auth/app/session` with its form and its answer, the link back into the app, the
+  `build` of `GET /api/version`, the file host in the `img-src` of the page's content security policy, and the paths
+  that are no page. A change adds the new way next to the old one (specification 5.12); a comment at each names the
+  app's side.
   All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.

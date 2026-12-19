@@ -97,6 +97,19 @@ export const en: Messages = {
   notifications: {
     region: "Notifications",
   },
+  appSignIn: {
+    title: "Sign in to the app",
+    question: (email) => `The Nacho app wants to sign in as ${email}.`,
+    hint: "Confirm only if you started the sign-in in the app yourself just now.",
+    confirm: "Sign in to the app",
+    cancel: "Cancel",
+    signedOut: "You are not signed in in this browser.",
+    signIn: "Sign in",
+    done: "Your browser will ask whether it may open the app. Then you continue there.",
+    open: "Open the app",
+    stay: "Continue in the browser",
+    invalid: "This link is not valid. Start the sign-in in the app again.",
+  },
   signedOut: {
     title: "You are signed out",
     text: "Your session has ended in all tabs of this browser.",
@@ -3200,6 +3213,13 @@ export const en: Messages = {
         text: (app) =>
           `Notifications arrive here only in the app on the Home Screen. In Safari, tap “Share” and then “Add to Home Screen”, open ${app} from there and allow notifications in the app.`,
       },
+    },
+    desktop: {
+      title: "This app",
+      text: "The app shows notifications while it runs, even when its window is closed.",
+      access: "Whether the app may show notifications and how they sound is set in your system's settings.",
+      unknownTitle: "Nacho",
+      unknownBody: "There is something new for you.",
     },
     prompt: {
       label: "Allow notifications",

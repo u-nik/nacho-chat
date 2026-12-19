@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
@@ -207,6 +208,63 @@ func TestSignOutEndsTheSessionHereAndQueuesTheSignOutAtTheProvider(t *testing.T)
 	}
 	if account := a.do(t, other, http.MethodGet, "/api/v1/account", nil); account.status != http.StatusOK {
 		t.Errorf("the sign-out ended the session of somebody else: status %d", account.status)
+	}
+}
+
+// The desktop app's sign-in (docs/specification.md 5.3): the person confirms on a page of the installation, which gets
+// a code with the origin and the CSRF header; the app exchanges it with its verifier and puts the cookie from the
+// answer into its web view. The app's session belongs to the same account and is a session of its own.
+func TestTheDesktopAppSignsInWithACodeFromTheConfirmation(t *testing.T) {
+	a := newApp(t)
+	client := a.browser(t)
+	a.signIn(t, client, "kc-ada", "ada@example.com")
+	const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+	header := a.writing()
+	header["Content-Type"] = "application/json"
+
+	refused := a.request(t, client, http.MethodPost, "/api/v1/session/app-codes", header, strings.NewReader(`{"challenge":"`+strings.Repeat("A", 43)+`="}`))
+	if !refused.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("a challenge that is none: status %d, body %q", refused.status, refused.body)
+	}
+	issued := a.request(t, client, http.MethodPost, "/api/v1/session/app-codes", header, strings.NewReader(`{"challenge":"`+challenge+`"}`))
+	if issued.status != http.StatusOK {
+		t.Fatalf("POST /api/v1/session/app-codes: status %d, body %q", issued.status, issued.body)
+	}
+	var code struct {
+		Code      string    `json:"code"`
+		ExpiresAt time.Time `json:"expiresAt"`
+	}
+	if err := json.Unmarshal(issued.body, &code); err != nil || code.Code == "" {
+		t.Fatalf("code = %q (%v)", issued.body, err)
+	}
+
+	// The app is no browser: no cookies of its own, and it reads the cookie from the answer.
+	app := a.browser(t)
+	form := url.Values{"code": {code.Code}, "verifier": {verifier}}.Encode()
+	exchanged := a.request(t, app, http.MethodPost, "/auth/app/session", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, strings.NewReader(form))
+	if exchanged.status != http.StatusOK || exchanged.header.Get("Set-Cookie") != "" {
+		t.Fatalf("POST /auth/app/session: status %d, Set-Cookie %q", exchanged.status, exchanged.header.Get("Set-Cookie"))
+	}
+	var session auth.AppSession
+	if err := json.Unmarshal(exchanged.body, &session); err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := http.ParseSetCookie(session.Cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := url.Parse(a.origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Jar.SetCookies(base, []*http.Cookie{cookie})
+	account := a.do(t, app, http.MethodGet, "/api/v1/account", nil)
+	if account.status != http.StatusOK || !strings.Contains(string(account.body), "ada@example.com") {
+		t.Errorf("the app's session: status %d, body %q", account.status, account.body)
+	}
+	if again := a.request(t, a.browser(t), http.MethodPost, "/auth/app/session", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, strings.NewReader(form)); again.status != http.StatusBadRequest {
+		t.Errorf("second exchange: status %d", again.status)
 	}
 }
 

@@ -272,7 +272,8 @@ func (s *Site) policy(nonce string) string {
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
-		// An image of a message is a route of the API that redirects to the object store.
+		// An image of a message is a route of the API that redirects to the object store. The desktop app reads the
+		// file host from here (apps/desktop/src-tauri/src/policy.rs, file_origin_from_csp).
 		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
 		"manifest-src 'self'",

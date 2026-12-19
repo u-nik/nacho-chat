@@ -132,6 +132,20 @@ export const de = {
   notifications: {
     region: "Benachrichtigungen",
   },
+  // Im Browser: die Bestätigung, mit der die Desktop-App die Anmeldung dieses Browsers übernimmt (/app-sign-in).
+  appSignIn: {
+    title: "In der App anmelden",
+    question: (email: string) => `Die Nacho-App möchte sich als ${email} anmelden.`,
+    hint: "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
+    confirm: "In der App anmelden",
+    cancel: "Abbrechen",
+    signedOut: "Du bist in diesem Browser nicht angemeldet.",
+    signIn: "Anmelden",
+    done: "Dein Browser fragt gleich, ob er die App öffnen darf. Danach geht es in der App weiter.",
+    open: "App öffnen",
+    stay: "Im Browser weiter",
+    invalid: "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal.",
+  },
   signedOut: {
     title: "Du bist abgemeldet",
     text: "Deine Sitzung ist in allen Tabs dieses Browsers beendet.",
@@ -3327,6 +3341,16 @@ export const de = {
         text: (app: string) =>
           `Benachrichtigungen kommen hier nur in der App auf dem Home-Bildschirm an. Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“, öffne ${app} von dort und erlaube die Benachrichtigungen in der App.`,
       },
+    },
+    // In der Desktop-App: Sie zeigt Benachrichtigungen selbst, solange sie läuft, auch mit geschlossenem Fenster.
+    desktop: {
+      title: "Diese App",
+      text: "Die App zeigt Benachrichtigungen, solange sie läuft, auch wenn ihr Fenster geschlossen ist.",
+      access:
+        "Ob die App Benachrichtigungen zeigen darf und wie sie klingen, stellst du in den Einstellungen deines Systems ein.",
+      // Wenn der Text einer Benachrichtigung gerade nicht zu bekommen ist.
+      unknownTitle: "Nacho",
+      unknownBody: "Es gibt Neues für dich.",
     },
     // Die Leiste über dem Inhalt, solange dieser Browser noch nicht gefragt wurde.
     prompt: {

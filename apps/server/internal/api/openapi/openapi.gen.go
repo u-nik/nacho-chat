@@ -2228,6 +2228,18 @@ type ActivitySignal struct {
 // ActivitySignalType defines model for ActivitySignal.Type.
 type ActivitySignalType string
 
+// AppCode defines model for AppCode.
+type AppCode struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// AppCodeCreate defines model for AppCodeCreate.
+type AppCodeCreate struct {
+	// Challenge The SHA-256 of the app's verifier, as unpadded base64url (43 characters).
+	Challenge string `json:"challenge"`
+}
+
 // AuditAction What an entry of the audit log records. The list grows with the application; a client shows an action
 // it does not know by its code.
 type AuditAction string
@@ -6775,6 +6787,9 @@ type PutClientSettingJSONRequestBody = ClientSettingUpdate
 // PutAccountDeletionJSONRequestBody defines body for PutAccountDeletion for application/json ContentType.
 type PutAccountDeletionJSONRequestBody = AccountDeletionRequest
 
+// CreateAppCodeJSONRequestBody defines body for CreateAppCode for application/json ContentType.
+type CreateAppCodeJSONRequestBody = AppCodeCreate
+
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
 
@@ -7561,6 +7576,9 @@ type ServerInterface interface {
 	// DeleteSession Sign out
 	// (DELETE /api/v1/session)
 	DeleteSession(w http.ResponseWriter, r *http.Request)
+	// CreateAppCode Hand the desktop app a sign-in
+	// (POST /api/v1/session/app-codes)
+	CreateAppCode(w http.ResponseWriter, r *http.Request)
 	// DeletePushSubscription Unregister this browser from Web Push
 	// (DELETE /api/v1/session/push-subscription)
 	DeletePushSubscription(w http.ResponseWriter, r *http.Request)
@@ -8621,6 +8639,20 @@ func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAppCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateAppCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAppCode(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15271,6 +15303,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/push-configuration", wrapper.GetPushConfiguration)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/notifications", wrapper.ListNotifications)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session", wrapper.DeleteSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/session/app-codes", wrapper.CreateAppCode)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.DeletePushSubscription)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.PutPushSubscription)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces", wrapper.ListSpaces)
@@ -16456,6 +16489,45 @@ type DeleteSessiondefaultJSONResponse struct {
 }
 
 func (response DeleteSessiondefaultJSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAppCodeRequestObject struct {
+	Body *CreateAppCodeJSONRequestBody
+}
+
+type CreateAppCodeResponseObject interface {
+	VisitCreateAppCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateAppCode200JSONResponse AppCode
+
+func (response CreateAppCode200JSONResponse) VisitCreateAppCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAppCodedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateAppCodedefaultJSONResponse) VisitCreateAppCodeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23373,6 +23445,9 @@ type StrictServerInterface interface {
 	// DeleteSession Sign out
 	// (DELETE /api/v1/session)
 	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
+	// CreateAppCode Hand the desktop app a sign-in
+	// (POST /api/v1/session/app-codes)
+	CreateAppCode(ctx context.Context, request CreateAppCodeRequestObject) (CreateAppCodeResponseObject, error)
 	// DeletePushSubscription Unregister this browser from Web Push
 	// (DELETE /api/v1/session/push-subscription)
 	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
@@ -24446,6 +24521,37 @@ func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
 		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAppCode operation middleware
+func (sh *strictHandler) CreateAppCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateAppCodeRequestObject
+
+	var body CreateAppCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateAppCode(ctx, request.(CreateAppCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAppCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAppCodeResponseObject); ok {
+		if err := validResponse.VisitCreateAppCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

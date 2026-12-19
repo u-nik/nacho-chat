@@ -1,6 +1,6 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { APP_BADGE_PACE_MS, APP_BADGE_PAGE } from "@/constants/chat";
-import { $api } from "@/lib/api/client";
+import { $api, api } from "@/lib/api/client";
 import { BADGE_KINDS } from "@/lib/notifications";
 
 export const notificationQueries = {
@@ -33,4 +33,13 @@ export function reloadBadgeSoon(queryClient: QueryClient): void {
     badgeReload = null;
     void queryClient.invalidateQueries({ queryKey: notificationQueries.badge().queryKey, exact: true });
   }, APP_BADGE_PACE_MS);
+}
+
+// What a notification shows, as the server writes it for this person (title and text), asked at the moment it is shown
+// (src/lib/desktop-notifier.ts; the service worker asks the same itself).
+export async function readNotificationText(spaceId: string, messageId: string) {
+  const { data } = await api.GET("/api/v1/spaces/{spaceId}/notifications/{messageId}", {
+    params: { path: { spaceId, messageId } },
+  });
+  return data;
 }

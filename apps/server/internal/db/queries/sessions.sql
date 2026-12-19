@@ -57,3 +57,40 @@ returning s.id;
 delete from sessions
 where account_id = @account_id
 returning id;
+
+-- name: ReplaceAppSignInCode :exec
+-- The code with which the person hands the desktop app a sign-in from this browser's session (specification 5.3). A
+-- new one replaces the one the session still has.
+insert into app_sign_in_codes (code_hash, session_id, challenge, expires_at)
+values (@code_hash, @session_id, @challenge, @expires_at)
+on conflict (session_id) do update
+set code_hash  = excluded.code_hash,
+    challenge  = excluded.challenge,
+    expires_at = excluded.expires_at,
+    created_at = now();
+
+-- name: TakeAppSignInCode :one
+-- A code holds once: whoever presents it uses it up, whether it is still valid or not.
+delete from app_sign_in_codes
+where code_hash = @code_hash
+returning session_id, challenge, expires_at;
+
+-- name: CreateSessionFrom :one
+-- The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
+-- there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
+                                 identity_provider, keycloak_session_id, platform_admin)
+select @id, @token_hash, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
+       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin
+from sessions origin
+join accounts account on account.id = origin.account_id
+where origin.id = @from_id
+  and origin.expires_at > now()
+  and account.deleted_at is null
+-- Waits for a deletion of the account that is under way, which then ends this session with the others.
+for share of account
+returning created.id;
+
+-- name: DeleteExpiredAppSignInCodes :execrows
+delete from app_sign_in_codes
+where expires_at <= now();

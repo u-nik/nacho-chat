@@ -493,7 +493,8 @@ async function switches(request) {
   return { browser: request.browser, sound: request.sound };
 }
 
-// Shows what a page heard of, unless the person is looking or has switched notifications off in the profile.
+// Shows what a page heard of, unless the person is looking or has switched notifications off in the profile. The page in
+// the desktop app, which has no worker, follows the same rules (src/lib/notifications.ts, desktopSwitches).
 async function decide(request) {
   if (await looking()) {
     return QUIET;

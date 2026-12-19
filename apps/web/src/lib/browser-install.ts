@@ -1,3 +1,4 @@
+import { inDesktopApp } from "./desktop.ts";
 import { type InstallWay, installWay } from "./install.ts";
 
 // The only place that talks to the browser about installing the app: its offer and the display mode.
@@ -41,7 +42,11 @@ export function listenForInstall(): void {
   window.matchMedia(BROWSER_MODE).addEventListener("change", changed);
 }
 
+// The desktop app counts as the installed app: it has its own icon and badge, and nothing offers to install it.
 export function currentInstallWay(): InstallWay {
+  if (inDesktopApp()) {
+    return "installed";
+  }
   return installWay({
     inBrowser: window.matchMedia(BROWSER_MODE).matches,
     standalone: (navigator as { standalone?: unknown }).standalone,

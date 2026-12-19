@@ -1,0 +1,3 @@
+# The line width of the other code in the repository (apps/web/biome.json).
+max_width = 120
+use_small_heuristics = "Max"

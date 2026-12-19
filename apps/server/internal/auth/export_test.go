@@ -7,3 +7,6 @@ func (m *Manager) SetIdentityProviderTimeout(timeout time.Duration) { m.idpTimeo
 
 // SetNow replaces the clock of the handlers.
 func (h *Handlers) SetNow(now func() time.Time) { h.now = now }
+
+// SetNow replaces the clock of the manager.
+func (m *Manager) SetNow(now func() time.Time) { m.now = now }
