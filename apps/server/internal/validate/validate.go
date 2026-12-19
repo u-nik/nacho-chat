@@ -4,6 +4,7 @@ package validate
 
 import (
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,24 @@ func (f *Fields) Err() error {
 		return nil
 	}
 	return apierror.InvalidFields(f.errors)
+}
+
+// Errors returns what was added, in its order.
+func (f *Fields) Errors() []apierror.FieldError {
+	return slices.Clone(f.errors)
+}
+
+// Within adds what other collected, each field behind prefix, as a document inside a request names its fields
+// (source.file and steps[2].text make source.file.steps[2].text). It reports whether other collected anything.
+func (f *Fields) Within(prefix string, other *Fields) bool {
+	for _, refused := range other.errors {
+		field := refused.Field
+		if prefix != "" {
+			field = prefix + "." + field
+		}
+		f.Add(field, refused.Code)
+	}
+	return len(other.errors) > 0
 }
 
 const (

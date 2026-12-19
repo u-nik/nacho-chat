@@ -1,0 +1,19 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Collect with a reaction",
+  "emoji": "🔖",
+  "description": "Links a message in another channel as soon as somebody reacts to it with 🔖.",
+  "timeZone": "UTC",
+  "trigger": { "kind": "reaction_added", "emoji": "🔖" },
+  "steps": [
+    {
+      "type": "send_message",
+      "to": { "kind": "channel" },
+      "text": "{{trigger.member}} collected a message: {{trigger.message.link}}"
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

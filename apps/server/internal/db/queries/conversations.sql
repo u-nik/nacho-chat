@@ -415,3 +415,15 @@ where cm.space_id = @space_id
   and cm.member_id = @member_id
   and c.kind = 'private'
   and c.deleted_at is null;
+
+-- name: ListChannelNames :many
+-- The names of the channels with these IDs that are not deleted, as the member may see them: a public channel, and a
+-- private one they belong to. Direct messages are missing, and so is a private channel of others.
+select c.id, c.kind, coalesce(c.name, '')::text as name, (cm.member_id is not null)::boolean as member
+from conversations c
+left join conversation_members cm
+       on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
+where c.space_id = @space_id
+  and c.id = any(@ids::uuid[])
+  and c.deleted_at is null
+  and (c.kind = 'public' or (c.kind = 'private' and cm.member_id is not null));

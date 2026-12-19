@@ -110,6 +110,26 @@ func CheckChannel(ctx context.Context, scope *tenant.Scope, conversationID uuid.
 	return nil
 }
 
+// ChannelNames returns the names of those of these channels the acting member sees (SeesConversation), by ID, for the
+// file of a workflow, which names the channels of its steps (docs/specification.md 3.25). A direct message, a channel
+// they do not see and one that is gone are missing.
+func ChannelNames(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	names := make(map[uuid.UUID]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	rows, err := scope.Queries.ListChannelNames(ctx, dbgen.ListChannelNamesParams{SpaceID: scope.Space.ID, MemberID: scope.Member.ID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("load names of channels: %w", err)
+	}
+	for _, row := range rows {
+		if SeesConversation(scope.Member, row.Kind, row.Member) {
+			names[row.ID] = row.Name
+		}
+	}
+	return names, nil
+}
+
 // Readable returns a conversation the acting member belongs to, as reading what is said in it asks: not_found for
 // one they do not see, forbidden for a public channel they have not joined. channel says whether it is a channel
 // and no direct message, open whether it takes messages, which an archived channel does not.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"mime"
 
 	"github.com/google/uuid"
 
@@ -39,7 +40,7 @@ func (s *Server) CreateWorkflow(ctx context.Context, request openapi.CreateWorkf
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	workflow, err := s.workflows.Create(ctx, who.Principal(), request.SpaceId, *request.Body)
+	workflow, err := s.workflows.Create(ctx, who.Principal(), who.Language, request.SpaceId, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +50,33 @@ func (s *Server) CreateWorkflow(ctx context.Context, request openapi.CreateWorkf
 			ETag: workflow.Etag, Location: workflowRoute(request.SpaceId, workflow.Id),
 		},
 	}, nil
+}
+
+func (s *Server) ExportWorkflow(ctx context.Context, request openapi.ExportWorkflowRequestObject) (openapi.ExportWorkflowResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	file, name, err := s.workflows.Export(ctx, who.Principal(), request.SpaceId, request.WorkflowId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ExportWorkflow200JSONResponse{
+		Body:    file,
+		Headers: openapi.ExportWorkflow200ResponseHeaders{ContentDisposition: mime.FormatMediaType("attachment", map[string]string{"filename": name})},
+	}, nil
+}
+
+func (s *Server) ListWorkflowTemplates(ctx context.Context, request openapi.ListWorkflowTemplatesRequestObject) (openapi.ListWorkflowTemplatesResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.workflows.Templates(ctx, who.Principal(), who.Language, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListWorkflowTemplates200JSONResponse(list), nil
 }
 
 func (s *Server) GetWorkflow(ctx context.Context, request openapi.GetWorkflowRequestObject) (openapi.GetWorkflowResponseObject, error) {

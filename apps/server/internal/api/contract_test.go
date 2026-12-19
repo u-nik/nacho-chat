@@ -229,6 +229,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"eventDeliveriesListed":          spaces.MaxEventDeliveriesListed,
 		"eventDeliveriesKeptDays":        int(spaces.EventDeliveriesKept / (24 * time.Hour)),
 		"workflowsPerSpace":              workflows.MaxWorkflowsPerSpace,
+		"workflowFileBytes":              workflows.MaxFileBytes,
 		"workflowNameLength":             workflows.MaxWorkflowNameLength,
 		"workflowDescriptionLength":      workflows.MaxWorkflowDescriptionLength,
 		"stepsPerWorkflow":               workflows.MaxStepsPerWorkflow,

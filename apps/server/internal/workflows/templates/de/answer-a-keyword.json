@@ -1,0 +1,19 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Auf ein Stichwort antworten",
+  "emoji": "💬",
+  "description": "Antwortet im Thread jeder Nachricht, die um Hilfe bittet.",
+  "timeZone": "UTC",
+  "trigger": { "kind": "message_posted", "keywords": ["hilfe"], "includeReplies": false },
+  "steps": [
+    {
+      "type": "send_message",
+      "to": { "kind": "thread" },
+      "text": "Danke für deine Frage, {{trigger.member}}! Hier antwortet dir bald jemand. Bis dahin helfen vielleicht schon die angehefteten Nachrichten dieses Channels."
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

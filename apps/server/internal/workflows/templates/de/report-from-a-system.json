@@ -1,0 +1,25 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Meldung eines Systems",
+  "emoji": "📡",
+  "description": "Postet, was ein anderes System über die Adresse des Workflows meldet, etwa einen Build oder einen Alarm.",
+  "timeZone": "UTC",
+  "trigger": {
+    "kind": "webhook",
+    "variables": [
+      { "key": "title", "type": "text", "required": true },
+      { "key": "details", "type": "text", "required": false }
+    ]
+  },
+  "steps": [
+    {
+      "type": "send_message",
+      "to": { "kind": "run_channel" },
+      "text": "**{{trigger.data.title}}**\n{{trigger.data.details}}"
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

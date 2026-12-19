@@ -522,6 +522,57 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 	return i, err
 }
 
+const listChannelNames = `-- name: ListChannelNames :many
+select c.id, c.kind, coalesce(c.name, '')::text as name, (cm.member_id is not null)::boolean as member
+from conversations c
+left join conversation_members cm
+       on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
+where c.space_id = $2
+  and c.id = any($3::uuid[])
+  and c.deleted_at is null
+  and (c.kind = 'public' or (c.kind = 'private' and cm.member_id is not null))
+`
+
+type ListChannelNamesParams struct {
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+	Ids      []uuid.UUID
+}
+
+type ListChannelNamesRow struct {
+	ID     uuid.UUID
+	Kind   string
+	Name   string
+	Member bool
+}
+
+// The names of the channels with these IDs that are not deleted, as the member may see them: a public channel, and a
+// private one they belong to. Direct messages are missing, and so is a private channel of others.
+func (q *Queries) ListChannelNames(ctx context.Context, arg ListChannelNamesParams) ([]ListChannelNamesRow, error) {
+	rows, err := q.db.Query(ctx, listChannelNames, arg.MemberID, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChannelNamesRow
+	for rows.Next() {
+		var i ListChannelNamesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Member,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChannelsForInvitation = `-- name: ListChannelsForInvitation :many
 select c.id, c.kind, c.is_main, c.archived_at,
        exists (select 1 from conversation_members cm

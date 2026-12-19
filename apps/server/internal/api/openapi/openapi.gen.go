@@ -1579,6 +1579,21 @@ func (e WorkflowDestinationKind) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowFileFormat.
+const (
+	WorkflowFileFormatNacho WorkflowFileFormat = "nacho.workflow"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowFileFormat enum.
+func (e WorkflowFileFormat) Valid() bool {
+	switch e {
+	case WorkflowFileFormatNacho:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowInactiveReason.
 const (
 	WorkflowInactiveReasonArchived        WorkflowInactiveReason = "archived"
@@ -1666,6 +1681,27 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureRequestFailed:
 		return true
 	case WorkflowRunFailureThreadGone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowSourceKind.
+const (
+	WorkflowSourceCopy     WorkflowSourceKind = "copy"
+	WorkflowSourceFile     WorkflowSourceKind = "file"
+	WorkflowSourceTemplate WorkflowSourceKind = "template"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowSourceKind enum.
+func (e WorkflowSourceKind) Valid() bool {
+	switch e {
+	case WorkflowSourceCopy:
+		return true
+	case WorkflowSourceFile:
+		return true
+	case WorkflowSourceTemplate:
 		return true
 	default:
 		return false
@@ -2868,6 +2904,86 @@ type CreatedIncomingWebhook struct {
 	// Webhook An address that posts into one channel as one bot (`POST /hooks/{webhookId}/{secret}`), without the
 	// address itself: its secret is shown once.
 	Webhook IncomingWebhook `json:"webhook"`
+}
+
+// CreatedWorkflow A workflow as its creation answers it.
+type CreatedWorkflow struct {
+	// Bot The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone.
+	Bot MemberRef `json:"bot"`
+
+	// ChannelCount In how many channels the workflow is switched on, private channels the member does not see included.
+	ChannelCount int       `json:"channelCount"`
+	CreatedAt    time.Time `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy MemberRef `json:"createdBy"`
+
+	// Description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said.
+	Description string `json:"description"`
+
+	// Emoji Exactly one emoji, built like the icon of a Space, or empty.
+	Emoji string `json:"emoji"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// Gaps The places of a workflow made from a `source` that still need a choice, in the order of the steps:
+	// a member or a channel the document named that is not here, a mention of one in a text that is now
+	// the name it had, and what a template leaves to be chosen (a channel, a member, an address). Empty
+	// without a source.
+	Gaps []WorkflowGap `json:"gaps"`
+
+	// HasSecret Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+	// shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
+	HasSecret bool               `json:"hasSecret"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
+	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+
+	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
+	// `null` if it never did since it was planned: a schedule planned anew, by publishing it or by saving a
+	// published one with another schedule or time zone, starts without it.
+	LastScheduledAt *time.Time `json:"lastScheduledAt"`
+
+	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
+	MentionChannel bool `json:"mentionChannel"`
+
+	// Name 1 to `workflowNameLength` characters on one line; the label of what a run sends.
+	Name string `json:"name"`
+
+	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	NextRunAt *time.Time `json:"nextRunAt"`
+
+	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+	// if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+	// again.
+	Secret *string `json:"secret"`
+
+	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+	// switches it on.
+	State WorkflowState `json:"state"`
+
+	// Steps At most `stepsPerWorkflow` steps, counted through the whole tree; a draft may have none.
+	Steps []WorkflowStep `json:"steps"`
+
+	// TimeZone The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set.
+	TimeZone string `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
+	Trigger   WorkflowTrigger `json:"trigger"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 // CustomCommand A slash command of the Space that calls one of its systems, without its secret: that is shown once.
@@ -5521,7 +5637,9 @@ type WorkflowComparison struct {
 // WorkflowComparisonOperator defines model for WorkflowComparison.Operator.
 type WorkflowComparisonOperator string
 
-// WorkflowCreate Exactly one of `botId` and `bot`.
+// WorkflowCreate Exactly one of `botId` and `bot`. Without `source`, `name` and `trigger` are required. With `source`, the draft
+// takes its name, emoji, description, time zone, trigger and steps from the document; `name`, `emoji`,
+// `description` and `timeZone` here take the place of the document's, and `trigger` and `steps` are `not_allowed`.
 type WorkflowCreate struct {
 	// Bot A bot created with the workflow, an ordinary bot of the Space from then on.
 	Bot *BotCreate `json:"bot,omitempty"`
@@ -5530,12 +5648,16 @@ type WorkflowCreate struct {
 	BotId *openapi_types.UUID `json:"botId,omitempty"`
 
 	// Description Several lines are allowed.
-	Description    *string         `json:"description,omitempty"`
-	Emoji          *string         `json:"emoji,omitempty"`
-	MentionChannel *bool           `json:"mentionChannel,omitempty"`
-	Name           string          `json:"name"`
-	Steps          *[]WorkflowStep `json:"steps,omitempty"`
-	TimeZone       *string         `json:"timeZone,omitempty"`
+	Description    *string `json:"description,omitempty"`
+	Emoji          *string `json:"emoji,omitempty"`
+	MentionChannel *bool   `json:"mentionChannel,omitempty"`
+	Name           *string `json:"name,omitempty"`
+
+	// Source What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+	// of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+	Source   *WorkflowSource `json:"source,omitempty"`
+	Steps    *[]WorkflowStep `json:"steps,omitempty"`
+	TimeZone *string         `json:"timeZone,omitempty"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -5544,7 +5666,7 @@ type WorkflowCreate struct {
 	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
 	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
 	// workflow without changing its trigger.
-	Trigger WorkflowTrigger `json:"trigger"`
+	Trigger *WorkflowTrigger `json:"trigger,omitempty"`
 }
 
 // WorkflowDestination Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
@@ -5563,6 +5685,62 @@ type WorkflowDestination struct {
 
 // WorkflowDestinationKind defines model for WorkflowDestination.Kind.
 type WorkflowDestinationKind string
+
+// WorkflowFile A workflow as a file (specification 3.25), which `exportWorkflow` writes and `createWorkflow` reads. It leaves
+// out the bot, the activations, the secret, the addresses of a trigger `webhook`, the runs and every ID of the
+// workflow and its steps, which a draft made from it gets anew. The members, channels and groups its steps name
+// stay IDs, with the names they had in `members`, `channels` and `groups`: in the same Space they are found
+// again, elsewhere the names say what to choose. `version` lets a later release read the files of an earlier
+// one; a release refuses a file of a later version.
+type WorkflowFile struct {
+	Channels    []WorkflowFileName `json:"channels"`
+	Description string             `json:"description"`
+	Emoji       string             `json:"emoji"`
+	Format      WorkflowFileFormat `json:"format"`
+	Groups      []WorkflowFileName `json:"groups"`
+	Members     []WorkflowFileName `json:"members"`
+	Name        string             `json:"name"`
+
+	// Steps The steps as `WorkflowStep` describes them, without `id`, also in the lists of a step `branch`.
+	Steps    []map[string]any `json:"steps"`
+	TimeZone string           `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
+	Trigger WorkflowTrigger `json:"trigger"`
+
+	// Version The version of the format; this release writes and reads `1`.
+	Version int `json:"version"`
+}
+
+// WorkflowFileFormat defines model for WorkflowFile.Format.
+type WorkflowFileFormat string
+
+// WorkflowFileName defines model for WorkflowFileName.
+type WorkflowFileName struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name The name it had: of a member as it showed, of a channel without `#`, of a group its handle; `null` for a
+	// member, channel or group that was gone, and for a channel whoever exported it did not see.
+	Name *string `json:"name"`
+}
+
+// WorkflowGap defines model for WorkflowGap.
+type WorkflowGap struct {
+	// Field The field by its path as a field error names it, such as `steps[1].to.conversationId`,
+	// `steps[0].choosers.memberIds` or `steps[2].text`; several places in one list or one text each have an
+	// entry.
+	Field string `json:"field"`
+
+	// Name The name the document gave what stood there, a channel without `#` and a group by its handle; `null`
+	// where it gave none, and for what a template leaves to be chosen.
+	Name *string `json:"name"`
+}
 
 // WorkflowHookCall The body of `POST /hooks/workflows/{activationId}/{secret}`, outside `/api/v1`: one JSON object whose keys are
 // the variables of the trigger `webhook` and whose values are strings. Keys the trigger does not declare are
@@ -5807,6 +5985,23 @@ type WorkflowSecret struct {
 	// Secret The new secret, 32 random bytes in URL-safe Base64. It is never shown again.
 	Secret string `json:"secret"`
 }
+
+// WorkflowSource What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+// of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+type WorkflowSource struct {
+	// File The file as it was read, a `WorkflowFile` as JSON, at most `workflowFileBytes` bytes in UTF-8.
+	File *string `json:"file,omitempty"`
+
+	// Key The key of a template from `listWorkflowTemplates`.
+	Key  *string            `json:"key,omitempty"`
+	Kind WorkflowSourceKind `json:"kind"`
+
+	// WorkflowId The workflow of the Space to copy, as `exportWorkflow` would export it.
+	WorkflowId *openapi_types.UUID `json:"workflowId,omitempty"`
+}
+
+// WorkflowSourceKind defines model for WorkflowSource.Kind.
+type WorkflowSourceKind string
 
 // WorkflowState `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
 // switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
@@ -6106,6 +6301,24 @@ type WorkflowStepWebRequest struct {
 
 // WorkflowStepWebRequestType defines model for WorkflowStepWebRequest.Type.
 type WorkflowStepWebRequestType string
+
+// WorkflowTemplate defines model for WorkflowTemplate.
+type WorkflowTemplate struct {
+	Description string `json:"description"`
+	Emoji       string `json:"emoji"`
+
+	// Key What `createWorkflow` takes in `source.key`.
+	Key  string `json:"key"`
+	Name string `json:"name"`
+
+	// Trigger What starts a workflow made from it.
+	Trigger WorkflowTrigger `json:"trigger"`
+}
+
+// WorkflowTemplateList defines model for WorkflowTemplateList.
+type WorkflowTemplateList struct {
+	Items []WorkflowTemplate `json:"items"`
+}
 
 // WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -7969,6 +8182,9 @@ type ServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
+	// ListWorkflowTemplates The templates of workflows
+	// (GET /api/v1/spaces/{spaceId}/workflow-templates)
+	ListWorkflowTemplates(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListWorkflows The workflows of a Space
 	// (GET /api/v1/spaces/{spaceId}/workflows)
 	ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams)
@@ -7996,6 +8212,9 @@ type ServerInterface interface {
 	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
 	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
 	CreateWorkflowChannelAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
+	// ExportWorkflow A workflow as a file
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/export)
+	ExportWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
@@ -14472,6 +14691,32 @@ func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflowTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowTemplates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflowTemplates(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkflows operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
 
@@ -14840,6 +15085,41 @@ func (siw *ServerInterfaceWrapper) CreateWorkflowChannelAddress(w http.ResponseW
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateWorkflowChannelAddress(w, r, spaceId, workflowId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) ExportWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportWorkflow(w, r, spaceId, workflowId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15310,11 +15590,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens", wrapper.CreateBotToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.DeleteBotToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.GetBotToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflow-templates", wrapper.ListWorkflowTemplates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.DeleteWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.GetWorkflow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.UpdateWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/export", wrapper.ExportWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.DeleteWorkflowPublication)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.PutWorkflowPublication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets", wrapper.CreateWorkflowSecret)
@@ -22613,6 +22895,45 @@ func (response ListThreadsdefaultJSONResponse) VisitListThreadsResponse(w http.R
 	return err
 }
 
+type ListWorkflowTemplatesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListWorkflowTemplatesResponseObject interface {
+	VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflowTemplates200JSONResponse WorkflowTemplateList
+
+func (response ListWorkflowTemplates200JSONResponse) VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowTemplatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowTemplatesdefaultJSONResponse) VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkflowsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListWorkflowsParams
@@ -22668,7 +22989,7 @@ type CreateWorkflow201ResponseHeaders struct {
 }
 
 type CreateWorkflow201JSONResponse struct {
-	Body    SavedWorkflow
+	Body    CreatedWorkflow
 	Headers CreateWorkflow201ResponseHeaders
 }
 
@@ -23005,6 +23326,60 @@ type CreateWorkflowChannelAddressdefaultJSONResponse struct {
 }
 
 func (response CreateWorkflowChannelAddressdefaultJSONResponse) VisitCreateWorkflowChannelAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportWorkflowRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type ExportWorkflowResponseObject interface {
+	VisitExportWorkflowResponse(w http.ResponseWriter) error
+}
+
+type ExportWorkflow200ResponseHeaders struct {
+	ContentDisposition string
+}
+
+type ExportWorkflow200JSONResponse struct {
+	Body    WorkflowFile
+	Headers ExportWorkflow200ResponseHeaders
+}
+
+func (response ExportWorkflow200JSONResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+		}
+		w.Header().Set("Content-Disposition", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ExportWorkflowdefaultJSONResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23781,6 +24156,9 @@ type StrictServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
+	// ListWorkflowTemplates The templates of workflows
+	// (GET /api/v1/spaces/{spaceId}/workflow-templates)
+	ListWorkflowTemplates(ctx context.Context, request ListWorkflowTemplatesRequestObject) (ListWorkflowTemplatesResponseObject, error)
 	// ListWorkflows The workflows of a Space
 	// (GET /api/v1/spaces/{spaceId}/workflows)
 	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
@@ -23808,6 +24186,9 @@ type StrictServerInterface interface {
 	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
 	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
 	CreateWorkflowChannelAddress(ctx context.Context, request CreateWorkflowChannelAddressRequestObject) (CreateWorkflowChannelAddressResponseObject, error)
+	// ExportWorkflow A workflow as a file
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/export)
+	ExportWorkflow(ctx context.Context, request ExportWorkflowRequestObject) (ExportWorkflowResponseObject, error)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(ctx context.Context, request DeleteWorkflowPublicationRequestObject) (DeleteWorkflowPublicationResponseObject, error)
@@ -28433,6 +28814,32 @@ func (sh *strictHandler) ListThreads(w http.ResponseWriter, r *http.Request, spa
 	}
 }
 
+// ListWorkflowTemplates operation middleware
+func (sh *strictHandler) ListWorkflowTemplates(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListWorkflowTemplatesRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflowTemplates(ctx, request.(ListWorkflowTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowTemplatesResponseObject); ok {
+		if err := validResponse.VisitListWorkflowTemplatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListWorkflows operation middleware
 func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams) {
 	var request ListWorkflowsRequestObject
@@ -28686,6 +29093,33 @@ func (sh *strictHandler) CreateWorkflowChannelAddress(w http.ResponseWriter, r *
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateWorkflowChannelAddressResponseObject); ok {
 		if err := validResponse.VisitCreateWorkflowChannelAddressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportWorkflow operation middleware
+func (sh *strictHandler) ExportWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request ExportWorkflowRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExportWorkflow(ctx, request.(ExportWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportWorkflowResponseObject); ok {
+		if err := validResponse.VisitExportWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
