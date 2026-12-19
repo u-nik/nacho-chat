@@ -4385,10 +4385,10 @@ export interface components {
          *     by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
          *     keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
          *     included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
-         *     bot adds joins like anybody added. A client that does not know a kind shows the workflow without changing its
-         *     trigger.
+         *     bot adds joins like anybody added. And a workflow starts at a time somebody chose (`schedule`). A client that
+         *     does not know a kind shows the workflow without changing its trigger.
          */
-        WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"] | components["schemas"]["WorkflowTriggerMessagePosted"] | components["schemas"]["WorkflowTriggerReactionAdded"] | components["schemas"]["WorkflowTriggerMemberJoined"];
+        WorkflowTrigger: components["schemas"]["WorkflowTriggerManual"] | components["schemas"]["WorkflowTriggerMessagePosted"] | components["schemas"]["WorkflowTriggerReactionAdded"] | components["schemas"]["WorkflowTriggerMemberJoined"] | components["schemas"]["WorkflowTriggerSchedule"];
         /**
          * @description A person starts the workflow by hand in a channel it is switched on in (`createWorkflowRun`). It provides
          *     the variables `trigger.member` (who started the run, a member), `trigger.channel` (the channel of the run),
@@ -4457,6 +4457,42 @@ export interface components {
              */
             kind: "member_joined";
         };
+        /**
+         * @description The workflow starts at a time somebody chose: once (`once`, with `date`), every day (`daily`), on certain
+         *     weekdays (`weekly`, with `weekdays`) or once a month (`monthly`, with `dayOfMonth`), always at `time`. Times
+         *     are wall-clock times in the time zone of the workflow, to the minute. At its time, every channel the
+         *     workflow is switched on in and runs in gets a run of its own. A time that the clocks skip when they go
+         *     forward runs at the first minute after the gap; one they pass twice when they go back runs once, the first
+         *     time. Day 29, 30 or 31 runs on the last day of a month without it. Times that pass while the server cannot
+         *     run the workflow are not made up for: it runs once when it can, and plans the next time from then on. It
+         *     provides `trigger.time` (the time the run was planned for, a time), `trigger.channel` and
+         *     `workflow.name`; nobody starts the run, so there is no `trigger.member`. A field that does not belong to the
+         *     kind of repetition is `not_allowed`, also when it is empty; a draft may leave out what its kind takes, and
+         *     `time` empty. Publishing, and saving a published workflow with another schedule or time zone, refuses a time
+         *     that has passed, and one after the year 9999 in UTC (`trigger.date` is `invalid`).
+         */
+        WorkflowTriggerSchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "schedule";
+            /**
+             * @description How often it runs.
+             * @enum {string}
+             */
+            repeat: "once" | "daily" | "weekly" | "monthly";
+            /** @description The time of day as `HH:MM`, 24 hours, such as `09:00`; empty in a draft that has none yet. */
+            time: string;
+            /** @description For `once`, the day as `YYYY-MM-DD`. */
+            date?: string;
+            /** @description For `weekly`, the days it runs on, at least one; the server keeps each once, Monday first. */
+            weekdays?: components["schemas"]["Weekday"][];
+            /** @description For `monthly`, the day from 1 to 31, or `-1` for the last day of the month; `0` is `invalid`. */
+            dayOfMonth?: number;
+        };
+        /** @enum {string} */
+        Weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         /**
          * @description One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
          *     edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
@@ -4798,6 +4834,20 @@ export interface components {
             /** Format: uuid */
             id: string;
             etag: components["schemas"]["ETag"];
+            /**
+             * Format: date-time
+             * @description When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
+             *     draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+             *     the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+             */
+            nextRunAt: string | null;
+            /**
+             * Format: date-time
+             * @description The time its schedule last came due, the time it was planned for, whether or not a run started then;
+             *     `null` if it never did since it was planned: a schedule planned anew, by publishing it or by saving a
+             *     published one with another schedule or time zone, starts without it.
+             */
+            lastScheduledAt: string | null;
             /** @description 1 to `workflowNameLength` characters on one line; the label of what a run sends. */
             name: string;
             /** @description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said. */

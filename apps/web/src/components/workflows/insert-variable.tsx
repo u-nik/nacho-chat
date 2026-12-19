@@ -8,9 +8,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { insertText, placeholderFor, type Variable, variableLabel, variableLabels } from "@/lib/workflows";
+import { insertText, placeholderFor, type Variable, variableLabel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowTrigger } from "@/types";
+import { useVariableNames } from "./use-variable-names";
 
 type TextField = HTMLTextAreaElement | HTMLInputElement;
 
@@ -39,11 +40,7 @@ export function InsertVariable<F extends TextField>({
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
   const stepNames = messages.workflows.editor.stepVariableNames;
-  const names = variableLabels(
-    trigger,
-    messages.workflows.editor.variableNames,
-    messages.workflows.editor.triggerMemberNames,
-  );
+  const names = useVariableNames(trigger);
   // Where the caret goes once the placeholder is in the field and the menu has closed.
   const inserted = useRef<number | null>(null);
   const [caret, setCaret] = useState<number | null>(null);

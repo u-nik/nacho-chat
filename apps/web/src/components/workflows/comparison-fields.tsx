@@ -19,11 +19,12 @@ import {
   withVariable,
 } from "@/lib/comparisons";
 import { memberQueries } from "@/lib/queries/members";
-import { problemAt, type Variable, variableLabel, variableLabels } from "@/lib/workflows";
+import { problemAt, type Variable, variableLabel } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import type { StepContext } from "./step-context";
 import { useOwnChannels } from "./use-own-channels";
+import { useVariableNames } from "./use-variable-names";
 
 type Comparison = NonNullable<Extract<WorkflowStep, { type: "condition" }>["conditions"]>[number];
 
@@ -54,11 +55,7 @@ export function ComparisonFields({
 }: ComparisonFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.condition;
-  const names = variableLabels(
-    context.trigger.kind,
-    messages.workflows.editor.variableNames,
-    messages.workflows.editor.triggerMemberNames,
-  );
+  const names = useVariableNames(context.trigger.kind);
   const stepNames = messages.workflows.editor.stepVariableNames;
   const position = index + 1;
   const errorId = useId();

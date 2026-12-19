@@ -762,6 +762,22 @@ that starts by hand does not start through an `api` pod of the release before (`
 queue `workflow_requests` for a `worker` of the new release, and a run that a `worker` of the release before takes up is
 put off for five minutes (specification, section 9).
 
+The release that brings workflows starting on a schedule (its release notes say "workflows start on a schedule";
+specification 3.25) runs the job of a schedule, `workflow_schedule`, in the queue `workflows`, which a `worker` of the
+release before works as well. Such a `worker` fails the job as unknown and logs that ("Unhandled job kind"); the queue
+tries it again later, one of its 25 attempts, with pauses that grow from seconds to hours (the fifth try about 16
+minutes after the time it was due, then 38 and 78 minutes, 2.4 and 4.3 hours), until a new `worker` takes it. A time
+that comes due during the rollout therefore runs at the first try after the rollout has finished: a rollout of an hour
+can delay it by over an hour, and after a rollback of some days the schedule goes on only at its next try, up to a day
+or more after rolling forward again. A run that a schedule started and such a `worker` takes up is put off for five
+minutes. An `api` pod of the release before refuses a schedule when saving or publishing, and one that unpublishes or
+removes such a workflow leaves its job, which then ends the schedule itself. A rollback that lasts for weeks can use up
+the attempts of a job: the queue then discards it while the workflow still shows its time as the next run, and nothing
+runs until the workflow is planned anew, by making it a draft and publishing it again or by saving it with another time
+or time zone. The same happens to a job that is stuck as running during a rollback when a leader of the release before,
+which does not know the kind, rescues it, and to a job whose `worker` is killed during its last attempt (specification,
+section 9).
+
 The release that brings the emoji of a Space (its release notes say "emoji of a Space"; specification 3.28) needs a
 precaution as well, once. An `api` pod of the release before answers the new routes with `404 not_found`, refuses a
 reaction with an emoji of the Space as no emoji, and stores a message with one without noting its use: once that emoji is

@@ -16,7 +16,6 @@ import {
   stepTextField,
   storedStepText,
   variableLabel,
-  variableLabels,
   variablesAt,
   withDestination,
 } from "@/lib/workflows";
@@ -25,6 +24,7 @@ import type { WorkflowDestination, WorkflowStep } from "@/types";
 import { InsertVariable } from "./insert-variable";
 import type { StepContext } from "./step-context";
 import { useOwnChannels } from "./use-own-channels";
+import { useVariableNames } from "./use-variable-names";
 
 interface SendMessageFieldsProps {
   step: SendStep;
@@ -51,11 +51,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const texts = messages.workflows.editor.sendMessage;
   const stepNames = messages.workflows.editor.stepVariableNames;
   const { space, problems } = context;
-  const names = variableLabels(
-    context.trigger.kind,
-    messages.workflows.editor.variableNames,
-    messages.workflows.editor.triggerMemberNames,
-  );
+  const names = useVariableNames(context.trigger.kind);
   const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
