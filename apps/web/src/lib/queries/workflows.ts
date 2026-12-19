@@ -42,6 +42,13 @@ export const workflowQueries = {
       refetchOnMount: false,
       refetchInterval: (query) => scheduleRefresh([query.state.data?.nextRunAt], Date.now()),
     }),
+  // The templates the server brings, in the language of the account, for "New workflow". No event keeps it current:
+  // it loads whenever the dialog offers it.
+  templates: (spaceId: string) =>
+    queryOptions({
+      ...$api.queryOptions("get", "/api/v1/spaces/{spaceId}/workflow-templates", { params: { path: { spaceId } } }),
+      staleTime: 0,
+    }),
   // Where the workflow is switched on. No event tells the editor about a channel that was archived or a bot that left
   // one: the list loads again whenever the editor opens.
   channels: (spaceId: string, workflowId: string) =>

@@ -1,5 +1,5 @@
 import type { FieldProblem, SummaryNames } from "@/lib/workflows";
-import type { Space, WorkflowStep, WorkflowTrigger } from "@/types";
+import type { Schema, Space, WorkflowStep, WorkflowTrigger } from "@/types";
 
 // What every step of the editor needs, wherever in the tree it stands.
 export interface StepContext {
@@ -19,6 +19,8 @@ export interface StepContext {
   // anew there, takes focus on its menu's button and clears this.
   moved: string | null;
   setMoved: (id: string | null) => void;
+  // The places a draft from a file, a copy or a template still needs: a card that holds one opens with the editor.
+  gaps: readonly Schema<"WorkflowGap">[];
 }
 
 // A step whose message somebody answers: with buttons, or with a form.

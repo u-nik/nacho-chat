@@ -2318,6 +2318,8 @@ type AuditEvent struct {
 	//   new secret. No entry holds the address or the secret.
 	// - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
 	//   `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+	//   `workflow.created`: `bot`, its bot, and for one made from a source, `source` (`file`, `copy` with
+	//   `workflow`, the workflow it copies, or `template` with `template`, the key of the template);
 	//   `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
 	//   steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
 	//   entry holds an address, a path, a query or the secret.
@@ -5655,9 +5657,11 @@ type WorkflowCreate struct {
 
 	// Source What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
 	// of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
-	Source   *WorkflowSource `json:"source,omitempty"`
-	Steps    *[]WorkflowStep `json:"steps,omitempty"`
-	TimeZone *string         `json:"timeZone,omitempty"`
+	Source *WorkflowSource `json:"source,omitempty"`
+	Steps  *[]WorkflowStep `json:"steps,omitempty"`
+
+	// TimeZone The time zone; unless set, that of the document of `source`, otherwise `UTC`.
+	TimeZone *string `json:"timeZone,omitempty"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -6302,7 +6306,7 @@ type WorkflowStepWebRequest struct {
 // WorkflowStepWebRequestType defines model for WorkflowStepWebRequest.Type.
 type WorkflowStepWebRequestType string
 
-// WorkflowTemplate defines model for WorkflowTemplate.
+// WorkflowTemplate A template of a workflow, with what starts a workflow made from it (`trigger`).
 type WorkflowTemplate struct {
 	Description string `json:"description"`
 	Emoji       string `json:"emoji"`
@@ -6311,7 +6315,13 @@ type WorkflowTemplate struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
 
-	// Trigger What starts a workflow made from it.
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
 	Trigger WorkflowTrigger `json:"trigger"`
 }
 

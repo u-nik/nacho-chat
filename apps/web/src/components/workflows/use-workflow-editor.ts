@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
@@ -10,6 +10,8 @@ import { fieldErrors, hasErrorCode } from "@/lib/api/errors";
 import { removeListItem, replaceListItem } from "@/lib/lists";
 import { adoptCancellingRead } from "@/lib/queries/changes";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
+import { gapProblems, openGaps } from "@/lib/workflow-files";
+import { dropHandover, type Handover, peekHandover } from "@/lib/workflow-handover";
 import {
   draftProblems,
   type FieldProblem,
@@ -22,7 +24,7 @@ import {
   workflowUpdate,
 } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { Space, Workflow } from "@/types";
+import type { Schema, Space, Workflow } from "@/types";
 
 export interface WorkflowEditor {
   form: RecordForm<Workflow, WorkflowDraft>;
@@ -50,6 +52,9 @@ export interface WorkflowEditor {
   // Asks first, then gives the workflow a new secret: the old one ends at once.
   reissue: () => void;
   reissuing: boolean;
+  // Where a draft made from a file, a copy or a template came from, and its places that still need a choice, as long
+  // as they need it; null for any other workflow.
+  arrival: { origin: Handover["origin"]; open: Schema<"WorkflowGap">[] } | null;
 }
 
 // The editor of a workflow: the whole record as one form with If-Match, publishing, unpublishing and removing. Publishing
@@ -63,8 +68,15 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const form = useRecordForm(workflow, workflowDraft);
   // Which checks show: none before the first attempt, then those of the last one.
   const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
+  // What the creation of this workflow handed over, if it opens right after it: where it came from, what still needs a
+  // choice, and the secret its answer showed. The steps as created tell a text that was changed since.
+  const [handover] = useState(() => peekHandover(workflow.id));
+  const [arrived] = useState(() => workflow.steps);
+  useEffect(() => dropHandover(workflow.id), [workflow.id]);
   // Only in memory, and only until the person closes it: the server shows a secret once (3.25).
-  const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(null);
+  const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(() =>
+    handover?.secret == null ? null : { value: handover.secret, reissued: false },
+  );
   useUnsavedGuard(form.dirty);
 
   // The record changed: the editor, the list and its count of channels show it. A load still in flight, such as the one
@@ -163,8 +175,12 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const refused = mergeProblems(local, server);
   // A draft saves a variable that is not available where it stands: its field shows it after an attempt, as every field
   // error does; the step's card says so at once.
-  const problems =
+  const checked =
     attempt === null ? refused : mergeProblems(refused, misplacedProblems(form.draft.trigger, form.draft.steps));
+  // A place a draft from a file, a copy or a template still needs is marked from the start, until it is chosen.
+  const open =
+    handover === null ? [] : openGaps(handover.gaps, draftProblems(form.draft, true), form.draft.steps, arrived);
+  const problems = mergeProblems(checked, gapProblems(open));
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(save.error, "precondition_failed") && form.outdated;
   const busy =
@@ -298,5 +314,6 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       }
     },
     reissuing: reissue.isPending,
+    arrival: handover === null ? null : { origin: handover.origin, open },
   };
 }

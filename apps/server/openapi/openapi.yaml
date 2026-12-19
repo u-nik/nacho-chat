@@ -7297,6 +7297,8 @@ components:
               new secret. No entry holds the address or the secret.
             - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
               `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+              `workflow.created`: `bot`, its bot, and for one made from a source, `source` (`file`, `copy` with
+              `workflow`, the workflow it copies, or `template` with `template`, the key of the template);
               `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
               steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
               entry holds an address, a path, a query or the secret.
@@ -8829,7 +8831,7 @@ components:
         timeZone:
           type: string
           maxLength: 64
-          default: UTC
+          description: The time zone; unless set, that of the document of `source`, otherwise `UTC`.
         botId:
           type: string
           format: uuid
@@ -8964,6 +8966,7 @@ components:
             member, channel or group that was gone, and for a channel whoever exported it did not see.
     WorkflowTemplate:
       type: object
+      description: A template of a workflow, with what starts a workflow made from it (`trigger`).
       required: [key, name, description, emoji, trigger]
       properties:
         key:
@@ -8976,9 +8979,7 @@ components:
         emoji:
           type: string
         trigger:
-          allOf:
-            - $ref: "#/components/schemas/WorkflowTrigger"
-          description: What starts a workflow made from it.
+          $ref: "#/components/schemas/WorkflowTrigger"
     WorkflowTemplateList:
       type: object
       required: [items]

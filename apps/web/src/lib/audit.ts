@@ -137,6 +137,9 @@ export interface AuditParts {
   space: string;
   // Which side ended the sharing of a channel: `here` or `there`.
   by: string;
+  // Where a workflow came from when it was created: `file`, `copy` (of `workflow`) or `template`; empty for one created
+  // empty.
+  source: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -237,6 +240,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     address: data.address === true,
     space: text(data, "space"),
     by: text(data, "by"),
+    source: text(data, "source"),
   };
 }
 

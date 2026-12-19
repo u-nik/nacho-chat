@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { Avatar } from "@/components/account/avatar";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
@@ -20,9 +21,11 @@ import {
 import { TRIGGER_KINDS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { formatDue, timeZoneName } from "@/lib/format";
+import { layerStore } from "@/lib/layers";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
 import { sameValue } from "@/lib/record-form";
+import { focusGap } from "@/lib/workflow-files";
 import {
   allSteps,
   hasMessage,
@@ -69,6 +72,19 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
     form.change((current) => ({ ...current, steps: edit(current.steps) }));
   const [moved, setMoved] = useState<string | null>(null);
   const zoneField = useRef<HTMLSelectElement>(null);
+  const stepsRegion = useRef<HTMLDivElement>(null);
+  // The first place a draft from a file, a copy or a template still needs takes focus once the dialog that created it
+  // has closed: while one is open, its focus trap would take focus back.
+  const [firstGap] = useState(() => editor.arrival?.open[0]?.field ?? null);
+  const layered = useStore(layerStore, (state) => state.layers.length > 0);
+  const gapFocused = useRef(false);
+  useEffect(() => {
+    if (firstGap === null || layered || gapFocused.current || stepsRegion.current === null) {
+      return;
+    }
+    gapFocused.current = true;
+    focusGap(stepsRegion.current, firstGap);
+  }, [firstGap, layered]);
 
   return (
     <form
@@ -251,34 +267,37 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
           description={texts.steps.text(LIMITS.stepsPerWorkflow)}
           testId="workflow-steps"
         >
-          {stepsError !== null && (
-            <p
-              role="alert"
-              className="text-caption text-danger"
-              data-testid="workflow-steps-error"
-              data-code={stepsError}
-            >
-              {stepsError === "too_long" ? texts.steps.limitReached(LIMITS.stepsPerWorkflow) : texts.steps.empty}
-            </p>
-          )}
-          <StepList
-            steps={draft.steps}
-            path="steps"
-            level={0}
-            onChange={changeSteps}
-            context={{
-              space,
-              trigger: draft.trigger,
-              root: draft.steps,
-              problems,
-              names,
-              total: allSteps(draft.steps).length,
-              mentionChannel: draft.mentionChannel,
-              change: changeSteps,
-              moved,
-              setMoved,
-            }}
-          />
+          <div ref={stepsRegion} className="contents">
+            {stepsError !== null && (
+              <p
+                role="alert"
+                className="text-caption text-danger"
+                data-testid="workflow-steps-error"
+                data-code={stepsError}
+              >
+                {stepsError === "too_long" ? texts.steps.limitReached(LIMITS.stepsPerWorkflow) : texts.steps.empty}
+              </p>
+            )}
+            <StepList
+              steps={draft.steps}
+              path="steps"
+              level={0}
+              onChange={changeSteps}
+              context={{
+                space,
+                trigger: draft.trigger,
+                root: draft.steps,
+                problems,
+                names,
+                total: allSteps(draft.steps).length,
+                mentionChannel: draft.mentionChannel,
+                change: changeSteps,
+                moved,
+                setMoved,
+                gaps: editor.arrival?.open ?? [],
+              }}
+            />
+          </div>
         </Section>
       </fieldset>
       <div className="flex flex-col gap-4">

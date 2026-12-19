@@ -13,6 +13,8 @@ import { RemoveWorkflow } from "@/components/workflows/remove-workflow";
 import { useWorkflowEditor } from "@/components/workflows/use-workflow-editor";
 import { WorkflowChannels } from "@/components/workflows/workflow-channels";
 import { WorkflowForm } from "@/components/workflows/workflow-form";
+import { WorkflowGaps } from "@/components/workflows/workflow-gaps";
+import { WorkflowMenu } from "@/components/workflows/workflow-menu";
 import { WorkflowPublication } from "@/components/workflows/workflow-publication";
 import { WorkflowRuns } from "@/components/workflows/workflow-runs";
 import { WorkflowSecret } from "@/components/workflows/workflow-secret";
@@ -103,8 +105,14 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
       description={texts.editor.description}
       testId="workflow-editor"
       context={space.name}
-      actions={<WorkflowPublication workflow={workflow} editor={editor} />}
+      actions={
+        <>
+          <WorkflowPublication workflow={workflow} editor={editor} />
+          <WorkflowMenu space={space} workflow={workflow} />
+        </>
+      }
     >
+      <WorkflowGaps editor={editor} />
       {(reloadError !== null ||
         editor.publishInvalid ||
         editor.publishError !== null ||

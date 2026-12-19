@@ -63,6 +63,7 @@ export const LIMITS = {
   eventDeliveriesListed: 100,
   eventDeliveriesKeptDays: 7,
   workflowsPerSpace: 50,
+  workflowFileBytes: 262144,
   workflowNameLength: 80,
   workflowDescriptionLength: 1000,
   stepsPerWorkflow: 50,

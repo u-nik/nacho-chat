@@ -2359,6 +2359,13 @@ export function withoutSecret(saved: Schema<"SavedWorkflow">): Workflow {
   return workflow;
 }
 
+// A workflow as its creation answers it, without the secret and the places that still need a choice: neither is kept
+// with the record.
+export function withoutCreation(created: Schema<"CreatedWorkflow">): Workflow {
+  const { secret: _, gaps: __, ...workflow } = created;
+  return workflow;
+}
+
 // The examples the call of an address hands over, by the type of the variable: a text from the language catalogs, the
 // rest real values of the person and the channel (`WorkflowAddress`).
 export type HookSamples = Readonly<Record<TriggerVariableType, string>>;
@@ -2436,6 +2443,23 @@ export function workflowCreateBody(draft: WorkflowCreateDraft, timeZone: string)
     trigger: { kind: "manual" },
     steps: [],
     mentionChannel: false,
+    ...bot,
+  };
+}
+
+// "New workflow" from a source: a file, a copy or a template, with the name and the bot the person chose. The trigger
+// and the steps come from the source; so does the time zone, except where it is given (a template names none).
+export function sourceCreateBody(
+  draft: WorkflowCreateDraft,
+  source: Schema<"WorkflowSource">,
+  timeZone?: string,
+): Schema<"WorkflowCreate"> {
+  const bot = draft.botId === NEW_BOT ? { bot: { name: trimSpace(draft.botName) } } : { botId: draft.botId };
+  return {
+    name: trimSpace(draft.name),
+    source,
+    mentionChannel: false,
+    ...(timeZone === undefined ? {} : { timeZone }),
     ...bot,
   };
 }
