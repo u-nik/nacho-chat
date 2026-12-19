@@ -207,6 +207,7 @@ test("the start of a channel names its creator only while the reader sees them a
 
   // Once Ben is removed from the Space, the open channel names only the day, without a reload.
   await page.reload();
+  await expectConversation(page, name);
   await expect(created).toHaveText(byBen);
   await call(page, "DELETE", creator);
   await expect(created).toHaveText(dayOnly, SPREAD_TIMEOUT);

@@ -642,6 +642,7 @@ export const de = {
     created: {
       by: (channel: string, date: string, name: string) => `#${channel} wurde am ${date} von ${name} angelegt.`,
       on: (channel: string, date: string) => `#${channel} wurde am ${date} angelegt.`,
+      bot: (name: string) => `${name} (Bot)`,
     },
     loadingOlder: "Ältere Nachrichten werden geladen …",
     loadingNewer: "Neuere Nachrichten werden geladen …",

@@ -47,8 +47,8 @@ export function conversationName(
 interface CreationTexts {
   by: (channel: string, date: string, name: string) => string;
   on: (channel: string, date: string) => string;
-  // What follows a bot's name.
-  bot: string;
+  // A bot's name, marked as one.
+  bot: (name: string) => string;
 }
 
 // Below the start of a channel (docs/specification.md 3.16): only the day without a creator the reader sees (null).
@@ -66,7 +66,7 @@ export function creationLine(
   if (creator === null || creator.status === "removed" || creator.name === "") {
     return texts.on(conversation.name, date);
   }
-  const name = creator.kind === "bot" ? `${creator.name} (${texts.bot})` : creator.name;
+  const name = creator.kind === "bot" ? texts.bot(creator.name) : creator.name;
   return texts.by(conversation.name, date, name);
 }
 

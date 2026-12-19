@@ -13,8 +13,8 @@ export function HistoryStart({ conversation, creator }: HistoryStartProps) {
   const messages = useMessages();
   const locale = useLocale();
   const texts = messages.history;
-  const words = { ...texts.created, bot: messages.members.bot };
-  const line = creator.state === "known" ? creationLine(conversation, creator.member, words, locale, new Date()) : null;
+  const line =
+    creator.state === "known" ? creationLine(conversation, creator.member, texts.created, locale, new Date()) : null;
   return (
     <div className="flex flex-col gap-1 px-4 pt-4 pb-2 md:px-6">
       {/* data-creator: whether the line below is settled, for the browser tests. */}

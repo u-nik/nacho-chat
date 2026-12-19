@@ -551,7 +551,7 @@ test("somebody of another space in a direct message has no status here", () => {
 
 // What the start of a channel takes from a catalog.
 function creationWords(messages) {
-  return { ...messages.history.created, bot: messages.members.bot };
+  return messages.history.created;
 }
 
 test("the start of a channel says when and by whom it was created, in either language", () => {
@@ -566,9 +566,11 @@ test("the start of a channel says when and by whom it was created, in either lan
   );
   // A deactivated member still belongs to the Space; a bot is marked as one.
   assert.equal(line(CY), "#release-2-4 wurde am 2. Dezember von Cy angelegt.");
+  const deploy = { name: "Deploy", status: "active", kind: "bot" };
+  assert.equal(line(deploy), "#release-2-4 wurde am 2. Dezember von Deploy (Bot) angelegt.");
   assert.equal(
-    line({ name: "Deploy", status: "active", kind: "bot" }),
-    "#release-2-4 wurde am 2. Dezember von Deploy (Bot) angelegt.",
+    creationLine(release, deploy, creationWords(en), "en", now),
+    "#release-2-4 was created by Deploy (Bot) on December 2.",
   );
   // A year ago, with the year.
   const old = { ...release, createdAt: new Date(2029, 11, 2, 12, 0).toISOString() };

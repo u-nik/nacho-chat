@@ -596,6 +596,7 @@ export const en: Messages = {
     created: {
       by: (channel, date, name) => `#${channel} was created by ${name} on ${date}.`,
       on: (channel, date) => `#${channel} was created on ${date}.`,
+      bot: (name) => `${name} (Bot)`,
     },
     loadingOlder: "Loading older messages …",
     loadingNewer: "Loading newer messages …",
