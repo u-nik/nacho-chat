@@ -263,6 +263,13 @@ func (f *Fields) Email(field, value string) string {
 	return value
 }
 
+// HasInvisible reports whether a text holds a character that cannot be seen in an address (invisible): a control
+// character such as NUL, a space, a format character or a variation selector. A form check that lets such a value
+// through hands the database a NUL it refuses.
+func HasInvisible(text string) bool {
+	return strings.ContainsFunc(text, invisible)
+}
+
 // invisible matches what cannot be seen in an address, joiners, tags and variation selectors included: an
 // address is no place for emoji, and one that looks like another must not be a different one because of
 // them.
@@ -449,4 +456,21 @@ func (f *Fields) Color(field, value string) string {
 
 func notHexDigit(r rune) bool {
 	return (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F')
+}
+
+// MaxIdempotencyKeyLength bounds the header Idempotency-Key of a call of an incoming webhook and of the address of a
+// workflow that starts from a webhook (docs/specification.md 3.23, 3.25).
+const MaxIdempotencyKeyLength = 255
+
+// IdempotencyKey checks the header Idempotency-Key: 1 to MaxIdempotencyKeyLength visible ASCII characters.
+func IdempotencyKey(key string) bool {
+	if key == "" || len(key) > MaxIdempotencyKeyLength {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < '!' || key[i] > '~' {
+			return false
+		}
+	}
+	return true
 }

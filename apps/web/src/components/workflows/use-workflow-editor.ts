@@ -82,11 +82,16 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
 
   const save = $api.useMutation("put", "/api/v1/spaces/{spaceId}/workflows/{workflowId}", {
     onSuccess: (answer) => {
+      // Another kind of trigger ends the addresses of its activations (to or from `webhook`): they say so.
+      const kindBefore = queryClient.getQueryData(detail.queryKey)?.trigger.kind;
       // The first web request step gave the workflow its secret: it is shown once and kept nowhere.
       const saved = withoutSecret(answer);
       form.adopt(saved);
       setAttempt(null);
       adopt(saved);
+      if (kindBefore !== saved.trigger.kind) {
+        void queryClient.invalidateQueries({ queryKey: workflowQueries.channels(space.id, workflow.id).queryKey });
+      }
       // A pod of the previous release answers without the field: it made no secret.
       if (answer.secret != null) {
         setSecret({ value: answer.secret, reissued: false });

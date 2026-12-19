@@ -341,7 +341,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	mux := http.NewServeMux()
 	signIn.Register(mux)
 	limits := &testLimits{}
-	workflowService := workflows.NewService(tenants, jobs, chatService)
+	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	tenants.Subscribe(workflowService)
 	workflowService.WebRequests(calls, box, integrations)
 	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)

@@ -55,7 +55,7 @@ export function ComparisonFields({
 }: ComparisonFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.condition;
-  const names = useVariableNames(context.trigger.kind);
+  const names = useVariableNames(context.trigger);
   const stepNames = messages.workflows.editor.stepVariableNames;
   const position = index + 1;
   const errorId = useId();

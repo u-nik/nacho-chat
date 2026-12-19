@@ -41,6 +41,8 @@ type DelayUnit = NonNullable<Schema<"WorkflowStepDelay">["unit"]>;
 export type SendStep = Extract<WorkflowStep, { type: "send_message" | "send_buttons" }>;
 type InactiveReason = Schema<"WorkflowInactiveReason">;
 type RunFailure = Schema<"WorkflowRunFailure">;
+type TriggerVariable = Schema<"WorkflowTriggerVariable">;
+type TriggerVariableType = Schema<"WorkflowTriggerVariableType">;
 
 export type VariableType = "member" | "channel" | "time" | "text";
 
@@ -84,6 +86,12 @@ const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = 
     { name: "trigger.time", type: "time" },
     { name: "workflow.name", type: "text" },
   ],
+  // Nobody starts a run by calling an address: there is no `trigger.member`. The declared variables come on top.
+  webhook: [
+    { name: "trigger.channel", type: "channel" },
+    { name: "trigger.time", type: "time" },
+    { name: "workflow.name", type: "text" },
+  ],
   // Nobody starts a run of a schedule; `trigger.time` is the time it was planned for.
   schedule: [
     { name: "trigger.channel", type: "channel" },
@@ -91,6 +99,39 @@ const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = 
     { name: "workflow.name", type: "text" },
   ],
 };
+
+// A variable that a call of the trigger `webhook` hands over is `trigger.data.<key>` in the steps.
+export const DATA_VARIABLE = "trigger.data.";
+
+// What a declared variable is in a step: a member, whether the call names it by its ID or by its email address, a
+// channel or a text.
+export function dataVariableType(type: TriggerVariableType): VariableType {
+  switch (type) {
+    case "member":
+    case "member_email":
+      return "member";
+    case "channel":
+      return "channel";
+    case "text":
+      return "text";
+  }
+  return "text";
+}
+
+// The variables the trigger itself provides: those of its kind, and for `webhook` each declared one that has a key, once.
+function triggerVariables(trigger: WorkflowTrigger): Variable[] {
+  const own = [...(TRIGGER_VARIABLES[trigger.kind] ?? [])];
+  if (trigger.kind !== "webhook") {
+    return own;
+  }
+  for (const variable of trigger.variables) {
+    const name = `${DATA_VARIABLE}${variable.key}`;
+    if (variable.key !== "" && !own.some((known) => known.name === name)) {
+      own.push({ name, type: dataVariableType(variable.type) });
+    }
+  }
+  return own;
+}
 
 // Whether a trigger starts a run on a message: a step can then reply in its thread, and the workflow reads the
 // messages of the channels it is switched on in.
@@ -110,9 +151,16 @@ export function newTrigger(kind: WorkflowTrigger["kind"]): WorkflowTrigger {
       return { kind, emoji: "" };
     case "member_joined":
       return { kind };
+    case "webhook":
+      return { kind, variables: [] };
     case "schedule":
       return { kind, repeat: "weekly", time: "09:00", weekdays: ["monday"] };
   }
+}
+
+// A new variable of the trigger `webhook`: a text that a call may leave out, without a key yet.
+export function newTriggerVariable(): TriggerVariable {
+  return { key: "", type: "text", required: false };
 }
 
 // Another repetition of a schedule keeps its time and nothing of the field of the one before: each takes only its own.
@@ -141,20 +189,28 @@ export function withWeekday(weekdays: readonly Schema<"Weekday">[], day: Schema<
 }
 
 // The labels of the variables for a trigger: `trigger.member` is somebody else for each kind, whoever started the run,
-// wrote the message, reacted or joined, and `trigger.time` of a schedule is the time the run was planned for.
+// wrote the message, reacted or joined; `trigger.time` of a schedule is the time the run was planned for; a variable a
+// call hands over goes by its key.
 export function variableLabels(
-  kind: WorkflowTrigger["kind"],
+  trigger: WorkflowTrigger,
   labels: Readonly<Record<string, string>>,
   members: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
   times: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
+  data: (key: string) => string,
 ): Readonly<Record<string, string>> {
-  const member = members[kind];
-  const time = times[kind];
-  return {
+  const member = members[trigger.kind];
+  const time = times[trigger.kind];
+  const all: Record<string, string> = {
     ...labels,
     ...(member === undefined ? {} : { "trigger.member": member }),
     ...(time === undefined ? {} : { "trigger.time": time }),
   };
+  for (const variable of triggerVariables(trigger)) {
+    if (variable.name.startsWith(DATA_VARIABLE)) {
+      all[variable.name] = data(variable.name.slice(DATA_VARIABLE.length));
+    }
+  }
+  return all;
 }
 
 // The lists of steps a step holds itself. No type holds any yet; `allSteps` and `variablesAt` follow them already, the
@@ -300,7 +356,7 @@ function stepsBefore(steps: readonly WorkflowStep[], id: string): WorkflowStep[]
 
 // The variables a placeholder can name at a step: the trigger's and those of the steps that certainly ran before it.
 export function variablesAt(trigger: WorkflowTrigger, steps: readonly WorkflowStep[], stepId: string): Variable[] {
-  return [...(TRIGGER_VARIABLES[trigger.kind] ?? []), ...(stepsBefore(steps, stepId) ?? []).flatMap(providedBy)];
+  return [...triggerVariables(trigger), ...(stepsBefore(steps, stepId) ?? []).flatMap(providedBy)];
 }
 
 // The names of the variables a text asks for, each once, as the server reads them: whatever stands between `{{` and the
@@ -435,8 +491,9 @@ export function draftProblems(draft: WorkflowDraft, complete: boolean): FieldPro
   return problems;
 }
 
-// What a trigger takes, by its kind: 1 to `triggerKeywords` keywords of at most `triggerKeywordLength` characters, and
-// one emoji. A draft may leave both out, and a keyword empty.
+// What a trigger takes, by its kind: 1 to `triggerKeywords` keywords of at most `triggerKeywordLength` characters; one
+// emoji; up to `triggerVariables` variables, each with its own key. A draft may leave out the keywords and the emoji, and
+// a keyword or a key empty.
 function triggerProblems(
   trigger: WorkflowTrigger,
   complete: boolean,
@@ -472,6 +529,21 @@ function triggerProblems(
       }
       return;
     }
+    case "webhook": {
+      if (trigger.variables.length > LIMITS.triggerVariables) {
+        add("trigger.variables", "too_long");
+        return;
+      }
+      const seen = new Set<string>();
+      for (const [index, variable] of trigger.variables.entries()) {
+        const problem = variableKeyProblem(variable.key, seen, complete);
+        if (problem !== null) {
+          add(`trigger.variables[${index}].key`, problem);
+        }
+        seen.add(variable.key);
+      }
+      return;
+    }
     case "schedule":
       scheduleProblems(trigger, complete, add);
       return;
@@ -479,6 +551,19 @@ function triggerProblems(
     case "member_joined":
       return;
   }
+}
+
+// The key of a variable: lower case letters, digits and underscores, starting with a letter, once in the trigger.
+const VARIABLE_KEY = /^[a-z][a-z0-9_]*$/;
+
+function variableKeyProblem(key: string, seen: ReadonlySet<string>, complete: boolean): FieldErrorCode | null {
+  if (key === "") {
+    return complete ? "required" : null;
+  }
+  if (lengthOf(key) > LIMITS.triggerVariableKeyLength) {
+    return "too_long";
+  }
+  return VARIABLE_KEY.test(key) && !seen.has(key) ? null : "invalid";
 }
 
 const TIME_OF_DAY = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -1208,6 +1293,7 @@ export interface TriggerDetailTexts {
   message_posted: (keywords: string) => string;
   reaction_added: (emoji: string) => string;
   member_joined: string;
+  webhook: string;
   schedule: string;
 }
 
@@ -1226,6 +1312,8 @@ export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailText
       return texts.reaction_added(trigger.emoji);
     case "member_joined":
       return texts.member_joined;
+    case "webhook":
+      return texts.webhook;
     case "schedule":
       return texts.schedule;
     case "manual":
@@ -1567,6 +1655,24 @@ export function channelEntry(
 export function withoutSecret(saved: Schema<"SavedWorkflow">): Workflow {
   const { secret: _, ...workflow } = saved;
   return workflow;
+}
+
+// The examples the call of an address hands over, by the type of the variable: a text from the language catalogs, the
+// rest real values of the person and the channel (`WorkflowAddress`).
+export type HookSamples = Readonly<Record<TriggerVariableType, string>>;
+
+// The object a call of an address sends, with an example for each declared variable that has a key: what `curl` in the
+// dialog of the address shows. Without any, an empty object, which starts the workflow as well.
+export function hookCallExample(trigger: WorkflowTrigger, samples: HookSamples): Record<string, string> {
+  const body: Record<string, string> = {};
+  if (trigger.kind === "webhook") {
+    for (const variable of trigger.variables) {
+      if (variable.key !== "" && !Object.hasOwn(body, variable.key)) {
+        body[variable.key] = samples[variable.type] ?? samples.text;
+      }
+    }
+  }
+  return body;
 }
 
 // What a stop request came to: the server returns a run that had ended already unchanged, as it ended.

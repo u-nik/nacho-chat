@@ -144,8 +144,8 @@ type Server struct {
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
-// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks and the answers of
-// custom commands under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
+// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
+// commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
 func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) {
@@ -173,7 +173,7 @@ func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public 
 		apierror.Write(w, r, apierror.NotFound())
 	})
 	mux.Handle("/api/", noPage(routes))
-	registerHooks(mux, spaceService, limits)
+	registerHooks(mux, spaceService, workflowService, limits)
 }
 
 // noPage marks every answer under /api/ before anything else runs: also those that never reach an

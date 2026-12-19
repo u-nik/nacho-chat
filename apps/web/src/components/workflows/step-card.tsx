@@ -57,7 +57,7 @@ export function StepCard({
   const movedByMenu = useRef(false);
   const shownAt = useRef(index);
   const position = index + 1;
-  const summary = stepSummary(step, useSummaryTexts(context.trigger.kind), context.names);
+  const summary = stepSummary(step, useSummaryTexts(context.trigger), context.names);
   const problem = hasProblemUnder(context.problems, path);
 
   useEffect(() => {

@@ -210,7 +210,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"connectionsPerToken":            realtime.MaxConnectionsPerToken,
 		"webhooksPerChannel":             spaces.MaxWebhooksPerChannel,
 		"webhookBurst":                   ratelimit.Defaults()[ratelimit.Webhooks].Burst,
-		"webhookIdempotencyKeyLength":    spaces.MaxIdempotencyKeyLength,
+		"webhookIdempotencyKeyLength":    validate.MaxIdempotencyKeyLength,
 		"customCommandsPerSpace":         spaces.MaxCustomCommandsPerSpace,
 		"customCommandNameLength":        spaces.MaxCommandNameLength,
 		"customCommandDescriptionLength": spaces.MaxCommandDescriptionLength,
@@ -261,6 +261,11 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"webRequestTimeoutSeconds":       int(workflows.RequestTimeout / time.Second),
 		"webRequestAnswerKiB":            workflows.MaxRequestAnswerBytes / 1024,
 		"webRequestsPerMinute":           workflows.MaxRequestsPerMinute,
+		"triggerVariables":               workflows.MaxTriggerVariables,
+		"triggerVariableKeyLength":       workflows.MaxTriggerVariableKeyLength,
+		"triggerTextLength":              workflows.MaxTriggerTextLength,
+		"triggerEmailLength":             workflows.MaxTriggerEmailLength,
+		"workflowHookBurst":              ratelimit.Defaults()[ratelimit.WorkflowHooks].Burst,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

@@ -168,6 +168,20 @@ func (p *Public) CommandResponse(responseID, secret string) string {
 	return p.Absolute(HooksPrefix + "commands/" + url.PathEscape(responseID) + "/" + url.PathEscape(secret))
 }
 
+// WorkflowHookPattern is the route of the address of a workflow that starts from a webhook (docs/specification.md
+// 3.25), under HooksPrefix like an incoming webhook, with the path values WorkflowHookID and HookSecret. The address
+// belongs to the activation of the workflow in one channel.
+const (
+	WorkflowHookPattern = "POST " + HooksPrefix + "workflows/{" + WorkflowHookID + "}/{" + HookSecret + "}"
+	WorkflowHookID      = "activationId"
+)
+
+// WorkflowHook is the address of the activation of a workflow that starts from a webhook: whoever has it starts the
+// workflow in its channel. It is shown once and goes into no log.
+func (p *Public) WorkflowHook(activationID, secret string) string {
+	return p.Absolute(HooksPrefix + "workflows/" + url.PathEscape(activationID) + "/" + url.PathEscape(secret))
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {
