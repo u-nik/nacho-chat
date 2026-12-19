@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,6 +69,51 @@ type DB struct {
 	Migrate config.Database
 }
 
+// templateDB is the database this test binary migrated once; every test gets a copy of it, which takes a fraction
+// of the time migrating takes. It stays until the throwaway server of the test run goes. A copy lacks settings and
+// grants on the database itself (alter database, grant … on database), which no migration makes.
+var templateDB struct {
+	sync.Mutex
+	name string
+}
+
+// migrated returns the name of the database with the schema of this build, migrated by the migration role on the
+// first call. conn is a connection of the superuser.
+func migrated(ctx context.Context, t *testing.T, conn *pgx.Conn, admin config.Database) string {
+	t.Helper()
+	templateDB.Lock()
+	defer templateDB.Unlock()
+	if templateDB.name != "" {
+		return templateDB.name
+	}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatal(err)
+	}
+	name := "nacho_template_" + hex.EncodeToString(suffix)
+	quoted := pgx.Identifier{name}.Sanitize()
+	// The cluster of the chart sorts and folds case by code point (locale C, what CloudNativePG sets up).
+	// The image of the tests would otherwise bring a locale of its own, and what only fails in production,
+	// such as lower() leaving "Ö" as it is, would pass here. The copies keep the locale.
+	if _, err := conn.Exec(ctx, "create database "+quoted+" owner "+migrateRole+" template template0 locale 'C'"); err != nil {
+		t.Fatalf("create template database: %v", err)
+	}
+	cfg := admin
+	cfg.Name, cfg.User, cfg.Password = name, migrateRole, rolePassword
+	if err := migrate.Run(ctx, cfg); err != nil {
+		t.Fatalf("migrate template database: %v", err)
+	}
+	// A database is copied only while nobody is connected to it.
+	if _, err := conn.Exec(ctx, "alter database "+quoted+" allow_connections false"); err != nil {
+		t.Fatalf("close template database: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1", name); err != nil {
+		t.Fatalf("end connections to template database: %v", err)
+	}
+	templateDB.name = name
+	return name
+}
+
 func Database(t *testing.T) *DB {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -103,10 +149,8 @@ func Database(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	name := pgx.Identifier{"nacho_test_" + hex.EncodeToString(suffix)}
-	// The cluster of the chart sorts and folds case by code point (locale C, what CloudNativePG sets up).
-	// The image of the tests would otherwise bring a locale of its own, and what only fails in production,
-	// such as lower() leaving "Ö" as it is, would pass here.
-	exec("create database " + name.Sanitize() + " owner " + migrateRole + " template template0 locale 'C'")
+	template := pgx.Identifier{migrated(ctx, t, conn, admin)}
+	exec("create database " + name.Sanitize() + " owner " + migrateRole + " template " + template.Sanitize())
 	t.Cleanup(func() {
 		if _, err := conn.Exec(context.Background(), "drop database if exists "+name.Sanitize()+" with (force)"); err != nil {
 			t.Errorf("drop test database: %v", err)
@@ -117,9 +161,6 @@ func Database(t *testing.T) *DB {
 	result.Migrate.Name, result.Migrate.User, result.Migrate.Password = name[0], migrateRole, rolePassword
 	result.App.Name, result.App.User, result.App.Password = name[0], db.AppRole, rolePassword
 
-	if err := migrate.Run(ctx, result.Migrate); err != nil {
-		t.Fatalf("migrate test database: %v", err)
-	}
 	result.Pool, err = db.Open(ctx, result.App, "nacho-test")
 	if err != nil {
 		t.Fatalf("open test database: %v", err)

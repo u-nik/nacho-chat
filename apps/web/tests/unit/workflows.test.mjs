@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LIMITS } from "../../src/constants/limits.ts";
 import { ApiError, clientError } from "../../src/lib/api/errors.ts";
 import {
   activatableChannels,
@@ -24,7 +25,9 @@ import {
   hostsCalled,
   insertText,
   isDate,
+  isStartForm,
   mergeProblems,
+  messageSettingsProblem,
   moveItem,
   NEW_BOT,
   newStep,
@@ -42,8 +45,10 @@ import {
   runState,
   scheduleNote,
   scheduleRefresh,
+  sendsDirect,
   sendsMessageText,
   startableWorkflows,
+  startFormOf,
   startListProblem,
   stepNotAllowed,
   stepSummary,
@@ -147,11 +152,11 @@ test("a draft may be incomplete; publishing wants a step with destination, text 
   assert.deepEqual(draftProblems(unknown, false), []);
 });
 
-test("each destination needs its own field, and a direct message by variable a member", () => {
+test("each destination needs its own field, and a variable one that holds a member or a channel", () => {
   const steps = [
     send(STEP_A, { kind: "channel" }, "a"),
     send(STEP_B, { kind: "member" }, "b"),
-    send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "trigger.channel" }, "c"),
+    send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "workflow.name" }, "c"),
     send("00000000-0000-4000-8000-00000000000d", { kind: "variable" }, "d"),
   ];
   assert.deepEqual(draftProblems(draft(steps), true), [
@@ -164,6 +169,7 @@ test("each destination needs its own field, and a direct message by variable a m
     send(STEP_A, { kind: "channel", conversationId: CHANNEL }, "a"),
     send(STEP_B, { kind: "member", memberId: MEMBER }, "b"),
     send("00000000-0000-4000-8000-00000000000c", { kind: "variable", variable: "trigger.member" }, "c"),
+    send("00000000-0000-4000-8000-00000000000d", { kind: "variable", variable: "trigger.channel" }, "d"),
   ];
   assert.deepEqual(draftProblems(draft(named), true), []);
 });
@@ -270,6 +276,7 @@ const TEXTS = {
     member: (name) => `Direktnachricht an ${name}`,
     someMember: "Direktnachricht",
     variable: (label) => `Direktnachricht an ${label}`,
+    channelVariable: (label) => `Nachricht an den Channel ${label}`,
     nowhere: "Nachricht senden",
   },
   sendButtons: {
@@ -279,8 +286,21 @@ const TEXTS = {
     member: (name) => `Buttons an ${name}`,
     someMember: "Buttons als Direktnachricht",
     variable: (label) => `Buttons an ${label}`,
+    channelVariable: (label) => `Buttons an den Channel ${label}`,
     nowhere: "Buttons senden",
   },
+  form: {
+    runChannel: "Formular in diesen Channel",
+    channel: (name) => `Formular an #${name}`,
+    someChannel: "Formular an einen Channel",
+    member: (name) => `Formular an ${name}`,
+    someMember: "Formular als Direktnachricht",
+    variable: (label) => `Formular an ${label}`,
+    channelVariable: (label) => `Formular an den Channel ${label}`,
+    nowhere: "Formular senden",
+  },
+  formStart: (title) => `Beim Start: ${title}`,
+  formStartUntitled: "Beim Start ein Formular",
   other: {
     delay: (amount, unit) => `${amount} ${unit} warten`,
     delayUnset: "Warten",
@@ -293,11 +313,13 @@ const TEXTS = {
     channel: (name) => `#${name}`,
     someChannel: "einem Channel",
   },
-  variables: { "trigger.member": "wer den Lauf startet" },
+  variables: { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel des Laufs" },
   stepVariables: {
     button: (key) => `der Button aus ${key}`,
     member: (key) => `wer in ${key} wählte`,
     output: (key, name) => `Antwort ${name} aus ${key}`,
+    answer: (key, label) => `${label} aus ${key}`,
+    filler: (key) => `wer ${key} ausfüllte`,
   },
 };
 const NAMES = {
@@ -522,9 +544,14 @@ test("a workflow switched on in a channel is listed there as it starts, until th
     description: "",
     trigger: MANUAL,
     startable: true,
+    form: null,
     hosts: ["hooks.example.com"],
     sendsMessageText: true,
   });
+  // A form as the first step opens at the start: the entry carries it, as the channel's answer will.
+  const fields = [{ key: "topic", label: "Thema", hint: "", type: "text", required: true }];
+  const asking = { ...workflow, steps: [{ id: STEP_A, type: "form", key: "ask", title: "Wunsch", intro: "", fields }] };
+  assert.deepEqual(channelEntry(asking).form, { title: "Wunsch", intro: "", fields });
   assert.deepEqual(channelEntry({ ...workflow, steps: [] }).hosts, []);
 });
 
@@ -678,8 +705,9 @@ test("a webhook provides the variables it declares, by their keys and as what th
     [],
   );
   assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.boss" }, "Hallo"), true), []);
-  // A channel or a text holds no member a direct message could go to.
-  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.room" }, "Hallo"), true), [
+  // A message goes into a channel a variable holds; a text holds neither a member nor a channel.
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.room" }, "Hallo"), true), []);
+  assert.deepEqual(draftProblems(step({ kind: "variable", variable: "trigger.data.note" }, "Hallo"), true), [
     { field: "steps[0].to.variable", code: "invalid" },
   ]);
   // A variable without a key yet is none, and a key twice is one variable.
@@ -1025,12 +1053,18 @@ test("a key names its variables once: a later step with the same key is wrong", 
 
 test("a direct message lets the person it goes to choose; another kind of choosers starts empty", () => {
   const step = buttons(STEP_A, { choosers: { kind: "members", memberIds: [MEMBER] } });
-  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" });
+  const available = variablesAt(MANUAL, [step], step.id);
+  const direct = withDestination(step, { kind: "variable", variable: "trigger.member" }, available);
   assert.deepEqual(direct.choosers, { kind: "everyone" });
   assert.deepEqual(direct.to, { kind: "variable", variable: "trigger.member" });
-  assert.equal(withDestination(step, { kind: "channel" }).choosers, step.choosers);
+  assert.equal(withDestination(step, { kind: "channel" }, available).choosers, step.choosers);
+  // A variable that holds a channel sends to the channel, where the choosers stay.
+  assert.equal(
+    withDestination(step, { kind: "variable", variable: "trigger.channel" }, available).choosers,
+    step.choosers,
+  );
   const message = send(STEP_B);
-  assert.deepEqual(withDestination(message, { kind: "member" }), { ...message, to: { kind: "member" } });
+  assert.deepEqual(withDestination(message, { kind: "member" }, available), { ...message, to: { kind: "member" } });
   assert.deepEqual(choosersOf("members", { kind: "everyone" }), { kind: "members", memberIds: [], variables: [] });
   assert.deepEqual(choosersOf("starter", step.choosers), { kind: "starter" });
   assert.equal(choosersOf("members", step.choosers), step.choosers);
@@ -1051,6 +1085,137 @@ test("a step with buttons sums itself up by where it asks; its variables are nam
   assert.equal(variableLabel("steps.choice.button", {}, TEXTS.stepVariables), "der Button aus choice");
   assert.equal(variableLabel("steps.choice.other", {}, TEXTS.stepVariables), "steps.choice.other");
   assert.equal(variableLabel("steps.choice.button", {}), "steps.choice.button");
+});
+
+function ask(id, extra = {}) {
+  return {
+    id,
+    type: "form",
+    key: "ask",
+    title: "Wunsch",
+    intro: "",
+    fields: [
+      { key: "topic", label: "Thema", hint: "", type: "text", required: true },
+      { key: "who", label: "Wer", hint: "", type: "member", required: false },
+      { key: "room", label: "Raum", hint: "", type: "channel", required: false },
+    ],
+    to: { kind: "run_channel" },
+    choosers: { kind: "everyone" },
+    expiresInHours: 168,
+    ...extra,
+  };
+}
+
+test("a new form asks for one text and is sent to the run's channel unless it opens at the start", () => {
+  const step = newStep("form", STEP_A);
+  assert.equal(step.type, "form");
+  assert.equal(step.key, "form");
+  assert.deepEqual(step.fields, [{ key: "answer", label: "", hint: "", type: "text", required: false }]);
+  assert.deepEqual(step.to, { kind: "run_channel" });
+  assert.equal(newStep("form", STEP_B, [step]).key, "form_2");
+});
+
+test("a form provides each answer by the type of its field, and who filled it in, to the steps after it", () => {
+  const steps = [ask(STEP_A), send(STEP_B, { kind: "run_channel" }, "{{steps.ask.topic}}")];
+  assert.deepEqual(variablesAt(MANUAL, steps, STEP_B).slice(-4), [
+    { name: "steps.ask.topic", type: "text", field: { type: "text", label: "Thema" } },
+    { name: "steps.ask.who", type: "member", field: { type: "member", label: "Wer" } },
+    { name: "steps.ask.room", type: "channel", field: { type: "channel", label: "Raum" } },
+    { name: "steps.ask.member", type: "member" },
+  ]);
+  assert.deepEqual(draftProblems(draft(steps), true), []);
+  // An answer goes only to the steps after the form.
+  assert.deepEqual(
+    variablesAt(MANUAL, steps, STEP_A).filter((known) => known.name.startsWith("steps.")),
+    [],
+  );
+  // A draft that repeats a key names each variable once, as the first field gives it.
+  const twice = ask(STEP_A, {
+    fields: [
+      { key: "topic", label: "Thema", hint: "", type: "text", required: true },
+      { key: "topic", label: "Wer", hint: "", type: "member", required: false },
+    ],
+  });
+  assert.deepEqual(variablesAt(MANUAL, [twice, send(STEP_B)], STEP_B).slice(-2), [
+    { name: "steps.ask.topic", type: "text", field: { type: "text", label: "Thema" } },
+    { name: "steps.ask.member", type: "member" },
+  ]);
+});
+
+test("a form that opens at the start needs no destination and no choosers; anywhere else it is a message", () => {
+  const bare = { to: undefined, choosers: { kind: "members", memberIds: [], variables: [] } };
+  assert.deepEqual(draftProblems(draft([ask(STEP_A, bare)]), true), []);
+  assert.deepEqual(draftProblems(draft([send(STEP_B, { kind: "run_channel" }, "x"), ask(STEP_A, bare)]), true), [
+    { field: "steps[1].to", code: "required" },
+    { field: "steps[1].choosers.memberIds", code: "required" },
+  ]);
+});
+
+test("a form first in a workflow that starts by itself is a message, also in the thread of the trigger's message", () => {
+  const problems = (trigger, steps) => draftProblems(draft(steps, { trigger }), true);
+  const thread = ask(STEP_A, { to: { kind: "thread" } });
+  assert.deepEqual(problems(POSTED, [thread]), []);
+  assert.deepEqual(problems(REACTED, [thread]), []);
+  assert.deepEqual(problems(JOINED, [thread]), [{ field: "steps[0].to.kind", code: "invalid" }]);
+  assert.deepEqual(problems(MANUAL, [send(STEP_B, { kind: "run_channel" }, "x"), thread]), [
+    { field: "steps[1].to.kind", code: "invalid" },
+  ]);
+  assert.deepEqual(problems(POSTED, [ask(STEP_A, { to: undefined })]), [{ field: "steps[0].to", code: "required" }]);
+  assert.equal(isStartForm(POSTED, [thread], thread), false);
+  assert.deepEqual(problems(REACTED, [ask(STEP_A, { to: { kind: "thread" }, choosers: { kind: "starter" } })]), []);
+});
+
+test("a form is checked by its key, title, fields and the label of its button", () => {
+  const wrong = ask(STEP_A, {
+    key: "Ask",
+    title: "",
+    fields: [{ key: "member", label: "Wer", hint: "", type: "text", required: false }],
+    buttonLabel: "x".repeat(LIMITS.buttonLabelLength + 1),
+  });
+  assert.deepEqual(draftProblems(draft([wrong]), true), [
+    { field: "steps[0].key", code: "invalid" },
+    { field: "steps[0].title", code: "required" },
+    { field: "steps[0].fields[0].key", code: "invalid" },
+    { field: "steps[0].buttonLabel", code: "too_long" },
+  ]);
+  // A draft keeps what is missing, only not what is wrong.
+  assert.deepEqual(draftProblems(draft([ask(STEP_A, { title: "", fields: [] })]), false), []);
+});
+
+test("a variable that holds a channel sends to it; only a member's sends a direct message", () => {
+  const steps = [ask(STEP_A), buttons(STEP_B)];
+  const available = variablesAt(MANUAL, steps, STEP_B);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.who" }, available), true);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.room" }, available), false);
+  assert.equal(sendsDirect({ kind: "variable", variable: "steps.ask.topic" }, available), false);
+  assert.equal(sendsDirect({ kind: "member" }, available), true);
+  assert.equal(sendsDirect({ kind: "run_channel" }, available), false);
+  const toText = [ask(STEP_A), send(STEP_B, { kind: "variable", variable: "steps.ask.topic" }, "x")];
+  assert.deepEqual(draftProblems(draft(toText), true), [{ field: "steps[1].to.variable", code: "invalid" }]);
+  const toRoom = [ask(STEP_A), send(STEP_B, { kind: "variable", variable: "steps.ask.room" }, "x")];
+  assert.deepEqual(draftProblems(draft(toRoom), true), []);
+});
+
+test("a form sums itself up by its title where it opens at the start, otherwise by where it is sent", () => {
+  const steps = [ask(STEP_A), ask(STEP_B, { key: "more", to: { kind: "variable", variable: "steps.ask.room" } })];
+  assert.equal(stepSummary(steps[0], TEXTS, NAMES, MANUAL, steps), "Beim Start: Wunsch");
+  assert.equal(
+    stepSummary(ask(STEP_A, { title: " " }), TEXTS, NAMES, MANUAL, [ask(STEP_A, { title: " " })]),
+    "Beim Start ein Formular",
+  );
+  assert.equal(stepSummary(steps[1], TEXTS, NAMES, MANUAL, steps), "Formular an den Channel Raum aus ask");
+  assert.equal(stepSummary(steps[0], TEXTS, NAMES), "Formular in diesen Channel");
+  assert.equal(variableLabel("steps.ask.topic", {}, TEXTS.stepVariables, false, steps), "Thema aus ask");
+  assert.equal(variableLabel("steps.ask.gone", {}, TEXTS.stepVariables, false, steps), "gone aus ask");
+  assert.equal(variableLabel("steps.ask.member", {}, TEXTS.stepVariables, false, steps), "wer ask ausfüllte");
+});
+
+test("the form a workflow opens at its start is its first step, and only for a start by hand", () => {
+  const steps = [ask(STEP_A, { title: "Wunsch", intro: "Bitte" }), send(STEP_B, { kind: "run_channel" }, "x")];
+  assert.deepEqual(startFormOf(MANUAL, steps), { title: "Wunsch", intro: "Bitte", fields: steps[0].fields });
+  assert.equal(startFormOf(MANUAL, [steps[1], steps[0]]), null);
+  assert.equal(startFormOf(MANUAL, []), null);
+  assert.equal(startFormOf({ kind: "schedule" }, steps), null);
 });
 
 function call(id, fields = {}) {
@@ -1404,6 +1569,23 @@ test("the summaries of the steps that wait, compare, react and add", () => {
   assert.equal(adding({ kind: "member", memberId: MEMBER }, { kind: "run_channel" }), "Ben zu diesem Channel");
   assert.equal(adding({ kind: "member" }, { kind: "channel", conversationId: MEMBER }), "jemand zu einem Channel");
   assert.equal(adding(undefined, undefined), "jemand zu einem Channel");
+  // Whom a form gives is named by the label of its field, and who filled it in as such, as in the other summaries.
+  const form = {
+    id: STEP_B,
+    type: "form",
+    key: "trip",
+    fields: [{ key: "who", label: "Reviewer", type: "member", required: false }],
+  };
+  const addingFrom = (variable) =>
+    stepSummary(
+      { id: STEP_A, type: "add_to_channel", member: { kind: "variable", variable }, channel: { kind: "run_channel" } },
+      TEXTS,
+      NAMES,
+      { kind: "manual" },
+      [form],
+    );
+  assert.equal(addingFrom("steps.trip.who"), "Reviewer aus trip zu diesem Channel");
+  assert.equal(addingFrom("steps.trip.member"), "wer trip ausfüllte zu diesem Channel");
 });
 
 test('the texts of the steps that send follow "May address everybody"; the other steps stay as they are', () => {
@@ -1411,4 +1593,26 @@ test('the texts of the steps that send follow "May address everybody"; the other
   const changed = withMentionChannel(draft([send(STEP_A, { kind: "run_channel" }, "@here"), wait]), true);
   assert.equal(changed.steps[0].text, "<@here>");
   assert.deepEqual(changed.steps[1], wait);
+});
+
+test("what a start form keeps for a message stays in view while it has a problem, and only then", () => {
+  const draftOf = (form) => draft([form]);
+  const at = (form) => messageSettingsProblem(draftProblems(draftOf(form), false), "steps[0]");
+  const form = {
+    id: STEP_A,
+    type: "form",
+    key: "trip",
+    title: "Trip",
+    fields: [{ key: "where", label: "Where", type: "text" }],
+  };
+  assert.ok(isStartForm({ kind: "manual" }, [form], form));
+  assert.equal(at(form), false);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength + 1) }), true);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength) }), false);
+  assert.equal(at({ ...form, expiresInHours: 0 }), true);
+  assert.equal(
+    messageSettingsProblem([{ field: "steps[0].choosers.variables[0]", code: "invalid" }], "steps[0]"),
+    true,
+  );
+  assert.equal(messageSettingsProblem([{ field: "steps[0].title", code: "required" }], "steps[0]"), false);
 });

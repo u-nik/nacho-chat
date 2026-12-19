@@ -178,6 +178,36 @@ func (s *Server) CreateMessageChoice(ctx context.Context, request openapi.Create
 	}, nil
 }
 
+func (s *Server) GetMessageForm(ctx context.Context, request openapi.GetMessageFormRequestObject) (openapi.GetMessageFormResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	form, err := s.chat.MessageForm(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetMessageForm200JSONResponse(form), nil
+}
+
+func (s *Server) CreateFormSubmission(ctx context.Context, request openapi.CreateFormSubmissionRequestObject) (openapi.CreateFormSubmissionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	message, err := s.chat.SubmitForm(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreateFormSubmission201JSONResponse{
+		Body:    message,
+		Headers: openapi.CreateFormSubmission201ResponseHeaders{Location: messageRoute(request.SpaceId, request.ConversationId, request.MessageId)},
+	}, nil
+}
+
 func (s *Server) ListPins(ctx context.Context, request openapi.ListPinsRequestObject) (openapi.ListPinsResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

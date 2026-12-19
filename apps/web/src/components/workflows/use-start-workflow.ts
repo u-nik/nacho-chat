@@ -5,18 +5,22 @@ import { $api } from "@/lib/api/client";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { useMessages } from "@/messages";
-import type { ChannelWorkflow, Space } from "@/types";
+import type { ChannelWorkflow, FormAnswers, Space } from "@/types";
 
-interface StartWorkflow {
-  start: (workflow: ChannelWorkflow) => void;
+export interface StartWorkflow {
+  // A workflow that begins with a form starts with its answers; onStarted follows the start that went through.
+  start: (workflow: ChannelWorkflow, answers?: FormAnswers, onStarted?: () => void) => void;
   running: boolean;
+  // The last start went through: a dialog that started it sends nothing more until it closes.
+  succeeded: boolean;
   // What the last start failed on; the composer shows it like a command's error.
   error: unknown;
   dismiss: () => void;
 }
 
-// Starts a workflow by hand in a channel (3.25). The same workflow again after a failure carries the client ID of the
-// first attempt: if that one arrived and only the answer did not, the server starts no second run.
+// Starts a workflow by hand in a channel (3.25), one that begins with a form with its answers. The same workflow with the
+// same answers again after a failure carries the client ID of the first attempt: if that one arrived and only the answer
+// did not, the server starts no second run. Other answers are another start.
 export function useStartWorkflow(space: Space, conversationId: string): StartWorkflow {
   const texts = useMessages().workflows.start;
   const queryClient = useQueryClient();
@@ -32,17 +36,28 @@ export function useStartWorkflow(space: Space, conversationId: string): StartWor
       void queryClient.invalidateQueries({ queryKey: workflowQueries.inChannel(space.id, conversationId).queryKey }),
   });
   return {
-    start: (workflow) => {
-      attempt.current = nextAttempt(attempt.current, workflow.id, () => crypto.randomUUID());
+    start: (workflow, answers, onStarted) => {
+      const command = JSON.stringify([workflow.id, answers ?? null]);
+      attempt.current = nextAttempt(attempt.current, command, () => crypto.randomUUID());
       mutation.mutate(
         {
           params: { path: { spaceId: space.id, conversationId } },
-          body: { workflowId: workflow.id, clientId: attempt.current.clientId },
+          body: {
+            workflowId: workflow.id,
+            clientId: attempt.current.clientId,
+            ...(answers === undefined ? {} : { answers }),
+          },
         },
-        { onSuccess: () => toast.success(texts.started(workflow.name), { testId: "toast-workflow-started" }) },
+        {
+          onSuccess: () => {
+            toast.success(texts.started(workflow.name), { testId: "toast-workflow-started" });
+            onStarted?.();
+          },
+        },
       );
     },
     running: mutation.isPending,
+    succeeded: mutation.isSuccess,
     error: mutation.error,
     dismiss: mutation.reset,
   };

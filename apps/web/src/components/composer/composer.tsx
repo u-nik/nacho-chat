@@ -7,6 +7,7 @@ import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { StartFormDialog } from "@/components/workflows/start-form-dialog";
 import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
@@ -14,7 +15,7 @@ import { isChannel } from "@/lib/conversations";
 import { pasteCarriesFiles } from "@/lib/files";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
-import type { Conversation, Space } from "@/types";
+import type { ChannelWorkflow, Conversation, Space } from "@/types";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
@@ -59,10 +60,14 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         : texts.label(name);
   const composer = useComposer(space, conversation, threadRootId);
   const workflow = useStartWorkflow(space, conversation.id);
+  const formStart = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
   const offersWorkflows =
     threadRootId === null && channelWorkflowRights(space.membership.role, space.settings, conversation).see;
   const startable = useStartableWorkflows(space, conversation.id, offersWorkflows);
+  // A workflow that begins with a form starts from its dialog.
+  const [formFor, setFormFor] = useState<ChannelWorkflow | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   // Whoever goes on writing has seen what the last start failed on.
   const dismissStart = () => {
     if (workflow.error != null) {
@@ -178,7 +183,16 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 error={startable.error}
                 onRetry={startable.retry}
                 disabled={workflow.running}
-                onStart={workflow.start}
+                onStart={(picked) => {
+                  if (picked.form != null) {
+                    // Every opening starts without what the last one went through or failed on.
+                    formStart.dismiss();
+                    setFormFor(picked);
+                    setFormOpen(true);
+                    return;
+                  }
+                  workflow.start(picked);
+                }}
                 onPicked={focusInput}
               />
             )}
@@ -302,6 +316,17 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           }
         }}
       />
+      {offersWorkflows && (
+        <StartFormDialog
+          space={space}
+          start={formStart}
+          workflow={formFor}
+          form={formFor?.form ?? null}
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          fallbackFocus={() => composer.inputRef.current}
+        />
+      )}
     </>
   );
 }

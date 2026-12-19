@@ -11,8 +11,8 @@ import { memberQueries } from "@/lib/queries/members";
 import {
   destinationOf,
   hasMessage,
+  type MessageStep,
   problemAt,
-  type SendStep,
   stepTextField,
   storedStepText,
   variableLabel,
@@ -27,15 +27,17 @@ import { useOwnChannels } from "./use-own-channels";
 import { useVariableNames } from "./use-variable-names";
 
 interface SendMessageFieldsProps {
-  step: SendStep;
+  step: MessageStep;
   path: string;
   context: StepContext;
   onChange: (step: WorkflowStep) => void;
+  // A form sends its title and its introduction instead of a text: it has the destination alone.
+  withText?: boolean;
 }
 
 const VARIABLE = "variable:";
 
-// The destination as one choice: a kind, or a variable that holds a member.
+// The destination as one choice: a kind, or a variable that holds a member or a channel.
 function choiceOf(to: WorkflowDestination | undefined): string {
   if (to === undefined) {
     return "";
@@ -43,10 +45,11 @@ function choiceOf(to: WorkflowDestination | undefined): string {
   return to.kind === "variable" ? `${VARIABLE}${to.variable ?? ""}` : to.kind;
 }
 
-// "Send a message": where it goes (the run's channel, the thread of the message that started it, another channel, a
-// member a variable holds, a member) and its text, Markdown with placeholders as text. "Insert variable" writes the
-// placeholder of one that is available here at the cursor. A step with buttons has these fields as well.
-export function SendMessageFields({ step, path, context, onChange }: SendMessageFieldsProps) {
+// "Send a message": where it goes (the run's channel, the thread of the message that started it, another channel,
+// whoever started the run, a member, a member or a channel a variable holds) and its text, Markdown with placeholders
+// as text. "Insert variable" writes the placeholder of one that is available here at the cursor. A step with buttons
+// has these fields as well, a form the destination.
+export function SendMessageFields({ step, path, context, onChange, withText = true }: SendMessageFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.sendMessage;
   const stepNames = messages.workflows.editor.stepVariableNames;
@@ -55,17 +58,21 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
   const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
-  const text = stepTextField(step.text ?? "");
-  const store = (field: string) => onChange({ ...step, text: storedStepText(field, context.mentionChannel) });
+  const text = stepTextField(step.type === "form" ? "" : (step.text ?? ""));
+  const store = (field: string) =>
+    onChange(step.type === "form" ? step : { ...step, text: storedStepText(field, context.mentionChannel) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
   const variables = variablesAt(context.trigger, context.root, step.id);
-  const memberVariables = variables.filter((variable) => variable.type === "member");
+  // A message goes to a member a variable holds, as a direct message, or into a channel a variable holds.
+  const destinationVariables = variables.filter(
+    (variable) => variable.type === "member" || variable.type === "channel",
+  );
   const channels = useOwnChannels(space);
   const memberId = to?.kind === "member" ? to.memberId : undefined;
   const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
 
-  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next));
+  const setTo = (next: WorkflowDestination) => onChange(withDestination(step, next, variables));
   const choose = (value: string) => {
     if (value.startsWith(VARIABLE)) {
       setTo({ kind: "variable", variable: value.slice(VARIABLE.length) });
@@ -80,7 +87,7 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
     code === null ? null : code === "invalid" ? invalid : messages.fieldErrors[code];
 
   const choice = choiceOf(to);
-  const variableKnown = memberVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
+  const variableKnown = destinationVariables.some((variable) => `${VARIABLE}${variable.name}` === choice);
   const kindError = problemAt(problems, `${path}.to.kind`);
   const toError = problemAt(problems, `${path}.to`) ?? kindError;
   const channelError = problemAt(problems, `${path}.to.conversationId`);
@@ -117,13 +124,18 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
               <option value="run_channel">{texts.runChannel}</option>
               {(withMessage || to?.kind === "thread") && <option value="thread">{texts.thread}</option>}
               <option value="channel">{texts.channel}</option>
-              {memberVariables.map((variable) => (
-                <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {texts.variable(variableLabel(variable.name, names, stepNames))}
-                </option>
-              ))}
+              {destinationVariables.map((variable) => {
+                const label = variableLabel(variable.name, names, stepNames, false, context.root);
+                return (
+                  <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
+                    {variable.type === "channel" ? texts.channelVariable(label) : texts.variable(label)}
+                  </option>
+                );
+              })}
               {to?.kind === "variable" && !variableKnown && (
-                <option value={choice}>{texts.variable(variableLabel(to.variable ?? "", names, stepNames))}</option>
+                <option value={choice}>
+                  {texts.variable(variableLabel(to.variable ?? "", names, stepNames, false, context.root))}
+                </option>
               )}
               <option value="member">{texts.member}</option>
             </NativeSelect>
@@ -194,40 +206,45 @@ export function SendMessageFields({ step, path, context, onChange }: SendMessage
           )}
         </fieldset>
       )}
-      <FormField
-        label={texts.text}
-        hint={texts.textHint}
-        error={
-          textError === null
-            ? null
-            : textError === "too_long"
-              ? texts.tooLong(LIMITS.messageLength)
-              : message(textError, texts.textInvalid)
-        }
-        errorCode={textError}
-        testId="step-text"
-      >
-        {(control) => (
-          <Textarea
-            {...control}
-            ref={textRef}
-            value={text}
-            onChange={(event) => store(event.target.value)}
-            rows={4}
-            data-testid="step-text"
-          />
-        )}
-      </FormField>
-      <div>
-        <InsertVariable
-          field={textRef}
-          text={text}
-          onChange={store}
-          variables={variables}
-          trigger={context.trigger}
-          testId="step"
-        />
-      </div>
+      {withText && (
+        <>
+          <FormField
+            label={texts.text}
+            hint={texts.textHint}
+            error={
+              textError === null
+                ? null
+                : textError === "too_long"
+                  ? texts.tooLong(LIMITS.messageLength)
+                  : message(textError, texts.textInvalid)
+            }
+            errorCode={textError}
+            testId="step-text"
+          >
+            {(control) => (
+              <Textarea
+                {...control}
+                ref={textRef}
+                value={text}
+                onChange={(event) => store(event.target.value)}
+                rows={4}
+                data-testid="step-text"
+              />
+            )}
+          </FormField>
+          <div>
+            <InsertVariable
+              field={textRef}
+              text={text}
+              onChange={store}
+              variables={variables}
+              trigger={context.trigger}
+              root={context.root}
+              testId="step"
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }
