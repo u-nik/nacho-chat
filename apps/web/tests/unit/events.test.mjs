@@ -619,7 +619,12 @@ test("a message carries its buttons with who may choose and the outcome; what ca
   ]);
   // A state this client does not know, a decision without its choice, no buttons or a button without an ID: the message
   // shows its text.
+  // A form says so; a server before forms sends no kind, and its buttons decide by themselves.
+  assert.deepEqual(shown({ ...open, kind: "form" }), { ...open, kind: "form" });
+  assert.deepEqual(shown({ ...open, kind: "buttons" }), { ...open, kind: "buttons" });
+  assert.equal(shown(open)?.kind, undefined);
   for (const odd of [
+    { ...open, kind: "poll" },
     { ...open, state: "voting" },
     { ...open, state: "decided" },
     { ...open, buttons: [] },

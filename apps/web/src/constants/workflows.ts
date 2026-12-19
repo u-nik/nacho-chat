@@ -21,6 +21,7 @@ export const TRIGGER_VARIABLE_TYPES: readonly Schema<"WorkflowTriggerVariableTyp
 export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "send_message",
   "send_buttons",
+  "form",
   "delay",
   "condition",
   "add_reaction",

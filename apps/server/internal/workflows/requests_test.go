@@ -192,7 +192,7 @@ func TestAWebRequestIsStoredAsItWasChecked(t *testing.T) {
 // The channel list names every host a workflow calls, each once, and whether a call sends the text of a message,
 // also for steps stored next to one that only a later release knows.
 func TestWhatAWorkflowSendsOut(t *testing.T) {
-	stored := `[` + call(1, `,"url":"https://Hooks.Example.com/a"`) + `,{"id":"` + id(2).String() + `","type":"form"},` +
+	stored := `[` + call(1, `,"url":"https://Hooks.Example.com/a"`) + `,{"id":"` + id(2).String() + `","type":"branch"},` +
 		call(3, `,"url":"https://hooks.example.com/b","data":[{"key":"m","text":"said: {{ trigger.message.text }}"}]`) + `,` +
 		call(4, `,"url":"http://other.example.org:8080/c"`) + `,` + call(5, `,"url":""`) + `,` +
 		call(6, `,"url":"https://hooks.example.com./d"`) + `,` + call(7, `,"url":"https://Bücher.example/e"`) + `,` +

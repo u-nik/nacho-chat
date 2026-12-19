@@ -67,6 +67,39 @@ func TestAStepThatNeedsAMemberLeftOut(t *testing.T) {
 	}
 }
 
+// A channel a call left out fails a message into it as a member does, and so does a chooser of a form; an answer of a
+// form left empty comes from no call, so such a step fails with invalid instead.
+func TestWhatACallLeftOutAndWhatAFormLeftEmpty(t *testing.T) {
+	room, owner, answer := "trigger.data.room", "trigger.data.owner", "steps.ask.who"
+	values := map[string]value{room: {Type: typeChannel}, owner: {Type: typeMember}, answer: {Type: typeMember}}
+	to := func(name string) *openapi.WorkflowDestination {
+		return &openapi.WorkflowDestination{Kind: openapi.WorkflowDestinationKindVariable, Variable: &name}
+	}
+	toChannel := &openapi.WorkflowDestination{Kind: openapi.WorkflowDestinationKindRunChannel}
+	chosenBy := func(name string) *openapi.WorkflowChoosers {
+		return &openapi.WorkflowChoosers{Kind: openapi.ChoosersMembers, Variables: &[]string{name}}
+	}
+	for name, test := range map[string]struct {
+		step step
+		want bool
+	}{
+		"a message into a channel left out": {step{kind: stepSendMessage, send: openapi.WorkflowStepSendMessage{To: to(room)}}, true},
+		"a form to a member left out":       {step{kind: stepForm, form: openapi.WorkflowStepForm{To: to(owner)}}, true},
+		"a form a member left out fills in": {step{kind: stepForm, form: openapi.WorkflowStepForm{To: toChannel, Choosers: chosenBy(owner)}}, true},
+		"a message to an answer left empty": {step{kind: stepSendMessage, send: openapi.WorkflowStepSendMessage{To: to(answer)}}, false},
+		"buttons an answer left empty chooses": {step{kind: stepSendButtons, ask: openapi.WorkflowStepSendButtons{
+			To: toChannel, Choosers: chosenBy(answer),
+		}}, false},
+		"adding an answer left empty": {step{kind: stepAddToChannel, add: openapi.WorkflowStepAddToChannel{
+			Member: &openapi.WorkflowStepMember{Kind: openapi.StepMemberVariable, Variable: &answer},
+		}}, false},
+	} {
+		if got := left(test.step, values); got != test.want {
+			t.Errorf("%s: left = %v, want %v", name, got, test.want)
+		}
+	}
+}
+
 // A comparison of a member or a channel a call left out holds it as none of those the step names.
 func TestAComparisonWithAMemberLeftOut(t *testing.T) {
 	named := id(1)

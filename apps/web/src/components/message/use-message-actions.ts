@@ -79,12 +79,22 @@ export interface MessageActionHandlers {
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Opens the form the button of the message stands for.
+  openForm: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
   // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
   removePreview: (message: Message, preview: LinkPreview, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
+}
+
+// The form of a message in its dialog. It stays while the dialog closes; every opening reads the form anew.
+interface FormOpening {
+  message: Message;
+  open: boolean;
+  // Counts the openings: a new one is a new dialog with empty fields.
+  opening: number;
 }
 
 interface MessageActions {
@@ -102,6 +112,9 @@ interface MessageActions {
   // The emoji of the Space that message shows, for the dialog's list.
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
+  // The message whose form is open in its dialog, or was last; null before any was opened.
+  form: FormOpening | null;
+  closeForm: () => void;
 }
 
 interface ActionOptions {
@@ -133,6 +146,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items;
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
+  const [form, setForm] = useState<FormOpening | null>(null);
   // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
   // it appears.
   const openId = useRef<string | null>(null);
@@ -432,6 +446,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
+      openForm: (message) => setForm((current) => ({ message, open: true, opening: (current?.opening ?? 0) + 1 })),
       togglePin: (message) => {
         if (pinOf(message) === null) {
           pin(target(message));
@@ -497,5 +512,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsOf: reactionsOf?.id ?? null,
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
+    form,
+    closeForm: () => setForm((current) => (current === null ? null : { ...current, open: false })),
   };
 }

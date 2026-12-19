@@ -783,6 +783,22 @@ or time zone. The same happens to a job that is stuck as running during a rollba
 which does not know the kind, rescues it, and to a job whose `worker` is killed during its last attempt (specification,
 section 9).
 
+The release that brings forms (its release notes say "forms"; specification 3.7, 3.25) needs a precaution as well. A
+pod of the release before it does not know the step "Collect answers in a form": it refuses to save a workflow with
+one, and answers the routes of a form with `404 not_found`. It shows the button of a form as an ordinary button, and a
+click there decides the form without answers: the run that waits for it ends as cancelled. Let the rollout of `api`
+finish before a workflow with a step "Collect answers in a form" is published, or before such a step is saved into a
+workflow that is published already. A `worker` of the release before it
+leaves every run of such a workflow to a new `worker`, as it does with every step it does not know, but it starts no
+such workflow on a message, a reaction or a person joining: what happens in a channel while it takes the job starts no
+run of it. It puts the job of a schedule of such a workflow off until a new `worker` takes it, and an `api` pod of the
+release before answers a call of the address of such a workflow with `500 internal`. A `worker` of the release before
+can fail a run whose step sends into a channel that a variable holds (`invalid`), which this release allows, also
+without a form. Let the rollout of `api` and `worker` finish before a workflow with a form starts by itself, and before
+a step is set to send to such a variable, such as `trigger.channel`. A run cancelled through a pod of the release before
+it leaves the answers of a form sent just before at the message, and so does a workflow removed while a `worker` of the
+release before closes its forms (specification, section 9).
+
 The release that brings the emoji of a Space (its release notes say "emoji of a Space"; specification 3.28) needs a
 precaution as well, once. An `api` pod of the release before answers the new routes with `404 not_found`, refuses a
 reaction with an emoji of the Space as no emoji, and stores a message with one without noting its use: once that emoji is

@@ -211,7 +211,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {step === undefined
                     ? texts.stepRemoved
-                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names)}`}
+                    : `${messages.workflows.editor.steps.number(position + 1)}: ${stepSummary(step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
                   variant={
@@ -226,6 +226,11 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 </Badge>
               </p>
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              {entry.member != null && (
+                <p className="text-caption" data-testid="workflow-run-step-member">
+                  {texts.filledBy(memberLabel(entry.member, messages.members.deletedAccount))}
+                </p>
+              )}
               {/* Only a call has a duration; a pod of the previous release names none. */}
               {entry.durationMs != null && (
                 <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>

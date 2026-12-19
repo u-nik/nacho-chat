@@ -137,7 +137,7 @@ func compare(comparison openapi.WorkflowComparison, held value) (holds, ok bool)
 		if held.Type == typeChannel {
 			named = comparison.ConversationId
 		}
-		// A member or a channel a call of a webhook left out is empty: it is none of those a step names.
+		// A member or a channel a call of a webhook left out, or an answer of a form left empty, is none a step names.
 		if held.Value == "" && named != nil {
 			return comparison.Operator == openapi.CompareIsNot, true
 		}

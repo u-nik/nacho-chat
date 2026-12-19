@@ -9,6 +9,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
 import { isChannel, unreadBadge } from "@/lib/conversations";
 import { lastAuthor } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
@@ -289,6 +290,16 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.form !== null && (
+        <MessageFormDialog
+          key={actions.form.opening}
+          space={space}
+          message={history.messages.find((entry) => entry.id === actions.form?.message.id) ?? actions.form.message}
+          open={actions.form.open}
+          onClose={actions.closeForm}
+          list={() => scrollerRef.current}
+        />
+      )}
     </section>
   );
 }

@@ -192,8 +192,11 @@ const ACTION_STATES: readonly Schemas["MessageActionsState"][] = ["open", "decid
 
 const BUTTON_STYLES: readonly Schemas["ButtonStyle"][] = ["plain", "primary", "danger"];
 
-// The buttons of a message (3.7). Missing in events from an older server, and a state or a button this client cannot
-// read leaves the message without them: it then shows the text, as a client of the previous release does.
+const ACTION_KINDS: readonly Schemas["MessageActionsKind"][] = ["buttons", "form"];
+
+// The buttons of a message (3.7). Missing in events from an older server, and a state, a kind or a button this client
+// cannot read leaves the message without them: it then shows the text, as a client of the previous release does. A
+// server before forms sends no kind: its buttons decide by themselves.
 function parseActions(value: unknown): Schemas["MessageActions"] | null {
   if (!isRecord(value) || !Array.isArray(value.buttons) || typeof value.expiresAt !== "string") {
     return null;
@@ -201,6 +204,10 @@ function parseActions(value: unknown): Schemas["MessageActions"] | null {
   const state = ACTION_STATES.find((candidate) => candidate === value.state);
   const choosers = isRecord(value.choosers) ? value.choosers : null;
   if (state === undefined || choosers === null || typeof choosers.everyone !== "boolean") {
+    return null;
+  }
+  const kind = value.kind === undefined ? undefined : ACTION_KINDS.find((candidate) => candidate === value.kind);
+  if (value.kind !== undefined && kind === undefined) {
     return null;
   }
   const buttons: Schemas["MessageButton"][] = [];
@@ -224,6 +231,7 @@ function parseActions(value: unknown): Schemas["MessageActions"] | null {
     return null;
   }
   return {
+    ...(kind === undefined ? {} : { kind }),
     state,
     buttons,
     choosers: { everyone: choosers.everyone, members: parseMembers(choosers.members) },

@@ -261,7 +261,13 @@ export const MessageRow = memo(function MessageRow({
         {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
         {/* A server of the previous release sends no buttons: the message shows its text. */}
         {message.actions != null && (
-          <MessageButtons message={message} actions={message.actions} space={space} archived={archived} />
+          <MessageButtons
+            message={message}
+            actions={message.actions}
+            space={space}
+            archived={archived}
+            onOpenForm={() => handlers.openForm(message)}
+          />
         )}
         <MessageLinkPreviews
           message={message}

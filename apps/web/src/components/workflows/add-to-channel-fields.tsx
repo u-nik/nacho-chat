@@ -80,11 +80,13 @@ export function AddToChannelFields({ step, path, context, onChange }: AddToChann
               {member === undefined && <option value="">{texts.chooseWho}</option>}
               {memberVariables.map((variable) => (
                 <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                  {variableLabel(variable.name, names, stepNames)}
+                  {variableLabel(variable.name, names, stepNames, false, context.root)}
                 </option>
               ))}
               {member?.kind === "variable" && !known && (
-                <option value={choice}>{variableLabel(member.variable ?? "", names, stepNames)}</option>
+                <option value={choice}>
+                  {variableLabel(member.variable ?? "", names, stepNames, false, context.root)}
+                </option>
               )}
               <option value={NAMED}>{texts.member}</option>
             </NativeSelect>

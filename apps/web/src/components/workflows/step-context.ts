@@ -14,3 +14,6 @@ export interface StepContext {
   // Whether the workflow may address everybody: `@channel` in a step's text then stands for it.
   mentionChannel: boolean;
 }
+
+// A step whose message somebody answers: with buttons, or with a form.
+export type AnsweredStep = Extract<WorkflowStep, { type: "send_buttons" | "form" }>;

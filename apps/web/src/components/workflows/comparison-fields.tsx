@@ -119,11 +119,13 @@ export function ComparisonFields({
             {comparison.variable === "" && <option value="">{texts.chooseVariable}</option>}
             {compared.map((variable) => (
               <option key={variable.name} value={variable.name}>
-                {variableLabel(variable.name, names, stepNames, variable.output)}
+                {variableLabel(variable.name, names, stepNames, variable.output, context.root)}
               </option>
             ))}
             {comparison.variable !== "" && !known && (
-              <option value={comparison.variable}>{variableLabel(comparison.variable, names, stepNames)}</option>
+              <option value={comparison.variable}>
+                {variableLabel(comparison.variable, names, stepNames, false, context.root)}
+              </option>
             )}
           </NativeSelect>
           <NativeSelect

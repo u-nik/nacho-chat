@@ -24,9 +24,9 @@ import (
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by hand,
 // what happens in a channel (a message with a keyword, a reaction, a person joining), the call of a webhook and a
-// schedule; the steps send a message (send_message, send_buttons), wait (delay), go on only if (condition), react to the
-// message of the trigger (add_reaction), add somebody to a channel (add_to_channel) and call a system outside
-// (web_request). Every later part adds a kind here.
+// schedule; the steps send a message (send_message, send_buttons), collect answers in a form (form), wait (delay), go
+// on only if (condition), react to the message of the trigger (add_reaction), add somebody to a channel
+// (add_to_channel) and call a system outside (web_request). Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
@@ -37,6 +37,7 @@ const (
 	triggerSchedule      = string(openapi.Schedule)
 	stepSendMessage      = string(openapi.SendMessage)
 	stepSendButtons      = string(openapi.SendButtons)
+	stepForm             = string(openapi.WorkflowStepFormTypeForm)
 	stepWebRequest       = string(openapi.WebRequest)
 	stepDelay            = string(openapi.StepDelay)
 	stepCondition        = string(openapi.StepCondition)
@@ -256,6 +257,11 @@ type step struct {
 	send openapi.WorkflowStepSendMessage
 	// ask is what a step of the type send_buttons sends and waits for.
 	ask openapi.WorkflowStepSendButtons
+	// form is the form a step of the type form collects answers in.
+	form openapi.WorkflowStepForm
+	// start says that the step is a form that opens when a person starts the workflow: the first step of a workflow
+	// that starts by hand. The start carries its answers, and it sends nothing.
+	start bool
 	// wait is how long a step of the type delay waits.
 	wait openapi.WorkflowStepDelay
 	// check holds the comparisons of a step of the type condition.
@@ -272,19 +278,24 @@ type step struct {
 }
 
 // destination is where a step that sends a message sends it; nil where it does not say yet, and for a step that
-// sends nothing.
+// sends nothing, such as a form that opens when the workflow starts.
 func (s step) destination() *openapi.WorkflowDestination {
 	switch s.kind {
 	case stepSendMessage:
 		return s.send.To
 	case stepSendButtons:
 		return s.ask.To
+	case stepForm:
+		if s.start {
+			return nil
+		}
+		return s.form.To
 	}
 	return nil
 }
 
-// text is the text a step that sends a message sends, with its placeholders; nil where it does not say yet, and for
-// a step that sends nothing.
+// text is the text a step that sends a message sends, with its placeholders; nil where it does not say yet, for a
+// step that sends nothing, and for a form, whose message is its title and its introduction (formText).
 func (s step) text() *string {
 	switch s.kind {
 	case stepSendMessage:
@@ -302,6 +313,8 @@ func (s step) api() (openapi.WorkflowStep, error) {
 	switch s.kind {
 	case stepSendButtons:
 		err = stored.FromWorkflowStepSendButtons(s.ask)
+	case stepForm:
+		err = stored.FromWorkflowStepForm(s.form)
 	case stepDelay:
 		err = stored.FromWorkflowStepDelay(s.wait)
 	case stepCondition:
@@ -318,6 +331,18 @@ func (s step) api() (openapi.WorkflowStep, error) {
 	return stored, err
 }
 
+// choosers are who may choose a button of a step or fill in its form; nil for a step without either, and for a form
+// that opens when the workflow starts.
+func (s step) choosers() *openapi.WorkflowChoosers {
+	switch {
+	case s.kind == stepSendButtons:
+		return s.ask.Choosers
+	case s.kind == stepForm && !s.start:
+		return s.form.Choosers
+	}
+	return nil
+}
+
 // provides returns the variables a step provides to the steps that certainly run after it, with their types.
 func (s step) provides() map[string]varType {
 	switch s.kind {
@@ -327,6 +352,20 @@ func (s step) provides() map[string]varType {
 		}
 		prefix := "steps." + *s.ask.Key + "."
 		return map[string]varType{prefix + variableButton: typeText, prefix + variableChooser: typeMember}
+	case stepForm:
+		if s.form.Key == nil || !stepKey.MatchString(*s.form.Key) {
+			return nil
+		}
+		prefix := "steps." + *s.form.Key + "."
+		provided := map[string]varType{prefix + chat.FormFiller: typeMember}
+		if s.form.Fields != nil {
+			for _, field := range *s.form.Fields {
+				if stepKey.MatchString(field.Key) && field.Key != chat.FormFiller && field.Type.Valid() {
+					provided[prefix+field.Key] = answerType(field.Type)
+				}
+			}
+		}
+		return provided
 	case stepWebRequest:
 		if !stepKey.MatchString(s.request.key) {
 			return nil
@@ -342,9 +381,29 @@ func (s step) provides() map[string]varType {
 	return nil
 }
 
-// direct reports whether a destination is a direct message to one member.
-func direct(to *openapi.WorkflowDestination) bool {
-	return to != nil && (to.Kind == openapi.WorkflowDestinationKindMember || to.Kind == openapi.WorkflowDestinationKindVariable)
+// answerType is the type of the variable the answer of a field gives: a member, a channel, or a text for every other
+// type of field.
+func answerType(field openapi.FormFieldType) varType {
+	switch field {
+	case openapi.FormFieldMember:
+		return typeMember
+	case openapi.FormFieldChannel:
+		return typeChannel
+	default:
+		return typeText
+	}
+}
+
+// direct reports whether a destination is a direct message to one member: one the step names, or one a variable of
+// the type member holds. A variable may hold a channel instead.
+func direct(to *openapi.WorkflowDestination, available map[string]varType) bool {
+	if to == nil {
+		return false
+	}
+	if to.Kind == openapi.WorkflowDestinationKindVariable {
+		return to.Variable != nil && available[*to.Variable] == typeMember
+	}
+	return to.Kind == openapi.WorkflowDestinationKindMember
 }
 
 // webRequest is a step that calls a system outside: the address, the fields of the call and the outputs it reads from
@@ -435,11 +494,12 @@ func triggerOf(trigger []byte) (string, error) {
 // collects what is wrong in fields, each step by its path (steps[2].text). A draft may be incomplete: it needs no
 // step, a step none of what it takes, and a trigger neither its keywords nor its emoji. With complete, everything a
 // published workflow needs is checked: the trigger with what its kind takes, at least one step, every step with what
-// its type takes (a destination and a text, a key and buttons, a wait, comparisons, an emoji, a member and a
-// channel, an address and a key where it has outputs), a reaction only under a trigger with a message, and every
-// placeholder and every variable a step names available at its step. A draft may leave the key of a variable of the
-// trigger webhook empty. guard checks the addresses of web request steps as the installation sees them now; nil
-// leaves that to the call, for what was checked when it was saved.
+// its type takes (a destination and a text, a key and buttons, a form with its key, its title and its fields, a wait,
+// comparisons, an emoji, a member and a channel, an address and a key where it has outputs), a reaction only under a
+// trigger with a message, and every placeholder and every variable a step names available at its step. A draft may
+// leave the key of a variable of the trigger webhook empty. A form as the first step of a workflow that starts by hand
+// opens when a person starts it; anywhere else it sends its message. guard checks the addresses of web request steps
+// as the installation sees them now; nil leaves that to the call, for what was checked when it was saved.
 func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool, guard URLGuard) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
@@ -471,7 +531,8 @@ func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, step
 			fields.Add(path+".type", apierror.FieldRequired)
 			continue
 		}
-		made, ok := readStep(fields, path, kind, raw, available, keys, withMessage, complete, guard)
+		start := i == 0 && found.trigger.kind == triggerManual
+		made, ok := readStep(fields, path, kind, raw, available, keys, withMessage, complete, start, guard)
 		if !ok {
 			continue
 		}
@@ -581,9 +642,10 @@ func readWebRequest(fields *validate.Fields, path string, given openapi.Workflow
 }
 
 // readStep checks one step of a known type by its type and returns it the way it is stored; ok is false for a type
-// this version does not know and a step that is no object of its type, both noted in fields. guard is that of
+// this version does not know and a step that is no object of its type, both noted in fields. start says that the step
+// is the first of a workflow that starts by hand, where a form opens when a person starts it. guard is that of
 // readDefinition.
-func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowStep, available map[string]varType, keys map[string]bool, withMessage, complete bool, guard URLGuard) (step, bool) {
+func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowStep, available map[string]varType, keys map[string]bool, withMessage, complete, start bool, guard URLGuard) (step, bool) {
 	made := step{kind: kind}
 	var err error
 	switch kind {
@@ -596,6 +658,12 @@ func readStep(fields *validate.Fields, path, kind string, raw openapi.WorkflowSt
 		var ask openapi.WorkflowStepSendButtons
 		if ask, err = raw.AsWorkflowStepSendButtons(); err == nil {
 			made.id, made.ask = ask.Id, readSendButtons(fields, path, ask, available, keys, withMessage, complete)
+		}
+	case stepForm:
+		var form openapi.WorkflowStepForm
+		if form, err = raw.AsWorkflowStepForm(); err == nil {
+			made.start = start
+			made.id, made.form = form.Id, readFormStep(fields, path, form, available, keys, withMessage, complete, start)
 		}
 	case stepDelay:
 		var wait openapi.WorkflowStepDelay
@@ -892,19 +960,7 @@ func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowS
 	if complete {
 		minLength = 1
 	}
-	if ask.Key != nil && *ask.Key != "" {
-		key := *ask.Key
-		switch {
-		case utf8.RuneCountInString(key) > MaxStepKeyLength:
-			fields.Add(path+".key", apierror.FieldTooLong)
-		case !stepKey.MatchString(key) || keys[key]:
-			fields.Add(path+".key", apierror.FieldInvalid)
-		}
-		keys[key] = true
-		checked.Key = &key
-	} else if complete {
-		fields.Add(path+".key", apierror.FieldRequired)
-	}
+	checked.Key = readKey(fields, path, ask.Key, keys, complete)
 	buttons := []openapi.WorkflowButton{}
 	if ask.Buttons != nil {
 		buttons = *ask.Buttons
@@ -935,14 +991,70 @@ func readSendButtons(fields *validate.Fields, path string, ask openapi.WorkflowS
 	}
 	checked.Buttons = &stored
 	checked.Choosers = readChoosers(fields, path+".choosers", ask.Choosers, sent.To, available, complete)
+	checked.ExpiresInHours = readHours(fields, path, ask.ExpiresInHours)
+	return checked
+}
+
+// readKey checks the key of a step that provides variables. keys are the keys of the steps before it.
+func readKey(fields *validate.Fields, path string, given *string, keys map[string]bool, complete bool) *string {
+	if given == nil || *given == "" {
+		if complete {
+			fields.Add(path+".key", apierror.FieldRequired)
+		}
+		return nil
+	}
+	key := *given
+	switch {
+	case utf8.RuneCountInString(key) > MaxStepKeyLength:
+		fields.Add(path+".key", apierror.FieldTooLong)
+	case !stepKey.MatchString(key) || keys[key]:
+		fields.Add(path+".key", apierror.FieldInvalid)
+	}
+	keys[key] = true
+	return &key
+}
+
+// readHours checks how long the buttons or the form of a step stay open: ButtonsDefaultHours unless set.
+func readHours(fields *validate.Fields, path string, given *int) *int {
 	hours := chat.ButtonsDefaultHours
-	if ask.ExpiresInHours != nil {
-		hours = *ask.ExpiresInHours
+	if given != nil {
+		hours = *given
 		if hours < chat.ButtonsMinHours || hours > chat.ButtonsMaxHours {
 			fields.Add(path+".expiresInHours", apierror.FieldInvalid)
 		}
 	}
-	checked.ExpiresInHours = &hours
+	return &hours
+}
+
+// readFormStep checks a step that collects answers in a form and returns it the way it is stored, with what it leaves out
+// filled in, as for a step with buttons: the button says "Open form", everybody fills it in, and it stays open
+// ButtonsDefaultHours. A form that opens when the workflow starts (start) sends no message: what the message needs is
+// kept as a draft keeps it and not asked for.
+func readFormStep(fields *validate.Fields, path string, given openapi.WorkflowStepForm, available map[string]varType, keys map[string]bool, withMessage, complete, start bool) openapi.WorkflowStepForm {
+	checked := openapi.WorkflowStepForm{Id: given.Id, Type: openapi.WorkflowStepFormTypeForm}
+	checked.Key = readKey(fields, path, given.Key, keys, complete)
+	title, intro := "", ""
+	if given.Title != nil {
+		title = *given.Title
+	}
+	if given.Intro != nil {
+		intro = *given.Intro
+	}
+	var list []openapi.FormField
+	if given.Fields != nil {
+		list = *given.Fields
+	}
+	form := chat.ReadForm(fields, path, title, intro, list, complete)
+	checked.Title, checked.Intro, checked.Fields = &form.Title, &form.Intro, &form.Fields
+	message := complete && !start
+	checked.To = readDestination(fields, path, given.To, available, withMessage, message)
+	label := chat.DefaultFormButton
+	if given.ButtonLabel != nil && strings.TrimSpace(*given.ButtonLabel) != "" {
+		label = fields.Line(path+".buttonLabel", *given.ButtonLabel, 1, chat.MaxButtonLabelLength)
+	}
+	checked.ButtonLabel = &label
+	checked.Choosers = readChoosers(fields, path+".choosers", given.Choosers, checked.To, available, message)
+	checked.ExpiresInHours = readHours(fields, path, given.ExpiresInHours)
 	return checked
 }
 
@@ -958,7 +1070,7 @@ func readChoosers(fields *validate.Fields, path string, given *openapi.WorkflowC
 		fields.Add(path+".kind", apierror.FieldInvalid)
 		return checked
 	}
-	if direct(to) && given.Kind != openapi.ChoosersEveryone {
+	if direct(to, available) && given.Kind != openapi.ChoosersEveryone {
 		fields.Add(path+".kind", apierror.FieldNotAllowed)
 	}
 	members := given.Kind == openapi.ChoosersMembers
@@ -1039,42 +1151,56 @@ func readSendMessage(fields *validate.Fields, path string, send openapi.Workflow
 	if complete && slices.ContainsFunc(placeholders(text), func(name string) bool { return available[name] == "" }) {
 		fields.Add(path+".text", apierror.FieldInvalid)
 	}
-	if send.To == nil {
+	checked.To = readDestination(fields, path, send.To, available, withMessage, complete)
+	return checked
+}
+
+// readDestination checks where a step sends and returns it the way it is stored; nil where it does not say. withMessage
+// says whether the trigger starts a run on a message, whose thread a reply can go into.
+func readDestination(fields *validate.Fields, path string, given *openapi.WorkflowDestination, available map[string]varType, withMessage, complete bool) *openapi.WorkflowDestination {
+	if given == nil {
 		if complete {
 			fields.Add(path+".to", apierror.FieldRequired)
 		}
-		return checked
+		return nil
 	}
-	to := openapi.WorkflowDestination{Kind: send.To.Kind}
+	to := openapi.WorkflowDestination{Kind: given.Kind}
 	if !to.Kind.Valid() {
 		fields.Add(path+".to.kind", apierror.FieldInvalid)
-		return checked
+		return nil
 	}
 	// Each kind takes the one field that belongs to it.
 	at := path + ".to."
-	takes(fields, at+"conversationId", to.Kind == openapi.WorkflowDestinationKindChannel, send.To.ConversationId != nil && *send.To.ConversationId != uuid.Nil, complete)
-	takes(fields, at+"memberId", to.Kind == openapi.WorkflowDestinationKindMember, send.To.MemberId != nil && *send.To.MemberId != uuid.Nil, complete)
-	takes(fields, at+"variable", to.Kind == openapi.WorkflowDestinationKindVariable, send.To.Variable != nil && *send.To.Variable != "", complete)
+	takes(fields, at+"conversationId", to.Kind == openapi.WorkflowDestinationKindChannel, given.ConversationId != nil && *given.ConversationId != uuid.Nil, complete)
+	takes(fields, at+"memberId", to.Kind == openapi.WorkflowDestinationKindMember, given.MemberId != nil && *given.MemberId != uuid.Nil, complete)
+	takes(fields, at+"variable", to.Kind == openapi.WorkflowDestinationKindVariable, given.Variable != nil && *given.Variable != "", complete)
 	switch to.Kind {
 	case openapi.WorkflowDestinationKindChannel:
-		to.ConversationId = send.To.ConversationId
+		to.ConversationId = given.ConversationId
 	case openapi.WorkflowDestinationKindMember:
-		to.MemberId = send.To.MemberId
+		to.MemberId = given.MemberId
 	case openapi.WorkflowDestinationKindThread:
 		// A reply goes into the thread of the message that started the run: a trigger without one has none.
 		if complete && !withMessage {
 			fields.Add(path+".to.kind", apierror.FieldInvalid)
 		}
 	case openapi.WorkflowDestinationKindVariable:
-		if send.To.Variable == nil {
+		if given.Variable == nil {
 			break
 		}
-		to.Variable = send.To.Variable
-		// A direct message goes to a member, so only a variable that holds one names its recipient.
-		readMemberVariable(fields, path+".to.variable", *send.To.Variable, available, complete)
+		to.Variable = given.Variable
+		switch name := *given.Variable; {
+		case utf8.RuneCountInString(name) > maxVariableNameLength:
+			fields.Add(path+".to.variable", apierror.FieldTooLong)
+		case name != "" && !variableName.MatchString(name):
+			fields.Add(path+".to.variable", apierror.FieldInvalid)
+		case complete && name != "" && available[name] != typeMember && available[name] != typeChannel:
+			// A message goes to a member, as a direct message, or into a channel: only a variable that holds one
+			// names where it goes.
+			fields.Add(path+".to.variable", apierror.FieldInvalid)
+		}
 	}
-	checked.To = &to
-	return checked
+	return &to
 }
 
 // find returns the step with this ID, wherever in the tree it is.
@@ -1245,7 +1371,7 @@ func addedMember(one step) *uuid.UUID {
 }
 
 // membersNamed returns the members the steps name, each once: as the recipient of a direct message, as somebody
-// who may choose a button, as whom a step adds to a channel, and as whom a condition compares with.
+// who may choose a button or fill in a form, as whom a step adds to a channel, and as whom a condition compares with.
 func membersNamed(steps []step) []uuid.UUID {
 	var ids []uuid.UUID
 	add := func(id uuid.UUID) {
@@ -1294,10 +1420,11 @@ func comparisonsOf(one step) []openapi.WorkflowComparison {
 	return *one.check.Conditions
 }
 
-// choosersNamed returns the members a step names as those who may choose a button.
+// choosersNamed returns the members a step names as those who may choose a button or fill in a form.
 func choosersNamed(one step) []uuid.UUID {
-	if one.kind != stepSendButtons || one.ask.Choosers == nil || one.ask.Choosers.Kind != openapi.ChoosersMembers || one.ask.Choosers.MemberIds == nil {
+	choosers := one.choosers()
+	if choosers == nil || choosers.Kind != openapi.ChoosersMembers || choosers.MemberIds == nil {
 		return nil
 	}
-	return *one.ask.Choosers.MemberIds
+	return *choosers.MemberIds
 }
