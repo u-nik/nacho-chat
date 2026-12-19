@@ -160,7 +160,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
   const texts = messages.workflows.runs;
   const query = useQuery(workflowQueries.run(space.id, workflow.id, runId));
   const names = useStepNames(space, workflow.steps);
-  const summaryTexts = useSummaryTexts(workflow.trigger.kind);
+  const summaryTexts = useSummaryTexts(workflow.trigger);
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-muted" data-testid="workflow-run-steps-pending">

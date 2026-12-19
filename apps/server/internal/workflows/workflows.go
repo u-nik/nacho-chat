@@ -38,6 +38,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -90,11 +91,13 @@ type Service struct {
 	channels *chat.Service
 	// requests is how web request steps call out (WebRequests); until it is set, none does.
 	requests requestSettings
-	now      func() time.Time
-	ended    *prometheus.CounterVec
+	// public builds the address of an activation of the trigger webhook.
+	public *urls.Public
+	now    func() time.Time
+	ended  *prometheus.CounterVec
 }
 
-func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Service {
+func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, public *urls.Public) *Service {
 	ended := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_workflow_runs_total",
 		Help: "Runs of workflows that ended at this pod, by the trigger that started them and how they ended, and runs a cap kept from starting (capped).",
@@ -105,7 +108,7 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service) *Ser
 			ended.WithLabelValues(trigger, result)
 		}
 	}
-	return &Service{tenants: tenants, jobs: jobs, channels: channels, now: time.Now, ended: ended}
+	return &Service{tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended}
 }
 
 func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }
@@ -725,6 +728,14 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		})
 		if err != nil {
 			return fmt.Errorf("update workflow: %w", err)
+		}
+		// A draft that no longer starts from a webhook keeps no address: one that got out would start it again once
+		// the trigger is set back. Switching back leaves its activations without one until "New address", and also
+		// ends what a pod of the previous release left behind when it changed the trigger without ending them.
+		if (before == triggerWebhook) != (made.trigger.kind == triggerWebhook) {
+			if err := scope.Queries.EndWorkflowAddresses(ctx, dbgen.EndWorkflowAddressesParams{SpaceID: spaceID, WorkflowID: workflowID}); err != nil {
+				return fmt.Errorf("end addresses of workflow: %w", err)
+			}
 		}
 		if err := record(ctx, scope, audit.WorkflowUpdated, workflowID, map[string]any{"changed": changed}); err != nil {
 			return err

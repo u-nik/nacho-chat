@@ -134,6 +134,9 @@ type due struct {
 	// threadRoot is the thread a reply of the step goes into: the message of the trigger, or the message whose
 	// thread it stands in; nil where the message is gone.
 	threadRoot *uuid.UUID
+	// refused is why the run fails before the step acts: a member or a channel the call of a webhook handed over
+	// leads nowhere (checkInput). Empty otherwise.
+	refused openapi.WorkflowRunFailure
 }
 
 // execute executes the steps of a run that are due, one after the other, until the run has ended, the job is no
@@ -144,18 +147,42 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 		if err != nil || next == nil {
 			return err
 		}
-		if next.step.kind == stepWebRequest {
+		var done acted
+		switch {
+		case next.refused != "":
+			if done, err = s.refusedLate(ctx, args.SpaceID, *next); err != nil {
+				return err
+			}
+		case next.step.kind == stepWebRequest:
 			return s.handOff(ctx, args, jobID, next.step)
-		}
-		done, err := s.act(ctx, args.SpaceID, *next)
-		if err != nil {
-			return err
+		default:
+			if done, err = s.act(ctx, args.SpaceID, *next); err != nil {
+				return err
+			}
 		}
 		ended, err := s.note(ctx, args, jobID, &next.step, done, false)
 		if err != nil || ended {
 			return err
 		}
 	}
+}
+
+// refusedLate is what a first step that the check of a call's values refused comes to: the message an attempt before
+// this one sent, if it is a step that sends one and that attempt did, and otherwise the refusal. The check passed for
+// that attempt; only what changed since, a member who left in between, makes it fail now, and what is sent stays
+// sent. The run goes on with that message, as sentBefore finds it, without sending again: a direct message to a
+// member who left would fail as recipient_gone.
+func (s *Service) refusedLate(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	refused := acted{failure: next.refused}
+	to := next.step.destination()
+	if to == nil || (next.step.kind != stepSendMessage && next.step.kind != stepSendButtons) {
+		return refused, nil
+	}
+	sent, err := s.sentBefore(ctx, spaceID, next, *to)
+	if err != nil || sent.failure != "" {
+		return refused, err
+	}
+	return sent, nil
 }
 
 // handOff gives the step that is due to a job of its own: the call of a web request step, in the queue of the calls
@@ -239,6 +266,13 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 		}
 		if to := current.destination(); to != nil && to.Kind == openapi.WorkflowDestinationKindThread {
 			if found.threadRoot, err = threadOf(ctx, scope, run.ConversationID, values); err != nil {
+				return err
+			}
+		}
+		// What a call of a webhook handed over is resolved before the first step (docs/specification.md 3.25): once,
+		// not again when a first step that waits goes on.
+		if made.trigger.kind == triggerWebhook && current.id == made.steps[0].id && run.WaitingUntil == nil {
+			if found.refused, err = checkInput(ctx, scope, values); err != nil {
 				return err
 			}
 		}
@@ -333,6 +367,9 @@ type acted struct {
 // act executes a step as the bot of the workflow, with every check as it stands now: it sends a message, waits,
 // compares, reacts or adds somebody to a channel. An error is one that another attempt may get past.
 func (s *Service) act(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
+	if left(next.step, next.values) {
+		return acted{failure: openapi.WorkflowRunFailureInvalidInput}, nil
+	}
 	switch next.step.kind {
 	case stepDelay:
 		return s.waitStep(next), nil
@@ -655,6 +692,37 @@ func memberIn(values map[string]value, name string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
+// left reports whether a step needs a member a call of a webhook left out: a variable that is not required and
+// that the call did not hand over is empty. A direct message to such a member, a chooser of buttons or whom a step
+// adds to a channel fails the run with invalid_input instead of invalid.
+func left(due step, values map[string]value) bool {
+	empty := func(name *string) bool {
+		if name == nil {
+			return false
+		}
+		held, ok := values[*name]
+		return ok && held.Type == typeMember && held.Value == ""
+	}
+	if to := due.destination(); to != nil && to.Kind == openapi.WorkflowDestinationKindVariable && empty(to.Variable) {
+		return true
+	}
+	switch due.kind {
+	case stepSendButtons:
+		if c := due.ask.Choosers; c != nil && c.Kind == openapi.ChoosersMembers && c.Variables != nil && !direct(due.ask.To) {
+			for _, name := range *c.Variables {
+				if empty(&name) {
+					return true
+				}
+			}
+		}
+	case stepAddToChannel:
+		if who := due.add.Member; who != nil && who.Kind == openapi.StepMemberVariable {
+			return empty(who.Variable)
+		}
+	}
+	return false
+}
+
 // recipientOf returns the member a direct message of a step goes to: the one the step names, or the one a variable
 // of the run holds.
 func recipientOf(to openapi.WorkflowDestination, values map[string]value) (uuid.UUID, bool) {
@@ -875,7 +943,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			// No failure: the workflow did what it says. It counts neither as a failure in a row nor as a success.
 			return nil
 		}
-		return s.count(ctx, scope, workflow, failure != "")
+		return s.count(ctx, scope, workflow, trigger, failure != "")
 	})
 	// The space went for good and took the run with it.
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -948,7 +1016,7 @@ func (s *Service) resume(ctx context.Context, scope *tenant.Scope, workflow dbge
 		if err := scope.Queries.EndWorkflowRun(ctx, dbgen.EndWorkflowRunParams{SpaceID: spaceID, ID: run.ID, State: runSucceeded}); err != nil {
 			return true, "", fmt.Errorf("end run: %w", err)
 		}
-		return true, runSucceeded, s.count(ctx, scope, workflow, false)
+		return true, runSucceeded, s.count(ctx, scope, workflow, made.trigger.kind, false)
 	}
 	if jobID != nil {
 		err := scope.Queries.AdvanceWorkflowRun(ctx, dbgen.AdvanceWorkflowRunParams{SpaceID: spaceID, ID: run.ID, Position: &following, Variables: variables})
@@ -1050,7 +1118,7 @@ func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs)
 			if err != nil {
 				return fmt.Errorf("end run: %w", err)
 			}
-			if err := s.count(ctx, scope, workflow, true); err != nil {
+			if err := s.count(ctx, scope, workflow, trigger, true); err != nil {
 				return err
 			}
 			triggers = append(triggers, trigger)
@@ -1137,8 +1205,15 @@ func withValues(variables []byte, provided map[string]value) ([]byte, error) {
 }
 
 // count counts the runs of a locked workflow that failed in a row, and switches a published workflow off once
-// there are MaxFailedRunsInARow of them: the audit log says so, and the channels it is switched on in hear it.
-func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, failed bool) error {
+// there are MaxFailedRunsInARow of them: the audit log says so, and the channels it is switched on in hear it. A run
+// that a call of a webhook started (kind is the trigger of the run) counts neither as a failure in a row nor as a
+// success: what the call hands over decides whether it fails, and which way it fails can depend on whether an
+// address belongs to a member. A row of them that switched the workflow off would tell whoever holds the address so
+// through the 404 that follows (docs/specification.md 3.25).
+func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen.Workflow, kind string, failed bool) error {
+	if kind == triggerWebhook {
+		return nil
+	}
 	inARow, err := scope.Queries.NoteWorkflowRunEnded(ctx, dbgen.NoteWorkflowRunEndedParams{SpaceID: workflow.SpaceID, ID: workflow.ID, Failed: failed})
 	if err != nil {
 		return fmt.Errorf("count failed runs of workflow: %w", err)

@@ -366,7 +366,7 @@ function Choosers({ step, path, context, onChange }: ChoosersProps) {
   const triggerMembers: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>> =
     messages.workflows.editor.triggerMemberNames;
   // `trigger.member`, whoever started the run, is named by who it is for the trigger: whoever reacted, joined, ….
-  const names = useVariableNames(context.trigger.kind);
+  const names = useVariableNames(context.trigger);
   const starter = triggerMembers[context.trigger.kind] ?? texts.chooserKinds.starter;
   const stepNames = messages.workflows.editor.stepVariableNames;
 

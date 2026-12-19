@@ -492,3 +492,43 @@ func TestColor(t *testing.T) {
 		}
 	}
 }
+
+func TestIdempotencyKey(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		want bool
+	}{
+		{"build-1", true},
+		{"!~", true},
+		{strings.Repeat("k", validate.MaxIdempotencyKeyLength), true},
+		{"", false},
+		{strings.Repeat("k", validate.MaxIdempotencyKeyLength+1), false},
+		{"build 1", false},
+		{"build\t1", false},
+		{"bäu", false},
+	} {
+		if got := validate.IdempotencyKey(tc.key); got != tc.want {
+			t.Errorf("IdempotencyKey(%q) = %v, want %v", tc.key, got, tc.want)
+		}
+	}
+}
+
+// What a form check of an address must refuse: a character nobody sees, which PostgreSQL refuses (NUL) or which makes
+// one address look like another.
+func TestHasInvisible(t *testing.T) {
+	for text, want := range map[string]bool{
+		"ada@example.com":         false,
+		"ädä@exämple.com":         false,
+		"a\x00@example.com":       true,
+		"a\a@example.com":         true,
+		"a b@example.com":         true,
+		"a\u200b@example.com":     true,
+		"a\ufe0f@example.com":     true,
+		"a\u00ad@example.com":     true,
+		"a\U000e0041@example.com": true,
+	} {
+		if got := validate.HasInvisible(text); got != want {
+			t.Errorf("HasInvisible(%q) = %v, want %v", text, got, want)
+		}
+	}
+}

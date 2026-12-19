@@ -20,9 +20,10 @@ interface InsertVariableProps<F extends TextField> {
   field: RefObject<F | null>;
   text: string;
   onChange: (text: string) => void;
-  // The variables available at the step, and the kind of the trigger, which says who `trigger.member` is.
+  // The variables available at the step, and the trigger, which says who `trigger.member` is and names the variables a
+  // call hands over.
   variables: readonly Variable[];
-  trigger: WorkflowTrigger["kind"];
+  trigger: WorkflowTrigger;
   // Prefixes the test IDs: `step` gives `step-insert-variable`, `step-variables` and `step-variable`.
   testId: string;
 }

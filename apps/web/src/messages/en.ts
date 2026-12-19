@@ -1559,6 +1559,7 @@ export const en: Messages = {
         "workflow.activated": "Workflow switched on in a channel",
         "workflow.deactivated": "Workflow switched off in a channel",
         "workflow.reissued": "New secret of a workflow",
+        "workflow.address_reissued": "Workflow address replaced",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -1722,11 +1723,15 @@ export const en: Messages = {
       "workflow.unpublished": ({ actor, target }) => `${actor} unpublished the workflow ${target}`,
       "workflow.disabled": ({ target }) => `The workflow ${target} was switched off because its runs kept failing`,
       "workflow.removed": ({ actor, target }) => `${actor} removed the workflow ${target}`,
-      "workflow.activated": ({ actor, target, workflow }) =>
-        `${actor} switched the workflow ${workflow} on in ${target}`,
+      "workflow.activated": ({ actor, target, workflow, address }) =>
+        address
+          ? `${actor} switched the workflow ${workflow} on in ${target}, with an address for calls`
+          : `${actor} switched the workflow ${workflow} on in ${target}`,
       "workflow.deactivated": ({ actor, target, workflow }) =>
         `${actor} switched the workflow ${workflow} off in ${target}`,
       "workflow.reissued": ({ actor, target }) => `${actor} created a new secret for the workflow ${target}`,
+      "workflow.address_reissued": ({ actor, target, workflow }) =>
+        `${actor} gave the workflow ${workflow} a new address in ${target}`,
       "subscription.created": ({ actor, target }) => `${actor} added an event subscription for ${target}`,
       "subscription.updated": ({ actor, target, changed }) =>
         changed === ""
@@ -2137,6 +2142,7 @@ export const en: Messages = {
       message_posted: "A message with a keyword",
       reaction_added: "A reaction",
       member_joined: "Somebody joins",
+      webhook: "From a webhook",
       schedule: "On a schedule",
     },
     triggerUnknown: "Another trigger",
@@ -2144,6 +2150,7 @@ export const en: Messages = {
       message_posted: (keywords) => `When a message contains one of these keywords: ${keywords}`,
       reaction_added: (emoji) => `When somebody reacts with ${emoji}`,
       member_joined: "When somebody joins the channel",
+      webhook: "When another system calls its address",
       schedule: "At set times",
     },
     nextRun: (when) => `Next run: ${when}`,
@@ -2211,6 +2218,8 @@ export const en: Messages = {
             "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
           member_joined:
             "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
+          webhook:
+            "Starts when another system, a build server or a form, calls the address it gets when it is switched on in a channel. The call hands over the variables below; members and channels are checked only by the run.",
           schedule:
             "Starts at the chosen time in every channel it is switched on in, with one run per channel. A time missed because the server was down runs once when it is back.",
         },
@@ -2234,6 +2243,28 @@ export const en: Messages = {
         changeEmoji: "Change emoji",
         noEmoji: "No emoji chosen yet.",
         emojiInvalid: "Please choose exactly one emoji.",
+        variables: "Variables",
+        variablesHint: (max, length) =>
+          `What a call hands over, as an object whose values are texts. Up to ${max} variables; a key has at most ${length} characters: lower case letters, digits and underscores, starting with a letter. In the steps a variable is trigger.data.<key>.`,
+        variable: (position) => `Variable ${position}`,
+        key: "Key",
+        keyOf: (position) => `Key of variable ${position}`,
+        type: "Type",
+        typeOf: (position) => `Type of variable ${position}`,
+        required: "Required",
+        requiredOf: (position) => `Variable ${position} is required`,
+        types: {
+          text: "Text",
+          member: "Member (by ID)",
+          member_email: "Member (by email address)",
+          channel: "Channel",
+        },
+        addVariable: "Add variable",
+        removeVariable: (position) => `Remove variable ${position}`,
+        noVariables: "No variables yet. A call without any starts the workflow all the same.",
+        variablesFull: (max) => `At most ${max} variables.`,
+        keyTooLong: (max) => `At most ${max} characters.`,
+        keyInvalid: "Lower case letters, digits and underscores only, starting with a letter, and each key only once.",
         repeat: "Repeats",
         repeats: { once: "Once", daily: "Every day", weekly: "Every week", monthly: "Every month" },
         time: "Time",
@@ -2572,6 +2603,8 @@ export const en: Messages = {
         "trigger.message.link": "the link to the message",
         "trigger.emoji": "the emoji",
       },
+      dataVariable: (key) => `“${key}” from the call`,
+      dataVariableName: (key) => `“${key}” from the call`,
       triggerMember: {
         message_posted: "whoever wrote the message",
         reaction_added: "whoever reacted",
@@ -2659,6 +2692,38 @@ export const en: Messages = {
         messageText: "The text of messages goes along.",
         confirm: "Switch on",
       },
+      noAddress: "No address: it was switched on with another trigger, or the trigger changed since.",
+      readdress: "New address",
+      readdressLabel: (channel) => `New address for ${channel}`,
+      readdressFailed: "No new address",
+      readdressConfirm: {
+        title: (channel) => `New address for #${channel}?`,
+        text: "The current address stops working at once. Whoever uses it needs the new one.",
+        textFirst: "Whoever knows the address starts the workflow in this channel.",
+        confirm: "New address",
+      },
+    },
+    address: {
+      title: (channel) => `The address for #${channel}`,
+      warning:
+        "Copy the address now. It cannot be shown again later. Whoever knows it starts the workflow in this channel.",
+      label: "Address",
+      copy: "Copy",
+      copied: "Address copied",
+      copyFailed: "Copying was not possible. Select the address and copy it by hand.",
+      example: "Example",
+      exampleHint:
+        "A POST with one JSON object whose values are texts. Members and channels go in by their IDs, the type email address by a member's address. The example takes you and this channel, so it runs as it is. The header Idempotency-Key keeps a repeated call from starting a second run.",
+      sampleText: "Hello",
+      copyExample: "Copy example",
+      exampleCopied: "Example copied",
+      done: "Done",
+      leave: {
+        title: "Address not copied yet",
+        text: "The address cannot be shown again later. If you leave this page, it is gone, and only a new address helps.",
+        confirm: "Leave",
+        cancel: "Stay",
+      },
     },
     runs: {
       title: "Runs",
@@ -2708,6 +2773,8 @@ export const en: Messages = {
         message_gone: "The message to react to had been deleted.",
         invalid:
           "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
+        invalid_input:
+          "A member or a channel from the call led nowhere: it is not here, it is not active, or it was left out.",
         request_failed:
           "The web request did not arrive or was refused: no status from 200 to 299, also after trying again, an address Nacho may not call, or a secret that can no longer be opened.",
         error: "The server could not run the step.",

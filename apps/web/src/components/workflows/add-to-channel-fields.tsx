@@ -30,7 +30,7 @@ const NAMED = "member";
 export function AddToChannelFields({ step, path, context, onChange }: AddToChannelFieldsProps) {
   const messages = useMessages();
   const texts = messages.workflows.editor.addToChannel;
-  const names = useVariableNames(context.trigger.kind);
+  const names = useVariableNames(context.trigger);
   const stepNames = messages.workflows.editor.stepVariableNames;
   const memberLegend = useId();
   const { space, problems } = context;

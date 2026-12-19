@@ -599,6 +599,8 @@ type WorkflowChannel struct {
 	ConversationID uuid.UUID
 	ActivatedBy    uuid.UUID
 	ActivatedAt    time.Time
+	SecretHash     []byte
+	ReissuedAt     *time.Time
 }
 
 type WorkflowRequestBudget struct {
