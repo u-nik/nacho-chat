@@ -27,19 +27,24 @@ export interface EmojiNamed {
 
 // Whether a name between colons that starts at `index` stands on its own: not right behind a letter or a digit (a time of
 // day) or a slash, and not in an address (a word with `://` or that starts with `www.`), whose link it would break.
-function standsAlone(text: string, index: number): boolean {
+export function emojiStandsAlone(text: string, index: number): boolean {
   const before = text[index - 1] ?? "";
   if (WORD.test(before) || before === "/") {
     return false;
   }
-  const word = /\S*$/u.exec(text.slice(0, index))?.[0] ?? "";
+  // Back to the last whitespace, once: the composer asks on every keystroke, also behind a long line.
+  let start = index;
+  while (start > 0 && !/\s/u.test(text[start - 1] ?? "")) {
+    start -= 1;
+  }
+  const word = text.slice(start, index);
   return !word.includes("://") && !/^\W*www\./iu.test(word);
 }
 
 // Whether the name of an emoji inserted at `at` needs a space in front to stand on its own, as encodeCustomEmoji wants
 // it.
 export function needsSpaceBefore(text: string, at: number): boolean {
-  return !standsAlone(text, at);
+  return !emojiStandsAlone(text, at);
 }
 
 export function customEmojiToken(id: string): string {
@@ -76,7 +81,7 @@ export function usedCustomEmoji<T extends EmojiNamed>(text: string, emoji: reado
   return customEmojiIn(text).flatMap((id) => emoji.filter((entry) => entry.id === id));
 }
 
-// Turns `:name:` into the token of the Space's emoji of that name, where it stands on its own (standsAlone) and not in
+// Turns `:name:` into the token of the Space's emoji of that name, where it stands on its own (emojiStandsAlone) and not in
 // code, where what was typed goes out. A name no emoji has stays as typed.
 export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf = codeRanges): string {
   if (emoji.length === 0 || !text.includes(":")) {
@@ -94,7 +99,7 @@ export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], co
   const colonName = new RegExp(COLON_NAME);
   for (let match = colonName.exec(text); match !== null; match = colonName.exec(text)) {
     const id = byName.get(match[1] ?? "");
-    if (id === undefined || !standsAlone(text, match.index) || inCode(match.index)) {
+    if (id === undefined || !emojiStandsAlone(text, match.index) || inCode(match.index)) {
       continue;
     }
     encoded += text.slice(end, match.index) + customEmojiToken(id);

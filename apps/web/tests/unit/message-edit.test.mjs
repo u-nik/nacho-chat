@@ -153,7 +153,7 @@ test("an edit shows the space's emoji by name and saves them as the same emoji, 
   assert.equal(editedBody(typed, false, [{ id: NEWER, name: "taco" }]), `${message.body} <:${NEWER}>`);
 });
 
-test("an edit shows a removed emoji the message names by its name, and saves it as that emoji, not as a newer one", () => {
+test("an edit shows a removed emoji the message names by its name and saves it as that emoji, unless a newer one has the name", () => {
   const OLD = "66666666-6666-4666-8666-666666666666";
   const NEW = "77777777-7777-4777-8777-777777777777";
   const message = {
@@ -162,13 +162,21 @@ test("an edit shows a removed emoji the message names by its name, and saves it 
     mentions: [],
     customEmoji: [{ id: OLD, name: "party", imageUrl: "/old" }],
   };
-  const live = [{ id: NEW, name: "party", imageUrl: "/new" }];
-  const edit = startedEdit(message, unknown, live);
+  const others = [{ id: NEW, name: "taco", imageUrl: "/new" }];
+  const edit = startedEdit(message, unknown, others);
   assert.equal(edit.text, "Hurra :party:");
-  assert.equal(editedBody(edit, false, live), message.body);
+  assert.equal(editedBody(edit, false, others), message.body);
+  // The Space has a newer emoji of that name: the removed one keeps its token, and the name means the newer one.
+  const live = [{ id: NEW, name: "party", imageUrl: "/new" }];
+  const taken = startedEdit(message, unknown, live);
+  assert.equal(taken.text, message.body);
+  assert.equal(editedBody(type(taken, "m-r", `${taken.text} :party:`), false, live), `${message.body} <:${NEW}>`);
   // Two emoji of one name in one text keep their tokens: the name would not tell them apart.
   const both = { ...message, body: `<:${OLD}> <:${NEW}>` };
   const ambiguous = startedEdit(both, unknown, live);
   assert.equal(ambiguous.text, both.body);
   assert.equal(editedBody(ambiguous, false, live), both.body);
+  // Where saving would leave the name as text, behind a letter or in an address, the token stays.
+  const glued = startedEdit({ ...message, body: `abc<:${OLD}> https://x.de/<:${OLD}>` }, unknown, others);
+  assert.equal(glued.text, `abc<:${OLD}> https://x.de/<:${OLD}>`);
 });

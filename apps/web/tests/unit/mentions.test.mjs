@@ -568,3 +568,9 @@ test("an emoji of the space is <:ID> in the text: for editing it becomes :name: 
     `\`<:${PARROT_ID}>\``,
   );
 });
+
+test("in an address, `:` opens no list of emoji: the name would stay text there and the emoji would break the link", () => {
+  assert.equal(triggerAt("https://example.com/:ta", 23), null);
+  assert.equal(triggerAt("siehe www.example.com?q=:ta", 27), null);
+  assert.deepEqual(triggerAt("siehe :ta", 9), { kind: "emoji", query: "ta", start: 6, end: 9 });
+});

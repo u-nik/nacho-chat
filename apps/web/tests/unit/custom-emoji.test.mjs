@@ -164,3 +164,9 @@ test("the name of an emoji picked right behind a letter or a digit gets a space,
   // What the spacing gives is what the encoding takes.
   assert.equal(encodeCustomEmoji("Danke :taco:", EMOJI), `Danke <:${TACO}>`);
 });
+
+test("behind a long line without spaces, the check for an address still reads the last word only", () => {
+  const long = `${"x".repeat(9000)}\nDanke :taco:`;
+  assert.equal(encodeCustomEmoji(long, EMOJI), `${"x".repeat(9000)}\nDanke <:${TACO}>`);
+  assert.equal(encodeCustomEmoji(`${"x".repeat(9000)}/:taco:`, EMOJI), `${"x".repeat(9000)}/:taco:`);
+});

@@ -1,3 +1,4 @@
+import { emojiStandsAlone } from "./custom-emoji.ts";
 import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 
 type CodeOf = (text: string) => readonly CodeRange[];
@@ -446,9 +447,10 @@ export function decodeMentions(
           break;
         }
         case "emoji": {
-          // A name stands for one emoji of the Space: it needs no range of its own.
+          // A name stands for one emoji of the Space: it needs no range of its own. Where saving would leave the name
+          // as text (behind a letter, in an address), the token stays.
           const known = emoji.find((entry) => entry.id === part.id);
-          text += known === undefined ? `<:${part.id}>` : `:${known.name}:`;
+          text += known === undefined || !emojiStandsAlone(text, text.length) ? `<:${part.id}>` : `:${known.name}:`;
           break;
         }
       }
@@ -505,6 +507,10 @@ export function triggerAt(text: string, caret: number, commands = true): Trigger
       return null;
     }
     if (kind === "emoji" && (query.length < EMOJI_QUERY_MIN || !/^[\p{L}\p{N}_+-]+$/u.test(query))) {
+      return null;
+    }
+    // In an address the name of an emoji of the Space would stay text, and a Unicode emoji would break the link.
+    if (kind === "emoji" && !emojiStandsAlone(head, index)) {
       return null;
     }
     return { kind, query, start: index, end: caret };

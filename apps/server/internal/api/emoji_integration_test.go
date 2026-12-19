@@ -320,9 +320,7 @@ func TestAnEmojiIsUsedInTextAndReactionsAndOutlivesItsRemovalWhereItWasUsed(t *t
 		t.Errorf("a message with the emoji as a reaction names %v", customEmojiOf(got))
 	}
 
-	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", parrot.Id.String()), nil); got.status != http.StatusNoContent {
-		t.Fatalf("remove: status %d, body %q", got.status, got.body)
-	}
+	a.removeEmoji(t, ada, acme, parrot.Id)
 	later := a.say(t, bob, acme, general.Id, "again "+emojiToken(parrot.Id))
 	history := a.history(t, bob, acme, general.Id, "")
 	for _, message := range history {
@@ -346,7 +344,6 @@ func TestAnEmojiIsUsedInTextAndReactionsAndOutlivesItsRemovalWhereItWasUsed(t *t
 	}
 
 	// The cleanup leaves it while a message or a reaction refers to it, also after a day.
-	a.sql(t, `update custom_emoji set removed_at = now() - interval '2 days' where id = $1`, parrot.Id)
 	a.cleanUpEmoji(t)
 	if got := a.call(t, bob, http.MethodGet, parrot.ImageUrl, nil); got.status != http.StatusOK {
 		t.Fatalf("the picture of an emoji still in use after the cleanup: status %d", got.status)
@@ -503,10 +500,6 @@ func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
 	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
 	parrot := a.customEmoji(t, ada, acme, "parrot", picture)
 	taco := a.customEmoji(t, ada, acme, "taco", picture)
-	edit := func(message uuid.UUID, body string) openapi.Message {
-		t.Helper()
-		return into[openapi.Message](t, a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, message), object{"body": body}), http.StatusOK)
-	}
 	pictureOf := func(emoji openapi.CustomEmoji) int {
 		t.Helper()
 		return a.call(t, bob, http.MethodGet, emoji.ImageUrl, nil).status
@@ -516,7 +509,7 @@ func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
 	written := a.say(t, bob, acme, general.Id, "only words "+emojiToken(parrot.Id))
 	// taco comes into a message only through an edit.
 	edited := a.say(t, bob, acme, general.Id, "hello")
-	if names := customEmojiOf(edit(edited.Id, "hello "+emojiToken(taco.Id))); !slices.Equal(names, []string{"taco"}) {
+	if names := customEmojiOf(a.edit(t, bob, acme, general.Id, edited.Id, "hello "+emojiToken(taco.Id))); !slices.Equal(names, []string{"taco"}) {
 		t.Fatalf("the edited message names the emoji %v", names)
 	}
 
@@ -536,7 +529,7 @@ func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
 	}
 
 	// An edit takes parrot out of the text: its use is still noted, but nothing carries it any more.
-	edit(written.Id, "only words")
+	a.edit(t, bob, acme, general.Id, written.Id, "only words")
 	if n := a.count(t, `select count(*) from custom_emoji_uses where emoji_id = $1`, parrot.Id); n != 1 {
 		t.Fatalf("%d notes of the use of parrot before the cleanup, want 1", n)
 	}
