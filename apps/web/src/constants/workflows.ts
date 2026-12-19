@@ -27,6 +27,7 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "add_reaction",
   "add_to_channel",
   "web_request",
+  "branch",
 ];
 
 // How often a schedule runs, and the days of a week as a weekly one names them, Monday first, as the server keeps them.

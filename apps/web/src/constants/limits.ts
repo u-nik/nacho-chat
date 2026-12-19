@@ -108,6 +108,10 @@ export const LIMITS = {
   triggerTextLength: 2000,
   triggerEmailLength: 255,
   workflowHookBurst: 10,
+  branchesMinPerStep: 2,
+  branchesPerStep: 5,
+  branchNameLength: 40,
+  branchLevels: 2,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -141,6 +145,7 @@ export const WEB_REQUEST_URL_INPUT_MAX_LENGTH = LIMITS.webRequestUrlLength * 2;
 export const WEB_REQUEST_TEXT_INPUT_MAX_LENGTH = LIMITS.webRequestTextLength * 2;
 // A key is ASCII only, one unit a character; a longer one the field takes and marks as too long.
 export const TRIGGER_VARIABLE_KEY_INPUT_MAX_LENGTH = LIMITS.triggerVariableKeyLength * 2;
+export const BRANCH_NAME_INPUT_MAX_LENGTH = LIMITS.branchNameLength * 2;
 // A direct message has at most this many participants including the person themselves; the others can be chosen.
 export const DIRECT_OTHERS_MAX = LIMITS.directConversationMembers - 1;
 

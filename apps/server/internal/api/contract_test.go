@@ -281,6 +281,10 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"triggerTextLength":              workflows.MaxTriggerTextLength,
 		"triggerEmailLength":             workflows.MaxTriggerEmailLength,
 		"workflowHookBurst":              ratelimit.Defaults()[ratelimit.WorkflowHooks].Burst,
+		"branchesMinPerStep":             workflows.MinBranchesPerStep,
+		"branchesPerStep":                workflows.MaxBranchesPerStep,
+		"branchNameLength":               workflows.MaxBranchNameLength,
+		"branchLevels":                   workflows.MaxBranchLevels,
 	}
 	description := LoadDescription(t)
 	if described := description.Limits; !maps.Equal(described, enforced) {

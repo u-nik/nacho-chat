@@ -2507,6 +2507,7 @@ export const de = {
         text: (max: number) => `Sie laufen nacheinander in dieser Reihenfolge ab. Höchstens ${max} Schritte.`,
         list: "Schritte",
         empty: "Noch keine Schritte. Füge den ersten hinzu.",
+        emptyList: "Hier noch keine Schritte.",
         add: "Schritt hinzufügen",
         type: {
           send_message: "Nachricht senden",
@@ -2517,21 +2518,88 @@ export const de = {
           add_reaction: "Auf die Nachricht reagieren",
           add_to_channel: "Zu einem Channel hinzufügen",
           web_request: "Web-Request senden",
+          branch: "Verzweigen",
         },
-        notAllowed: { needs_message: "Nur für einen Auslöser mit Nachricht" },
+        notAllowed: {
+          needs_message: "Nur für einen Auslöser mit Nachricht",
+          too_deep: "Ein Zweig in einem Zweig enthält keine weitere Verzweigung",
+        },
         requestsFull: (max: number) => `Ein Workflow sendet höchstens ${max} Web-Requests.`,
         number: (position: number) => `Schritt ${position}`,
         actions: (position: number) => `Aktionen für Schritt ${position}`,
         moveUp: "Nach oben",
         moveDown: "Nach unten",
+        moveTo: "Verschieben nach …",
+        moveTargets: {
+          branch: (name: string, step: number | null) =>
+            step === null ? `Zweig „${name}“` : `Zweig „${name}“ von Schritt ${step}`,
+          otherwise: (step: number | null) => (step === null ? "Sonst" : `Sonst von Schritt ${step}`),
+          around: (step: number) => `Aus dem Zweig heraus, hinter Schritt ${step}`,
+        },
         remove: "Entfernen",
         removeConfirm: {
           title: (position: number) => `Schritt ${position} entfernen?`,
           text: "Er ist weg, sobald du speicherst.",
+          branchText: (count: number) =>
+            count === 0
+              ? "Er enthält keine Schritte. Er ist weg, sobald du speicherst."
+              : count === 1
+                ? "Der eine Schritt darin geht mit. Beide sind weg, sobald du speicherst."
+                : `Die ${count} Schritte darin gehen mit. Sie sind weg, sobald du speicherst.`,
           confirm: "Entfernen",
         },
         problem: "Unvollständig oder fehlerhaft. Öffne ihn, um zu sehen, was fehlt.",
+        misplaced: (variables: readonly string[]) =>
+          `Nutzt, was an dieser Stelle nicht verfügbar ist: ${list.format(variables)}.`,
+        tooDeep: "Ein Zweig in einem Zweig enthält keine weitere Verzweigung. Verschiebe diesen Schritt heraus.",
         limitReached: (max: number) => `Ein Workflow hat höchstens ${max} Schritte.`,
+        inBranch: (name: string) => `Schritte von „${name}“`,
+        inOtherwise: "Schritte von Sonst",
+      },
+      branch: {
+        label: "Zweige",
+        hint: (max: number) =>
+          `Der erste Zweig, dessen Bedingungen alle zutreffen, führt seine Schritte aus; trifft keiner zu, läuft Sonst. Danach geht der Lauf hinter diesem Schritt weiter. Höchstens ${max} Zweige.`,
+        heading: (position: number, name: string) => (name === "" ? `Zweig ${position}` : name),
+        defaultName: (position: number) => `Zweig ${position}`,
+        name: (position: number) => `Name von Zweig ${position}`,
+        nameRequired: "Gib dem Zweig einen Namen.",
+        tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+        conditions: "Wenn all das zutrifft",
+        conditionsHint: (max: number) =>
+          `Der Zweig läuft nur, wenn alle zutreffen; sonst kommt der nächste Zweig an die Reihe. Höchstens ${max}. Texte werden ohne Rücksicht auf Groß- und Kleinschreibung verglichen.`,
+        conditionList: (name: string) => `Bedingungen von „${name}“`,
+        conditionsFull: (max: number) => `Ein Zweig hat höchstens ${max} Bedingungen.`,
+        actions: (position: number) => `Aktionen für Zweig ${position}`,
+        moveUp: "Nach oben",
+        moveDown: "Nach unten",
+        remove: "Zweig entfernen",
+        removeConfirm: {
+          title: (name: string) => `Den Zweig „${name}“ entfernen?`,
+          text: (count: number) =>
+            count === 0
+              ? "Er enthält keine Schritte. Er ist weg, sobald du speicherst."
+              : count === 1
+                ? "Der eine Schritt darin geht mit. Beide sind weg, sobald du speicherst."
+                : `Die ${count} Schritte darin gehen mit. Sie sind weg, sobald du speicherst.`,
+          confirm: "Entfernen",
+        },
+        add: "Zweig hinzufügen",
+        full: (max: number) => `Ein Schritt hat höchstens ${max} Zweige.`,
+        tooFew: (min: number) => `Eine Verzweigung braucht mindestens ${min} Zweige.`,
+        otherwise: "Sonst",
+        otherwiseHint: "Läuft, wenn kein Zweig zutrifft. Darf leer bleiben.",
+        summary: {
+          comparison: (variable: string, operator: string, value: string | null) =>
+            value === null ? `${variable} ${operator}` : `${variable} ${operator} ${value}`,
+          text: (value: string) => `„${value}“`,
+          channel: (name: string) => `#${name}`,
+          someChannel: "ein Channel",
+          someMember: "ein Mitglied",
+          someVariable: "eine Variable",
+          all: (comparisons: readonly string[]) => `Wenn: ${list.format(comparisons)}`,
+          none: "Noch keine Bedingung",
+        },
       },
       sendMessage: {
         to: "Senden an",
@@ -2790,6 +2858,8 @@ export const de = {
             : count === 1
               ? "Nur weiter, wenn eine Bedingung zutrifft"
               : `Nur weiter, wenn ${count} Bedingungen zutreffen`,
+        branch: (count: number) =>
+          count === 1 ? `Verzweigen: ${count} Zweig und Sonst` : `Verzweigen: ${count} Zweige und Sonst`,
         reaction: (emoji: string) => `Mit ${emoji} reagieren`,
         reactionUnset: "Auf die Nachricht reagieren",
         add: (member: string, channel: string) => `${channel} hinzufügen: ${member}`,
@@ -3038,7 +3108,7 @@ export const de = {
       filledBy: (name: string) => `Ausgefüllt von ${name}`,
       waitingUntil: (time: string) => `Wartet bis ${time}`,
       stopped: "Angehalten an einer Bedingung, die nicht zutraf",
-      stoppedAt: (position: number) => `Angehalten bei Schritt ${position}: Seine Bedingung traf nicht zu`,
+      stoppedAt: (step: string) => `Angehalten bei ${step}: Seine Bedingung traf nicht zu`,
       waitingLink: "Zur Nachricht",
       hiddenChannel: "Ein privater Channel",
       unknownChannel: "Ein Channel",
@@ -3049,6 +3119,20 @@ export const de = {
       steps: "Schritte des Laufs",
       noSteps: "Noch ist kein Schritt gelaufen.",
       stepRemoved: "Ein Schritt, den der Workflow nicht mehr hat",
+      step: (position: number, within: string | null) =>
+        within === null ? `Schritt ${position}` : `Schritt ${position} ${within}`,
+      stepTitle: (position: number, within: string | null) =>
+        within === null ? `Schritt ${position}` : `Schritt ${position} ${within}`,
+      within: {
+        branch: (name: string) => `in „${name}“`,
+        numbered: (position: number) => `in Zweig ${position}`,
+        otherwise: "in Sonst",
+        // A list inside a branch inside a branch, with the one around it: in „Eilig“ in „Genehmigt“.
+        around: (within: string, outer: string) => `${within} ${outer}`,
+      },
+      took: (name: string) => `Hat „${name}“ genommen`,
+      tookNumbered: (position: number) => `Hat Zweig ${position} genommen`,
+      tookOtherwise: "Hat Sonst genommen",
       outcome: { succeeded: "Erledigt", failed: "Fehlgeschlagen", expired: "Abgelaufen", stopped: "Traf nicht zu" },
       failure: {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
@@ -3069,7 +3153,7 @@ export const de = {
       },
       call: (status: string, duration: string) => `Antwort ${status} nach ${duration}`,
       noAnswer: (duration: string) => `Keine Antwort nach ${duration}`,
-      failedAt: (position: number, reason: string) => `Schritt ${position} ist fehlgeschlagen: ${reason}`,
+      failedAt: (step: string, reason: string) => `${step} ist fehlgeschlagen: ${reason}`,
       failedStep: (reason: string) => `Ein Schritt ist fehlgeschlagen: ${reason}`,
       cancel: "Abbrechen",
       cancelConfirm: {

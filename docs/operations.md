@@ -799,6 +799,18 @@ a step is set to send to such a variable, such as `trigger.channel`. A run cance
 it leaves the answers of a form sent just before at the message, and so does a workflow removed while a `worker` of the
 release before closes its forms (specification, section 9).
 
+The release that brings workflow branches (its release notes say "workflow branches"; specification 3.25) needs the
+same precaution. A `worker` of the release before starts no run of a workflow with a step "Branch" on what happens in a
+channel, and nothing starts that run later. It puts the job of a schedule of such a workflow off until a new `worker`
+takes it, and an `api` pod of the release before answers a call of the address of such a workflow with
+`500 internal`. Let the rollout of `api` and `worker` finish (`kubectl rollout status deployment/<name>`) before a
+workflow that starts by itself (on a message, a reaction, a person joining, a schedule or the call of its address) gets
+such a step, by publishing it or by saving it while it is published. A rollback to the release before has the same
+effect for as long as it lasts. A workflow with such a step that starts by hand does not start through an `api` pod of
+the release before (`500 internal`); during the rollout, starting it again may reach a new pod. A run with such a step
+that a `worker` of the release before takes up is put off for five minutes, also after a choice, the answers of a form
+or at the end of a wait inside a branch, and goes on with a new `worker` (specification, section 9).
+
 The release that brings the emoji of a Space (its release notes say "emoji of a Space"; specification 3.28) needs a
 precaution as well, once. An `api` pod of the release before answers the new routes with `404 not_found`, refuses a
 reaction with an emoji of the Space as no emoji, and stores a message with one without noting its use: once that emoji is

@@ -1621,6 +1621,24 @@ func (e WorkflowInactiveReason) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowRunBranchKind.
+const (
+	RunBranchOtherwise WorkflowRunBranchKind = "otherwise"
+	RunBranchTaken     WorkflowRunBranchKind = "branch"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowRunBranchKind enum.
+func (e WorkflowRunBranchKind) Valid() bool {
+	switch e {
+	case RunBranchOtherwise:
+		return true
+	case RunBranchTaken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowRunFailure.
 const (
 	WorkflowRunFailureArchived          WorkflowRunFailure = "archived"
@@ -1711,6 +1729,21 @@ const (
 func (e WorkflowStepAddToChannelType) Valid() bool {
 	switch e {
 	case StepAddToChannel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStepBranchType.
+const (
+	StepBranch WorkflowStepBranchType = "branch"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStepBranchType enum.
+func (e WorkflowStepBranchType) Valid() bool {
+	switch e {
+	case StepBranch:
 		return true
 	default:
 		return false
@@ -5465,6 +5498,19 @@ type Workflow struct {
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
+// WorkflowBranch One way of a `branch` step.
+type WorkflowBranch struct {
+	// Conditions 1 to `conditionsPerStep` comparisons, as `WorkflowStepCondition.conditions`, all of which must hold, in
+	// this order; a draft may have none.
+	Conditions []WorkflowComparison `json:"conditions"`
+
+	// Name 1 to `branchNameLength` characters on one line; a draft may leave it empty.
+	Name string `json:"name"`
+
+	// Steps The steps of the branch, in their order; a draft may have none.
+	Steps []WorkflowStep `json:"steps"`
+}
+
 // WorkflowButton A button of a step; its label is text as it stands, without placeholders.
 type WorkflowButton struct {
 	// Label 1 to `buttonLabelLength` characters on one line; a draft may leave it empty.
@@ -5698,6 +5744,20 @@ type WorkflowRun struct {
 	WorkflowId   openapi_types.UUID `json:"workflowId"`
 }
 
+// WorkflowRunBranch The way a `branch` step of a run took: one of its branches (`branch`, with `index` and `name`) or its
+// `otherwise`.
+type WorkflowRunBranch struct {
+	// Index The position of the branch among the `branches` of the step, from 0.
+	Index *int                  `json:"index,omitempty"`
+	Kind  WorkflowRunBranchKind `json:"kind"`
+
+	// Name The name the branch had when the run took it, which editing the workflow later does not change.
+	Name *string `json:"name,omitempty"`
+}
+
+// WorkflowRunBranchKind defines model for WorkflowRunBranch.Kind.
+type WorkflowRunBranchKind string
+
 // WorkflowRunDetail defines model for WorkflowRunDetail.
 type WorkflowRunDetail struct {
 	// ConversationId The channel of the run; `null` in the history for a private channel the member does not belong to.
@@ -5785,6 +5845,10 @@ type WorkflowRunStart struct {
 type WorkflowRunStep struct {
 	At time.Time `json:"at"`
 
+	// Branch For a `branch` step, the way the run took; `null` for every other step. Missing in the answers of a pod of
+	// an earlier release.
+	Branch *WorkflowRunBranch `json:"branch"`
+
 	// DurationMs For a step `web_request`, how long its last call took; `null` for other steps.
 	DurationMs *int                `json:"durationMs"`
 	Failure    *WorkflowRunFailure `json:"failure"`
@@ -5826,8 +5890,9 @@ type WorkflowSecret struct {
 type WorkflowState string
 
 // WorkflowStep One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
-// edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
-// own, and a field error names a step by its path, such as `steps[2].text`.
+// edited, unique in the whole tree: a run names the step that is due by it. Steps form a tree: a `branch` holds
+// lists of steps of its own, and a field error names a step by its path, such as `steps[2].text`, inside a
+// branch `steps[2].branches[0].steps[1].text` and in its otherwise `steps[2].otherwise[0].text`.
 type WorkflowStep struct {
 	union json.RawMessage
 }
@@ -5873,6 +5938,33 @@ type WorkflowStepAddToChannel struct {
 
 // WorkflowStepAddToChannelType defines model for WorkflowStepAddToChannel.Type.
 type WorkflowStepAddToChannelType string
+
+// WorkflowStepBranch Takes one of several ways: the first branch, in their order, whose comparisons all hold runs its steps; if
+// none holds, `otherwise` runs. After that the run goes on with the step that follows this one, also after an
+// empty `otherwise`. The comparisons are those of `condition`. A step in a list of this one sees the variables
+// of the trigger and of the steps that certainly ran before it: those before it in its own list, and those
+// before this step in the lists around it; what a step inside a branch provides is not available after this
+// step, since the run may have taken another way. A `condition` inside a branch stops the whole run, and a
+// step that waits works inside a branch as outside. A branch step stands in the list of the workflow or in a
+// list of one that does, not deeper (`branchLevels`): one deeper is `invalid` at its `type`, on every save.
+// Every step in every list counts toward `stepsPerWorkflow`. The history names the way a run took
+// (`WorkflowRunStep.branch`). A draft may have fewer branches, and a branch without a name or comparisons;
+// publishing wants `branchesMinPerStep` to `branchesPerStep` branches (`too_short` below), each with its name and 1 to
+// `conditionsPerStep` complete comparisons.
+type WorkflowStepBranch struct {
+	// Branches The branches in the order in which they are tried.
+	Branches []WorkflowBranch `json:"branches"`
+
+	// Id Chosen by the client, unique within the workflow.
+	Id openapi_types.UUID `json:"id"`
+
+	// Otherwise The steps that run when no branch holds, in their order; it may be empty.
+	Otherwise []WorkflowStep         `json:"otherwise"`
+	Type      WorkflowStepBranchType `json:"type"`
+}
+
+// WorkflowStepBranchType defines model for WorkflowStepBranch.Type.
+type WorkflowStepBranchType string
 
 // WorkflowStepChannel Which channel a step means: the channel of the run (`run_channel`) or another channel of the Space
 // (`channel`, with `conversationId`). A field that does not belong to the kind is `not_allowed`.
@@ -7180,6 +7272,40 @@ func (t *WorkflowStep) MergeWorkflowStepWebRequest(v WorkflowStepWebRequest) err
 	return err
 }
 
+// AsWorkflowStepBranch returns the union data inside the WorkflowStep as a WorkflowStepBranch
+func (t WorkflowStep) AsWorkflowStepBranch() (WorkflowStepBranch, error) {
+	var body WorkflowStepBranch
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowStepBranch overwrites any union data inside the WorkflowStep as the provided WorkflowStepBranch
+func (t *WorkflowStep) FromWorkflowStepBranch(v WorkflowStepBranch) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"branch"}`))
+	t.union = b
+	return err
+}
+
+// MergeWorkflowStepBranch performs a merge with any union data inside the WorkflowStep, using the provided WorkflowStepBranch
+func (t *WorkflowStep) MergeWorkflowStepBranch(v WorkflowStepBranch) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"branch"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t WorkflowStep) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -7198,6 +7324,8 @@ func (t WorkflowStep) ValueByDiscriminator() (any, error) {
 		return t.AsWorkflowStepAddReaction()
 	case "add_to_channel":
 		return t.AsWorkflowStepAddToChannel()
+	case "branch":
+		return t.AsWorkflowStepBranch()
 	case "condition":
 		return t.AsWorkflowStepCondition()
 	case "delay":

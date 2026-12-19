@@ -287,6 +287,12 @@ x-limits:
   triggerTextLength: 2000
   triggerEmailLength: 255
   workflowHookBurst: 10
+  # A step that takes one of several ways: how many branches it has once published, how long the name of one is, and
+  # how many such steps nest, the one in the list of the workflow included.
+  branchesMinPerStep: 2
+  branchesPerStep: 5
+  branchNameLength: 40
+  branchLevels: 2
   eventSubscriptionsPerBot: 5
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
@@ -8168,8 +8174,9 @@ components:
     WorkflowStep:
       description: |
         One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
-        edited: a run names the step that is due by it. Steps form a tree: a later type holds lists of steps of its
-        own, and a field error names a step by its path, such as `steps[2].text`.
+        edited, unique in the whole tree: a run names the step that is due by it. Steps form a tree: a `branch` holds
+        lists of steps of its own, and a field error names a step by its path, such as `steps[2].text`, inside a
+        branch `steps[2].branches[0].steps[1].text` and in its otherwise `steps[2].otherwise[0].text`.
       oneOf:
         - $ref: "#/components/schemas/WorkflowStepSendMessage"
         - $ref: "#/components/schemas/WorkflowStepSendButtons"
@@ -8179,6 +8186,7 @@ components:
         - $ref: "#/components/schemas/WorkflowStepAddReaction"
         - $ref: "#/components/schemas/WorkflowStepAddToChannel"
         - $ref: "#/components/schemas/WorkflowStepWebRequest"
+        - $ref: "#/components/schemas/WorkflowStepBranch"
       discriminator:
         propertyName: type
         mapping:
@@ -8190,6 +8198,7 @@ components:
           add_reaction: "#/components/schemas/WorkflowStepAddReaction"
           add_to_channel: "#/components/schemas/WorkflowStepAddToChannel"
           web_request: "#/components/schemas/WorkflowStepWebRequest"
+          branch: "#/components/schemas/WorkflowStepBranch"
     WorkflowStepSendMessage:
       type: object
       description: |
@@ -8754,6 +8763,66 @@ components:
         conversationId:
           type: string
           format: uuid
+    WorkflowStepBranch:
+      type: object
+      description: |
+        Takes one of several ways: the first branch, in their order, whose comparisons all hold runs its steps; if
+        none holds, `otherwise` runs. After that the run goes on with the step that follows this one, also after an
+        empty `otherwise`. The comparisons are those of `condition`. A step in a list of this one sees the variables
+        of the trigger and of the steps that certainly ran before it: those before it in its own list, and those
+        before this step in the lists around it; what a step inside a branch provides is not available after this
+        step, since the run may have taken another way. A `condition` inside a branch stops the whole run, and a
+        step that waits works inside a branch as outside. A branch step stands in the list of the workflow or in a
+        list of one that does, not deeper (`branchLevels`): one deeper is `invalid` at its `type`, on every save.
+        Every step in every list counts toward `stepsPerWorkflow`. The history names the way a run took
+        (`WorkflowRunStep.branch`). A draft may have fewer branches, and a branch without a name or comparisons;
+        publishing wants `branchesMinPerStep` to `branchesPerStep` branches (`too_short` below), each with its name and 1 to
+        `conditionsPerStep` complete comparisons.
+      required: [id, type, branches, otherwise]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chosen by the client, unique within the workflow.
+        type:
+          type: string
+          enum: [branch]
+          x-enum-varnames: [StepBranch]
+        branches:
+          type: array
+          maxItems: 5
+          description: The branches in the order in which they are tried.
+          items:
+            $ref: "#/components/schemas/WorkflowBranch"
+        otherwise:
+          type: array
+          maxItems: 50
+          description: The steps that run when no branch holds, in their order; it may be empty.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
+    WorkflowBranch:
+      type: object
+      description: One way of a `branch` step.
+      required: [name, conditions, steps]
+      properties:
+        name:
+          type: string
+          maxLength: 40
+          description: 1 to `branchNameLength` characters on one line; a draft may leave it empty.
+        conditions:
+          type: array
+          maxItems: 5
+          description: |
+            1 to `conditionsPerStep` comparisons, as `WorkflowStepCondition.conditions`, all of which must hold, in
+            this order; a draft may have none.
+          items:
+            $ref: "#/components/schemas/WorkflowComparison"
+        steps:
+          type: array
+          maxItems: 50
+          description: The steps of the branch, in their order; a draft may have none.
+          items:
+            $ref: "#/components/schemas/WorkflowStep"
     Workflow:
       type: object
       description: |
@@ -9200,9 +9269,33 @@ components:
           type: integer
           nullable: true
           description: For a step `web_request`, how long its last call took; `null` for other steps.
+        branch:
+          allOf:
+            - $ref: "#/components/schemas/WorkflowRunBranch"
+          nullable: true
+          description: |
+            For a `branch` step, the way the run took; `null` for every other step. Missing in the answers of a pod of
+            an earlier release.
         at:
           type: string
           format: date-time
+    WorkflowRunBranch:
+      type: object
+      description: |
+        The way a `branch` step of a run took: one of its branches (`branch`, with `index` and `name`) or its
+        `otherwise`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [branch, otherwise]
+          x-enum-varnames: [RunBranchTaken, RunBranchOtherwise]
+        index:
+          type: integer
+          description: The position of the branch among the `branches` of the step, from 0.
+        name:
+          type: string
+          description: The name the branch had when the run took it, which editing the workflow later does not change.
     WorkflowRunDetail:
       allOf:
         - $ref: "#/components/schemas/WorkflowRun"

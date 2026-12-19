@@ -25,11 +25,20 @@ export function useStepNames(space: Space, steps: readonly WorkflowStep[]): Summ
         members.push(step.member.memberId);
       }
     }
-    if (step.type === "condition") {
-      for (const comparison of step.conditions ?? []) {
-        if (comparison.conversationId !== undefined) {
-          channels.push(comparison.conversationId);
-        }
+    // The comparisons of a step that goes on only if and of the branches of a step branch; the line under the name of a
+    // branch also names the member it compares with.
+    const comparisons =
+      step.type === "condition"
+        ? (step.conditions ?? [])
+        : step.type === "branch"
+          ? step.branches.flatMap((branch) => branch.conditions)
+          : [];
+    for (const comparison of comparisons) {
+      if (comparison.conversationId !== undefined) {
+        channels.push(comparison.conversationId);
+      }
+      if (step.type === "branch" && comparison.memberId !== undefined) {
+        members.push(comparison.memberId);
       }
     }
   }
