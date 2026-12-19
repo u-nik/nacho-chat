@@ -1146,6 +1146,10 @@ func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen
 	if inARow < MaxFailedRunsInARow || workflow.State != statePublished || workflow.RemovedAt != nil {
 		return nil
 	}
+	// A schedule stops with it; publishing it again plans the next time.
+	if err := s.unplan(ctx, scope, workflow); err != nil {
+		return err
+	}
 	reason := reasonFailing
 	err = scope.Queries.SetWorkflowState(ctx, dbgen.SetWorkflowStateParams{SpaceID: workflow.SpaceID, ID: workflow.ID, State: stateDisabled, StateReason: &reason})
 	if err != nil {

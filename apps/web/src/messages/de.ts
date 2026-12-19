@@ -2236,6 +2236,7 @@ export const de = {
       message_posted: "Nachricht mit Stichwort",
       reaction_added: "Reaktion",
       member_joined: "Jemand kommt dazu",
+      schedule: "Nach Zeitplan",
     },
     triggerUnknown: "Anderer Auslöser",
     // Was ihn startet, wie die Liste eines Channels es jedem darin sagt.
@@ -2243,7 +2244,10 @@ export const de = {
       message_posted: (keywords: string) => `Wenn eine Nachricht eines dieser Stichwörter enthält: ${keywords}`,
       reaction_added: (emoji: string) => `Wenn jemand mit ${emoji} reagiert`,
       member_joined: "Wenn jemand in den Channel kommt",
+      schedule: "Zu festen Zeiten",
     },
+    // Wann ein Zeitplan läuft: das nächste Mal in der Zeitzone der Person, die es liest.
+    nextRun: (when: string) => `Nächster Lauf: ${when}`,
     readsMessages: "Liest die Nachrichten dieses Channels.",
     channelCount: (count: number) =>
       count === 0
@@ -2309,6 +2313,8 @@ export const de = {
             "Startet, wenn jemand in einem Channel, in dem er eingeschaltet ist, mit dem Emoji auf eine Nachricht reagiert: einmal je Person, Nachricht und Emoji, solange der Lauf aufbewahrt wird, in jedem Hautton. Reaktionen von Bots starten nichts.",
           member_joined:
             "Startet, wenn jemand in einen Channel kommt, in dem er eingeschaltet ist, auf jedem Weg: von selbst, hinzugefügt, mit einer Gruppe oder beim Beitritt zum Space. Ein Bot, der dazukommt, startet nichts.",
+          schedule:
+            "Startet zur gewählten Zeit in jedem Channel, in dem er eingeschaltet ist, mit einem Lauf je Channel. Was ausfällt, weil der Server nicht läuft, wird einmal nachgeholt, sobald er wieder läuft.",
         },
         locked: "Der Auslöser ändert sich nur, solange der Workflow ein Entwurf ist.",
         readsMessages:
@@ -2331,6 +2337,42 @@ export const de = {
         changeEmoji: "Emoji ändern",
         noEmoji: "Noch kein Emoji gewählt.",
         emojiInvalid: "Bitte genau ein Emoji wählen.",
+        repeat: "Wiederholung",
+        repeats: { once: "Einmal", daily: "Jeden Tag", weekly: "Jede Woche", monthly: "Jeden Monat" },
+        time: "Uhrzeit",
+        timeRequired: "Bitte eine Uhrzeit wählen.",
+        timeInvalid: "Bitte eine Uhrzeit wie 09:00 wählen.",
+        // Die Zeitzone aus „Über“, neben der Uhrzeit, mit einem Verweis dorthin.
+        timeZone: (zone: string) => `Zeitzone: ${zone}`,
+        changeTimeZone: "Ändern",
+        date: "Datum",
+        dateRequired: "Bitte ein Datum wählen.",
+        datePassed: "Dieser Zeitpunkt ist vorbei. Bitte einen in der Zukunft wählen.",
+        dateInvalid: "Bitte ein Datum wählen, das es im Kalender gibt.",
+        weekdays: "Wochentage",
+        weekdaysRequired: "Bitte mindestens einen Wochentag wählen.",
+        weekday: {
+          monday: "Montag",
+          tuesday: "Dienstag",
+          wednesday: "Mittwoch",
+          thursday: "Donnerstag",
+          friday: "Freitag",
+          saturday: "Samstag",
+          sunday: "Sonntag",
+        },
+        dayOfMonth: "Tag des Monats",
+        dayOfMonthRequired: "Bitte einen Tag wählen.",
+        day: (day: number) => `${day}.`,
+        lastDay: "Letzter Tag",
+        dayOfMonthHint: "Tag 29, 30 oder 31 läuft in kürzeren Monaten an deren letztem Tag.",
+        clocksHint:
+          "Eine Zeit, die die Uhrumstellung überspringt, läuft zur ersten Minute danach; eine, die es zweimal gibt, läuft einmal, beim ersten Mal.",
+        nextRun: (when: string, zone: string) => `Nächster Lauf: ${when} (deine Zeit, ${zone})`,
+        ran: (when: string) => `Seine Zeit war ${when}. Er läuft nicht noch einmal.`,
+        draft: "Er läuft nach diesem Zeitplan, sobald er veröffentlicht ist.",
+        stopped:
+          "Der Zeitplan hat nach wiederholten Fehlern aufgehört. Mach den Workflow zum Entwurf und veröffentliche ihn wieder, dann plant er den nächsten Lauf.",
+        unsaved: "Der nächste Lauf wird beim Speichern neu berechnet.",
       },
       steps: {
         title: "Schritte",
@@ -2643,6 +2685,9 @@ export const de = {
         reaction_added: "die Person, die reagiert hat",
         member_joined: "die Person, die dazugekommen ist",
       },
+      triggerTime: {
+        schedule: "die geplante Zeit des Laufs",
+      },
       variableNames: {
         "trigger.member": "Wer den Lauf gestartet hat",
         "trigger.channel": "Channel des Laufs",
@@ -2657,6 +2702,10 @@ export const de = {
         message_posted: "Wer die Nachricht geschrieben hat",
         reaction_added: "Wer reagiert hat",
         member_joined: "Wer dazugekommen ist",
+      },
+      // Was `trigger.time` bei einem Auslöser ist, wo es nicht der Start des Laufs ist.
+      triggerTimeNames: {
+        schedule: "Geplante Zeit des Laufs",
       },
       save: "Speichern",
       saving: "Wird gespeichert …",
