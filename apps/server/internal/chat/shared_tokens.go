@@ -16,7 +16,8 @@ import (
 // (docs/specification.md 3.27): a member who has a stand-in there is mentioned as the stand-in, an external member
 // who stands for somebody of the other space is mentioned as that person, and the shared conversation as its copy.
 // Everybody and everything else becomes the name it had, as plain text: a group or another channel of this space
-// means nothing there, nor does a member who does not belong to the conversation. <@channel> and <@here> stay; they address everybody in the copy as well.
+// means nothing there, nor does a member who does not belong to the conversation, nor an emoji of this space, which
+// becomes :name: (3.28). <@channel> and <@here> stay; they address everybody in the copy as well.
 
 // memberText is what the source space knows of a member a text mentions.
 type memberText struct {
@@ -41,12 +42,17 @@ type tokenTexts struct {
 	members  map[uuid.UUID]memberText
 	groups   map[uuid.UUID]string
 	channels map[uuid.UUID]channelText
+	// emoji are the names of the emoji of the space the text shows.
+	emoji map[uuid.UUID]string
 }
 
 // readTokenTexts reads what the tokens of a message of a shared conversation stand for, in its own space.
 func readTokenTexts(ctx context.Context, scope *tenant.Scope, link dbgen.SharedConversation, message dbgen.Message) (tokenTexts, error) {
 	spaceID := scope.Space.ID
-	texts := tokenTexts{members: map[uuid.UUID]memberText{}, groups: map[uuid.UUID]string{}, channels: map[uuid.UUID]channelText{}}
+	texts := tokenTexts{
+		members: map[uuid.UUID]memberText{}, groups: map[uuid.UUID]string{}, channels: map[uuid.UUID]channelText{},
+		emoji: map[uuid.UUID]string{},
+	}
 	named := mentionsIn(message.Body)
 	if len(named.members) > 0 {
 		refs, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: spaceID, Ids: named.members})
@@ -80,6 +86,15 @@ func readTokenTexts(ctx context.Context, scope *tenant.Scope, link dbgen.SharedC
 		}
 		for _, ref := range refs {
 			texts.groups[ref.ID] = ref.Handle
+		}
+	}
+	if ids := tokenIDs(customEmojiToken, message.Body); len(ids) > 0 {
+		refs, err := customEmojiRefs(ctx, scope, []dbgen.Message{message}, nil)
+		if err != nil {
+			return texts, err
+		}
+		for _, ref := range refs[message.ID] {
+			texts.emoji[ref.Id] = ref.Name
 		}
 	}
 	for _, id := range tokenIDs(channelToken, message.Body) {
@@ -125,6 +140,13 @@ func resolveStandIns(ctx context.Context, scope *tenant.Scope, sourceSpaceID uui
 // are the stand-ins there of members of the source space. Names put in as text are someone else's words: a token
 // they happen to form is broken, so that it mentions nobody (as Tokens does for workflows).
 func translateText(body string, texts tokenTexts, standIns map[uuid.UUID]uuid.UUID) string {
+	// A name of an emoji is lowercase letters, digits, - and _: it forms no token.
+	body = customEmojiToken.ReplaceAllStringFunc(body, func(token string) string {
+		if name, ok := texts.emoji[uuid.MustParse(token[2:len(token)-1])]; ok {
+			return ":" + name + ":"
+		}
+		return token
+	})
 	var out strings.Builder
 	var foreign [][2]int
 	plain := func(text string) {

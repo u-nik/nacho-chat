@@ -17,6 +17,7 @@ const SPACE = {
     guestsMayMentionChannel: false,
     membersMayManageBots: false,
     membersMayManageGroups: false,
+    membersMayAddEmoji: true,
     invitationLinksEnabled: true,
     linkPreviews: true,
     searchLanguage: "de",
@@ -30,6 +31,7 @@ test("the form shows every setting: the switches and the search language", () =>
     "icon",
     "invitationLinksEnabled",
     "linkPreviews",
+    "membersMayAddEmoji",
     "membersMayCreateChannels",
     "membersMayInvite",
     "membersMayManageBots",
@@ -52,6 +54,7 @@ test("if everything changes, everything goes to the server", () => {
     membersMayManageBots: true,
     linkPreviews: false,
     membersMayManageGroups: true,
+    membersMayAddEmoji: false,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -67,9 +70,19 @@ test("if everything changes, everything goes to the server", () => {
       membersMayManageBots: true,
       linkPreviews: false,
       membersMayManageGroups: true,
+      membersMayAddEmoji: false,
       searchLanguage: "en",
     },
   });
+});
+
+test("a pod of the previous release names no switch for emoji: members may add them, as by default", () => {
+  const { membersMayAddEmoji, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).membersMayAddEmoji, true);
+  assert.equal(
+    settingsDraft({ ...SPACE, settings: { ...older, membersMayAddEmoji: false } }).membersMayAddEmoji,
+    false,
+  );
 });
 
 test("the switch for groups goes to the server alone if only it changes", () => {

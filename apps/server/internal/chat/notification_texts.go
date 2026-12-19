@@ -43,7 +43,7 @@ func notificationTitle(language string, reply bool, author, place, space string)
 }
 
 // notificationBody turns a message into the text of its notification: names in place of the ids of
-// mentions, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
+// mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
 // channels the reader may know. A message without text shows the names of its files.
 func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string) string {
 	names := make(map[string]string, len(message.Mentions))
@@ -75,6 +75,9 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 	text = everyoneToken.ReplaceAllStringFunc(text, func(token string) string {
 		return "@" + token[2:len(token)-1]
 	})
+	if message.CustomEmoji != nil {
+		text = withEmojiNames(text, *message.CustomEmoji)
+	}
 	text = strings.Join(strings.Fields(text), " ")
 	if message.Kind == openapi.Action && text != "" {
 		// "/me waves" reads as a sentence about its author.

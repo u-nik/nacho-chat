@@ -74,6 +74,8 @@ function mentionProperties(part: Exclude<MentionPart, { kind: "text" }>): Record
       return { dataMention: "conversation", dataId: part.id };
     case "all":
       return { dataMention: part.scope };
+    case "emoji":
+      return { dataMention: "emoji", dataId: part.id };
   }
 }
 

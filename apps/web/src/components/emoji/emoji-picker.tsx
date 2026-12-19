@@ -7,9 +7,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { DialogTrigger } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
+import type { CustomEmoji } from "@/types";
 import { EmojiGrid } from "./emoji-grid";
+import { SpaceEmojiGrid } from "./space-emoji-grid";
 
 // On a touch screen the picker itself takes focus: the search field would open the on-screen keyboard over the emoji.
 function focusPicker(event: Event) {
@@ -34,6 +37,8 @@ interface EmojiPickerProps {
   // Opened from elsewhere as well, such as from a message's menu.
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  // Where the emoji of a Space can be picked as well (a message, a reaction): its tab "This space" offers them.
+  spaceEmoji?: { spaceId: string; onPick: (emoji: CustomEmoji) => void };
   testId: string;
 }
 
@@ -50,6 +55,7 @@ export function EmojiPicker({
   onClosed,
   open: openFromOutside,
   onOpenChange,
+  spaceEmoji,
   testId,
 }: EmojiPickerProps) {
   const texts = useMessages().emoji;
@@ -94,6 +100,32 @@ export function EmojiPicker({
       />
     </Area>
   );
+  const content =
+    spaceEmoji === undefined ? (
+      grid
+    ) : (
+      <Tabs defaultValue="unicode">
+        <TabsList aria-label={texts.title} className="mx-2 mt-2 flex">
+          <TabsTrigger value="unicode" data-testid="emoji-tab-unicode">
+            {texts.tabs.unicode}
+          </TabsTrigger>
+          <TabsTrigger value="space" data-testid="emoji-tab-space">
+            {texts.tabs.space}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="unicode">{grid}</TabsContent>
+        <TabsContent value="space">
+          <SpaceEmojiGrid
+            spaceId={spaceEmoji.spaceId}
+            focusSearch={!coarse}
+            onPick={(emoji) => {
+              setOpen(false);
+              spaceEmoji.onPick(emoji);
+            }}
+          />
+        </TabsContent>
+      </Tabs>
+    );
   const closed = onClosed === undefined ? {} : { onCloseAutoFocus: onClosed };
 
   if (sheet) {
@@ -109,7 +141,7 @@ export function EmojiPicker({
           data-testid="emoji-picker"
         >
           <SheetTitle className="sr-only">{texts.title}</SheetTitle>
-          {grid}
+          {content}
         </SheetContent>
       </Sheet>
     );
@@ -125,7 +157,7 @@ export function EmojiPicker({
         {...closed}
         data-testid="emoji-picker"
       >
-        {grid}
+        {content}
       </PopoverContent>
     </Popover>
   );

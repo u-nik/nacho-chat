@@ -58,6 +58,7 @@ const COMPONENTS: Components = {
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_GROUPS: MentionScope["groupMentions"] = [];
+const NO_EMOJI: MentionScope["customEmoji"] = [];
 const NO_MATCHES: readonly string[] = [];
 
 // A text that cannot be rendered as Markdown or is still being read (useMarkdownReading): it appears as it was typed,
@@ -93,6 +94,8 @@ interface MessageBodyProps {
   mentionsAll?: boolean;
   // Which groups the text mentions (Message.groupMentions); for a message on its way, the picks from the composer.
   groupMentions?: MentionScope["groupMentions"];
+  // The emoji of the Space the text shows (Message.customEmoji); for a message on its way, those of the Space's list.
+  customEmoji?: MentionScope["customEmoji"] | undefined;
   // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
   className?: string;
@@ -106,6 +109,7 @@ export const MessageBody = memo(function MessageBody({
   mentions = NO_MENTIONS,
   mentionsAll = false,
   groupMentions = NO_GROUPS,
+  customEmoji = NO_EMOJI,
   matches = NO_MATCHES,
   className,
 }: MessageBodyProps) {
@@ -115,8 +119,18 @@ export const MessageBody = memo(function MessageBody({
   const wholeSpace = seesWholeSpace(space.membership.role);
   const channels = useMemo(() => referencedChannels(body), [body]);
   const scope = useMemo<MentionScope>(
-    () => ({ spaceId, slug, ownMemberId, mentions, mentionsAll, seesWholeSpace: wholeSpace, channels, groupMentions }),
-    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions],
+    () => ({
+      spaceId,
+      slug,
+      ownMemberId,
+      mentions,
+      mentionsAll,
+      seesWholeSpace: wholeSpace,
+      channels,
+      groupMentions,
+      customEmoji,
+    }),
+    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji],
   );
   const plugins = useMemo(
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),

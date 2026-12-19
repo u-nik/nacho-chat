@@ -58,6 +58,7 @@ var largerBodies = map[string]int64{
 	"POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions": maxAnswersBytes,
 	"POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs":                    maxAnswersBytes,
 	"POST /api/v1/spaces/{spaceId}/workflows":                                                       maxWorkflowFileBytes,
+	"POST /api/v1/spaces/{spaceId}/emoji":                                                           pictures.EmojiBytes + 1,
 }
 
 func limitBody(next http.Handler) http.Handler {
@@ -126,6 +127,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeleteMemberAvatar":             ratelimit.Pictures,
 	"PutBotPicture":                  ratelimit.Pictures,
 	"DeleteBotPicture":               ratelimit.Pictures,
+	"CreateCustomEmoji":              ratelimit.Pictures,
+	"DeleteCustomEmoji":              ratelimit.Pictures,
 	"PutNotificationLevel":           ratelimit.Notifications,
 	"PutPushSubscription":            ratelimit.Notifications,
 	"DeletePushSubscription":         ratelimit.Notifications,

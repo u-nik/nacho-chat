@@ -1,6 +1,7 @@
 import { Area } from "@/components/layout/area";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useMessages } from "@/messages";
+import type { CustomEmojiRef } from "@/types";
 import { ReactionMembers } from "./reaction-members";
 
 interface ReactionsDialogProps {
@@ -8,10 +9,12 @@ interface ReactionsDialogProps {
   conversationId: string;
   // The message whose reactions the dialog shows; null: closed.
   messageId: string | null;
+  // The emoji of the Space the message shows (Message.customEmoji).
+  customEmoji: readonly CustomEmojiRef[];
   onClose: () => void;
 }
 
-export function ReactionsDialog({ spaceId, conversationId, messageId, onClose }: ReactionsDialogProps) {
+export function ReactionsDialog({ spaceId, conversationId, messageId, customEmoji, onClose }: ReactionsDialogProps) {
   const messages = useMessages();
   const texts = messages.reactions;
   return (
@@ -30,7 +33,12 @@ export function ReactionsDialog({ spaceId, conversationId, messageId, onClose }:
         </DialogHeader>
         <Area>
           {messageId !== null && (
-            <ReactionMembers spaceId={spaceId} conversationId={conversationId} messageId={messageId} />
+            <ReactionMembers
+              spaceId={spaceId}
+              conversationId={conversationId}
+              messageId={messageId}
+              customEmoji={customEmoji}
+            />
           )}
         </Area>
       </DialogContent>

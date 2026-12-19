@@ -3,6 +3,7 @@ import { $api } from "@/lib/api/client";
 import type { OutgoingAttachment } from "@/lib/attachments";
 import {
   failed,
+  type OutgoingCustomEmoji,
   type OutgoingGroupMention,
   type OutgoingMention,
   type OutgoingMessage,
@@ -23,6 +24,8 @@ export interface SendMentions {
   mentions: readonly OutgoingMention[];
   mentionsAll: boolean;
   groupMentions: readonly OutgoingGroupMention[];
+  // The emoji of the Space the text shows, from the Space's list.
+  customEmoji?: readonly OutgoingCustomEmoji[];
 }
 
 export interface SendMessage {
@@ -99,6 +102,7 @@ export function useSendMessage(
           mentioned?.mentionsAll,
           attachments,
           mentioned?.groupMentions,
+          mentioned?.customEmoji,
         ),
       );
       post(clientId, body, attachments);

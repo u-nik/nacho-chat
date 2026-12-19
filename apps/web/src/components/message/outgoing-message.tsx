@@ -58,6 +58,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
               mentions={entry.mentions}
               mentionsAll={entry.mentionsAll}
               groupMentions={entry.groupMentions}
+              customEmoji={entry.customEmoji}
             />
           )}
           <OutgoingAttachments attachments={entry.attachments} />

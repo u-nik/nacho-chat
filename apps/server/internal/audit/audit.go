@@ -98,6 +98,10 @@ const (
 	ChannelShareRevoked = "channel.share_revoked"
 	ChannelShared       = "channel.shared"
 	ChannelUnshared     = "channel.unshared"
+	// The emoji of a Space (docs/specification.md 3.28): added and removed. The target is the emoji; data names it by
+	// its name at the time, which outlives the emoji once nothing refers to it any more.
+	EmojiCreated = "emoji.created"
+	EmojiRemoved = "emoji.removed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -117,6 +121,7 @@ var Actions = []string{
 	WorkflowActivated, WorkflowDeactivated, WorkflowReissued, WorkflowAddressReissued,
 	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
+	EmojiCreated, EmojiRemoved,
 }
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.
@@ -146,6 +151,7 @@ const (
 	TargetToken        = "token"
 	TargetGroup        = "group"
 	TargetWorkflow     = "workflow"
+	TargetEmoji        = "emoji"
 )
 
 type Event struct {

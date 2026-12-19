@@ -134,6 +134,7 @@ export const en: Messages = {
     channel_shared:
       "This channel is shared with another space. While it is, it is neither archived nor made a default or the main channel.",
     group_handle_taken: "There is already a group with this handle.",
+    emoji_name_taken: "This space already has an emoji with this name.",
     command_failed:
       "The system behind this command gave no usable answer. Try again later or ask whoever set up the command.",
     command_name_taken: "There is already a command with this name.",
@@ -202,6 +203,7 @@ export const en: Messages = {
     workflows: "Only owners and admins manage the workflows of this space.",
     auditLog: "Only owners read the audit log of a space.",
     sharedChannels: "Only owners and admins manage the shared channels of a space.",
+    emoji: "Guests use the emoji of a space but do not look after them.",
   },
   loading: "Loading …",
   discard: {
@@ -314,6 +316,7 @@ export const en: Messages = {
       colors: "Your colors in this space",
       members: "Members",
       groups: "Groups",
+      emoji: "Emoji",
       invitations: "Invitations",
       integrations: "Integrations",
       workflows: "Workflows",
@@ -715,6 +718,16 @@ export const en: Messages = {
     search: "Search emoji",
     none: "No emoji found.",
     loading: "Loading emoji …",
+    tabs: {
+      unicode: "Emoji",
+      space: "This space",
+    },
+    space: {
+      search: "Search the emoji of this space",
+      loading: "Loading the emoji of this space …",
+      none: "No emoji of this space found.",
+      empty: "This space has no emoji of its own yet.",
+    },
     groups: {
       0: "Smileys and emotion",
       1: "People and body",
@@ -983,6 +996,7 @@ export const en: Messages = {
       group: (name, count) => [`Group ${name}`, members(count)],
       commandBot: (description, bot) =>
         description === "" ? [`Answers as ${bot}`] : [description, `answers as ${bot}`],
+      spaceEmoji: "This space",
     },
     command: {
       onlyYou: "Only you can see this.",
@@ -1218,6 +1232,60 @@ export const en: Messages = {
       },
     },
   },
+  customEmoji: {
+    title: "Emoji",
+    description: "The emoji of this space: everyone here uses them in messages and as reactions, with :name:.",
+    list: "Emoji of this space",
+    empty: "This space has no emoji of its own yet.",
+    add: {
+      open: "Add emoji",
+      title: "Add emoji",
+      description: "A picture and a name under which everyone in this space uses it.",
+      picture: "Picture",
+      choose: "Choose picture",
+      change: "Choose another",
+      preparing: "Reading …",
+      previewAlt: "Preview of the emoji",
+      pictureHint: (side) =>
+        `PNG, JPEG, GIF or WebP. Nacho scales it down to at most ${side} × ${side} pixels; of an animation the first frame stays.`,
+      imageErrors: {
+        required: "Please choose a picture.",
+        unreadable: "This file cannot be read as an image.",
+        too_short: "This picture is not accepted.",
+        too_long: "This picture is too large.",
+        invalid: "This picture is not accepted.",
+        reserved: "This picture is not accepted.",
+        not_allowed: "This picture is not accepted.",
+      },
+      name: "Name",
+      nameHint: (max) =>
+        `Lowercase letters, digits, - and _, 2 to ${max} characters. Messages show the emoji as :name:.`,
+      namePlaceholder: "e.g. party_parrot",
+      nameErrors: (max) => ({
+        required: "Please enter a name.",
+        too_short: "At least 2 characters.",
+        too_long: `At most ${max} characters.`,
+        invalid: "Lowercase letters, digits, - and _ only.",
+        reserved: "This name is reserved.",
+        not_allowed: "This name is not allowed.",
+        taken: "This space already has an emoji with this name.",
+      }),
+      submit: "Add",
+      submitting: "Adding …",
+      added: (name) => `:${name}: has been added`,
+      limitReached: (max) => `A space has at most ${max} emoji. Remove another one first.`,
+    },
+    remove: {
+      open: (name) => `Remove :${name}:`,
+      confirm: {
+        title: (name) => `Remove :${name}:?`,
+        text: "Its name is free again afterwards. Messages and reactions that already use the emoji keep showing it; new ones cannot use it any more.",
+        confirm: "Remove emoji",
+      },
+      done: (name) => `:${name}: has been removed`,
+      failed: "The emoji was not removed",
+    },
+  },
   groups: {
     title: "Groups",
     description: "A group mentions everyone who belongs to it with one name.",
@@ -1420,6 +1488,10 @@ export const en: Messages = {
         label: "Members may create groups",
         hint: "They then manage the groups they created. Otherwise only owners and admins create groups.",
       },
+      membersMayAddEmoji: {
+        label: "Members may add emoji",
+        hint: "Otherwise only owners and admins add emoji. Whoever added an emoji can always remove it again.",
+      },
       linkPreviews: {
         label: "Previews of links",
         hint: "Nacho fetches the page behind the first three links of a message and shows its title, description and picture below it.",
@@ -1447,6 +1519,11 @@ export const en: Messages = {
       languages: { de: "German", en: "English" },
     },
     saved: "Settings saved",
+    emoji: {
+      title: "Emoji",
+      text: "Add and remove the emoji of this space. Whether members may add emoji you set among the permissions above.",
+      open: "Manage emoji",
+    },
     auditLog: {
       title: "Audit log",
       text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
@@ -1501,6 +1578,7 @@ export const en: Messages = {
         content: "Messages and files",
         integrations: "Bots, tokens, webhooks, commands and subscriptions",
         workflows: "Workflows",
+        emoji: "Emoji",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -1511,6 +1589,7 @@ export const en: Messages = {
         content: "Everything about messages and files",
         integrations: "Everything about bots, tokens, webhooks, commands and subscriptions",
         workflows: "Everything about workflows",
+        emoji: "Everything about emoji",
       },
       actions: {
         "space.created": "Space created",
@@ -1570,6 +1649,8 @@ export const en: Messages = {
         "subscription.enabled": "Subscription switched on again",
         "subscription.reissued": "New secret for a subscription",
         "subscription.removed": "Subscription removed",
+        "emoji.created": "Emoji added",
+        "emoji.removed": "Emoji removed",
       },
       actor: {
         label: "Done by",
@@ -1602,6 +1683,7 @@ export const en: Messages = {
       "settings.membersMayCreateChannels": "members may create channels",
       "settings.membersMayMentionChannel": "@channel and @here for members",
       "settings.membersMayManageGroups": "members may manage groups",
+      "settings.membersMayAddEmoji": "members may add emoji",
       "settings.membersMayManageBots": "members may manage bots",
       picture: "picture",
       "settings.linkPreviews": "link previews",
@@ -1752,6 +1834,8 @@ export const en: Messages = {
       "subscription.enabled": ({ actor, target }) => `${actor} switched an event subscription of ${target} on again`,
       "subscription.reissued": ({ actor, target }) => `${actor} gave an event subscription of ${target} a new secret`,
       "subscription.removed": ({ actor, target }) => `${actor} removed an event subscription of ${target}`,
+      "emoji.created": ({ actor, emoji }) => `${actor} added the emoji :${emoji}:`,
+      "emoji.removed": ({ actor, emoji }) => `${actor} removed the emoji :${emoji}:`,
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -2057,7 +2141,7 @@ export const en: Messages = {
       submitting: "Creating …",
       limitReached: (max) => `A bot has at most ${max} valid tokens. Revoke one first.`,
       scope: {
-        "spaces:read": "Read the space: name, icon, settings",
+        "spaces:read": "Read the space: name, icon, settings and its emoji",
         "members:read": "Read the member list, the status of members and the groups",
         "conversations:read": "See the conversations it belongs to and who is in them",
         "conversations:write": "Create and change channels, add members and groups, leave, open direct messages",
