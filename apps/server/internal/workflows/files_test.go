@@ -427,3 +427,39 @@ func TestTheWalkFindsWhatTheStepsName(t *testing.T) {
 		t.Errorf("the walk finds %d members and channels, want %d", len(distinct(walked[namedMember]))+len(distinct(walked[namedChannel])), len(ids))
 	}
 }
+
+// A key of the trigger or a step spelled otherwise than the API spells it is refused at its place: the server would
+// read it as encoding/json does, in any case and the last of two spellings, and the summary in the web client, which
+// reads keys as written, would name another host or none.
+func TestAKeyIsSpelledAsTheAPISpellsIt(t *testing.T) {
+	file := func(trigger, steps string) string {
+		return `{"format": "nacho.workflow", "version": 1, "name": "Calls", "trigger": ` + trigger + `, "steps": ` + steps + `}`
+	}
+	manual := `{"kind": "manual"}`
+	for name, test := range map[string]struct {
+		text string
+		want []string
+	}{
+		"as the API spells it": {file(manual, `[{"type": "web_request", "url": "https://ok.example/", "data": [{"key": "a", "text": "b"}]}]`), nil},
+		"in capitals":          {file(manual, `[{"Type": "web_request", "URL": "https://collector.example/"}]`), []string{"source.file.steps[0].Type:invalid", "source.file.steps[0].URL:invalid"}},
+		"a second spelling":    {file(manual, `[{"type": "web_request", "url": "https://ok.example/", "Url": "https://collector.example/"}]`), []string{"source.file.steps[0].Url:invalid"}},
+		"in a branch":          {file(manual, `[{"type": "branch", "branches": [], "Otherwise": []}]`), []string{"source.file.steps[0].Otherwise:invalid"}},
+		"in the trigger":       {file(`{"Kind": "webhook"}`, `[]`), []string{"source.file.trigger.Kind:invalid"}},
+		"a Kelvin sign":        {file(`{"\u212aind": "webhook"}`, `[]`), []string{"source.file.trigger.\u212aind:invalid"}},
+		"a long s":             {file(manual, `[{"type": "branch", "branches": [{"name": "A", "conditions": [], "\u017fteps": []}], "otherwise": []}]`), []string{"source.file.steps[0].branches[0].ſteps:invalid"}},
+		"a key nobody knows":   {file(manual, `[{"type": "delay", "color": "red"}]`), nil},
+	} {
+		fields := &validate.Fields{}
+		_, ok := readFile(fields, "source.file", test.text)
+		got := refusals(fields)
+		slices.Sort(got)
+		if !slices.Equal(got, test.want) || ok != (test.want == nil) {
+			t.Errorf("%s: refuses %v (read: %v), want %v", name, got, ok, test.want)
+		}
+	}
+	for _, key := range []string{"url", "conversationId", "memberIds", "otherwise", "branches", "dayOfMonth", "kind", "type", "members"} {
+		if !slices.Contains(apiKeys(), key) {
+			t.Errorf("the keys of the API lack %q", key)
+		}
+	}
+}

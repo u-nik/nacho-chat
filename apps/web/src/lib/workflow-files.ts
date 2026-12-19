@@ -231,6 +231,11 @@ function previewStep(
       break;
     case "branch": {
       lines.push({ depth, key: id, step: { id, type: "branch", branches: [], otherwise: [] } });
+      // Deeper than steps branch may nest the server refuses the file anyway: the preview goes no deeper, so that a
+      // file of thousands of levels costs nothing.
+      if (depth >= LIMITS.branchLevels) {
+        return { id, type: "branch", branches: [], otherwise: [] };
+      }
       const at = lines.length - 1;
       const branches = list(raw.branches).map((branch) => ({
         name: isObject(branch) ? (text(branch.name) ?? "") : "",
@@ -426,27 +431,46 @@ export function openGaps(
 ): WorkflowGap[] {
   const paths = stepPaths(steps);
   const required = complete.filter((problem) => problem.code === "required").map((problem) => problem.field);
-  // What publishing still asks for, by step and kind of field, and how much of it the places took so far.
-  const taken = new Map<string, number>();
-  return tracked.flatMap((place) => {
+  const placed = tracked.map((place) => {
     const path = paths.get(place.step);
     if (path === undefined) {
-      return [];
+      return null;
     }
     const field = `${path}.${place.inner}`;
     if (gapKind(field) === "text" || field.endsWith(".memberIds")) {
       const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
-      return unchanged || (field.endsWith(".memberIds") && required.includes(field)) ? [{ ...place.gap, field }] : [];
+      const open = unchanged || (field.endsWith(".memberIds") && required.includes(field));
+      return { field, asked: open ? [field] : [], own: true };
     }
     const shape = shapeOf(place.inner);
     const asked = required.filter(
       (candidate) => candidate.startsWith(`${path}.`) && shapeOf(candidate.slice(path.length + 1)) === shape,
     );
-    const key = `${place.step} ${shape}`;
-    const next = taken.get(key) ?? 0;
-    taken.set(key, next + 1);
-    const at = asked[next];
-    return at === undefined ? [] : [{ ...place.gap, field: at }];
+    return { field, asked, own: false };
+  });
+  // A place keeps its own field while publishing still asks for it there; the others take, in their order, what is
+  // asked for in their step and kind of field and no place has kept.
+  const kept = new Set<string>();
+  const at: (string | null)[] = placed.map((place) => {
+    if (place === null || !place.asked.includes(place.field) || (!place.own && kept.has(place.field))) {
+      return null;
+    }
+    kept.add(place.field);
+    return place.field;
+  });
+  for (const [index, place] of placed.entries()) {
+    if (place === null || place.own || at[index] !== null) {
+      continue;
+    }
+    const free = place.asked.find((field) => !kept.has(field));
+    if (free !== undefined) {
+      kept.add(free);
+      at[index] = free;
+    }
+  }
+  return tracked.flatMap((place, index) => {
+    const field = at[index];
+    return field === null || field === undefined ? [] : [{ ...place.gap, field }];
   });
 }
 
@@ -522,7 +546,9 @@ export function focusGap(region: HTMLElement, field: string): void {
     return;
   }
   if (gapKind(field) === "text") {
-    (card.querySelector<HTMLElement>("textarea, input") ?? card.querySelector<HTMLElement>("button"))?.focus();
+    // The text of a message has a field of its own; another text, the card's first field.
+    const own = field.endsWith(`${step}.text`) ? card.querySelector<HTMLElement>('[data-testid="step-text"]') : null;
+    (own ?? card.querySelector<HTMLElement>("textarea, input") ?? card.querySelector<HTMLElement>("button"))?.focus();
     return;
   }
   const controls = "input, select, textarea, button";
@@ -538,4 +564,57 @@ export function focusGap(region: HTMLElement, field: string): void {
     holder = holder.parentElement;
   }
   (holder !== null && holder !== card ? holder : card.querySelector<HTMLElement>("button"))?.focus();
+}
+
+// Where "New workflow" starts: from nothing, from a template, from a file.
+export type CreateWay = "empty" | "template" | "file";
+
+// A file the person chose: its name, what it holds, and what the client reads of it; both null while it is being read.
+export interface ChosenFile {
+  name: string;
+  content: string | null;
+  reading: FileReading | null;
+}
+
+interface CreateNames {
+  name: string;
+  botName: string;
+}
+
+// The names of a new workflow and of its new bot once a template or a file is chosen: its name, wherever the person
+// has not written one of their own, which is a name that is empty or that the last template or file put there
+// (`before`).
+export function filledNames(current: CreateNames, before: CreateNames, name: string): CreateNames {
+  return {
+    name: current.name === "" || current.name === before.name ? name : current.name,
+    botName: current.botName === "" || current.botName === before.botName ? name : current.botName,
+  };
+}
+
+// Where a refusal of a file stands, in words: the step by its position in each list down to it ("step 3, branch 1,
+// step 2"), from the path the server names (`steps[2].branches[0].steps[1].text`); the path itself where it names no
+// step.
+export function refusedPlace(
+  field: string,
+  words: {
+    step: (position: number) => string;
+    branch: (position: number) => string;
+    otherwise: string;
+    separator: string;
+  },
+): string {
+  const step = gapStep(field);
+  if (step === null) {
+    return field;
+  }
+  const parts: string[] = [];
+  for (const [, list, branch, index] of step.matchAll(/(steps|\.branches\[(\d+)\]\.steps|\.otherwise)\[(\d+)\]/g)) {
+    if (list === ".otherwise") {
+      parts.push(words.otherwise);
+    } else if (branch !== undefined) {
+      parts.push(words.branch(Number(branch) + 1));
+    }
+    parts.push(words.step(Number(index) + 1));
+  }
+  return parts.join(words.separator);
 }

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import {
+  filledNames,
   gapKind,
   gapProblems,
   gapStep,
   holdsGap,
   openGaps,
   readWorkflowFile,
+  refusedPlace,
   refusedType,
   sourceRefusal,
   stepPaths,
@@ -308,4 +310,96 @@ test("a draft from a source takes its trigger and steps from there, and only a c
     sourceCreateBody(draft, { kind: "copy", workflowId: "w-1" }, { mentionChannel: true }).mentionChannel,
     true,
   );
+});
+
+test("a file nested deeper than steps branch may nest is read without going deeper", () => {
+  let steps = [{ type: "web_request", url: "https://deep.example/" }];
+  for (let level = 0; level < 3000; level++) {
+    steps = [{ type: "branch", branches: [], otherwise: steps }];
+  }
+  const content = JSON.stringify({ format: "nacho.workflow", version: 1, name: "Deep", steps });
+  const reading = readWorkflowFile(content, content.length);
+  assert.equal(reading.ok, true);
+  if (!reading.ok) {
+    return;
+  }
+  // The server refuses a step branch that deep; the preview shows the levels a workflow may have, and no more.
+  assert.equal(Math.max(...reading.preview.lines.map((line) => line.depth)), LIMITS.branchLevels);
+});
+
+test("a call inside a branch shows its host in the preview", async () => {
+  const { hostsCalled } = await import("../../src/lib/workflows.ts");
+  const content = JSON.stringify({
+    format: "nacho.workflow",
+    version: 1,
+    steps: [
+      {
+        type: "branch",
+        branches: [{ name: "A", conditions: [], steps: [{ type: "web_request", url: "https://inner.example/x" }] }],
+        otherwise: [{ type: "web_request", url: "https://other.example/" }],
+      },
+    ],
+  });
+  const reading = readWorkflowFile(content, content.length);
+  assert.equal(reading.ok, true);
+  assert.deepEqual(reading.ok ? hostsCalled(reading.preview.steps) : [], ["inner.example", "other.example"]);
+});
+
+test("a place that is still asked for at its own field keeps it, after another of its kind was chosen", () => {
+  const branch = (first, second) => ({
+    id: "s",
+    type: "branch",
+    branches: [first, second].map((memberId, at) => ({
+      name: `B${at}`,
+      conditions: [{ variable: "trigger.member", operator: "is", ...(memberId === null ? {} : { memberId }) }],
+      steps: [],
+    })),
+    otherwise: [],
+  });
+  const arrived = [branch(null, null)];
+  const tracked = trackGaps(
+    [
+      { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
+      { field: "steps[0].branches[1].conditions[0].memberId", name: "Bob" },
+    ],
+    arrived,
+  );
+  const asked = (...at) =>
+    at.map((index) => ({ field: `steps[0].branches[${index}].conditions[0].memberId`, code: "required" }));
+  // Ada's place chosen first, as it has the focus: Bob's stays Bob's.
+  assert.deepEqual(openGaps(tracked, asked(1), [branch("m-1", null)]), [
+    { field: "steps[0].branches[1].conditions[0].memberId", name: "Bob" },
+  ]);
+  // Bob's chosen first: Ada's stays Ada's.
+  assert.deepEqual(openGaps(tracked, asked(0), [branch(null, "m-2")]), [
+    { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
+  ]);
+});
+
+test("a template or a file names the draft and its bot until the person writes names of their own", () => {
+  const none = { name: "", botName: "" };
+  assert.deepEqual(filledNames(none, none, "Welcome"), { name: "Welcome", botName: "Welcome" });
+  const filled = { name: "Welcome", botName: "Welcome" };
+  assert.deepEqual(filledNames(filled, filled, "Check-in"), { name: "Check-in", botName: "Check-in" });
+  assert.deepEqual(filledNames({ name: "Mine", botName: "Welcome" }, filled, "Check-in"), {
+    name: "Mine",
+    botName: "Check-in",
+  });
+});
+
+test("a refusal names its place by steps and branches", () => {
+  const words = { step: (n) => `step ${n}`, branch: (n) => `branch ${n}`, otherwise: "otherwise", separator: ", " };
+  assert.equal(refusedPlace("steps[2].branches[0].steps[1].text", words), "step 3, branch 1, step 2");
+  assert.equal(refusedPlace("steps[0].otherwise[3].url", words), "step 1, otherwise, step 4");
+  assert.equal(refusedPlace("trigger.kind", words), "trigger.kind");
+});
+
+test("the name of a copy says so and stays within the length of a name", async () => {
+  const { proposedCopyName } = await import("../../src/lib/workflows.ts");
+  const named = (name) => `${name} (copy)`;
+  assert.equal(proposedCopyName(" Standup ", named), "Standup (copy)");
+  const long = proposedCopyName("x".repeat(LIMITS.workflowNameLength), named);
+  assert.equal([...long].length, LIMITS.workflowNameLength);
+  assert.ok(long.endsWith(" (copy)"));
+  assert.equal([...proposedCopyName("🎉".repeat(80), named)].length, LIMITS.workflowNameLength);
 });

@@ -11,11 +11,12 @@ import { BOT_NAME_INPUT_MAX_LENGTH, LIMITS, WORKFLOW_NAME_INPUT_MAX_LENGTH } fro
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { canMentionChannel } from "@/lib/permissions";
 import { botQueries } from "@/lib/queries/bots";
+import type { CreateWay } from "@/lib/workflow-files";
 import { NEW_BOT } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { TemplateCards } from "./template-cards";
-import { type CreateWay, useCreateWorkflowForm } from "./use-create-workflow-form";
+import { useCreateWorkflowForm } from "./use-create-workflow-form";
 import { refusalText, WorkflowFileField } from "./workflow-file-field";
 
 const WAYS: readonly { way: CreateWay; Icon: typeof SquarePlus }[] = [

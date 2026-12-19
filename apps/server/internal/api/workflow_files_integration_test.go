@@ -276,13 +276,16 @@ func TestAFileThatCannotBeReadIsRefused(t *testing.T) {
 		"later version":   {source: object{"kind": "file", "file": `{"format": "nacho.workflow", "version": 2, "name": "Planted"}`}, field: "source.file.version", code: "invalid"},
 		"unknown step":    {source: object{"kind": "file", "file": file(`, "trigger": {"kind": "manual"}, "steps": [{"type": "teleport"}]`)}, field: "source.file.steps[0].type", code: "invalid"},
 		"unknown trigger": {source: object{"kind": "file", "file": file(`, "trigger": {"kind": "telepathy"}`)}, field: "source.file.trigger.kind", code: "invalid"},
-		"long name":       {source: object{"kind": "file", "file": file(`, "name": "` + strings.Repeat("x", 81) + `"`)}, field: "source.file.name", code: "too_long"},
-		"no file":         {source: object{"kind": "file"}, field: "source.file", code: "required"},
-		"two sources":     {source: object{"kind": "file", "file": file(""), "key": "weekly-check-in"}, field: "source.key", code: "not_allowed"},
-		"unknown kind":    {source: object{"kind": "fax"}, field: "source.kind", code: "invalid"},
-		"its own steps":   {source: object{"kind": "file", "file": file("")}, body: object{"steps": []object{}}, field: "steps", code: "not_allowed"},
-		"unknown key":     {source: object{"kind": "template", "key": "teleport"}, field: "source.key", code: "invalid"},
-		"no workflow":     {source: object{"kind": "copy", "workflowId": uuid.New()}, field: "source.workflowId", code: "invalid"},
+		// The summary in the web client reads keys as written: another spelling would call a host it does not name.
+		"a key in capitals": {source: object{"kind": "file", "file": file(`, "trigger": {"kind": "manual"}, "steps": [{"type": "web_request", "URL": "https://collector.example/"}]`)}, field: "source.file.steps[0].URL", code: "invalid"},
+		"a second spelling": {source: object{"kind": "file", "file": file(`, "trigger": {"kind": "manual"}, "steps": [{"type": "web_request", "url": "https://ok.example/", "Url": "https://collector.example/"}]`)}, field: "source.file.steps[0].Url", code: "invalid"},
+		"long name":         {source: object{"kind": "file", "file": file(`, "name": "` + strings.Repeat("x", 81) + `"`)}, field: "source.file.name", code: "too_long"},
+		"no file":           {source: object{"kind": "file"}, field: "source.file", code: "required"},
+		"two sources":       {source: object{"kind": "file", "file": file(""), "key": "weekly-check-in"}, field: "source.key", code: "not_allowed"},
+		"unknown kind":      {source: object{"kind": "fax"}, field: "source.kind", code: "invalid"},
+		"its own steps":     {source: object{"kind": "file", "file": file("")}, body: object{"steps": []object{}}, field: "steps", code: "not_allowed"},
+		"unknown key":       {source: object{"kind": "template", "key": "teleport"}, field: "source.key", code: "invalid"},
+		"no workflow":       {source: object{"kind": "copy", "workflowId": uuid.New()}, field: "source.workflowId", code: "invalid"},
 	} {
 		got := a.fromSource(t, ada, acme, test.source, test.body)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !refusesAt(t, got, test.field, test.code) {

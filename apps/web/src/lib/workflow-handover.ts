@@ -9,17 +9,20 @@ export interface Handover {
   secret: string | null;
 }
 
-const handed = new Map<string, Handover>();
+// One at a time: a creation whose editor never opened leaves nothing behind once the next one hands over.
+let handed: { workflowId: string; handover: Handover } | null = null;
 
 export function handOver(workflowId: string, handover: Handover): void {
-  handed.set(workflowId, handover);
+  handed = { workflowId, handover };
 }
 
-// What was handed over for a workflow, null if nothing was; it stays until dropHandover.
+// What was handed over for a workflow, null if nothing was; it stays until dropHandover or the next handOver.
 export function peekHandover(workflowId: string): Handover | null {
-  return handed.get(workflowId) ?? null;
+  return handed?.workflowId === workflowId ? handed.handover : null;
 }
 
 export function dropHandover(workflowId: string): void {
-  handed.delete(workflowId);
+  if (handed?.workflowId === workflowId) {
+    handed = null;
+  }
 }

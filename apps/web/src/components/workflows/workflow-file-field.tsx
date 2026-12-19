@@ -2,9 +2,8 @@ import { FileUp } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
-import type { SourceRefusal } from "@/lib/workflow-files";
+import { type ChosenFile, refusedPlace, type SourceRefusal } from "@/lib/workflow-files";
 import { useMessages } from "@/messages";
-import type { ChosenFile } from "./use-create-workflow-form";
 import { WorkflowFilePreview } from "./workflow-file-preview";
 
 interface WorkflowFileFieldProps {
@@ -112,9 +111,9 @@ export function refusalText(texts: RefusalTexts, refusal: SourceRefusal): string
     case "trigger":
       return texts.trigger(refusal.type);
     case "field":
-      return texts.field(refusal.field);
+      return texts.field(refusedPlace(refusal.field, texts.place));
     case "draft":
-      return texts.draft(refusal.field);
+      return texts.draft(refusedPlace(refusal.field, texts.place));
     case "draft_too_long":
       return texts.draftTooLong;
     default:

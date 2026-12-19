@@ -2447,6 +2447,18 @@ export function workflowCreateBody(draft: WorkflowCreateDraft, timeZone: string)
   };
 }
 
+// The name "Duplicate" proposes: the name of the original as the language says a copy (`named`), with the original
+// shortened where the whole would be longer than a workflow's name may be.
+export function proposedCopyName(name: string, named: (name: string) => string): string {
+  const original = trimSpace(name);
+  const whole = named(original);
+  if (lengthOf(whole) <= LIMITS.workflowNameLength) {
+    return whole;
+  }
+  const room = Math.max(LIMITS.workflowNameLength - lengthOf(named("")), 0);
+  return named(trimSpace([...original].slice(0, room).join("")));
+}
+
 // "New workflow" from a source: a file, a copy or a template, with the name and the bot the person chose. The trigger
 // and the steps come from the source; so does the time zone, except where it is given (a template names none). A file
 // and a template carry no permission to address everybody; a copy keeps it where the person may give it

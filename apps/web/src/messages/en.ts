@@ -2230,6 +2230,12 @@ export const en: Messages = {
         field: (field) => `The file holds something this installation does not take (at ${field}).`,
         template: "This template is no longer offered here. Choose another one.",
         copy: "This workflow no longer exists.",
+        place: {
+          step: (position) => `step ${position}`,
+          branch: (position) => `branch ${position}`,
+          otherwise: "otherwise",
+          separator: ", ",
+        },
         draft: (field) => `The workflow holds something this installation does not take (at ${field}).`,
         draftTooLong: "The workflow is too large to be saved in the editor.",
       },

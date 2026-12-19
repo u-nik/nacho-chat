@@ -983,7 +983,7 @@ export interface paths {
          *     allow is refused at its field: `source.file` for a file that is too long or no JSON object,
          *     `source.file.format` and `source.file.version` for another format or a later version, and every other
          *     field of the file behind `source.file.` (`source.file.steps[2].type` for a type of step this installation does
-         *     not know); `source.workflowId` for a workflow that is not one of the Space, `source.key` for a template that
+         *     not know, `source.file.steps[0].URL` for a key of the trigger or a step spelled otherwise than here); `source.workflowId` for a workflow that is not one of the Space, `source.key` for a template that
          *     is not offered here. The body may carry a file of `workflowFileBytes`, but no workflow is made that its editor
          *     could not save, 64 KiB as JSON: `too_long` at `source.file`, at `source` for a copy or a template, at `steps`
          *     without a source.

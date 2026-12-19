@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -80,7 +82,76 @@ func readFile(fields *validate.Fields, at, text string) (document, bool) {
 		fields.Add(at, apierror.FieldInvalid)
 		return document{}, false
 	}
-	return readDocument(fields, at, object)
+	found, ok := readDocument(fields, at, object)
+	if !ok {
+		return found, false
+	}
+	var whole any
+	if err := json.Unmarshal([]byte(text), &whole); err != nil {
+		fields.Add(at, apierror.FieldInvalid)
+		return document{}, false
+	}
+	return found, spelled(fields, at, "", whole)
+}
+
+// apiKeys are the keys of a workflow file, its trigger and its steps as the API spells them.
+var apiKeys = sync.OnceValue(func() []string {
+	found := map[string]bool{}
+	var collect func(of reflect.Type)
+	collect = func(of reflect.Type) {
+		for of.Kind() == reflect.Pointer || of.Kind() == reflect.Slice || of.Kind() == reflect.Map {
+			of = of.Elem()
+		}
+		if of.Kind() != reflect.Struct {
+			return
+		}
+		for field := range of.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if !field.IsExported() || name == "" || name == "-" || found[name] {
+				continue
+			}
+			found[name] = true
+			collect(field.Type)
+		}
+	}
+	for _, one := range []any{
+		openapi.WorkflowFile{}, openapi.WorkflowTriggerManual{}, openapi.WorkflowTriggerMessagePosted{},
+		openapi.WorkflowTriggerReactionAdded{}, openapi.WorkflowTriggerMemberJoined{}, openapi.WorkflowTriggerWebhook{},
+		openapi.WorkflowTriggerSchedule{}, openapi.WorkflowStepSendMessage{}, openapi.WorkflowStepSendButtons{},
+		openapi.WorkflowStepForm{}, openapi.WorkflowStepDelay{}, openapi.WorkflowStepCondition{},
+		openapi.WorkflowStepAddReaction{}, openapi.WorkflowStepAddToChannel{}, openapi.WorkflowStepWebRequest{},
+		openapi.WorkflowStepBranch{}, openapi.WorkflowBranch{},
+	} {
+		collect(reflect.TypeOf(one))
+	}
+	return slices.Sorted(maps.Keys(found))
+})
+
+// spelled refuses a key that the API spells otherwise, at its path behind at (source.file.steps[0].URL), and reports
+// whether there was none. The server reads the steps as encoding/json does, which takes a key in any case and the
+// last of two such spellings, while the web client's summary of the file before it is created reads keys as they are
+// written: a file that wrote "URL" would call a host the summary does not name (docs/specification.md 3.25).
+func spelled(fields *validate.Fields, at, path string, value any) bool {
+	clean := true
+	switch given := value.(type) {
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(given)) {
+			inner := key
+			if path != "" {
+				inner = path + "." + key
+			}
+			if !slices.Contains(apiKeys(), key) && slices.ContainsFunc(apiKeys(), func(known string) bool { return strings.EqualFold(key, known) }) {
+				fields.Add(at+"."+inner, apierror.FieldInvalid)
+				clean = false
+			}
+			clean = spelled(fields, at, inner, given[key]) && clean
+		}
+	case []any:
+		for i, item := range given {
+			clean = spelled(fields, at, path+"["+strconv.Itoa(i)+"]", item) && clean
+		}
+	}
+	return clean
 }
 
 // readDocument reads the members of the object of a file. A member that is missing is empty; one of another kind of

@@ -1,4 +1,5 @@
 import { FormDialog } from "@/components/form/form-dialog";
+import { proposedCopyName } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { CreateWorkflowForm } from "./create-workflow-form";
@@ -22,7 +23,7 @@ export function DuplicateWorkflowDialog({ space, workflow, open, onOpenChange }:
       description={texts.description}
       testId="duplicate-workflow-dialog"
     >
-      <CreateWorkflowForm space={space} copyOf={workflow} copyName={texts.name(workflow.name)} />
+      <CreateWorkflowForm space={space} copyOf={workflow} copyName={proposedCopyName(workflow.name, texts.name)} />
     </FormDialog>
   );
 }

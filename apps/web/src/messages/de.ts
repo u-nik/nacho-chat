@@ -2335,6 +2335,12 @@ export const de = {
         field: (field: string) => `Die Datei enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
         template: "Diese Vorlage gibt es hier nicht mehr. Wähle eine andere.",
         copy: "Diesen Workflow gibt es nicht mehr.",
+        place: {
+          step: (position: number) => `Schritt ${position}`,
+          branch: (position: number) => `Zweig ${position}`,
+          otherwise: "Sonst",
+          separator: ", ",
+        },
         draft: (field: string) => `Der Workflow enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
         draftTooLong: "Der Workflow ist zu groß, um ihn im Editor zu speichern.",
       },

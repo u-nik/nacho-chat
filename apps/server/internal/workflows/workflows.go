@@ -11,6 +11,7 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -572,14 +573,18 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 // fitsASave refuses a workflow larger than its editor could save (MaxRecordBytes): at the file it came from, at the
 // source of a copy or a template, or at the steps of the request.
 func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource) error {
-	record, err := json.Marshal(map[string]any{
+	// Without escaping <, > and &, as the editor's save carries them: a mention is written as it stands.
+	var record bytes.Buffer
+	encoder := json.NewEncoder(&record)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(map[string]any{
 		"name": read.name, "description": read.description, "emoji": read.emoji, "timeZone": read.timeZone,
 		"trigger": json.RawMessage(trigger), "steps": json.RawMessage(steps), "mentionChannel": read.mentionChannel,
 	})
 	if err != nil {
 		return err
 	}
-	if len(record) <= MaxRecordBytes {
+	if record.Len() <= MaxRecordBytes {
 		return nil
 	}
 	switch {

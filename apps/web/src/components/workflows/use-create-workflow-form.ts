@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useRef, useState } from "react";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
+import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, fieldErrors, hasOtherFieldErrors } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
@@ -9,7 +10,16 @@ import { canMentionChannel } from "@/lib/permissions";
 import { botKeys } from "@/lib/queries/bots";
 import { memberKeys } from "@/lib/queries/members";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
-import { type FileReading, readWorkflowFile, type SourceRefusal, sourceRefusal } from "@/lib/workflow-files";
+import { trimSpace } from "@/lib/text";
+import {
+  type ChosenFile,
+  type CreateWay,
+  type FileReading,
+  filledNames,
+  readWorkflowFile,
+  type SourceRefusal,
+  sourceRefusal,
+} from "@/lib/workflow-files";
 import { handOver } from "@/lib/workflow-handover";
 import {
   createDraftChanged,
@@ -25,16 +35,6 @@ import {
 import type { Schema, Space, Workflow } from "@/types";
 
 const FIELDS = ["name", "bot.name"];
-
-// Where "New workflow" starts: from nothing, from a template, from a file.
-export type CreateWay = "empty" | "template" | "file";
-
-// A file the person chose: its name, what it holds, and what the client reads of it; null while it is being read.
-export interface ChosenFile {
-  name: string;
-  content: string | null;
-  reading: FileReading | null;
-}
 
 interface CreateWorkflowForm {
   draft: WorkflowCreateDraft;
@@ -145,11 +145,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
   const fill = (name: string) => {
     const before = filled.current;
     filled.current = { name, botName: name };
-    setDraft((current) => ({
-      ...current,
-      name: current.name === "" || current.name === before.name ? name : current.name,
-      botName: current.botName === "" || current.botName === before.botName ? name : current.botName,
-    }));
+    setDraft((current) => ({ ...current, ...filledNames(current, before, name) }));
   };
 
   return {
@@ -177,6 +173,11 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
         setFile(null);
         return;
       }
+      // A file too large is not read at all: it may be a video chosen by mistake.
+      if (chosen.size > LIMITS.workflowFileBytes) {
+        setFile({ name: chosen.name, content: null, reading: { ok: false, problem: "too_large" } });
+        return;
+      }
       setFile({ name: chosen.name, content: null, reading: null });
       chosen.text().then(
         (content) => {
@@ -184,9 +185,15 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
           if (reads.current !== read) {
             return;
           }
-          const reading = readWorkflowFile(content, chosen.size);
-          setFile({ name: chosen.name, content, reading });
-          if (reading.ok && reading.preview.name.trim() !== "") {
+          // A file the browser cannot take apart (one that nests deeper than it reaches) cannot be read either.
+          let reading: FileReading;
+          try {
+            reading = readWorkflowFile(content, chosen.size);
+          } catch {
+            reading = { ok: false, problem: "unreadable" };
+          }
+          setFile({ name: chosen.name, content: reading.ok ? content : null, reading });
+          if (reading.ok && trimSpace(reading.preview.name) !== "") {
             fill(reading.preview.name);
           }
         },
