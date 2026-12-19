@@ -79,11 +79,16 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   const layered = useStore(layerStore, (state) => state.layers.length > 0);
   const gapFocused = useRef(false);
   useEffect(() => {
-    if (firstGap === null || layered || gapFocused.current || stepsRegion.current === null) {
+    const region = stepsRegion.current;
+    if (firstGap === null || layered || gapFocused.current || region === null) {
       return;
     }
-    gapFocused.current = true;
-    focusGap(stepsRegion.current, firstGap);
+    // After the dialog that just closed has put focus where it puts it.
+    const timer = window.setTimeout(() => {
+      gapFocused.current = true;
+      focusGap(region, firstGap);
+    });
+    return () => window.clearTimeout(timer);
   }, [firstGap, layered]);
 
   return (
