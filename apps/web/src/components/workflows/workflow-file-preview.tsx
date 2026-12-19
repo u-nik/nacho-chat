@@ -1,4 +1,5 @@
 import { Notice } from "@/components/layout/notice";
+import { LIMITS } from "@/constants/limits";
 import { cn } from "@/lib/utils";
 import type { FilePreview } from "@/lib/workflow-files";
 import { hostsCalled, labelFor, sendsMessageText, stepSummary, triggerDetail } from "@/lib/workflows";
@@ -37,6 +38,11 @@ export function WorkflowFilePreview({ preview }: { preview: FilePreview }) {
         {preview.description !== "" && <p className="text-caption text-muted">{preview.description}</p>}
       </div>
       <p data-testid="workflow-file-trigger">{texts.form.starts(starts)}</p>
+      {preview.tooMany && (
+        <p className="text-caption text-danger" data-testid="workflow-file-too-many">
+          {texts.form.tooManySteps(LIMITS.stepsPerWorkflow)}
+        </p>
+      )}
       {preview.lines.length === 0 ? (
         <p className="text-caption text-muted">{texts.form.noSteps}</p>
       ) : (

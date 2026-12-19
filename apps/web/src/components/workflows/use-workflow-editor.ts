@@ -68,15 +68,20 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
   const form = useRecordForm(workflow, workflowDraft);
   // Which checks show: none before the first attempt, then those of the last one.
   const [attempt, setAttempt] = useState<"save" | "publish" | null>(null);
-  // What the creation of this workflow handed over, if it opens right after it: where it came from, what still needs a
-  // choice, held by the steps as they were created, and the secret its answer showed.
-  const [handover] = useState(() => peekHandover(workflow.id));
-  const [tracked] = useState(() => (handover === null ? [] : trackGaps(handover.gaps, workflow.steps)));
+  // What the creation of this workflow handed over, if it opens right after it: where it came from and what still needs a
+  // choice, held by the steps the creation made, stay with the editor; the secret its answer showed goes only into the
+  // state of the dialog that shows it once.
+  const [origin] = useState<Handover["origin"] | null>(() => peekHandover(workflow.id)?.origin ?? null);
+  const [tracked] = useState(() => {
+    const handed = peekHandover(workflow.id);
+    return handed === null ? [] : trackGaps(handed.gaps, handed.steps);
+  });
   useEffect(() => dropHandover(workflow.id), [workflow.id]);
   // Only in memory, and only until the person closes it: the server shows a secret once (3.25).
-  const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(() =>
-    handover?.secret == null ? null : { value: handover.secret, reissued: false },
-  );
+  const [secret, setSecret] = useState<{ value: string; reissued: boolean } | null>(() => {
+    const handed = peekHandover(workflow.id)?.secret;
+    return handed == null ? null : { value: handed, reissued: false };
+  });
   useUnsavedGuard(form.dirty);
 
   // The record changed: the editor, the list and its count of channels show it. A load still in flight, such as the one
@@ -243,7 +248,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
     problems,
     invalid: attempt === "save" && refused.length > 0,
     saveError: save.isError && server.length === 0 && !conflictShown ? save.error : null,
-    publish: () => {
+    publish: async () => {
       if (busy || form.dirty) {
         return;
       }
@@ -251,6 +256,18 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       setAttempt("publish");
       if (draftProblems(form.draft, true).length > 0) {
         return;
+      }
+      // What publishing takes as it is but the notice still names (a member left out of a list that names others, a
+      // mention that became a name) the person confirms first.
+      if (open.length > 0) {
+        const confirmed = await alert({
+          title: messages.workflows.gaps.publishTitle,
+          description: messages.workflows.gaps.publishText(open.length),
+          confirm: texts.publish,
+        });
+        if (!confirmed) {
+          return;
+        }
       }
       publication.mutate(path);
     },
@@ -314,6 +331,6 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       }
     },
     reissuing: reissue.isPending,
-    arrival: handover === null ? null : { origin: handover.origin, open },
+    arrival: origin === null ? null : { origin, open },
   };
 }

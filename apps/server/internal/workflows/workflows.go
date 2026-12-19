@@ -422,6 +422,9 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 		return *value
 	}
 	mentionChannel := body.MentionChannel != nil && *body.MentionChannel
+	// A copy that does not say may address everybody as the workflow it copies does, as read in its transaction, where
+	// whoever copies may let it (inheritMention).
+	inheritMention := body.MentionChannel == nil && body.Source != nil && body.Source.Kind == openapi.WorkflowSourceCopy
 	var botName, botDescription string
 	switch {
 	case body.Bot != nil && body.BotId != nil:
@@ -496,6 +499,9 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 			doc, at, err := s.sourceDocument(ctx, scope, who, language, *body.Source, file, origin)
 			if err != nil {
 				return err
+			}
+			if inheritMention {
+				mentionChannel = doc.mentionChannel && scope.Member.Can(authz.MentionChannel, scope.Settings())
 			}
 			fields := &validate.Fields{}
 			place := func(own *string, field string) (string, string) {
@@ -599,8 +605,10 @@ func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource)
 	if err != nil {
 		return err
 	}
-	// Encode ends with a line break the save does not carry.
-	if record.Len()-1 <= MaxRecordBytes {
+	// Encode ends with a line break the save does not carry, and writes U+2028 and U+2029 as six bytes each, which the
+	// save carries as the three of UTF-8.
+	separators := 3 * (separatorsIn(read.name) + separatorsIn(read.description) + separatorsIn(triggerValue) + separatorsIn(stepsValue))
+	if record.Len()-1-separators <= MaxRecordBytes {
 		return nil
 	}
 	switch {
@@ -613,6 +621,27 @@ func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource)
 	}
 }
 
+// separatorsIn counts the line and paragraph separators (U+2028, U+2029) in the texts of a JSON value.
+func separatorsIn(value any) int {
+	switch given := value.(type) {
+	case string:
+		return strings.Count(given, "\u2028") + strings.Count(given, "\u2029")
+	case map[string]any:
+		count := 0
+		for key, inner := range given {
+			count += separatorsIn(key) + separatorsIn(inner)
+		}
+		return count
+	case []any:
+		count := 0
+		for _, inner := range given {
+			count += separatorsIn(inner)
+		}
+		return count
+	}
+	return 0
+}
+
 // readSource checks where a new workflow comes from, as far as that goes without the database: its kind with the one
 // field it takes, and the file of a file as readFile reads it.
 func readSource(fields *validate.Fields, given openapi.WorkflowSource) document {
@@ -620,9 +649,22 @@ func readSource(fields *validate.Fields, given openapi.WorkflowSource) document 
 		fields.Add("source.kind", apierror.FieldInvalid)
 		return document{}
 	}
-	takes(fields, "source.file", given.Kind == openapi.WorkflowSourceFile, given.File != nil, true)
-	takes(fields, "source.workflowId", given.Kind == openapi.WorkflowSourceCopy, given.WorkflowId != nil && *given.WorkflowId != uuid.Nil, true)
-	takes(fields, "source.key", given.Kind == openapi.WorkflowSourceTemplate, given.Key != nil && *given.Key != "", true)
+	// A field of another kind is not_allowed as soon as it is there, also empty; the kind's own must say something.
+	for _, one := range []struct {
+		field           string
+		own, given, set bool
+	}{
+		{"source.file", given.Kind == openapi.WorkflowSourceFile, given.File != nil, given.File != nil},
+		{"source.workflowId", given.Kind == openapi.WorkflowSourceCopy, given.WorkflowId != nil, given.WorkflowId != nil && *given.WorkflowId != uuid.Nil},
+		{"source.key", given.Kind == openapi.WorkflowSourceTemplate, given.Key != nil, given.Key != nil && *given.Key != ""},
+	} {
+		switch {
+		case !one.own && one.given:
+			fields.Add(one.field, apierror.FieldNotAllowed)
+		case one.own && !one.set:
+			fields.Add(one.field, apierror.FieldRequired)
+		}
+	}
 	if given.Kind == openapi.WorkflowSourceFile && given.File != nil {
 		found, _ := readFile(fields, "source.file", *given.File)
 		return found
@@ -651,6 +693,7 @@ func (s *Service) sourceDocument(ctx context.Context, scope *tenant.Scope, who t
 		}
 		origin["workflow"] = found.row.ID.String()
 		doc, err := documentOf(exported)
+		doc.mentionChannel = found.row.MentionChannel
 		return doc, "source", err
 	case openapi.WorkflowSourceTemplate:
 		reads, err := readerLanguage(ctx, scope, who, language)

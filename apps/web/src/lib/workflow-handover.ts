@@ -6,6 +6,8 @@ import type { Schema } from "../types/schema.ts";
 export interface Handover {
   origin: Schema<"WorkflowSource">["kind"];
   gaps: readonly Schema<"WorkflowGap">[];
+  // The steps as the creation made them, where the places stand: the editor may load a newer record.
+  steps: readonly Schema<"WorkflowStep">[];
   secret: string | null;
 }
 

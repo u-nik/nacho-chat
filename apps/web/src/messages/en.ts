@@ -2243,6 +2243,8 @@ export const en: Messages = {
       starts: (trigger) => `Starts: ${trigger}`,
       previewSteps: "Steps",
       noSteps: "No steps yet.",
+      tooManySteps: (max) =>
+        `The file has more steps than a workflow may have (at most ${max}); the first of them stand here. This installation does not take it.`,
       unknownStep: (type) => (type === "" ? "A step Nacho does not know" : `A step of the type “${type}”`),
       calls: (hosts) => `Calls: ${hosts}`,
       callsWarning:
@@ -2264,7 +2266,12 @@ export const en: Messages = {
       template: "Created from a template",
     },
     gaps: {
-      intro: "Choose what is marked; only then can the workflow be published.",
+      intro: "Choose what is marked before you publish the workflow.",
+      publishTitle: "Publish anyway?",
+      publishText: (count) =>
+        count === 1
+          ? "One place above still differs from the original. Check it before the workflow runs."
+          : `${count} places above still differ from the original. Check them before the workflow runs.`,
       list: "What still needs a choice",
       channel: (step, name) =>
         name === null ? `${step}: Choose a channel.` : `${step}: Choose a channel (in the original: #${name}).`,

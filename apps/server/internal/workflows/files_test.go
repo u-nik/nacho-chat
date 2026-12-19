@@ -517,3 +517,58 @@ func TestAWorkflowIsMeasuredAsItsSave(t *testing.T) {
 		t.Errorf("a workflow of %d bytes is taken", MaxRecordBytes+1)
 	}
 }
+
+// A file nested deeper than any workflow is refused before its keys are walked, which would cost the square of its
+// depth.
+func TestAFileNestedDeeperThanAWorkflowIsRefused(t *testing.T) {
+	deep := `{"format": "nacho.workflow", "version": 1, "name": "Deep", "steps": [{"type": "delay", "x": ` +
+		strings.Repeat(`{"x": `, 3000) + `1` + strings.Repeat(`}`, 3000) + `}]}`
+	fields := &validate.Fields{}
+	if _, ok := readFile(fields, "source.file", deep); ok || !slices.Equal(refusals(fields), []string{"source.file:invalid"}) {
+		t.Errorf("a file 3000 deep is read (%v), refusals %v", ok, refusals(fields))
+	}
+	// The deepest a workflow gets: a step branch in a step branch, with a form whose field has options.
+	form := `{"type": "form", "key": "f", "title": "F", "fields": [{"key": "a", "label": "A", "type": "select", "options": ["x", "y"]}]}`
+	nested := `{"type": "branch", "branches": [{"name": "A", "conditions": [], "steps": [{"type": "branch", "branches": [{"name": "B", "conditions": [], "steps": [` + form + `]}], "otherwise": []}]}], "otherwise": []}`
+	fields = &validate.Fields{}
+	if _, ok := readFile(fields, "source.file", `{"format": "nacho.workflow", "version": 1, "name": "Deep", "steps": [`+nested+`]}`); !ok {
+		t.Errorf("the deepest workflow is refused: %v", refusals(fields))
+	}
+}
+
+// A field of another kind of source is not_allowed as soon as it is there, also empty; the kind's own must say
+// something.
+func TestASourceTakesTheFieldOfItsKind(t *testing.T) {
+	empty, zero, file := "", uuid.Nil, `{"format": "nacho.workflow", "version": 1, "name": "A"}`
+	for name, test := range map[string]struct {
+		source openapi.WorkflowSource
+		want   []string
+	}{
+		"a file with an empty key":      {openapi.WorkflowSource{Kind: openapi.WorkflowSourceFile, File: &file, Key: &empty}, []string{"source.key:not_allowed"}},
+		"a file with a zero workflow":   {openapi.WorkflowSource{Kind: openapi.WorkflowSourceFile, File: &file, WorkflowId: &zero}, []string{"source.workflowId:not_allowed"}},
+		"a copy of a zero workflow":     {openapi.WorkflowSource{Kind: openapi.WorkflowSourceCopy, WorkflowId: &zero}, []string{"source.workflowId:required"}},
+		"a template with an empty key":  {openapi.WorkflowSource{Kind: openapi.WorkflowSourceTemplate, Key: &empty}, []string{"source.key:required"}},
+		"a template with an empty file": {openapi.WorkflowSource{Kind: openapi.WorkflowSourceTemplate, Key: &file, File: &empty}, []string{"source.file:not_allowed"}},
+	} {
+		fields := &validate.Fields{}
+		readSource(fields, test.source)
+		if got := refusals(fields); !slices.Equal(got, test.want) {
+			t.Errorf("%s: refuses %v, want %v", name, got, test.want)
+		}
+	}
+}
+
+// The line and paragraph separators count as the three bytes the editor's save carries, not as the six of an escape.
+func TestSeparatorsCountAsTheSaveCarriesThem(t *testing.T) {
+	read := form{name: "Lines", timeZone: "UTC"}
+	trigger := []byte(`{"kind":"manual"}`)
+	text := strings.Repeat("\u2028", 13000)
+	raw, err := json.Marshal([]map[string]any{{"id": uuid.NewString(), "type": "send_message", "text": text}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 39 KB as UTF-8, 78 KB escaped.
+	if err := fitsASave(read, trigger, raw, nil); err != nil {
+		t.Errorf("a workflow of %d bytes of separators is refused: %v", len(text), err)
+	}
+}

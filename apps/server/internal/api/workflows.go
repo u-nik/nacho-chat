@@ -1,8 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"mime"
+	"net/http"
 
 	"github.com/google/uuid"
 
@@ -61,10 +64,30 @@ func (s *Server) ExportWorkflow(ctx context.Context, request openapi.ExportWorkf
 	if err != nil {
 		return nil, err
 	}
-	return openapi.ExportWorkflow200JSONResponse{
-		Body:    file,
-		Headers: openapi.ExportWorkflow200ResponseHeaders{ContentDisposition: mime.FormatMediaType("attachment", map[string]string{"filename": name})},
-	}, nil
+	return workflowFileResponse{file: file, name: name}, nil
+}
+
+// workflowFileResponse writes the file of a workflow as the generated answer would, but without escaping <, > and &:
+// a mention stays as it is written, so that the file is no larger than an import takes (workflows.MaxFileBytes).
+type workflowFileResponse struct {
+	file openapi.WorkflowFile
+	name string
+}
+
+func (r workflowFileResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
+	// Written whole first, as the generated answers are: an error is then still an error answer.
+	var body bytes.Buffer
+	encoder := json.NewEncoder(&body)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(r.file); err != nil {
+		return err
+	}
+	header := w.Header()
+	header.Set("Content-Type", "application/json")
+	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": r.name}))
+	w.WriteHeader(http.StatusOK)
+	_, err := w.Write(body.Bytes())
+	return err
 }
 
 func (s *Server) ListWorkflowTemplates(ctx context.Context, request openapi.ListWorkflowTemplatesRequestObject) (openapi.ListWorkflowTemplatesResponseObject, error) {

@@ -6,7 +6,6 @@ import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, fieldErrors, hasOtherFieldErrors } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
-import { canMentionChannel } from "@/lib/permissions";
 import { botKeys } from "@/lib/queries/bots";
 import { memberKeys } from "@/lib/queries/members";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
@@ -77,6 +76,8 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
   );
   const [draft, setDraft] = useState(initial);
   const [way, setWay] = useState<CreateWay>("empty");
+  // Where it starts now, for a file read that finishes later: only while the file is chosen does it name the draft.
+  const currentWay = useRef<CreateWay>("empty");
   const [template, setTemplate] = useState<string | null>(null);
   const [file, setFile] = useState<ChosenFile | null>(null);
   // The name and the name of a new bot the client filled in last: a template or a file replaces them as long as the
@@ -94,6 +95,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
         handOver(workflow.id, {
           origin: copyOf !== undefined ? "copy" : way === "template" ? "template" : "file",
           gaps: created.gaps,
+          steps: workflow.steps,
           secret: created.secret,
         });
       }
@@ -157,6 +159,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
     way,
     setWay: (next) => {
       reset();
+      currentWay.current = next;
       setWay(next);
     },
     template,
@@ -193,7 +196,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
             reading = { ok: false, problem: "unreadable" };
           }
           setFile({ name: chosen.name, content: reading.ok ? content : null, reading });
-          if (reading.ok && trimSpace(reading.preview.name) !== "") {
+          if (reading.ok && trimSpace(reading.preview.name) !== "" && currentWay.current === "file") {
             fill(reading.preview.name);
           }
         },
@@ -215,13 +218,8 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
       const zone = proposedTimeZone(timeZoneName());
       const path = { params: { path: { spaceId: space.id } } };
       if (copyOf !== undefined) {
-        // A copy may address everybody as its original does, where the person may let it (3.25).
-        const mentionChannel =
-          copyOf.mentionChannel && canMentionChannel(space.membership.role, space.settings, "public");
-        mutation.mutate({
-          ...path,
-          body: sourceCreateBody(draft, { kind: "copy", workflowId: copyOf.id }, { mentionChannel }),
-        });
+        // A copy may address everybody as its original does, as the server reads it, where the person may let it.
+        mutation.mutate({ ...path, body: sourceCreateBody(draft, { kind: "copy", workflowId: copyOf.id }) });
       } else if (way === "template" && template !== null) {
         mutation.mutate({
           ...path,

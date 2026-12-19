@@ -243,7 +243,7 @@ test("a place stays open while publishing would still ask for it, and follows it
   );
 });
 
-test("the places inside a step follow its branches and rows of comparisons when they move", () => {
+test("a place inside a step goes once it is chosen, and never passes to another field", () => {
   const condition = (memberIds) => ({
     id: "s",
     type: "branch",
@@ -260,10 +260,8 @@ test("the places inside a step follow its branches and rows of comparisons when 
   assert.deepEqual(openGaps(tracked, asked(1), arrived), [
     { field: "steps[0].branches[1].conditions[0].memberId", name: "Ada" },
   ]);
-  // The branch moved up: its place goes with it, and is not taken as chosen.
-  assert.deepEqual(openGaps(tracked, asked(0), [condition([null, "m-1"])]), [
-    { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
-  ]);
+  // Ada's branch chosen and the other one emptied: the empty one is publishing's to ask for, not Ada's.
+  assert.deepEqual(openGaps(tracked, asked(0), [condition([null, "m-1"])]), []);
   // Chosen, it goes.
   assert.deepEqual(openGaps(tracked, [], [condition(["m-1", "m-2"])]), []);
 });
@@ -283,13 +281,12 @@ test("a place names its step and what it needs", () => {
   assert.equal(valueAt({ steps: "x" }, "steps[0]"), undefined);
 });
 
-test("a draft from a source takes its trigger and steps from there, and only a copy may address everybody", async () => {
+test("a draft from a source takes its trigger and steps from there, and a copy what it may address", async () => {
   const { sourceCreateBody, NEW_BOT } = await import("../../src/lib/workflows.ts");
   const draft = { name: " Relay (copy) ", botId: NEW_BOT, botName: " Relay " };
   assert.deepEqual(sourceCreateBody(draft, { kind: "file", file: "{}" }), {
     name: "Relay (copy)",
     source: { kind: "file", file: "{}" },
-    mentionChannel: false,
     bot: { name: "Relay" },
   });
   assert.deepEqual(
@@ -301,23 +298,23 @@ test("a draft from a source takes its trigger and steps from there, and only a c
     {
       name: "Relay (copy)",
       source: { kind: "template", key: "weekly-check-in" },
-      mentionChannel: false,
       timeZone: "Europe/Berlin",
       botId: "b-1",
     },
   );
+  // A copy that does not say may address everybody as the server reads the original.
+  assert.equal("mentionChannel" in sourceCreateBody(draft, { kind: "copy", workflowId: "w-1" }), false);
   assert.equal(
-    sourceCreateBody(draft, { kind: "copy", workflowId: "w-1" }, { mentionChannel: true }).mentionChannel,
-    true,
+    sourceCreateBody(draft, { kind: "copy", workflowId: "w-1" }, { mentionChannel: false }).mentionChannel,
+    false,
   );
 });
 
 test("a file nested deeper than steps branch may nest is read without going deeper", () => {
-  let steps = [{ type: "web_request", url: "https://deep.example/" }];
-  for (let level = 0; level < 3000; level++) {
-    steps = [{ type: "branch", branches: [], otherwise: steps }];
-  }
-  const content = JSON.stringify({ format: "nacho.workflow", version: 1, name: "Deep", steps });
+  // Written as text: a recursive serializer would itself go past the stack of a smaller runner.
+  const levels = 3000;
+  const steps = `${'[{"type":"branch","branches":[],"otherwise":'.repeat(levels)}[{"type":"web_request","url":"https://deep.example/"}]${"}]".repeat(levels)}`;
+  const content = `{"format":"nacho.workflow","version":1,"name":"Deep","steps":${steps}}`;
   const reading = readWorkflowFile(content, content.length);
   assert.equal(reading.ok, true);
   if (!reading.ok) {
@@ -325,6 +322,39 @@ test("a file nested deeper than steps branch may nest is read without going deep
   }
   // The server refuses a step branch that deep; the preview shows the levels a workflow may have, and no more.
   assert.equal(Math.max(...reading.preview.lines.map((line) => line.depth)), LIMITS.branchLevels);
+});
+
+test("a file with more steps than a workflow may have shows the first of them and says so", () => {
+  const step = '{"type":"delay","amount":1,"unit":"days"}';
+  const content = `{"format":"nacho.workflow","version":1,"steps":[${Array(LIMITS.stepsPerWorkflow + 20)
+    .fill(step)
+    .join(",")}]}`;
+  const reading = readWorkflowFile(content, content.length);
+  assert.equal(reading.ok && reading.preview.tooMany, true);
+  assert.equal(reading.ok ? reading.preview.lines.length : 0, LIMITS.stepsPerWorkflow);
+});
+
+test("the preview of a step sending to an answer of a form knows it is a channel", async () => {
+  const { variablesAt } = await import("../../src/lib/workflows.ts");
+  const content = JSON.stringify({
+    format: "nacho.workflow",
+    version: 1,
+    trigger: { kind: "manual" },
+    steps: [
+      { type: "form", key: "request", title: "R", fields: [{ key: "room", label: "Room", type: "channel" }] },
+      { type: "send_message", to: { kind: "variable", variable: "steps.request.room" }, text: "Hi" },
+    ],
+  });
+  const reading = readWorkflowFile(content, content.length);
+  assert.equal(reading.ok, true);
+  if (!reading.ok || reading.preview.trigger === null) {
+    return;
+  }
+  const second = reading.preview.steps[1];
+  const held = variablesAt(reading.preview.trigger, reading.preview.steps, second?.id ?? "").find(
+    (variable) => variable.name === "steps.request.room",
+  );
+  assert.equal(held?.type, "channel");
 });
 
 test("a call inside a branch shows its host in the preview", async () => {

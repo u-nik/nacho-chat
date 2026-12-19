@@ -125,6 +125,12 @@ export function CreateWorkflowForm({ space, copyOf, copyName }: CreateWorkflowFo
               data-testid="workflow-bot"
             >
               <option value={NEW_BOT}>{texts.newBot}</option>
+              {/* The original's bot of a copy, before the list of bots has it: the choice shows as it stands. */}
+              {copyOf !== undefined &&
+                form.draft.botId === copyOf.bot.id &&
+                !existing.some((bot) => bot.id === copyOf.bot.id) && (
+                  <option value={copyOf.bot.id}>{copyOf.bot.name}</option>
+                )}
               {existing.map((bot) => (
                 <option key={bot.id} value={bot.id}>
                   {bot.name}

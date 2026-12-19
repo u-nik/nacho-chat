@@ -62,6 +62,8 @@ type document struct {
 	// names are what the members, channels and groups the steps name were called, by ID; a name is nil where the
 	// document knew none.
 	names map[namedKind]map[uuid.UUID]*string
+	// mentionChannel is whether the workflow a copy is made of may address everybody; a file never says.
+	mentionChannel bool
 }
 
 // called returns what the document says something it names was called; nil where it says nothing.
@@ -91,23 +93,59 @@ func readFile(fields *validate.Fields, at, text string) (document, bool) {
 		fields.Add(at, apierror.FieldInvalid)
 		return document{}, false
 	}
+	// No workflow nests deeper than this, and walking what does would cost the square of its depth in paths.
+	if depthOf(whole) > maxFileDepth {
+		fields.Add(at, apierror.FieldInvalid)
+		return document{}, false
+	}
 	return found, spelled(fields, at, "", whole)
+}
+
+// maxFileDepth bounds how deep the values of a file nest. A workflow nests about 15 deep (the file, its steps, a step
+// branch's branches and their steps twice over, then the fields of a step); a file deeper than this is no workflow.
+const maxFileDepth = 32
+
+// depthOf returns how deep a JSON value nests, counting each object and array; it stops counting past maxFileDepth.
+func depthOf(value any) int {
+	deepest := 0
+	switch given := value.(type) {
+	case map[string]any:
+		for _, inner := range given {
+			deepest = max(deepest, depthOf(inner))
+			if deepest > maxFileDepth {
+				break
+			}
+		}
+	case []any:
+		for _, inner := range given {
+			deepest = max(deepest, depthOf(inner))
+			if deepest > maxFileDepth {
+				break
+			}
+		}
+	default:
+		return 0
+	}
+	return deepest + 1
 }
 
 // apiKeys are the keys of a workflow file, its trigger and its steps as the API spells them.
 var apiKeys = sync.OnceValue(func() []string {
 	found := map[string]bool{}
+	// Each type once, whatever its fields are called: a name two types share still leads into both.
+	visited := map[reflect.Type]bool{}
 	var collect func(of reflect.Type)
 	collect = func(of reflect.Type) {
 		for of.Kind() == reflect.Pointer || of.Kind() == reflect.Slice || of.Kind() == reflect.Map {
 			of = of.Elem()
 		}
-		if of.Kind() != reflect.Struct {
+		if of.Kind() != reflect.Struct || visited[of] {
 			return
 		}
+		visited[of] = true
 		for field := range of.Fields() {
 			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-			if !field.IsExported() || name == "" || name == "-" || found[name] {
+			if !field.IsExported() || name == "" || name == "-" {
 				continue
 			}
 			found[name] = true

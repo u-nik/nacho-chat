@@ -8,6 +8,7 @@ import {
   WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
+import { FORM_FIELD_TYPES } from "./workflow-forms.ts";
 import type { FieldProblem, SummaryNames } from "./workflows.ts";
 
 // The file of a workflow (specification 3.25): what the web client reads of one before it hands it to the server, which
@@ -35,6 +36,8 @@ export type PreviewLine = { depth: number; key: string } & ({ step: WorkflowStep
 // What a file does: its name, what starts it, its steps one per line, the hosts it calls, and the names it gives the
 // members and channels its steps name.
 export interface FilePreview {
+  // More steps than a workflow may have, of which the lines show the first.
+  tooMany: boolean;
   name: string;
   emoji: string;
   description: string;
@@ -140,6 +143,11 @@ function previewTrigger(value: unknown): WorkflowTrigger | null {
 function previewList(value: unknown, depth: number, lines: PreviewLine[], counter: { next: number }): WorkflowStep[] {
   const steps: WorkflowStep[] = [];
   for (const raw of list(value)) {
+    // Beyond the steps a workflow may have the server refuses the file: the preview stops there.
+    if (counter.next >= LIMITS.stepsPerWorkflow) {
+      counter.next++;
+      continue;
+    }
     // A step of a file has no ID; the preview gives it one of its own, which nothing else sees.
     const id = `preview-${counter.next++}`;
     if (!isObject(raw)) {
@@ -165,16 +173,31 @@ function previewStep(
 ): WorkflowStep | null {
   const to = destination(raw.to);
   const withTo = to === undefined ? {} : { to };
+  const key = text(raw.key);
+  const withKey = key === undefined ? {} : { key };
   let step: WorkflowStep;
   switch (raw.type) {
     case "send_message":
       step = { id, type: "send_message", ...withTo };
       break;
     case "send_buttons":
-      step = { id, type: "send_buttons", ...withTo };
+      step = { id, type: "send_buttons", ...withKey, ...withTo };
       break;
     case "form":
-      step = { id, type: "form", title: text(raw.title) ?? "", ...withTo };
+      // The key and the types of its fields tell what a later step sends to, a member or a channel.
+      step = {
+        id,
+        type: "form",
+        title: text(raw.title) ?? "",
+        ...withKey,
+        fields: list(raw.fields).flatMap((field) => {
+          const type = isObject(field) ? oneOf(FORM_FIELD_TYPES, field.type) : undefined;
+          return isObject(field) && type !== undefined
+            ? [{ key: text(field.key) ?? "", label: text(field.label) ?? "", type, required: field.required === true }]
+            : [];
+        }),
+        ...withTo,
+      };
       break;
     case "delay": {
       const unit = oneOf(DELAY_UNITS, raw.unit);
@@ -223,6 +246,7 @@ function previewStep(
       step = {
         id,
         type: "web_request",
+        ...withKey,
         url: text(raw.url) ?? "",
         data: list(raw.data).flatMap((field) =>
           isObject(field) ? [{ key: text(field.key) ?? "", text: text(field.text) ?? "" }] : [],
@@ -283,12 +307,14 @@ export function readWorkflowFile(content: string, bytes: number): FileReading {
   }
   const trigger = previewTrigger(parsed.trigger);
   const lines: PreviewLine[] = [];
-  const steps = previewList(parsed.steps, 0, lines, { next: 0 });
+  const counter = { next: 0 };
+  const steps = previewList(parsed.steps, 0, lines, counter);
   const members = namesOf(parsed.members);
   const channels = namesOf(parsed.channels);
   return {
     ok: true,
     preview: {
+      tooMany: counter.next > LIMITS.stepsPerWorkflow,
       name: text(parsed.name) ?? "",
       emoji: text(parsed.emoji) ?? "",
       description: text(parsed.description) ?? "",
@@ -438,16 +464,11 @@ function anchored(place: TrackedGap, step: unknown): string {
   return named.length === 1 ? place.inner.replace(/^branches\[\d+\]/, `branches[${named[0]}]`) : place.inner;
 }
 
-// A field inside a step without its positions: the branches and the rows of comparisons inside a step can move.
-function shapeOf(inner: string): string {
-  return inner.replace(/\[\d+\]/g, "[]");
-}
-
-// The places a draft still needs, as long as they need it, each at the field where it stands now: a member left out of a
-// list that still names others, and a text with a mention that became a name, while they stay as they came; a channel,
-// a member or an address while publishing would still ask for one of its kind in its step (`complete`, the draft's
-// problems as publishing sees them), the places of one kind of field in a step paired with what publishing asks for
-// there in their order, since a branch or a row of comparisons may have moved. A place whose step is gone is gone.
+// The places a draft still needs, as long as they need it, each at the field where its step stands now: a channel, a
+// member or an address while publishing still asks for it there (`complete`, the draft's problems as publishing sees
+// them), inside a branch in the branch that has the name its branch had; a member left out of a list that still names
+// others, and a text with a mention that became a name, while they stay as they came. A place whose step is gone, or
+// that was chosen, is gone.
 export function openGaps(
   tracked: readonly TrackedGap[],
   complete: readonly FieldProblem[],
@@ -466,35 +487,13 @@ export function openGaps(
       const open = unchanged || (field.endsWith(".memberIds") && required.includes(field));
       return { field, asked: open ? [field] : [], own: true };
     }
-    const shape = shapeOf(place.inner);
-    const asked = required.filter(
-      (candidate) => candidate.startsWith(`${path}.`) && shapeOf(candidate.slice(path.length + 1)) === shape,
-    );
-    return { field, asked, own: false };
+    return { field, asked: required.includes(field) ? [field] : [], own: false };
   });
-  // A place keeps its own field while publishing still asks for it there; the others take, in their order, what is
-  // asked for in their step and kind of field and no place has kept.
-  const kept = new Set<string>();
-  const at: (string | null)[] = placed.map((place) => {
-    if (place === null || !place.asked.includes(place.field) || (!place.own && kept.has(place.field))) {
-      return null;
-    }
-    kept.add(place.field);
-    return place.field;
-  });
-  for (const [index, place] of placed.entries()) {
-    if (place === null || place.own || at[index] !== null) {
-      continue;
-    }
-    const free = place.asked.find((field) => !kept.has(field));
-    if (free !== undefined) {
-      kept.add(free);
-      at[index] = free;
-    }
-  }
+  // A place stays at its own field while publishing still asks for it there, and goes once it is chosen or gone; it never
+  // passes to another field, which an import did not leave empty.
   return tracked.flatMap((place, index) => {
-    const field = at[index];
-    return field === null || field === undefined ? [] : [{ ...place.gap, field }];
+    const at = placed[index];
+    return at === null || at === undefined || !at.asked.includes(at.field) ? [] : [{ ...place.gap, field: at.field }];
   });
 }
 
@@ -570,8 +569,15 @@ export function focusGap(region: HTMLElement, field: string): void {
     return;
   }
   if (gapKind(field) === "text") {
-    // The text of a message has a field of its own; another text, the card's first field.
-    const own = field.endsWith(`${step}.text`) ? card.querySelector<HTMLElement>('[data-testid="step-text"]') : null;
+    // The text of a message has a field of its own, and so has each field of the data of a call; another text, the
+    // card's first field.
+    const data = /\.data\[(\d+)\]\.text$/.exec(field);
+    const own =
+      field === `${step}.text`
+        ? card.querySelector<HTMLElement>('[data-testid="step-text"]')
+        : data !== null
+          ? (card.querySelectorAll<HTMLElement>('[data-testid="step-data-text"]')[Number(data[1])] ?? null)
+          : null;
     (own ?? card.querySelector<HTMLElement>("textarea, input") ?? card.querySelector<HTMLElement>("button"))?.focus();
     return;
   }

@@ -5187,8 +5187,11 @@ export interface components {
             bot?: components["schemas"]["BotCreate"];
             trigger?: components["schemas"]["WorkflowTrigger"];
             steps?: components["schemas"]["WorkflowStep"][];
-            /** @default false */
-            mentionChannel: boolean;
+            /**
+             * @description Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+             *     may as the workflow it copies may, as the server reads it, where whoever copies may give it.
+             */
+            mentionChannel?: boolean;
         };
         /**
          * @description What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template

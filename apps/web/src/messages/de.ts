@@ -2348,6 +2348,8 @@ export const de = {
       starts: (trigger: string) => `Startet: ${trigger}`,
       previewSteps: "Schritte",
       noSteps: "Noch keine Schritte.",
+      tooManySteps: (max: number) =>
+        `Die Datei hat mehr Schritte, als ein Workflow haben darf (höchstens ${max}); hier stehen die ersten. Diese Installation nimmt sie nicht an.`,
       unknownStep: (type: string) =>
         type === "" ? "Ein Schritt, den Nacho nicht kennt" : `Ein Schritt der Art „${type}“`,
       calls: (hosts: string) => `Ruft auf: ${hosts}`,
@@ -2370,7 +2372,12 @@ export const de = {
       template: "Aus einer Vorlage angelegt",
     },
     gaps: {
-      intro: "Wähle noch aus, was markiert ist; erst dann lässt sich der Workflow veröffentlichen.",
+      intro: "Wähle aus, was markiert ist, bevor du den Workflow veröffentlichst.",
+      publishTitle: "Trotzdem veröffentlichen?",
+      publishText: (count: number) =>
+        count === 1
+          ? "Oben steht noch eine Stelle, die anders ist als im Original. Prüfe sie, bevor der Workflow läuft."
+          : `Oben stehen noch ${count} Stellen, die anders sind als im Original. Prüfe sie, bevor der Workflow läuft.`,
       list: "Was noch eine Wahl braucht",
       channel: (step: string, name: string | null) =>
         name === null ? `${step}: Wähle einen Channel.` : `${step}: Wähle einen Channel (im Original: #${name}).`,

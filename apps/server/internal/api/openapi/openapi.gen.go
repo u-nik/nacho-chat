@@ -5650,8 +5650,11 @@ type WorkflowCreate struct {
 	BotId *openapi_types.UUID `json:"botId,omitempty"`
 
 	// Description Several lines are allowed.
-	Description    *string `json:"description,omitempty"`
-	Emoji          *string `json:"emoji,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Emoji       *string `json:"emoji,omitempty"`
+
+	// MentionChannel Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+	// may as the workflow it copies may, as the server reads it, where whoever copies may give it.
 	MentionChannel *bool   `json:"mentionChannel,omitempty"`
 	Name           *string `json:"name,omitempty"`
 

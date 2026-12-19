@@ -153,6 +153,10 @@ func TestAWorkflowTravelsAsAFile(t *testing.T) {
 			t.Errorf("the file holds the ID of a step: %s", id)
 		}
 	}
+	// A mention is written as it stands, not escaped: the file is no larger than an import takes.
+	if !strings.Contains(file, "<@"+member.Id.String()+">") || strings.Contains(file, `\u003c`) {
+		t.Errorf("the file escapes the mention of its step: %.200s", file)
+	}
 	var read openapi.WorkflowFile
 	if err := json.Unmarshal([]byte(file), &read); err != nil {
 		t.Fatal(err)
@@ -350,7 +354,7 @@ func TestACopyHasNoActivationsAndASecretOfItsOwn(t *testing.T) {
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	general := a.mainChannel(t, ada, acme)
-	original, secret := a.withSecret(t, ada, acme, "Caller", object{"steps": []object{requestStep("https://hooks.example.com/hook", nil)}})
+	original, secret := a.withSecret(t, ada, acme, "Caller", object{"mentionChannel": true, "steps": []object{requestStep("https://hooks.example.com/hook", nil)}})
 	a.activate(t, ada, acme, original.Id, general.Id)
 	copied, copiedSecret, gaps := created(t, a.fromSource(t, ada, acme, object{"kind": "copy", "workflowId": original.Id}, object{"name": "Caller (copy)", "botId": original.Bot.Id}))
 	if copied.Name != "Caller (copy)" || copied.ChannelCount != 0 || copied.State != "draft" || copied.Bot.Id != original.Bot.Id || len(gaps) != 0 {
@@ -358,6 +362,15 @@ func TestACopyHasNoActivationsAndASecretOfItsOwn(t *testing.T) {
 	}
 	if copiedSecret == nil || *copiedSecret == secret {
 		t.Error("the copy has no secret of its own")
+	}
+	// It may address everybody as the original, as read when it is copied, for whoever may let it; a request that says
+	// otherwise is taken at its word.
+	if !copied.MentionChannel {
+		t.Error("the copy of a workflow that may address everybody may not")
+	}
+	quiet, _, _ := created(t, a.fromSource(t, ada, acme, object{"kind": "copy", "workflowId": original.Id}, object{"botId": original.Bot.Id, "mentionChannel": false}))
+	if quiet.MentionChannel {
+		t.Error("a copy asked to leave addressing everybody out may")
 	}
 	if got, want := withoutIDs(t, copied.Steps), withoutIDs(t, original.Steps); got != want {
 		t.Errorf("the copy's steps are %s, want %s", got, want)

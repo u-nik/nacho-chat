@@ -8851,7 +8851,9 @@ components:
             $ref: "#/components/schemas/WorkflowStep"
         mentionChannel:
           type: boolean
-          default: false
+          description: |
+            Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+            may as the workflow it copies may, as the server reads it, where whoever copies may give it.
     WorkflowSource:
       type: object
       description: |
