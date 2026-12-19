@@ -97,6 +97,10 @@ export const PRESENCE_STALE_MS = 2.5 * PRESENCE_WATCH_INTERVAL_MS;
 export const FOCUS_SIGNAL_DELAY_MS = 50;
 export const FOCUS_SIGNAL_INTERVAL_MS = 250;
 
+// This long the name of a member looked up by ID (a mention the message does not name, the creator at the start of a
+// channel) stays valid: a row that scrolls back into view does not ask again each time.
+export const MEMBER_REFERENCE_STALE_MS = 5 * 60 * 1000;
+
 // This much of a root message's text appears in the "Threads" view.
 export const THREAD_SUMMARY_LENGTH = 200;
 // This many matches are shown by the emoji picker's search, this many by the composer's suggestion list.

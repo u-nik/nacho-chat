@@ -362,8 +362,9 @@ In the history, a message is a row of the 40 px avatar, a 12 px gap and the text
 is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its
 time in the avatar's place only while it is hovered, has focus or has its menu open, with any pointer. A hovered row is
 `surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
-accent line. The history begins with "This is where the conversation begins." in `text-heading`; an empty conversation
-shows its icon in a 48 px circle on `surface-raised` above its title and text.
+accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
+created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
+`surface-raised` above its title and text.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the

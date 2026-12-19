@@ -15,6 +15,7 @@ import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { DayDivider } from "./day-divider";
+import { HistoryStart } from "./history-start";
 import { MessageRow } from "./message-row";
 import { OutgoingMessage } from "./outgoing-message";
 import { ReactionsDialog } from "./reactions-dialog";
@@ -162,9 +163,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <h2 className="px-4 pt-4 pb-2 text-heading md:px-6" data-testid="history-start">
-                      {texts.start}
-                    </h2>
+                    <HistoryStart spaceId={space.id} conversation={conversation} />
                   )}
                   {row.startsDay && (
                     <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />

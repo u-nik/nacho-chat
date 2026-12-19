@@ -9136,6 +9136,9 @@ components:
         createdAt:
           type: string
           format: date-time
+          description: |
+            When the conversation was created; for the copy of a shared channel, when this Space accepted the
+            invitation. Clients show it with `createdBy` at the start of a channel.
     ConversationShare:
       type: object
       description: |

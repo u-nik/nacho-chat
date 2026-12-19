@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatDate, formatDateTime, formatDay, formatRecent, formatTime } from "../../src/lib/format.ts";
+import {
+  formatCalendarDay,
+  formatDate,
+  formatDateTime,
+  formatDay,
+  formatRecent,
+  formatTime,
+} from "../../src/lib/format.ts";
 import { memberLabel, nameQuery } from "../../src/lib/members.ts";
 
 test("a date appears in the language of the UI", () => {
@@ -43,6 +50,15 @@ test("older days show weekday and date, the year only if it is a different one",
   assert.equal(formatDay("en", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sunday, March 3");
   assert.equal(formatDay("de", new Date(2029, 11, 31, 12, 0).toISOString(), now), "Montag, 31. Dezember 2029");
   assert.equal(formatDay("de", "neulich", now), "neulich");
+});
+
+test("a day inside a sentence has no weekday, and the year only if it is a different one", () => {
+  const now = new Date(2030, 11, 19, 9, 0);
+  assert.equal(formatCalendarDay("de", new Date(2030, 11, 2, 12, 0).toISOString(), now), "2. Dezember");
+  assert.equal(formatCalendarDay("en", new Date(2030, 11, 2, 12, 0).toISOString(), now), "December 2");
+  assert.equal(formatCalendarDay("de", new Date(2029, 11, 2, 12, 0).toISOString(), now), "2. Dezember 2029");
+  assert.equal(formatCalendarDay("en", new Date(2029, 11, 2, 12, 0).toISOString(), now), "December 2, 2029");
+  assert.equal(formatCalendarDay("de", "neulich", now), "neulich");
 });
 
 test("the day is right across a daylight saving change too", () => {

@@ -593,6 +593,10 @@ export const en: Messages = {
       direct: (name) => `Write the first message to ${name}.`,
     },
     start: "This is where the conversation begins.",
+    created: {
+      by: (channel, date, name) => `#${channel} was created by ${name} on ${date}.`,
+      on: (channel, date) => `#${channel} was created on ${date}.`,
+    },
     loadingOlder: "Loading older messages …",
     loadingNewer: "Loading newer messages …",
     loadFailed: "The history could not be loaded any further.",

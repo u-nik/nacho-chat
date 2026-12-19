@@ -1091,6 +1091,56 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 	}
 }
 
+// The start of a channel says when it was created (specification 3.16): every route that shows a conversation
+// carries the moment, the same one each time, for whoever asks.
+func TestEveryConversationSaysWhenItWasCreated(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	since := time.Now().Add(-time.Minute)
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	release := a.channel(t, ada, acme, "release", nil)
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	main := a.mainChannel(t, ada, acme)
+	until := time.Now().Add(time.Minute)
+
+	created := map[uuid.UUID]time.Time{}
+	for _, conversation := range []openapi.Conversation{main, release, secret, direct} {
+		if conversation.CreatedAt.Before(since) || conversation.CreatedAt.After(until) {
+			t.Errorf("%s %q was created at %v, not between %v and %v", conversation.Kind, conversation.Name, conversation.CreatedAt, since, until)
+		}
+		created[conversation.Id] = conversation.CreatedAt
+	}
+	shows := func(route string, want int, conversations ...openapi.Conversation) {
+		t.Helper()
+		if len(conversations) != want {
+			t.Errorf("%s shows %d conversations, want %d", route, len(conversations), want)
+		}
+		for _, conversation := range conversations {
+			at, known := created[conversation.Id]
+			if !known || !conversation.CreatedAt.Equal(at) {
+				t.Errorf("%s: %s %q created at %v, want %v", route, conversation.Kind, conversation.Name, conversation.CreatedAt, at)
+			}
+		}
+	}
+
+	shows("listConversations", 4, a.conversations(t, ada, acme)...)
+	for id := range created {
+		shows("getConversation", 1, a.conversation(t, ada, acme, id))
+	}
+	// Bob does not belong to the new public channel: it shows the moment to him all the same.
+	shows("listChannels", 2, a.browse(t, bob, acme, "")...)
+	shows("getConversation outside", 1, a.conversation(t, bob, acme, release.Id))
+	bootstrap := into[openapi.Bootstrap](t, a.call(t, ada, http.MethodGet, "/api/v1/bootstrap?spaceId="+acme.Id.String(), nil), http.StatusOK)
+	if bootstrap.Conversations == nil {
+		t.Fatal("the bootstrap holds no conversations of the space")
+	}
+	shows("bootstrap", 4, bootstrap.Conversations.Items...)
+	shows("updateChannel", 1, into[openapi.Conversation](t, a.patchChannel(t, ada, acme, release, object{"topic": "Next"}), http.StatusOK))
+}
+
 // Whoever is removed from a space is taken out of its channels, and may be writing in one of them in the
 // same moment. Both need the channel and the member. Taken in different orders, the two wait for each
 // other until the database ends one of them, and that one fails for no reason of its own.

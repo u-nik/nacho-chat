@@ -637,6 +637,11 @@ export const de = {
       direct: (name: string) => `Schreib die erste Nachricht an ${name}.`,
     },
     start: "Hier beginnt die Unterhaltung.",
+    // Below it, for a channel: when it was created and, while they are a member one sees, by whom.
+    created: {
+      by: (channel: string, date: string, name: string) => `#${channel} wurde am ${date} von ${name} angelegt.`,
+      on: (channel: string, date: string) => `#${channel} wurde am ${date} angelegt.`,
+    },
     loadingOlder: "Ältere Nachrichten werden geladen …",
     loadingNewer: "Neuere Nachrichten werden geladen …",
     loadFailed: "Der Verlauf konnte nicht weiter geladen werden.",

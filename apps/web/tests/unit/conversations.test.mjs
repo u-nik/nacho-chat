@@ -4,6 +4,7 @@ import {
   conversationName,
   conversationSections,
   countMessage,
+  creationLine,
   directPeer,
   inactiveParticipants,
   isChannel,
@@ -38,6 +39,8 @@ import {
   withReadState,
   withSpaceUnread,
 } from "../../src/lib/conversations.ts";
+import { de } from "../../src/messages/de.ts";
+import { en } from "../../src/messages/en.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
@@ -544,4 +547,48 @@ test("the number of pins an event names replaces the member's; the rest of the l
 test("somebody of another space in a direct message has no status here", () => {
   const eve = { ...BEN, id: "m-eve", name: "Eve", kind: "external", externalSpace: "Acme" };
   assert.equal(directPeer(direct("d1", [ADA, eve]), ADA.id), undefined);
+});
+
+test("the start of a channel says when and by whom it was created, in either language", () => {
+  const now = new Date(2030, 11, 19, 9, 0);
+  const release = channel("c-release", "release-2-4", { createdAt: new Date(2030, 11, 2, 12, 0).toISOString() });
+  const line = (creator) => creationLine(release, creator, de.history.created, "de", now);
+  assert.equal(
+    line({ name: "Jonas Weber", status: "active" }),
+    "#release-2-4 wurde am 2. Dezember von Jonas Weber angelegt.",
+  );
+  assert.equal(
+    creationLine(release, { name: "Jonas Weber", status: "active" }, en.history.created, "en", now),
+    "#release-2-4 was created by Jonas Weber on December 2.",
+  );
+  // A deactivated member still belongs to the Space.
+  assert.equal(line(CY), "#release-2-4 wurde am 2. Dezember von Cy angelegt.");
+  // A year ago, with the year.
+  const old = { ...release, createdAt: new Date(2029, 11, 2, 12, 0).toISOString() };
+  assert.equal(
+    creationLine(old, ADA, de.history.created, "de", now),
+    "#release-2-4 wurde am 2. Dezember 2029 von Ada angelegt.",
+  );
+});
+
+test("without a creator one sees, the start of a channel names only the day; a direct message says nothing", () => {
+  const now = new Date(2030, 11, 19, 9, 0);
+  const createdAt = new Date(2030, 11, 2, 12, 0).toISOString();
+  const main = channel("c-main", "general", { isMain: true, createdBy: null, createdAt });
+  const texts = de.history.created;
+  // The main channel of a Space that predates channels, or a creator the reader may not see.
+  assert.equal(creationLine(main, null, texts, "de", now), "#general wurde am 2. Dezember angelegt.");
+  assert.equal(creationLine(main, null, en.history.created, "en", now), "#general was created on December 2.");
+  // Whoever has left the Space, and a deleted account.
+  assert.equal(
+    creationLine(main, { name: "Ben", status: "removed" }, texts, "de", now),
+    "#general wurde am 2. Dezember angelegt.",
+  );
+  assert.equal(creationLine(main, GONE, texts, "de", now), "#general wurde am 2. Dezember angelegt.");
+  assert.equal(
+    creationLine(main, { name: "", status: "active" }, texts, "de", now),
+    "#general wurde am 2. Dezember angelegt.",
+  );
+  assert.equal(creationLine(direct("d-1", [ADA, BEN], { createdAt }), BEN, texts, "de", now), null);
+  assert.equal(creationLine(direct("d-2", [ADA, BEN, CY], { createdAt }), BEN, texts, "de", now), null);
 });

@@ -1,8 +1,10 @@
 import { UNREAD_BADGE_MAX } from "../constants/chat.ts";
 import type { components } from "./api/schema";
+import { formatCalendarDay } from "./format.ts";
 
 type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
+type Member = components["schemas"]["Member"];
 type MemberRef = components["schemas"]["MemberRef"];
 type NotificationLevel = components["schemas"]["NotificationLevel"];
 type Space = components["schemas"]["Space"];
@@ -40,6 +42,32 @@ export function conversationName(
     participant.name === "" ? deletedAccount : participant.name,
   );
   return listNames(names, locale);
+}
+
+interface CreationTexts {
+  by: (channel: string, date: string, name: string) => string;
+  on: (channel: string, date: string) => string;
+}
+
+// What the start of a channel says below its heading (docs/specification.md 3.16): when it was created and by whom.
+// Only when, without a creator (the main channel of a Space that predates channels), with one who has left the Space
+// or whose account is gone, and with one the reader does not see (null). A direct message says nothing: its heading
+// and participants say enough.
+export function creationLine(
+  conversation: Pick<Conversation, "kind" | "name" | "createdAt">,
+  creator: Pick<Member, "name" | "status"> | null,
+  texts: CreationTexts,
+  locale: string,
+  now: Date,
+): string | null {
+  if (!isChannel(conversation)) {
+    return null;
+  }
+  const date = formatCalendarDay(locale, conversation.createdAt, now);
+  if (creator === null || creator.status === "removed" || creator.name === "") {
+    return texts.on(conversation.name, date);
+  }
+  return texts.by(conversation.name, date, creator.name);
 }
 
 // Who of the others is no longer active in the Space: a message there does not reach that person.

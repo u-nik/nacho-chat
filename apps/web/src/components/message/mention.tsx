@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { MEMBER_REFERENCE_STALE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
 import { channelLookups } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -22,10 +23,6 @@ interface ChannelReferenceProps {
   scope: MentionScope;
   conversationId: string;
 }
-
-// This long the name of a member the mentions do not name stays valid: a reference that scrolls back into view does not
-// ask again each time.
-const REFERENCE_STALE_MS = 5 * 60 * 1000;
 
 const NONE: readonly string[] = [];
 
@@ -132,7 +129,7 @@ interface MemberReferenceProps {
 function MemberReference({ scope, memberId, children }: MemberReferenceProps) {
   const { data } = useQuery({
     ...memberQueries.one(scope.spaceId, memberId),
-    staleTime: REFERENCE_STALE_MS,
+    staleTime: MEMBER_REFERENCE_STALE_MS,
     retry: false,
     // Whatever was asked for once in vain, the next row with the same mention does not ask for again.
     retryOnMount: false,

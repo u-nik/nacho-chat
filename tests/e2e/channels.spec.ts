@@ -78,7 +78,7 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   page,
   newSession,
 }) => {
-  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
   // The main channel has no topic: its header names the members alone, without the dot.
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
   await expect(page.getByTestId("conversation-meta-separator")).toHaveCount(0);
@@ -120,6 +120,11 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(page.getByTestId("conversation-meta")).toHaveText("1 Mitglied·Alles zum Entwurf");
   await expect(page.getByTestId("conversation-meta-separator")).toHaveAttribute("aria-hidden", "true");
   await sendMessage(page, "Willkommen im neuen Channel");
+  // Its start says who created it and when: today, so without the year.
+  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(page.getByTestId("history-created")).toHaveText(
+    new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ von ${anna.name} angelegt\\.$`, "u"),
+  );
 
   // For Ben it appears in the list without a reload, but not in the sidebar: he does not belong to it.
   const row = channelRow(bensPage, name);
@@ -1178,6 +1183,9 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-kind", "dm");
   await sendMessage(page, "Hallo Ben");
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-unread", "1");
+  // Its start says nothing about who opened it.
+  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(page.getByTestId("history-created")).toHaveCount(0);
 
   // Choosing the same person again lands in the same conversation; no second one is created.
   await openView(page, "members");
