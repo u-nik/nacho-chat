@@ -114,18 +114,22 @@ var apiKeys = sync.OnceValue(func() []string {
 			collect(field.Type)
 		}
 	}
-	for _, one := range []any{
-		openapi.WorkflowFile{}, openapi.WorkflowTriggerManual{}, openapi.WorkflowTriggerMessagePosted{},
-		openapi.WorkflowTriggerReactionAdded{}, openapi.WorkflowTriggerMemberJoined{}, openapi.WorkflowTriggerWebhook{},
-		openapi.WorkflowTriggerSchedule{}, openapi.WorkflowStepSendMessage{}, openapi.WorkflowStepSendButtons{},
-		openapi.WorkflowStepForm{}, openapi.WorkflowStepDelay{}, openapi.WorkflowStepCondition{},
-		openapi.WorkflowStepAddReaction{}, openapi.WorkflowStepAddToChannel{}, openapi.WorkflowStepWebRequest{},
-		openapi.WorkflowStepBranch{}, openapi.WorkflowBranch{},
-	} {
+	for _, one := range fileTypes {
 		collect(reflect.TypeOf(one))
 	}
 	return slices.Sorted(maps.Keys(found))
 })
+
+// fileTypes are what a file of a workflow is made of: the file, every kind of trigger and every type of step. A test
+// keeps them in step with the kinds and types the API knows.
+var fileTypes = []any{
+	openapi.WorkflowFile{}, openapi.WorkflowTriggerManual{}, openapi.WorkflowTriggerMessagePosted{},
+	openapi.WorkflowTriggerReactionAdded{}, openapi.WorkflowTriggerMemberJoined{}, openapi.WorkflowTriggerWebhook{},
+	openapi.WorkflowTriggerSchedule{}, openapi.WorkflowStepSendMessage{}, openapi.WorkflowStepSendButtons{},
+	openapi.WorkflowStepForm{}, openapi.WorkflowStepDelay{}, openapi.WorkflowStepCondition{},
+	openapi.WorkflowStepAddReaction{}, openapi.WorkflowStepAddToChannel{}, openapi.WorkflowStepWebRequest{},
+	openapi.WorkflowStepBranch{}, openapi.WorkflowBranch{},
+}
 
 // spelled refuses a key that the API spells otherwise, at its path behind at (source.file.steps[0].URL), and reports
 // whether there was none. The server reads the steps as encoding/json does, which takes a key in any case and the

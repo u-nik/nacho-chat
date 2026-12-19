@@ -573,18 +573,34 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 // fitsASave refuses a workflow larger than its editor could save (MaxRecordBytes): at the file it came from, at the
 // source of a copy or a template, or at the steps of the request.
 func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource) error {
-	// Without escaping <, > and &, as the editor's save carries them: a mention is written as it stands.
+	// Written anew without escaping <, > and &, as the editor's save carries them: a mention as it stands, not as the
+	// stored form escapes it (\u003c).
+	parsed := func(raw []byte) (any, error) {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		var value any
+		return value, decoder.Decode(&value)
+	}
+	triggerValue, err := parsed(trigger)
+	if err != nil {
+		return err
+	}
+	stepsValue, err := parsed(steps)
+	if err != nil {
+		return err
+	}
 	var record bytes.Buffer
 	encoder := json.NewEncoder(&record)
 	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(map[string]any{
+	err = encoder.Encode(map[string]any{
 		"name": read.name, "description": read.description, "emoji": read.emoji, "timeZone": read.timeZone,
-		"trigger": json.RawMessage(trigger), "steps": json.RawMessage(steps), "mentionChannel": read.mentionChannel,
+		"trigger": triggerValue, "steps": stepsValue, "mentionChannel": read.mentionChannel,
 	})
 	if err != nil {
 		return err
 	}
-	if record.Len() <= MaxRecordBytes {
+	// Encode ends with a line break the save does not carry.
+	if record.Len()-1 <= MaxRecordBytes {
 		return nil
 	}
 	switch {

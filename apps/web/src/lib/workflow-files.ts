@@ -376,6 +376,8 @@ export interface TrackedGap {
   step: string;
   inner: string;
   arrived: unknown;
+  // For a place inside a branch of a step branch, the name that branch had: a branch moved up or down is found by it.
+  branch?: string;
 }
 
 // The places of an answer, held by their steps in the draft as it was created; a place outside a step is none.
@@ -387,7 +389,17 @@ export function trackGaps(gaps: readonly WorkflowGap[], arrived: readonly Workfl
       return [];
     }
     const inner = gap.field.slice(path.length + 1);
-    return [{ gap, step: step.id, inner, arrived: valueAt(step, inner) }];
+    const held = /^branches\[(\d+)\]\./.exec(inner);
+    const branch = held === null ? undefined : valueAt(step, `branches[${held[1]}].name`);
+    return [
+      {
+        gap,
+        step: step.id,
+        inner,
+        arrived: valueAt(step, inner),
+        ...(typeof branch === "string" && branch !== "" ? { branch } : {}),
+      },
+    ];
   });
 }
 
@@ -414,6 +426,18 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+// The field of a place inside its step as it stands now: inside a branch, in the branch that has the name its branch
+// had, if exactly one has it; otherwise where it was.
+function anchored(place: TrackedGap, step: unknown): string {
+  if (place.branch === undefined || !isObject(step) || !Array.isArray(step.branches)) {
+    return place.inner;
+  }
+  const named = step.branches.flatMap((branch, index) =>
+    isObject(branch) && branch.name === place.branch ? [index] : [],
+  );
+  return named.length === 1 ? place.inner.replace(/^branches\[\d+\]/, `branches[${named[0]}]`) : place.inner;
+}
+
 // A field inside a step without its positions: the branches and the rows of comparisons inside a step can move.
 function shapeOf(inner: string): string {
   return inner.replace(/\[\d+\]/g, "[]");
@@ -436,7 +460,7 @@ export function openGaps(
     if (path === undefined) {
       return null;
     }
-    const field = `${path}.${place.inner}`;
+    const field = `${path}.${anchored(place, valueAt({ steps }, path))}`;
     if (gapKind(field) === "text" || field.endsWith(".memberIds")) {
       const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
       const open = unchanged || (field.endsWith(".memberIds") && required.includes(field));
@@ -603,7 +627,8 @@ export function refusedPlace(
     separator: string;
   },
 ): string {
-  const step = gapStep(field);
+  // A refusal of a step itself names the step's path alone (`steps[0]`).
+  const step = gapStep(`${field}.`);
   if (step === null) {
     return field;
   }

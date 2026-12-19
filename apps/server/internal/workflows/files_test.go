@@ -3,6 +3,7 @@ package workflows
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -461,5 +462,58 @@ func TestAKeyIsSpelledAsTheAPISpellsIt(t *testing.T) {
 		if !slices.Contains(apiKeys(), key) {
 			t.Errorf("the keys of the API lack %q", key)
 		}
+	}
+}
+
+// Every kind of trigger and every type of step the API knows has its keys checked in a file: one left out would let a
+// key spelled otherwise through for it.
+func TestEveryKindOfStepAndTriggerIsSpelledAsTheAPISpellsIt(t *testing.T) {
+	listed := map[reflect.Type]bool{}
+	for _, one := range fileTypes {
+		listed[reflect.TypeOf(one)] = true
+	}
+	for union, at := range map[reflect.Type]int{reflect.TypeOf(openapi.WorkflowStep{}): 9, reflect.TypeOf(openapi.WorkflowTrigger{}): 6} {
+		variants := 0
+		for method := range union.Methods() {
+			if !strings.HasPrefix(method.Name, "As") {
+				continue
+			}
+			variants++
+			if variant := method.Type.Out(0); !listed[variant] {
+				t.Errorf("%s of %s is not among the types whose keys a file is checked for", variant.Name(), union.Name())
+			}
+		}
+		if variants < at {
+			t.Errorf("%s has %d variants, want at least %d", union.Name(), variants, at)
+		}
+	}
+}
+
+// A workflow is measured as its editor's save carries it: a mention counts as it stands, not as the stored form
+// escapes it.
+func TestAWorkflowIsMeasuredAsItsSave(t *testing.T) {
+	read := form{name: "Mentions", timeZone: "UTC"}
+	trigger := []byte(`{"kind":"manual"}`)
+	steps := func(text string) []byte {
+		raw, err := json.Marshal([]map[string]any{{"id": uuid.NewString(), "type": "send_message", "text": text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	// The record without the text, as the save writes it.
+	base, err := json.Marshal(map[string]any{"name": read.name, "description": "", "emoji": "", "timeZone": "UTC",
+		"trigger": json.RawMessage(trigger), "steps": json.RawMessage(steps("")), "mentionChannel": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := MaxRecordBytes - len(base)
+	mention := "<@" + uuid.NewString() + ">"
+	fits := strings.Repeat(mention, room/len(mention)) + strings.Repeat("x", room%len(mention))
+	if err := fitsASave(read, trigger, steps(fits), nil); err != nil {
+		t.Errorf("a workflow of exactly %d bytes as its save carries it is refused: %v", MaxRecordBytes, err)
+	}
+	if err := fitsASave(read, trigger, steps(fits+"x"), nil); err == nil {
+		t.Errorf("a workflow of %d bytes is taken", MaxRecordBytes+1)
 	}
 }

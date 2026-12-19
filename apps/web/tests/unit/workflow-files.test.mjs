@@ -376,6 +376,38 @@ test("a place that is still asked for at its own field keeps it, after another o
   ]);
 });
 
+test("a place inside a branch is found by the name of its branch after the branches moved", () => {
+  const step = (order, chosen = {}) => ({
+    id: "s",
+    type: "branch",
+    branches: order.map((name) => ({
+      name,
+      conditions: [
+        {
+          variable: "trigger.member",
+          operator: "is",
+          ...(chosen[name] === undefined ? {} : { memberId: chosen[name] }),
+        },
+      ],
+      steps: [],
+    })),
+    otherwise: [],
+  });
+  const tracked = trackGaps(
+    [
+      { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
+      { field: "steps[0].branches[1].conditions[0].memberId", name: "Bob" },
+    ],
+    [step(["Approved", "Declined"])],
+  );
+  const asked = (...at) =>
+    at.map((index) => ({ field: `steps[0].branches[${index}].conditions[0].memberId`, code: "required" }));
+  // Ada's place chosen, then Bob's branch moved up: Bob's place goes with his branch, and Ada's stays chosen.
+  assert.deepEqual(openGaps(tracked, asked(0), [step(["Declined", "Approved"], { Approved: "m-1" })]), [
+    { field: "steps[0].branches[0].conditions[0].memberId", name: "Bob" },
+  ]);
+});
+
 test("a template or a file names the draft and its bot until the person writes names of their own", () => {
   const none = { name: "", botName: "" };
   assert.deepEqual(filledNames(none, none, "Welcome"), { name: "Welcome", botName: "Welcome" });
@@ -392,6 +424,8 @@ test("a refusal names its place by steps and branches", () => {
   assert.equal(refusedPlace("steps[2].branches[0].steps[1].text", words), "step 3, branch 1, step 2");
   assert.equal(refusedPlace("steps[0].otherwise[3].url", words), "step 1, otherwise, step 4");
   assert.equal(refusedPlace("trigger.kind", words), "trigger.kind");
+  assert.equal(refusedPlace("steps[0]", words), "step 1");
+  assert.equal(refusedPlace("steps[0].branches[1].steps[2]", words), "step 1, branch 2, step 3");
 });
 
 test("the name of a copy says so and stays within the length of a name", async () => {
