@@ -61,9 +61,9 @@ alter table spaces add column members_may_add_emoji boolean not null default tru
 
 -- Deletes the emoji that were removed before removed_before and to which nothing refers any more: no message that is
 -- not deleted and still carries the token in its text or in a reaction. It runs across Spaces and therefore with the
--- privileges of its owner, like nacho_remove_closed_invitations. Nothing new comes to refer to an emoji once it is
--- removed (only one that is there is recorded in custom_emoji_uses), and removed_before lies a day back: a
--- transaction that read the emoji before its removal has ended. What someone holds is skipped.
+-- privileges of its owner, like nacho_remove_closed_invitations. A use is recorded only for an emoji that is there, or by
+-- a reaction that found it there a moment before, and removed_before lies a day back: a transaction that read the emoji
+-- before its removal has ended. What someone holds is skipped.
 -- +goose StatementBegin
 create function nacho_remove_unused_emoji(removed_before timestamptz, max_rows integer) returns integer
     language sql security definer

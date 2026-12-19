@@ -16,7 +16,6 @@ import { formatRecent } from "@/lib/format";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
-import { summarize } from "@/lib/messages";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { threadQueries } from "@/lib/queries/threads";
 import { useLocale, useMessages } from "@/messages";
@@ -68,10 +67,7 @@ export function ThreadList({ space }: { space: Space }) {
               ? messages.message.deleted
               : root.body === ""
                 ? messages.files.count(root.attachments.length)
-                : summarize(
-                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text,
-                    THREAD_SUMMARY_LENGTH,
-                  );
+                : decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text;
           return (
             <li key={root.id}>
               <Link
@@ -119,7 +115,7 @@ export function ThreadList({ space }: { space: Space }) {
                     )}
                     :{" "}
                   </span>
-                  <EmojiText text={text} customEmoji={root.customEmoji} />
+                  <EmojiText text={text} customEmoji={root.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
                 </span>
                 {summary !== null && (
                   <span className="text-caption text-muted">

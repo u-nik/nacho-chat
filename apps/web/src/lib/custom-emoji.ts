@@ -25,6 +25,12 @@ export interface EmojiNamed {
   name: string;
 }
 
+// Whether the name of an emoji inserted at `at` needs a space in front to stand on its own, as encodeCustomEmoji wants
+// it: right behind a letter or a digit it would stay text.
+export function needsSpaceBefore(text: string, at: number): boolean {
+  return WORD.test(text[at - 1] ?? "");
+}
+
 export function customEmojiToken(id: string): string {
   return `<:${id}>`;
 }
@@ -141,14 +147,20 @@ export function withoutCustomEmoji(list: CustomEmojiList | undefined, emojiId: s
 
 export type EmojiTextPart<T> = { kind: "text"; text: string } | { kind: "emoji"; emoji: T };
 
-// A summary of a text in pieces, where each token of an emoji the list holds is the emoji: the list holds the emoji its
-// message shows. A token of no emoji of the list stays text, like in the message.
-export function splitEmojiTokens<T extends EmojiNamed>(text: string, emoji: readonly T[]): EmojiTextPart<T>[] {
+// A text in pieces, where each token of an emoji the list holds is the emoji: the list holds the emoji its message
+// shows. A token of no emoji of the list stays text, like in the message, and so does one in code (`codeOf`).
+export function splitEmojiTokens<T extends EmojiNamed>(
+  text: string,
+  emoji: readonly T[],
+  codeOf: CodeOf = codeRanges,
+): EmojiTextPart<T>[] {
   const parts: EmojiTextPart<T>[] = [];
   let end = 0;
+  let code: readonly CodeRange[] | null = null;
   for (const match of emoji.length === 0 ? [] : text.matchAll(TOKENS)) {
     const found = emoji.find((entry) => entry.id === match[1]);
-    if (found === undefined) {
+    code ??= codeOf(text);
+    if (found === undefined || code.some(([start, stop]) => start <= match.index && match.index < stop)) {
       continue;
     }
     if (match.index > end) {
@@ -172,4 +184,41 @@ export function withEmojiNames(text: string, emoji: readonly EmojiNamed[]): stri
     const found = emoji.find((entry) => entry.id === id);
     return found === undefined ? token : `:${found.name}:`;
   });
+}
+
+// One line of a text for a list (threads, pins): whitespace collapsed, cut after `limit` characters, where an emoji of
+// the list counts as one and is never cut in half. As splitEmojiTokens, with `codeOf` for where code is.
+export function emojiSummary<T extends EmojiNamed>(
+  text: string,
+  emoji: readonly T[],
+  limit: number,
+  codeOf: CodeOf = codeRanges,
+): EmojiTextPart<T>[] {
+  const parts = splitEmojiTokens(text, emoji, codeOf).map((part) =>
+    part.kind === "text" ? { ...part, text: part.text.replace(/\s+/gu, " ") } : part,
+  );
+  const first = parts[0];
+  if (first?.kind === "text") {
+    parts[0] = { ...first, text: first.text.trimStart() };
+  }
+  const last = parts.at(-1);
+  if (last?.kind === "text") {
+    parts[parts.length - 1] = { ...last, text: last.text.trimEnd() };
+  }
+  const summary: EmojiTextPart<T>[] = [];
+  let left = limit;
+  for (const part of parts) {
+    const size = part.kind === "text" ? [...part.text].length : 1;
+    if (size > left) {
+      const kept = part.kind === "text" ? [...part.text].slice(0, left).join("") : "";
+      summary.push({ kind: "text", text: `${kept}…` });
+      return summary;
+    }
+    if (part.kind === "text" && part.text === "") {
+      continue;
+    }
+    summary.push(part);
+    left -= size;
+  }
+  return summary;
 }

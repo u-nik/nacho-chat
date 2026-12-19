@@ -61,8 +61,8 @@ select exists (select 1
                  and removed_at is null);
 
 -- name: AddCustomEmojiUses :exec
--- Notes that a message uses these emoji, as far as the Space has them and has not removed them: a removed emoji stays
--- with what used it before, and nothing comes to use it afterwards.
+-- Notes that the text of a message uses these emoji, as far as the Space has them and has not removed them: a removed
+-- emoji stays with what used it before, and a text written afterwards does not take it up.
 insert into custom_emoji_uses (space_id, emoji_id, message_id)
 select e.space_id, e.id, @message_id::uuid
 from custom_emoji e

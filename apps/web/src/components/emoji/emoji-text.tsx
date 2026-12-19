@@ -1,17 +1,21 @@
-import { splitEmojiTokens } from "@/lib/custom-emoji";
+import { emojiSummary } from "@/lib/custom-emoji";
+import { knownCodeRanges } from "@/lib/markdown-syntax";
 import type { CustomEmojiRef } from "@/types";
 import { CustomEmojiImage } from "./custom-emoji-image";
 
 interface EmojiTextProps {
-  // A summary of a message's text, with its emoji of the Space as tokens.
+  // A message's text as a list summarizes it, with its emoji of the Space as tokens.
   text: string;
   // The emoji of the Space the message shows (Message.customEmoji).
   customEmoji: readonly CustomEmojiRef[] | undefined;
+  // How many characters the summary keeps; an emoji counts as one.
+  limit: number;
 }
 
-// A summary of a message, such as in the list of threads or of pins, with the emoji of the Space as pictures (3.28).
-export function EmojiText({ text, customEmoji }: EmojiTextProps) {
-  return splitEmojiTokens(text, customEmoji ?? []).map((part, index) => {
+// The summary of a message in one line, such as in the list of threads or of pins, with the emoji of the Space as
+// pictures (3.28). What nobody has read yet counts as having no code (knownCodeRanges).
+export function EmojiText({ text, customEmoji, limit }: EmojiTextProps) {
+  return emojiSummary(text, customEmoji ?? [], limit, knownCodeRanges).map((part, index) => {
     // The pieces of a text are fixed: their position names them.
     const key = `${index}`;
     return part.kind === "text" ? (

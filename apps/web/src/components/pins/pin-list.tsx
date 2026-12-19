@@ -15,7 +15,6 @@ import { formatRecent } from "@/lib/format";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
-import { summarize } from "@/lib/messages";
 import { pinOf } from "@/lib/pins";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { pinQueries } from "@/lib/queries/pins";
@@ -74,11 +73,8 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
           const text =
             message.body === ""
               ? messages.files.count(message.attachments.length)
-              : summarize(
-                  decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions)
-                    .text,
-                  THREAD_SUMMARY_LENGTH,
-                );
+              : decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions)
+                  .text;
           return (
             <li key={message.id}>
               <Link
@@ -101,7 +97,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}
                 <span className="wrap-anywhere">
-                  <EmojiText text={text} customEmoji={message.customEmoji} />
+                  <EmojiText text={text} customEmoji={message.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
                 </span>
                 {pin !== null && (
                   <span className="text-caption text-muted" data-testid="pin-by" data-pinned-by={pin.by.id}>

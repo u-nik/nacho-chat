@@ -4,7 +4,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
-import { encodeCustomEmoji, usedCustomEmoji } from "@/lib/custom-emoji";
+import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
 import {
   commandText,
   copiedMentions,
@@ -251,7 +251,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     insertEmoji: (emoji, standAlone = false) => {
       const input = inputRef.current;
       const at = input?.selectionStart ?? text.length;
-      const glued = standAlone && /[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
+      const glued = standAlone && needsSpaceBefore(text, at);
       field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,

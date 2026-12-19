@@ -6,8 +6,10 @@ import {
   customEmojiToken,
   emojiNameFromFile,
   emojiNameProblem,
+  emojiSummary,
   encodeCustomEmoji,
   matchingCustomEmoji,
+  needsSpaceBefore,
   reactionLabel,
   splitEmojiTokens,
   usedCustomEmoji,
@@ -124,4 +126,28 @@ test("a new emoji joins the list by name, and a removed one leaves it", () => {
   );
   assert.deepEqual(withoutCustomEmoji(added, TACO)?.items, [EMOJI[0]]);
   assert.equal(withCustomEmoji(undefined, EMOJI[0]), undefined);
+});
+
+test("a summary counts an emoji as one character, never cuts its token, and leaves a token in code as text", () => {
+  const body = `Gratulation!\n\n${`<:${PARROT}> `.repeat(6)}weiter`;
+  const parts = emojiSummary(body, EMOJI, 16);
+  assert.deepEqual(
+    parts.map((part) => (part.kind === "text" ? part.text : `[${part.emoji.name}]`)),
+    ["Gratulation! ", "[party_parrot]", " ", "[party_parrot]", "…"],
+  );
+  assert.deepEqual(emojiSummary("  kurz  ", EMOJI, 16), [{ kind: "text", text: "kurz" }]);
+  assert.deepEqual(
+    emojiSummary(`nimm \`<:${PARROT}>\` dafür`, EMOJI, 100).map((part) => part.kind),
+    ["text"],
+  );
+});
+
+test("the name of an emoji picked right behind a letter or a digit gets a space, as the encoding wants it", () => {
+  assert.equal(needsSpaceBefore("Danke", 5), true);
+  assert.equal(needsSpaceBefore("Nummer 7", 8), true);
+  assert.equal(needsSpaceBefore("Danke ", 6), false);
+  assert.equal(needsSpaceBefore("", 0), false);
+  assert.equal(needsSpaceBefore("(", 1), false);
+  // What the spacing gives is what the encoding takes.
+  assert.equal(encodeCustomEmoji("Danke :taco:", EMOJI), `Danke <:${TACO}>`);
 });

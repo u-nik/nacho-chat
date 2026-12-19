@@ -47,8 +47,8 @@ type AddCustomEmojiUsesParams struct {
 	Ids       []uuid.UUID
 }
 
-// Notes that a message uses these emoji, as far as the Space has them and has not removed them: a removed emoji stays
-// with what used it before, and nothing comes to use it afterwards.
+// Notes that the text of a message uses these emoji, as far as the Space has them and has not removed them: a removed
+// emoji stays with what used it before, and a text written afterwards does not take it up.
 func (q *Queries) AddCustomEmojiUses(ctx context.Context, arg AddCustomEmojiUsesParams) error {
 	_, err := q.db.Exec(ctx, addCustomEmojiUses, arg.MessageID, arg.SpaceID, arg.Ids)
 	return err
