@@ -102,7 +102,7 @@ func TestADraftMayBeIncomplete(t *testing.T) {
 		"an unknown placeholder":   {manual, []string{send(1, `,"text":"{{nobody}}","to":{"kind":"run_channel"}`)}, nil},
 		"a channel without its ID": {manual, []string{send(1, `,"to":{"kind":"channel"}`)}, nil},
 		"no kind of trigger":       {`{}`, nil, []string{"trigger.kind: required"}},
-		"an unknown trigger":       {`{"kind":"schedule"}`, nil, []string{"trigger.kind: invalid"}},
+		"an unknown trigger":       {`{"kind":"form_submitted"}`, nil, []string{"trigger.kind: invalid"}},
 		"an unknown step":          {manual, []string{`{"id":"` + id(1).String() + `","type":"form"}`}, []string{"steps[0].type: invalid"}},
 		"a step without a type":    {manual, []string{`{"id":"` + id(1).String() + `"}`}, []string{"steps[0].type: required"}},
 		"a step without an ID":     {manual, []string{`{"type":"send_message"}`}, []string{"steps[0].id: required"}},
@@ -217,10 +217,10 @@ func TestAStoredStepThisVersionDoesNotKnowIsNotSkipped(t *testing.T) {
 	if _, err := readStored([]byte(manual), []byte(steps)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a step of a later release: %v, want errUnknownDefinition", err)
 	}
-	if _, err := readStored([]byte(`{"kind":"schedule"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
+	if _, err := readStored([]byte(`{"kind":"form_submitted"}`), []byte(`[]`)); !errors.Is(err, errUnknownDefinition) {
 		t.Errorf("reading a trigger of a later release: %v, want errUnknownDefinition", err)
 	}
-	if kind, err := triggerOf([]byte(`{"kind":"schedule","cron":"0 9 * * 1"}`)); err != nil || kind != "schedule" {
+	if kind, err := triggerOf([]byte(`{"kind":"form_submitted","form":"leave"}`)); err != nil || kind != "form_submitted" {
 		t.Errorf("the kind of a trigger of a later release = %q, %v", kind, err)
 	}
 }

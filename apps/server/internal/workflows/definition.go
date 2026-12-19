@@ -23,10 +23,10 @@ import (
 
 // What a workflow is made of (docs/specification.md 3.25): one trigger and a tree of steps. Both are stored as the
 // API carries them, checked and without anything the description does not name. The triggers are the start by hand,
-// what happens in a channel (a message with a keyword, a reaction, a person joining) and the call of a webhook; the
-// steps send a message (send_message, send_buttons), wait (delay), go on only if (condition), react to the message of
-// the trigger (add_reaction), add somebody to a channel (add_to_channel) and call a system outside (web_request).
-// Every later part adds a kind here.
+// what happens in a channel (a message with a keyword, a reaction, a person joining), the call of a webhook and a
+// schedule; the steps send a message (send_message, send_buttons), wait (delay), go on only if (condition), react to the
+// message of the trigger (add_reaction), add somebody to a channel (add_to_channel) and call a system outside
+// (web_request). Every later part adds a kind here.
 
 const (
 	triggerManual        = string(openapi.Manual)
@@ -34,6 +34,7 @@ const (
 	triggerReactionAdded = string(openapi.ReactionAdded)
 	triggerMemberJoined  = string(openapi.WorkflowTriggerMemberJoinedKindMemberJoined)
 	triggerWebhook       = string(openapi.Webhook)
+	triggerSchedule      = string(openapi.Schedule)
 	stepSendMessage      = string(openapi.SendMessage)
 	stepSendButtons      = string(openapi.SendButtons)
 	stepWebRequest       = string(openapi.WebRequest)
@@ -161,6 +162,12 @@ var triggerVariables = map[string]map[string]varType{
 		variableTime:         typeTime,
 		variableWorkflowName: typeText,
 	},
+	// Nobody starts a run of a schedule: there is no trigger.member, and trigger.time is the time it was planned for.
+	triggerSchedule: {
+		variableChannel:      typeChannel,
+		variableTime:         typeTime,
+		variableWorkflowName: typeText,
+	},
 }
 
 // hasMessage reports whether a trigger starts a run on a message, which a step can then reply to in its thread.
@@ -177,6 +184,8 @@ type trigger struct {
 	emoji          string
 	// variables are those a call of the trigger webhook hands over.
 	variables []openapi.WorkflowTriggerVariable
+	// schedule is that of the trigger schedule.
+	schedule schedule
 }
 
 // dataType is the type a variable of the trigger webhook has in a step: a member also for an email address, which the
@@ -231,6 +240,8 @@ func (t trigger) api() (openapi.WorkflowTrigger, error) {
 			variables = []openapi.WorkflowTriggerVariable{}
 		}
 		err = kind.FromWorkflowTriggerWebhook(openapi.WorkflowTriggerWebhook{Kind: openapi.Webhook, Variables: variables})
+	case triggerSchedule:
+		err = kind.FromWorkflowTriggerSchedule(t.schedule.api())
 	default:
 		err = kind.FromWorkflowTriggerManual(openapi.WorkflowTriggerManual{Kind: openapi.Manual})
 	}
@@ -782,8 +793,8 @@ func readMemberVariable(fields *validate.Fields, field, name string, available m
 }
 
 // readTrigger checks what a trigger of a known kind takes: the keywords of message_posted, each on one line and
-// without the space around it, the emoji of reaction_added and the variables of webhook. A draft may leave the
-// keywords and the emoji out, and a keyword or the key of a variable empty.
+// without the space around it, the emoji of reaction_added, the variables of webhook and the time of schedule
+// (readSchedule). A draft may leave out what its kind takes, and a keyword or the key of a variable empty.
 func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTrigger, complete bool) trigger {
 	found := trigger{kind: kind}
 	minLength := 0
@@ -829,6 +840,13 @@ func readTrigger(fields *validate.Fields, kind string, given openapi.WorkflowTri
 			return found
 		}
 		found.variables = readVariables(fields, hook.Variables, complete)
+	case triggerSchedule:
+		planned, err := given.AsWorkflowTriggerSchedule()
+		if err != nil {
+			fields.Add("trigger", apierror.FieldInvalid)
+			return found
+		}
+		found.schedule = readSchedule(fields, planned, complete)
 	}
 	return found
 }

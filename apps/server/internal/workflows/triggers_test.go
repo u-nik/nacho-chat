@@ -180,7 +180,7 @@ func TestAStoredTriggerIsReadForTheHook(t *testing.T) {
 	if !ok || read.kind != triggerMessagePosted || !slices.Equal(read.keywords, []string{"outage"}) || !read.includeReplies {
 		t.Errorf("stored trigger = %+v, %v", read, ok)
 	}
-	for _, raw := range []string{`{"kind":"schedule","cron":"0 9 * * 1"}`, `not json`, `{}`} {
+	for _, raw := range []string{`{"kind":"form_submitted","form":"leave"}`, `not json`, `{}`} {
 		if _, ok := storedTrigger([]byte(raw)); ok {
 			t.Errorf("%s is read as a trigger", raw)
 		}

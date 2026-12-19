@@ -29,7 +29,9 @@ var doors = map[string][]string{
 	// system.
 	// The start of workflows on a change reads what happened and starts runs as the system; a step reads the text of
 	// the message as the bot, through InSpace (chat.Quote). So does the call of the address of a workflow, once its
-	// secret matched (VerifyHook): it starts the run of that one activation; every step then sends as the bot.
+	// secret matched (VerifyHook): it starts the run of that one activation; every step then sends as the bot. So does
+	// the job of a schedule: nobody acts when its time comes, and the runs send as the bot; when it gives up, it ends the
+	// schedule of its workflow as the system.
 	"InSpaceAsSystem": {
 		"internal/chat/actions.go: ActionsCloseWorker.Work",
 		"internal/chat/actions.go: ActionsExpireWorker.Work",
@@ -88,6 +90,8 @@ var doors = map[string][]string{
 		"internal/workflows/hooks.go: StartFromHook",
 		"internal/workflows/requests.go: prepareRequest",
 		"internal/workflows/requests.go: secretReplaced",
+		"internal/workflows/schedule.go: fireSchedule",
+		"internal/workflows/schedule.go: giveUpSchedule",
 		"internal/workflows/triggers.go: startTriggered",
 	},
 	// The invitation behind a token, for somebody who is not a member yet. InvitationIcon reads the picture

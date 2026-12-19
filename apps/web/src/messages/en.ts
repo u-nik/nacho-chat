@@ -2143,6 +2143,7 @@ export const en: Messages = {
       reaction_added: "A reaction",
       member_joined: "Somebody joins",
       webhook: "From a webhook",
+      schedule: "On a schedule",
     },
     triggerUnknown: "Another trigger",
     triggerDetail: {
@@ -2150,7 +2151,9 @@ export const en: Messages = {
       reaction_added: (emoji) => `When somebody reacts with ${emoji}`,
       member_joined: "When somebody joins the channel",
       webhook: "When another system calls its address",
+      schedule: "At set times",
     },
+    nextRun: (when) => `Next run: ${when}`,
     readsMessages: "Reads the messages of this channel.",
     channelCount: (count) =>
       count === 0
@@ -2217,6 +2220,8 @@ export const en: Messages = {
             "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
           webhook:
             "Starts when another system, a build server or a form, calls the address it gets when it is switched on in a channel. The call hands over the variables below; members and channels are checked only by the run.",
+          schedule:
+            "Starts at the chosen time in every channel it is switched on in, with one run per channel. A time missed because the server was down runs once when it is back.",
         },
         locked: "The trigger changes only while the workflow is a draft.",
         readsMessages:
@@ -2260,6 +2265,41 @@ export const en: Messages = {
         variablesFull: (max) => `At most ${max} variables.`,
         keyTooLong: (max) => `At most ${max} characters.`,
         keyInvalid: "Lower case letters, digits and underscores only, starting with a letter, and each key only once.",
+        repeat: "Repeats",
+        repeats: { once: "Once", daily: "Every day", weekly: "Every week", monthly: "Every month" },
+        time: "Time",
+        timeRequired: "Please choose a time.",
+        timeInvalid: "Please choose a time such as 09:00.",
+        timeZone: (zone) => `Time zone: ${zone}`,
+        changeTimeZone: "Change",
+        date: "Date",
+        dateRequired: "Please choose a date.",
+        datePassed: "This time has passed. Please choose one in the future.",
+        dateInvalid: "Please choose a date the calendar has.",
+        weekdays: "Weekdays",
+        weekdaysRequired: "Please choose at least one weekday.",
+        weekday: {
+          monday: "Monday",
+          tuesday: "Tuesday",
+          wednesday: "Wednesday",
+          thursday: "Thursday",
+          friday: "Friday",
+          saturday: "Saturday",
+          sunday: "Sunday",
+        },
+        dayOfMonth: "Day of the month",
+        dayOfMonthRequired: "Please choose a day.",
+        day: (day) => `${day}`,
+        lastDay: "Last day",
+        dayOfMonthHint: "Day 29, 30 or 31 runs on the last day of shorter months.",
+        clocksHint:
+          "A time the clocks skip when they change runs at the first minute after; one that comes twice runs once, the first time.",
+        nextRun: (when, zone) => `Next run: ${when} (your time, ${zone})`,
+        ran: (when) => `Its time was ${when}. It does not run again.`,
+        draft: "It runs on this schedule once it is published.",
+        stopped:
+          "The schedule stopped after repeated errors. Make the workflow a draft and publish it again to plan its next run.",
+        unsaved: "Saving works out the next run anew.",
       },
       steps: {
         title: "Steps",
@@ -2570,6 +2610,9 @@ export const en: Messages = {
         reaction_added: "whoever reacted",
         member_joined: "whoever joined",
       },
+      triggerTime: {
+        schedule: "the planned time of the run",
+      },
       variableNames: {
         "trigger.member": "Whoever started the run",
         "trigger.channel": "Channel of the run",
@@ -2584,6 +2627,9 @@ export const en: Messages = {
         message_posted: "Whoever wrote the message",
         reaction_added: "Whoever reacted",
         member_joined: "Whoever joined",
+      },
+      triggerTimeNames: {
+        schedule: "Planned time of the run",
       },
       save: "Save",
       saving: "Saving …",

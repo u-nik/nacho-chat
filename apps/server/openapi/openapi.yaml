@@ -7585,13 +7585,15 @@ components:
         keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
         included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
         bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
-        A client that does not know a kind shows the workflow without changing its trigger.
+        And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+        workflow without changing its trigger.
       oneOf:
         - $ref: "#/components/schemas/WorkflowTriggerManual"
         - $ref: "#/components/schemas/WorkflowTriggerMessagePosted"
         - $ref: "#/components/schemas/WorkflowTriggerReactionAdded"
         - $ref: "#/components/schemas/WorkflowTriggerMemberJoined"
         - $ref: "#/components/schemas/WorkflowTriggerWebhook"
+        - $ref: "#/components/schemas/WorkflowTriggerSchedule"
       discriminator:
         propertyName: kind
         mapping:
@@ -7600,6 +7602,7 @@ components:
           reaction_added: "#/components/schemas/WorkflowTriggerReactionAdded"
           member_joined: "#/components/schemas/WorkflowTriggerMemberJoined"
           webhook: "#/components/schemas/WorkflowTriggerWebhook"
+          schedule: "#/components/schemas/WorkflowTriggerSchedule"
     WorkflowTriggerManual:
       type: object
       description: |
@@ -7744,6 +7747,52 @@ components:
           description: |
             The run the call started, or for a repeated `Idempotency-Key` the run the first call started. Whether it
             goes through, the history of the workflow says.
+    WorkflowTriggerSchedule:
+      type: object
+      description: |
+        The workflow starts at a time somebody chose: once (`once`, with `date`), every day (`daily`), on certain
+        weekdays (`weekly`, with `weekdays`) or once a month (`monthly`, with `dayOfMonth`), always at `time`. Times
+        are wall-clock times in the time zone of the workflow, to the minute. At its time, every channel the
+        workflow is switched on in and runs in gets a run of its own. A time that the clocks skip when they go
+        forward runs at the first minute after the gap; one they pass twice when they go back runs once, the first
+        time. Day 29, 30 or 31 runs on the last day of a month without it. Times that pass while the server cannot
+        run the workflow are not made up for: it runs once when it can, and plans the next time from then on. It
+        provides `trigger.time` (the time the run was planned for, a time), `trigger.channel` and
+        `workflow.name`; nobody starts the run, so there is no `trigger.member`. A field that does not belong to the
+        kind of repetition is `not_allowed`, also when it is empty; a draft may leave out what its kind takes, and
+        `time` empty. Publishing, and saving a published workflow with another schedule or time zone, refuses a time
+        that has passed, and one after the year 9999 in UTC (`trigger.date` is `invalid`).
+      required: [kind, repeat, time]
+      properties:
+        kind:
+          type: string
+          enum: [schedule]
+        repeat:
+          type: string
+          enum: [once, daily, weekly, monthly]
+          description: How often it runs.
+        time:
+          type: string
+          maxLength: 5
+          description: The time of day as `HH:MM`, 24 hours, such as `09:00`; empty in a draft that has none yet.
+        date:
+          type: string
+          maxLength: 10
+          description: For `once`, the day as `YYYY-MM-DD`.
+        weekdays:
+          type: array
+          maxItems: 7
+          description: For `weekly`, the days it runs on, at least one; the server keeps each once, Monday first.
+          items:
+            $ref: "#/components/schemas/Weekday"
+        dayOfMonth:
+          type: integer
+          minimum: -1
+          maximum: 31
+          description: For `monthly`, the day from 1 to 31, or `-1` for the last day of the month; `0` is `invalid`.
+    Weekday:
+      type: string
+      enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
     WorkflowStep:
       description: |
         One action of a run; `type` says which. Every step has an `id` that stays the same when the workflow is
@@ -8212,6 +8261,8 @@ components:
         - inactiveReason
         - mentionChannel
         - channelCount
+        - nextRunAt
+        - lastScheduledAt
         - hasSecret
         - createdBy
         - createdAt
@@ -8222,6 +8273,22 @@ components:
           format: uuid
         etag:
           $ref: "#/components/schemas/ETag"
+        nextRunAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
+            draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+            the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+        lastScheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            The time its schedule last came due, the time it was planned for, whether or not a run started then;
+            `null` if it never did since it was planned: a schedule planned anew, by publishing it or by saving a
+            published one with another schedule or time zone, starts without it.
         name:
           type: string
           description: 1 to `workflowNameLength` characters on one line; the label of what a run sends.
