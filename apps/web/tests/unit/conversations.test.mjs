@@ -549,24 +549,31 @@ test("somebody of another space in a direct message has no status here", () => {
   assert.equal(directPeer(direct("d1", [ADA, eve]), ADA.id), undefined);
 });
 
+// What the start of a channel takes from a catalog.
+function creationWords(messages) {
+  return { ...messages.history.created, bot: messages.members.bot };
+}
+
 test("the start of a channel says when and by whom it was created, in either language", () => {
   const now = new Date(2030, 11, 19, 9, 0);
   const release = channel("c-release", "release-2-4", { createdAt: new Date(2030, 11, 2, 12, 0).toISOString() });
-  const line = (creator) => creationLine(release, creator, de.history.created, "de", now);
+  const jonas = { name: "Jonas Weber", status: "active", kind: "person" };
+  const line = (creator) => creationLine(release, creator, creationWords(de), "de", now);
+  assert.equal(line(jonas), "#release-2-4 wurde am 2. Dezember von Jonas Weber angelegt.");
   assert.equal(
-    line({ name: "Jonas Weber", status: "active" }),
-    "#release-2-4 wurde am 2. Dezember von Jonas Weber angelegt.",
-  );
-  assert.equal(
-    creationLine(release, { name: "Jonas Weber", status: "active" }, en.history.created, "en", now),
+    creationLine(release, jonas, creationWords(en), "en", now),
     "#release-2-4 was created by Jonas Weber on December 2.",
   );
-  // A deactivated member still belongs to the Space.
+  // A deactivated member still belongs to the Space; a bot is marked as one.
   assert.equal(line(CY), "#release-2-4 wurde am 2. Dezember von Cy angelegt.");
+  assert.equal(
+    line({ name: "Deploy", status: "active", kind: "bot" }),
+    "#release-2-4 wurde am 2. Dezember von Deploy (Bot) angelegt.",
+  );
   // A year ago, with the year.
   const old = { ...release, createdAt: new Date(2029, 11, 2, 12, 0).toISOString() };
   assert.equal(
-    creationLine(old, ADA, de.history.created, "de", now),
+    creationLine(old, ADA, creationWords(de), "de", now),
     "#release-2-4 wurde am 2. Dezember 2029 von Ada angelegt.",
   );
 });
@@ -575,20 +582,15 @@ test("without a creator one sees, the start of a channel names only the day; a d
   const now = new Date(2030, 11, 19, 9, 0);
   const createdAt = new Date(2030, 11, 2, 12, 0).toISOString();
   const main = channel("c-main", "general", { isMain: true, createdBy: null, createdAt });
-  const texts = de.history.created;
+  const words = creationWords(de);
+  const dayOnly = "#general wurde am 2. Dezember angelegt.";
   // The main channel of a Space that predates channels, or a creator the reader may not see.
-  assert.equal(creationLine(main, null, texts, "de", now), "#general wurde am 2. Dezember angelegt.");
-  assert.equal(creationLine(main, null, en.history.created, "en", now), "#general was created on December 2.");
+  assert.equal(creationLine(main, null, words, "de", now), dayOnly);
+  assert.equal(creationLine(main, null, creationWords(en), "en", now), "#general was created on December 2.");
   // Whoever has left the Space, and a deleted account.
-  assert.equal(
-    creationLine(main, { name: "Ben", status: "removed" }, texts, "de", now),
-    "#general wurde am 2. Dezember angelegt.",
-  );
-  assert.equal(creationLine(main, GONE, texts, "de", now), "#general wurde am 2. Dezember angelegt.");
-  assert.equal(
-    creationLine(main, { name: "", status: "active" }, texts, "de", now),
-    "#general wurde am 2. Dezember angelegt.",
-  );
-  assert.equal(creationLine(direct("d-1", [ADA, BEN], { createdAt }), BEN, texts, "de", now), null);
-  assert.equal(creationLine(direct("d-2", [ADA, BEN, CY], { createdAt }), BEN, texts, "de", now), null);
+  assert.equal(creationLine(main, { name: "Ben", status: "removed", kind: "person" }, words, "de", now), dayOnly);
+  assert.equal(creationLine(main, GONE, words, "de", now), dayOnly);
+  assert.equal(creationLine(main, { name: "", status: "active", kind: "person" }, words, "de", now), dayOnly);
+  assert.equal(creationLine(direct("d-1", [ADA, BEN], { createdAt }), BEN, words, "de", now), null);
+  assert.equal(creationLine(direct("d-2", [ADA, BEN, CY], { createdAt }), BEN, words, "de", now), null);
 });

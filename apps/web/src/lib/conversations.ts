@@ -47,15 +47,14 @@ export function conversationName(
 interface CreationTexts {
   by: (channel: string, date: string, name: string) => string;
   on: (channel: string, date: string) => string;
+  // What follows a bot's name.
+  bot: string;
 }
 
-// What the start of a channel says below its heading (docs/specification.md 3.16): when it was created and by whom.
-// Only when, without a creator (the main channel of a Space that predates channels), with one who has left the Space
-// or whose account is gone, and with one the reader does not see (null). A direct message says nothing: its heading
-// and participants say enough.
+// Below the start of a channel (docs/specification.md 3.16): only the day without a creator the reader sees (null).
 export function creationLine(
   conversation: Pick<Conversation, "kind" | "name" | "createdAt">,
-  creator: Pick<Member, "name" | "status"> | null,
+  creator: Pick<Member, "name" | "status" | "kind"> | null,
   texts: CreationTexts,
   locale: string,
   now: Date,
@@ -67,7 +66,8 @@ export function creationLine(
   if (creator === null || creator.status === "removed" || creator.name === "") {
     return texts.on(conversation.name, date);
   }
-  return texts.by(conversation.name, date, creator.name);
+  const name = creator.kind === "bot" ? `${creator.name} (${texts.bot})` : creator.name;
+  return texts.by(conversation.name, date, name);
 }
 
 // Who of the others is no longer active in the Space: a message there does not reach that person.
