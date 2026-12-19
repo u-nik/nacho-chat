@@ -392,3 +392,54 @@ func TestANotificationShowsTheNameOfAnEmoji(t *testing.T) {
 		t.Errorf("the notification says %q", shown.Body)
 	}
 }
+
+// An emoji of one space means nothing in the other space of a shared channel: the copy shows its name, and a reaction
+// with it stays in its own space, while a Unicode reaction next to it is copied (docs/specification.md 3.27, 3.28).
+func TestASharedChannelShowsAnEmojiOfTheOtherSpaceByItsName(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	parrot := a.customEmoji(t, s.ada, s.acme, "parrot", asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255})))
+	said := a.say(t, s.ada, s.acme, s.launch.Id, "look "+emojiToken(parrot.Id))
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the message in globex", saying("look :parrot:"))
+	if names := customEmojiOf(copy); len(names) != 0 {
+		t.Errorf("the copy names the emoji %v", names)
+	}
+	if got := a.reactWith(t, s.mia, s.acme, s.launch.Id, said.Id, emojiToken(parrot.Id)); got.status != http.StatusOK {
+		t.Fatalf("react with the emoji: status %d, body %q", got.status, got.body)
+	}
+	if got := a.reactWith(t, s.mia, s.acme, s.launch.Id, said.Id, "👍"); got.status != http.StatusOK {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the reactions in globex", func(message openapi.Message) bool {
+		return message.Id == copy.Id && len(message.Reactions) == 1 && message.Reactions[0].Emoji == "👍"
+	})
+}
+
+// Adding and removing an emoji tells everybody in the space, guests included: their pickers read the emoji. Nobody
+// outside the space hears of it.
+func TestEverybodyInTheSpaceHearsThatTheEmojiChanged(t *testing.T) {
+	a := newApp(t)
+	l := a.startRealtime(t)
+	ada, bob, gil, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "gil"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	a.space(t, eve, "globex")
+	a.join(t, ada, acme, bob, "member")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.guest(t, ada, acme, gil, lobby.Id)
+	tabs := []*tab{l.open(t, bob), l.open(t, gil)}
+	outsider := l.open(t, eve)
+
+	parrot := a.customEmoji(t, ada, acme, "parrot", asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255})))
+	for _, opened := range tabs {
+		if heard := opened.hears(t, "emoji.changed")[0]; heard.SpaceID != acme.Id {
+			t.Errorf("%s heard of the emoji of %s", opened.who.name, heard.SpaceID)
+		}
+	}
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", parrot.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	for _, opened := range tabs {
+		opened.hears(t, "emoji.changed")
+	}
+	l.quiet(t, append(tabs, outsider)...)
+}

@@ -163,7 +163,10 @@ findings:
   of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
   `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
   same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
-  (`skip locked`) and queues the calls after all.
+  (`skip locked`) and queues the calls after all. Adding and removing an emoji of a Space take the lock of the Space;
+  removing then holds the emoji with `for no key update`, which does not wait for whoever notes that a message or a
+  reaction uses it (`custom_emoji_uses`, whose foreign key holds the emoji with `for key share`). `emoji_cleanup` skips
+  an emoji that someone holds.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
