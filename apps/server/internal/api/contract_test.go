@@ -161,6 +161,16 @@ func TestOperationsSayWhatGuestsMayDo(t *testing.T) {
 	}
 }
 
+// A workflow is created no larger than its editor can save: the body of a save is bounded by maxBodyBytes.
+func TestACreatedWorkflowFitsASave(t *testing.T) {
+	if workflows.MaxRecordBytes > maxBodyBytes {
+		t.Errorf("a workflow may be created with %d bytes, a save carries %d", workflows.MaxRecordBytes, maxBodyBytes)
+	}
+	if _, larger := largerBodies["PUT /api/v1/spaces/{spaceId}/workflows/{workflowId}"]; larger {
+		t.Error("a save takes a larger body than the workflows are bounded to")
+	}
+}
+
 // Clients read the limits from x-limits instead of repeating them; the numbers there are the ones enforced.
 func TestLimitsMatchTheDescription(t *testing.T) {
 	enforced := map[string]int{
@@ -234,6 +244,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"eventDeliveriesListed":          spaces.MaxEventDeliveriesListed,
 		"eventDeliveriesKeptDays":        int(spaces.EventDeliveriesKept / (24 * time.Hour)),
 		"workflowsPerSpace":              workflows.MaxWorkflowsPerSpace,
+		"workflowFileBytes":              workflows.MaxFileBytes,
 		"workflowNameLength":             workflows.MaxWorkflowNameLength,
 		"workflowDescriptionLength":      workflows.MaxWorkflowDescriptionLength,
 		"stepsPerWorkflow":               workflows.MaxStepsPerWorkflow,

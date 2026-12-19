@@ -1,0 +1,62 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Antrag mit Freigabe",
+  "emoji": "✅",
+  "description": "Nimmt einen Antrag in einem Formular auf und bittet eine Person, ihn freizugeben oder abzulehnen; wer ihn stellt, erfährt die Antwort.",
+  "timeZone": "UTC",
+  "trigger": { "kind": "manual" },
+  "steps": [
+    {
+      "type": "form",
+      "key": "request",
+      "title": "Antrag",
+      "intro": "Beschreibe, was du brauchst. Die Person, die freigibt, bekommt deinen Antrag mit Buttons zur Entscheidung.",
+      "fields": [
+        { "key": "what", "label": "Was brauchst du?", "type": "text", "required": true },
+        { "key": "why", "label": "Warum?", "type": "long_text", "required": false }
+      ]
+    },
+    {
+      "type": "send_buttons",
+      "key": "decision",
+      "to": { "kind": "member" },
+      "text": "{{trigger.member}} bittet dich um Freigabe:\n**{{steps.request.what}}**\n{{steps.request.why}}",
+      "buttons": [
+        { "label": "Freigeben", "style": "primary" },
+        { "label": "Ablehnen", "style": "danger" }
+      ]
+    },
+    {
+      "type": "branch",
+      "branches": [
+        {
+          "name": "Freigegeben",
+          "conditions": [{ "variable": "steps.decision.button", "operator": "equals", "value": "Freigeben" }],
+          "steps": [
+            {
+              "type": "send_message",
+              "to": { "kind": "variable", "variable": "trigger.member" },
+              "text": "{{steps.decision.member}} hat deinen Antrag freigegeben: {{steps.request.what}}"
+            }
+          ]
+        },
+        {
+          "name": "Abgelehnt",
+          "conditions": [{ "variable": "steps.decision.button", "operator": "equals", "value": "Ablehnen" }],
+          "steps": [
+            {
+              "type": "send_message",
+              "to": { "kind": "variable", "variable": "trigger.member" },
+              "text": "{{steps.decision.member}} hat deinen Antrag abgelehnt: {{steps.request.what}}"
+            }
+          ]
+        }
+      ],
+      "otherwise": []
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

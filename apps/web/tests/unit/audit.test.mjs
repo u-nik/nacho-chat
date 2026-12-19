@@ -206,6 +206,36 @@ test("a workflow goes by its name, and where it is switched on by the channel", 
   const created = event("workflow.created", { target: standup, data: { bot: bot.id }, related: [bot] });
   assert.equal(auditSentence(created, texts), "Ada created the workflow Standup, which acts as Greeter");
   assert.equal(auditSentence(created, words(de)), "Ada hat den Workflow Standup angelegt, der als Greeter handelt");
+  // A workflow made from a file, a copy or a template says so; a copy names what it copies.
+  const original = { type: "workflow", id: "0190dddd-0000-7000-8000-000000000002", name: "Daily" };
+  const imported = event("workflow.created", {
+    target: standup,
+    data: { bot: bot.id, source: "file" },
+    related: [bot],
+  });
+  assert.equal(auditSentence(imported, texts), "Ada created the workflow Standup from a file, which acts as Greeter");
+  const copied = event("workflow.created", {
+    target: standup,
+    data: { bot: bot.id, source: "copy", workflow: original.id },
+    related: [bot, original],
+  });
+  assert.equal(
+    auditSentence(copied, texts),
+    "Ada created the workflow Standup as a copy of Daily, which acts as Greeter",
+  );
+  assert.equal(
+    auditSentence(copied, words(de)),
+    "Ada hat den Workflow Standup als Kopie von Daily angelegt, der als Greeter handelt",
+  );
+  const templated = event("workflow.created", {
+    target: standup,
+    data: { bot: bot.id, source: "template", template: "weekly-check-in" },
+    related: [bot],
+  });
+  assert.equal(
+    auditSentence(templated, words(de)),
+    "Ada hat den Workflow Standup aus einer Vorlage angelegt, der als Greeter handelt",
+  );
   const updated = event("workflow.updated", {
     target: standup,
     data: { changed: ["timeZone", "steps", "mentionChannel"] },

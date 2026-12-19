@@ -360,9 +360,10 @@ func switchOnWorkflow(ctx context.Context, client *api, owner *person, spaceID, 
 		return err
 	}
 	base := "/api/v1/spaces/" + spaceID.String() + "/workflows"
+	name := "Load"
 	var created openapi.Workflow
 	_, err := client.call(ctx, owner, http.MethodPost, base, openapi.WorkflowCreate{
-		Name: "Load", Bot: &openapi.BotCreate{Name: "Load"}, Trigger: trigger, Steps: &[]openapi.WorkflowStep{step},
+		Name: &name, Bot: &openapi.BotCreate{Name: "Load"}, Trigger: &trigger, Steps: &[]openapi.WorkflowStep{step},
 	}, &created)
 	if err != nil {
 		return fmt.Errorf("create workflow: %w", err)

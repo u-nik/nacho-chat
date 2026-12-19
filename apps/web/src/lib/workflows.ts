@@ -2359,6 +2359,13 @@ export function withoutSecret(saved: Schema<"SavedWorkflow">): Workflow {
   return workflow;
 }
 
+// A workflow as its creation answers it, without the secret and the places that still need a choice: neither is kept
+// with the record.
+export function withoutCreation(created: Schema<"CreatedWorkflow">): Workflow {
+  const { secret: _, gaps: __, ...workflow } = created;
+  return workflow;
+}
+
 // The examples the call of an address hands over, by the type of the variable: a text from the language catalogs, the
 // rest real values of the person and the channel (`WorkflowAddress`).
 export type HookSamples = Readonly<Record<TriggerVariableType, string>>;
@@ -2436,6 +2443,37 @@ export function workflowCreateBody(draft: WorkflowCreateDraft, timeZone: string)
     trigger: { kind: "manual" },
     steps: [],
     mentionChannel: false,
+    ...bot,
+  };
+}
+
+// The name "Duplicate" proposes: the name of the original as the language says a copy (`named`), with the original
+// shortened where the whole would be longer than a workflow's name may be.
+export function proposedCopyName(name: string, named: (name: string) => string): string {
+  const original = trimSpace(name);
+  const whole = named(original);
+  if (lengthOf(whole) <= LIMITS.workflowNameLength) {
+    return whole;
+  }
+  const room = Math.max(LIMITS.workflowNameLength - lengthOf(named("")), 0);
+  return named(trimSpace([...original].slice(0, room).join("")));
+}
+
+// "New workflow" from a source: a file, a copy or a template, with the name and the bot the person chose. The trigger
+// and the steps come from the source; so does the time zone, except where it is given (a template names none). A file
+// and a template carry no permission to address everybody; a copy that does not say keeps it as the server reads the
+// original, where the person may give it, since only who may use `@channel` sets it.
+export function sourceCreateBody(
+  draft: WorkflowCreateDraft,
+  source: Schema<"WorkflowSource">,
+  options: { timeZone?: string; mentionChannel?: boolean } = {},
+): Schema<"WorkflowCreate"> {
+  const bot = draft.botId === NEW_BOT ? { bot: { name: trimSpace(draft.botName) } } : { botId: draft.botId };
+  return {
+    name: trimSpace(draft.name),
+    source,
+    ...(options.mentionChannel === undefined ? {} : { mentionChannel: options.mentionChannel }),
+    ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
     ...bot,
   };
 }

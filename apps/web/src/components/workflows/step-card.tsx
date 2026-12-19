@@ -177,6 +177,7 @@ export function StepCard({
       data-open={open}
       data-problem={problem}
       data-level={level}
+      data-path={path}
     >
       <div className="flex items-center gap-2 px-3">
         <button

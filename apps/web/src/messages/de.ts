@@ -1893,8 +1893,14 @@ export const de = {
           ? `${actor} hat den Command /${command} geändert`
           : `${actor} hat den Command /${command} geändert: ${changed}`,
       "command.removed": ({ actor, command }) => `${actor} hat den Command /${command} entfernt`,
-      "workflow.created": ({ actor, target, bot }) =>
-        `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
+      "workflow.created": ({ actor, target, bot, source, workflow }) =>
+        source === "file"
+          ? `${actor} hat den Workflow ${target} aus einer Datei angelegt, der als ${bot} handelt`
+          : source === "copy"
+            ? `${actor} hat den Workflow ${target} als Kopie von ${workflow} angelegt, der als ${bot} handelt`
+            : source === "template"
+              ? `${actor} hat den Workflow ${target} aus einer Vorlage angelegt, der als ${bot} handelt`
+              : `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
       "workflow.updated": ({ actor, target, changed }) =>
         changed === ""
           ? `${actor} hat den Workflow ${target} geändert`
@@ -2385,6 +2391,97 @@ export const de = {
       submitting: "Wird angelegt …",
       limitReached: (workflows: number, bots: number) =>
         `Eine Grenze ist erreicht: Ein Space hat höchstens ${workflows} Workflows und ${bots} Bots.`,
+      way: "Beginnen mit",
+      ways: { empty: "Leer", template: "Einer Vorlage", file: "Einer Datei" },
+      templates: "Vorlagen",
+      templatesPending: "Vorlagen werden geladen …",
+      chooseTemplate: "Wähle eine Vorlage.",
+      file: "Datei",
+      fileHint: (kilobytes: number) =>
+        `Ein Workflow, den ein Space von Nacho exportiert hat, höchstens ${kilobytes} KB. Er wird ein Entwurf; nichts läuft, bevor du ihn veröffentlichst.`,
+      fileReading: "Die Datei wird gelesen …",
+      pickFile: "Datei wählen",
+      pickAnother: "Andere Datei wählen",
+      chooseFile: "Wähle eine Datei.",
+      fileProblem: {
+        too_large: (kilobytes: number) => `Die Datei ist zu groß: höchstens ${kilobytes} KB.`,
+        not_json: "Die Datei ist kein Workflow: Sie ist kein JSON.",
+        format: "Die Datei ist kein Workflow von Nacho.",
+        later_version: "Die Datei stammt aus einer neueren Version von Nacho, die diese Installation noch nicht liest.",
+        version: "Die Datei nennt keine Version, die Nacho kennt.",
+        unreadable: "Die Datei ließ sich nicht lesen.",
+      },
+      refused: {
+        file: "Die Datei ist kein Workflow, den diese Installation lesen kann.",
+        tooLong: (kilobytes: number) =>
+          `Die Datei ist zu groß: höchstens ${kilobytes} KB, und der Workflow darin muss sich im Editor speichern lassen.`,
+        format: "Die Datei ist kein Workflow von Nacho.",
+        version: "Die Datei stammt aus einer neueren Version von Nacho, die diese Installation noch nicht liest.",
+        step: (type: string) => `Diese Installation kennt keinen Schritt der Art „${type}“.`,
+        trigger: (kind: string) => `Diese Installation kennt keinen Auslöser der Art „${kind}“.`,
+        field: (field: string) => `Die Datei enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
+        template: "Diese Vorlage gibt es hier nicht mehr. Wähle eine andere.",
+        copy: "Diesen Workflow gibt es nicht mehr.",
+        place: {
+          step: (position: number) => `Schritt ${position}`,
+          branch: (position: number) => `Zweig ${position}`,
+          otherwise: "Sonst",
+          separator: ", ",
+        },
+        draft: (field: string) => `Der Workflow enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
+        draftTooLong: "Der Workflow ist zu groß, um ihn im Editor zu speichern.",
+      },
+      preview: "Was die Datei tut",
+      starts: (trigger: string) => `Startet: ${trigger}`,
+      previewSteps: "Schritte",
+      noSteps: "Noch keine Schritte.",
+      tooManySteps: (max: number) =>
+        `Die Datei hat mehr Schritte, als ein Workflow haben darf (höchstens ${max}); hier stehen die ersten. Diese Installation nimmt sie nicht an.`,
+      unknownStep: (type: string) =>
+        type === "" ? "Ein Schritt, den Nacho nicht kennt" : `Ein Schritt der Art „${type}“`,
+      calls: (hosts: string) => `Ruft auf: ${hosts}`,
+      callsWarning:
+        "Ein Workflow von jemand anderem kann, was er liest, an dessen System schicken. Prüfe die Adressen, bevor du ihn veröffentlichst.",
+      sendsMessageText: "Schickt dabei den Text von Nachrichten mit.",
+    },
+    duplicate: {
+      title: "Workflow duplizieren",
+      description:
+        "Die Kopie ist ein Entwurf mit denselben Schritten, ohne die Channels, in denen das Original eingeschaltet ist, und mit einem eigenen Geheimnis.",
+      name: (name: string) => `${name} (Kopie)`,
+      submit: "Duplizieren und öffnen",
+      noMentionChannel:
+        "Das Original darf alle ansprechen. Die Kopie darf es nicht, denn nur wer @channel selbst verwenden darf, erlaubt es; Schritte mit @channel, @here oder großen Gruppen schlagen in ihr fehl.",
+    },
+    origin: {
+      file: "Aus einer Datei angelegt",
+      copy: "Eine Kopie",
+      template: "Aus einer Vorlage angelegt",
+    },
+    gaps: {
+      intro: "Wähle aus, was markiert ist, bevor du den Workflow veröffentlichst.",
+      publishTitle: "Trotzdem veröffentlichen?",
+      publishText: (count: number) =>
+        count === 1
+          ? "Oben steht noch eine Stelle, die anders ist als im Original. Prüfe sie, bevor der Workflow läuft."
+          : `Oben stehen noch ${count} Stellen, die anders sind als im Original. Prüfe sie, bevor der Workflow läuft.`,
+      list: "Was noch eine Wahl braucht",
+      channel: (step: string, name: string | null) =>
+        name === null ? `${step}: Wähle einen Channel.` : `${step}: Wähle einen Channel (im Original: #${name}).`,
+      member: (step: string, name: string | null) =>
+        name === null ? `${step}: Wähle eine Person.` : `${step}: Wähle eine Person (im Original: ${name}).`,
+      address: (step: string) => `${step}: Gib die Adresse ein.`,
+      text: (step: string, name: string | null) =>
+        name === null
+          ? `${step}: Der Text erwähnt jemanden, den es in diesem Space nicht gibt.`
+          : `${step}: Der Text erwähnte ${name}, der Name steht jetzt als Text da.`,
+    },
+    menu: {
+      label: (name: string) => `Mehr zu ${name}`,
+      duplicate: "Duplizieren",
+      export: "Exportieren",
+      exportFailed: "Der Workflow wurde nicht exportiert",
+      saveFirst: "Nimmt, was gespeichert ist: Speichere zuerst.",
     },
     editor: {
       title: "Workflow",

@@ -227,6 +227,8 @@ x-limits:
   commandResponseMinutes: 30
   commandResponseUses: 5
   workflowsPerSpace: 50
+  # The largest file of a workflow that `createWorkflow` reads, in bytes.
+  workflowFileBytes: 262144
   workflowNameLength: 80
   workflowDescriptionLength: 1000
   stepsPerWorkflow: 50
@@ -2128,6 +2130,33 @@ paths:
           description: The token is no longer valid.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflow-templates:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listWorkflowTemplates
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: The templates of workflows
+      description: |
+        For those who may manage bots: the templates the server brings, in their order, each with its name, its
+        description and what starts it, in the language of the account (where it follows the browser, the language
+        of the request), as the list of commands. A template with a step the installation does not run (a step
+        `web_request` where outbound integrations are off) is not in the list. `createWorkflow` makes a draft from one
+        by its `key`. The list is small and has no pages.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The templates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTemplateList"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2171,6 +2200,20 @@ paths:
         (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
         (`limit_reached`). A workflow with a step `web_request` gets its secret here, in `secret` of the answer and
         nowhere else; an address the installation may not call is `not_allowed` already here.
+
+        With `source` the draft is made from a document (`WorkflowFile`): a file (`kind` `file`, at most
+        `workflowFileBytes` bytes), a copy of a workflow of the Space (`copy`), or a template of the server (`template`,
+        `listWorkflowTemplates`). It is read as a save of a draft reads a workflow; nothing is published, switched on
+        or called. A member or a channel the document names that is not here (an active member of the Space, a channel
+        whoever creates it sees) is left empty, and a mention of one in a text is written as the name it had; the
+        answer lists these places in `gaps`, and those a template leaves to be chosen. What the source does not
+        allow is refused at its field: `source.file` for a file that is too long or no JSON object,
+        `source.file.format` and `source.file.version` for another format or a later version, and every other
+        field of the file behind `source.file.` (`source.file.steps[2].type` for a type of step this installation does
+        not know, `source.file.steps[0].URL` for a key of the trigger or a step spelled otherwise than here); `source.workflowId` for a workflow that is not one of the Space, `source.key` for a template that
+        is not offered here. The body may carry a file of `workflowFileBytes`, but no workflow is made that its editor
+        could not save, 64 KiB as JSON: `too_long` at `source.file`, at `source` for a copy or a template, at `steps`
+        without a source.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       requestBody:
@@ -2181,7 +2224,7 @@ paths:
               $ref: "#/components/schemas/WorkflowCreate"
       responses:
         "201":
-          description: The workflow, with its secret if this created it
+          description: The workflow, with its secret if this created it, and the places that still need a choice
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -2190,7 +2233,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SavedWorkflow"
+                $ref: "#/components/schemas/CreatedWorkflow"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}:
@@ -2289,6 +2332,37 @@ paths:
       responses:
         "204":
           description: The workflow is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflows/{workflowId}/export:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: exportWorkflow
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: A workflow as a file
+      description: |
+        For those who may manage bots: the workflow as a document (`WorkflowFile`) that `createWorkflow` takes as
+        `source` in this or another Space. It holds the name, emoji, description, time zone, trigger and steps, and
+        the names the members, channels and groups its steps name had; never its bot, its activations, the secret of
+        its web request steps, the addresses of its trigger `webhook`, its runs or an ID of the workflow and its steps.
+        A channel whoever exports does not see is named by its ID alone. An export is not recorded in the audit log.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The file
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowFile"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication:
@@ -7445,6 +7519,8 @@ components:
               new secret. No entry holds the address or the secret.
             - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
               `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+              `workflow.created`: `bot`, its bot, and for one made from a source, `source` (`file`, `copy` with
+              `workflow`, the workflow it copies, or `template` with `template`, the key of the template);
               `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
               steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
               entry holds an address, a path, a query or the secret.
@@ -8957,9 +9033,13 @@ components:
           nullable: true
     WorkflowCreate:
       type: object
-      description: Exactly one of `botId` and `bot`.
-      required: [name, trigger]
+      description: |
+        Exactly one of `botId` and `bot`. Without `source`, `name` and `trigger` are required. With `source`, the draft
+        takes its name, emoji, description, time zone, trigger and steps from the document; `name`, `emoji`,
+        `description` and `timeZone` here take the place of the document's, and `trigger` and `steps` are `not_allowed`.
       properties:
+        source:
+          $ref: "#/components/schemas/WorkflowSource"
         name:
           type: string
           minLength: 1
@@ -8974,7 +9054,7 @@ components:
         timeZone:
           type: string
           maxLength: 64
-          default: UTC
+          description: The time zone; unless set, that of the document of `source`, otherwise `UTC`.
         botId:
           type: string
           format: uuid
@@ -8992,7 +9072,148 @@ components:
             $ref: "#/components/schemas/WorkflowStep"
         mentionChannel:
           type: boolean
-          default: false
+          description: |
+            Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+            may as the workflow it copies may, as the server reads it, where whoever copies may give it.
+    WorkflowSource:
+      type: object
+      description: |
+        What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+        of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [file, copy, template]
+          x-enum-varnames: [WorkflowSourceFile, WorkflowSourceCopy, WorkflowSourceTemplate]
+        file:
+          type: string
+          description: |
+            The file as it was read, a `WorkflowFile` as JSON, at most `workflowFileBytes` bytes in UTF-8.
+        workflowId:
+          type: string
+          format: uuid
+          description: The workflow of the Space to copy, as `exportWorkflow` would export it.
+        key:
+          type: string
+          maxLength: 64
+          description: The key of a template from `listWorkflowTemplates`.
+    CreatedWorkflow:
+      description: A workflow as its creation answers it.
+      allOf:
+        - $ref: "#/components/schemas/SavedWorkflow"
+        - type: object
+          required: [gaps]
+          properties:
+            gaps:
+              type: array
+              description: |
+                The places of a workflow made from a `source` that still need a choice, in the order of the steps:
+                a member or a channel the document named that is not here, a mention of one in a text that is now
+                the name it had, and what a template leaves to be chosen (a channel, a member, an address). Empty
+                without a source.
+              items:
+                $ref: "#/components/schemas/WorkflowGap"
+    WorkflowGap:
+      type: object
+      required: [field, name]
+      properties:
+        field:
+          type: string
+          description: |
+            The field by its path as a field error names it, such as `steps[1].to.conversationId`,
+            `steps[0].choosers.memberIds` or `steps[2].text`; several places in one list or one text each have an
+            entry.
+        name:
+          type: string
+          nullable: true
+          description: |
+            The name the document gave what stood there, a channel without `#` and a group by its handle; `null`
+            where it gave none, and for what a template leaves to be chosen.
+    WorkflowFile:
+      type: object
+      description: |
+        A workflow as a file (specification 3.25), which `exportWorkflow` writes and `createWorkflow` reads. It leaves
+        out the bot, the activations, the secret, the addresses of a trigger `webhook`, `mentionChannel`, the runs and
+        every ID of the workflow and its steps, which a draft made from it gets anew; the addresses of web request steps
+        are in it. The members, channels and groups its steps name
+        stay IDs, with the names they had in `members`, `channels` and `groups`: in the same Space they are found
+        again, elsewhere the names say what to choose. `version` lets a later release read the files of an earlier
+        one; a release refuses a file of a later version.
+      required: [format, version, name, emoji, description, timeZone, trigger, steps, members, channels, groups]
+      properties:
+        format:
+          type: string
+          enum: [nacho.workflow]
+          x-enum-varnames: [WorkflowFileFormatNacho]
+        version:
+          type: integer
+          description: The version of the format; this release writes and reads `1`.
+        name:
+          type: string
+        emoji:
+          type: string
+        description:
+          type: string
+        timeZone:
+          type: string
+        trigger:
+          $ref: "#/components/schemas/WorkflowTrigger"
+        steps:
+          type: array
+          description: The steps as `WorkflowStep` describes them, without `id`, also in the lists of a step `branch`.
+          items:
+            type: object
+            additionalProperties: true
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+    WorkflowFileName:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          nullable: true
+          description: |
+            The name it had: of a member as it showed, of a channel without `#`, of a group its handle; `null` for a
+            member, channel or group that was gone, and for a channel whoever exported it did not see.
+    WorkflowTemplate:
+      type: object
+      description: A template of a workflow, with what starts a workflow made from it (`trigger`).
+      required: [key, name, description, emoji, trigger]
+      properties:
+        key:
+          type: string
+          description: What `createWorkflow` takes in `source.key`.
+        name:
+          type: string
+        description:
+          type: string
+        emoji:
+          type: string
+        trigger:
+          $ref: "#/components/schemas/WorkflowTrigger"
+    WorkflowTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowTemplate"
     WorkflowUpdate:
       type: object
       description: The whole record of a workflow as its form saves it; the bot stays the one it was created with.

@@ -52,19 +52,39 @@ func savedWorkflow(t *testing.T, got answer, status int) openapi.Workflow {
 	return workflow
 }
 
-// savedWithSecret reads the answer of a save: the workflow, and the secret if the save created one.
+// savedWithSecret reads the answer of a save: the workflow, and the secret if the save created one. The answer of a
+// creation also lists the places that still need a choice (created).
 func savedWithSecret(t *testing.T, got answer, status int) (openapi.Workflow, *string) {
 	t.Helper()
-	saved := into[openapi.SavedWorkflow](t, got, status)
-	raw, err := json.Marshal(saved)
+	var secret *string
+	var raw []byte
+	var err error
+	if status == http.StatusCreated {
+		saved := into[openapi.CreatedWorkflow](t, got, status)
+		secret = saved.Secret
+		raw, err = json.Marshal(saved)
+	} else {
+		saved := into[openapi.SavedWorkflow](t, got, status)
+		secret = saved.Secret
+		raw, err = json.Marshal(saved)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	var workflow openapi.Workflow
+	var workflow map[string]any
 	if err := json.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	return workflow, saved.Secret
+	delete(workflow, "secret")
+	delete(workflow, "gaps")
+	if raw, err = json.Marshal(workflow); err != nil {
+		t.Fatal(err)
+	}
+	var read openapi.Workflow
+	if err := json.Unmarshal(raw, &read); err != nil {
+		t.Fatal(err)
+	}
+	return read, secret
 }
 
 // publish publishes a workflow as who.

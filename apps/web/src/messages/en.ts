@@ -1798,7 +1798,14 @@ export const en: Messages = {
           ? `${actor} changed the command /${command}`
           : `${actor} changed the command /${command}: ${changed}`,
       "command.removed": ({ actor, command }) => `${actor} removed the command /${command}`,
-      "workflow.created": ({ actor, target, bot }) => `${actor} created the workflow ${target}, which acts as ${bot}`,
+      "workflow.created": ({ actor, target, bot, source, workflow }) =>
+        source === "file"
+          ? `${actor} created the workflow ${target} from a file, which acts as ${bot}`
+          : source === "copy"
+            ? `${actor} created the workflow ${target} as a copy of ${workflow}, which acts as ${bot}`
+            : source === "template"
+              ? `${actor} created the workflow ${target} from a template, which acts as ${bot}`
+              : `${actor} created the workflow ${target}, which acts as ${bot}`,
       "workflow.updated": ({ actor, target, changed }) =>
         changed === ""
           ? `${actor} changed the workflow ${target}`
@@ -2276,6 +2283,96 @@ export const en: Messages = {
       submitting: "Creating …",
       limitReached: (workflows, bots) =>
         `A limit has been reached: a space has at most ${workflows} workflows and ${bots} bots.`,
+      way: "Start from",
+      ways: { empty: "Nothing", template: "A template", file: "A file" },
+      templates: "Templates",
+      templatesPending: "Loading templates …",
+      chooseTemplate: "Choose a template.",
+      file: "File",
+      fileHint: (kilobytes) =>
+        `A workflow a space of Nacho exported, at most ${kilobytes} KB. It becomes a draft; nothing runs before you publish it.`,
+      fileReading: "Reading the file …",
+      pickFile: "Choose file",
+      pickAnother: "Choose another file",
+      chooseFile: "Choose a file.",
+      fileProblem: {
+        too_large: (kilobytes) => `The file is too large: at most ${kilobytes} KB.`,
+        not_json: "The file is no workflow: it is no JSON.",
+        format: "The file is no workflow of Nacho.",
+        later_version: "The file comes from a later version of Nacho, which this installation cannot read yet.",
+        version: "The file names no version Nacho knows.",
+        unreadable: "The file could not be read.",
+      },
+      refused: {
+        file: "The file is no workflow this installation can read.",
+        tooLong: (kilobytes) =>
+          `The file is too large: at most ${kilobytes} KB, and the workflow in it must fit a save in the editor.`,
+        format: "The file is no workflow of Nacho.",
+        version: "The file comes from a later version of Nacho, which this installation cannot read yet.",
+        step: (type) => `This installation knows no step of the type “${type}”.`,
+        trigger: (kind) => `This installation knows no trigger of the kind “${kind}”.`,
+        field: (field) => `The file holds something this installation does not take (at ${field}).`,
+        template: "This template is no longer offered here. Choose another one.",
+        copy: "This workflow no longer exists.",
+        place: {
+          step: (position) => `step ${position}`,
+          branch: (position) => `branch ${position}`,
+          otherwise: "otherwise",
+          separator: ", ",
+        },
+        draft: (field) => `The workflow holds something this installation does not take (at ${field}).`,
+        draftTooLong: "The workflow is too large to be saved in the editor.",
+      },
+      preview: "What the file does",
+      starts: (trigger) => `Starts: ${trigger}`,
+      previewSteps: "Steps",
+      noSteps: "No steps yet.",
+      tooManySteps: (max) =>
+        `The file has more steps than a workflow may have (at most ${max}); the first of them stand here. This installation does not take it.`,
+      unknownStep: (type) => (type === "" ? "A step Nacho does not know" : `A step of the type “${type}”`),
+      calls: (hosts) => `Calls: ${hosts}`,
+      callsWarning:
+        "A workflow from somebody else can send what it reads to their system. Check the addresses before you publish it.",
+      sendsMessageText: "It sends the text of messages along.",
+    },
+    duplicate: {
+      title: "Duplicate workflow",
+      description:
+        "The copy is a draft with the same steps, without the channels the original is switched on in, and with a secret of its own.",
+      name: (name) => `${name} (copy)`,
+      submit: "Duplicate and open",
+      noMentionChannel:
+        "The original may address everybody. The copy may not, since only who may use @channel themselves allows it; steps with @channel, @here or large groups fail in it.",
+    },
+    origin: {
+      file: "Created from a file",
+      copy: "A copy",
+      template: "Created from a template",
+    },
+    gaps: {
+      intro: "Choose what is marked before you publish the workflow.",
+      publishTitle: "Publish anyway?",
+      publishText: (count) =>
+        count === 1
+          ? "One place above still differs from the original. Check it before the workflow runs."
+          : `${count} places above still differ from the original. Check them before the workflow runs.`,
+      list: "What still needs a choice",
+      channel: (step, name) =>
+        name === null ? `${step}: Choose a channel.` : `${step}: Choose a channel (in the original: #${name}).`,
+      member: (step, name) =>
+        name === null ? `${step}: Choose a person.` : `${step}: Choose a person (in the original: ${name}).`,
+      address: (step) => `${step}: Enter the address.`,
+      text: (step, name) =>
+        name === null
+          ? `${step}: The text mentions somebody this space does not have.`
+          : `${step}: The text mentioned ${name}; the name now stands there as text.`,
+    },
+    menu: {
+      label: (name) => `More about ${name}`,
+      duplicate: "Duplicate",
+      export: "Export",
+      exportFailed: "The workflow was not exported",
+      saveFirst: "Takes what is saved: save first.",
     },
     editor: {
       title: "Workflow",
