@@ -241,6 +241,31 @@ test("a place stays open while publishing would still ask for it, and follows it
   );
 });
 
+test("the places inside a step follow its branches and rows of comparisons when they move", () => {
+  const condition = (memberIds) => ({
+    id: "s",
+    type: "branch",
+    branches: memberIds.map((memberId, at) => ({
+      name: `B${at}`,
+      conditions: [{ variable: "trigger.member", operator: "is", ...(memberId === null ? {} : { memberId }) }],
+      steps: [],
+    })),
+    otherwise: [],
+  });
+  const arrived = [condition(["m-1", null])];
+  const tracked = trackGaps([{ field: "steps[0].branches[1].conditions[0].memberId", name: "Ada" }], arrived);
+  const asked = (at) => [{ field: `steps[0].branches[${at}].conditions[0].memberId`, code: "required" }];
+  assert.deepEqual(openGaps(tracked, asked(1), arrived), [
+    { field: "steps[0].branches[1].conditions[0].memberId", name: "Ada" },
+  ]);
+  // The branch moved up: its place goes with it, and is not taken as chosen.
+  assert.deepEqual(openGaps(tracked, asked(0), [condition([null, "m-1"])]), [
+    { field: "steps[0].branches[0].conditions[0].memberId", name: "Ada" },
+  ]);
+  // Chosen, it goes.
+  assert.deepEqual(openGaps(tracked, [], [condition(["m-1", "m-2"])]), []);
+});
+
 test("a place names its step and what it needs", () => {
   assert.equal(gapStep("steps[1].branches[0].steps[0].to.memberId"), "steps[1].branches[0].steps[0]");
   assert.equal(gapStep("steps[2].otherwise[1].channel.conversationId"), "steps[2].otherwise[1]");

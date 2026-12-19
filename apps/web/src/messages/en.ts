@@ -2250,7 +2250,7 @@ export const en: Messages = {
       name: (name) => `${name} (copy)`,
       submit: "Duplicate and open",
       noMentionChannel:
-        "The original may address everybody. The copy may not, since only who may use @channel themselves allows it; steps with @channel or @here fail in it.",
+        "The original may address everybody. The copy may not, since only who may use @channel themselves allows it; steps with @channel, @here or large groups fail in it.",
     },
     origin: {
       file: "Created from a file",

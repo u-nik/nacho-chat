@@ -409,27 +409,44 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-// The places a draft still needs, as long as they need it, each at the field where its step stands now: a channel, a
-// member or an address while publishing would still ask for it there (`complete`, the draft's problems as publishing
-// sees them); a member left out of a list that still names others, and a text with a mention that became a name, while
-// they stay as they came. A place whose step is gone is gone.
+// A field inside a step without its positions: the branches and the rows of comparisons inside a step can move.
+function shapeOf(inner: string): string {
+  return inner.replace(/\[\d+\]/g, "[]");
+}
+
+// The places a draft still needs, as long as they need it, each at the field where it stands now: a member left out of a
+// list that still names others, and a text with a mention that became a name, while they stay as they came; a channel,
+// a member or an address while publishing would still ask for one of its kind in its step (`complete`, the draft's
+// problems as publishing sees them), the places of one kind of field in a step paired with what publishing asks for
+// there in their order, since a branch or a row of comparisons may have moved. A place whose step is gone is gone.
 export function openGaps(
   tracked: readonly TrackedGap[],
   complete: readonly FieldProblem[],
   steps: readonly WorkflowStep[],
 ): WorkflowGap[] {
   const paths = stepPaths(steps);
+  const required = complete.filter((problem) => problem.code === "required").map((problem) => problem.field);
+  // What publishing still asks for, by step and kind of field, and how much of it the places took so far.
+  const taken = new Map<string, number>();
   return tracked.flatMap((place) => {
     const path = paths.get(place.step);
     if (path === undefined) {
       return [];
     }
     const field = `${path}.${place.inner}`;
-    const required = complete.some((problem) => problem.field === field && problem.code === "required");
-    const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
-    const open =
-      gapKind(field) === "text" ? unchanged : field.endsWith(".memberIds") ? required || unchanged : required;
-    return open ? [{ ...place.gap, field }] : [];
+    if (gapKind(field) === "text" || field.endsWith(".memberIds")) {
+      const unchanged = sameValue(valueAt({ steps }, field), place.arrived);
+      return unchanged || (field.endsWith(".memberIds") && required.includes(field)) ? [{ ...place.gap, field }] : [];
+    }
+    const shape = shapeOf(place.inner);
+    const asked = required.filter(
+      (candidate) => candidate.startsWith(`${path}.`) && shapeOf(candidate.slice(path.length + 1)) === shape,
+    );
+    const key = `${place.step} ${shape}`;
+    const next = taken.get(key) ?? 0;
+    taken.set(key, next + 1);
+    const at = asked[next];
+    return at === undefined ? [] : [{ ...place.gap, field: at }];
   });
 }
 

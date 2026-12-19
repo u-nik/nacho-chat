@@ -35,22 +35,37 @@ export function WorkflowMenu({ space, workflow, unsaved }: WorkflowMenuProps) {
           <Ellipsis aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" data-testid="workflow-menu-content">
-          <DropdownMenuItem disabled={unsaved} onSelect={() => setDuplicating(true)} data-testid="workflow-duplicate">
+          <DropdownMenuItem
+            disabled={unsaved}
+            onSelect={() => setDuplicating(true)}
+            data-testid="workflow-duplicate"
+            data-disabled-reason={unsaved ? "unsaved" : undefined}
+          >
             <Copy aria-hidden="true" />
-            {texts.duplicate}
+            <MenuLabel label={texts.duplicate} reason={unsaved ? texts.saveFirst : null} />
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={unsaved || download.busy} onSelect={download.start} data-testid="workflow-export">
+          <DropdownMenuItem
+            disabled={unsaved || download.busy}
+            onSelect={download.start}
+            data-testid="workflow-export"
+            data-disabled-reason={unsaved ? "unsaved" : undefined}
+          >
             <Download aria-hidden="true" />
-            {texts.export}
+            <MenuLabel label={texts.export} reason={unsaved ? texts.saveFirst : null} />
           </DropdownMenuItem>
-          {unsaved && (
-            <p className="px-2 py-1 text-caption text-muted" data-testid="workflow-menu-unsaved">
-              {texts.saveFirst}
-            </p>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <DuplicateWorkflowDialog space={space} workflow={workflow} open={duplicating} onOpenChange={setDuplicating} />
     </>
+  );
+}
+
+// The label of an item, with the reason it is disabled below it, as "Add step" says why a step is not offered.
+function MenuLabel({ label, reason }: { label: string; reason: string | null }) {
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span>{label}</span>
+      {reason !== null && <span className="text-caption text-muted">{reason}</span>}
+    </span>
   );
 }

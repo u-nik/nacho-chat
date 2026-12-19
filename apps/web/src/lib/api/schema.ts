@@ -984,7 +984,9 @@ export interface paths {
          *     `source.file.format` and `source.file.version` for another format or a later version, and every other
          *     field of the file behind `source.file.` (`source.file.steps[2].type` for a type of step this installation does
          *     not know); `source.workflowId` for a workflow that is not one of the Space, `source.key` for a template that
-         *     is not offered here.
+         *     is not offered here. The body may carry a file of `workflowFileBytes`, but no workflow is made that its editor
+         *     could not save, 64 KiB as JSON: `too_long` at `source.file`, at `source` for a copy or a template, at `steps`
+         *     without a source.
          */
         post: operations["createWorkflow"];
         delete?: never;

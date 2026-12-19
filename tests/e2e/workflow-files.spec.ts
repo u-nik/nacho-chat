@@ -126,10 +126,26 @@ test("a workflow is duplicated, exported, and imported into another space after 
   await expect(editor.getByTestId("workflow-form")).toBeVisible();
   // The secret of the original is shown once only to whoever created it; this test created it through the API.
 
-  // "Duplicate" proposes a name that says so, and the copy opens in the editor, with nothing left to choose.
+  // Both take what is saved: while there are unsaved changes, the menu says so and offers neither.
+  await editor.getByTestId("workflow-description").fill("Noch nicht gespeichert");
+  await editor.getByTestId("workflow-menu").click();
+  await expect(page.getByTestId("workflow-duplicate")).toHaveAttribute("data-disabled-reason", "unsaved");
+  await expect(page.getByTestId("workflow-export")).toHaveAttribute("data-disabled-reason", "unsaved");
+  await page.keyboard.press("Escape");
+  await editor.getByTestId("workflow-description").fill("");
+  await expect(editor.getByTestId("workflow-form")).not.toHaveAttribute("data-unsaved");
+
+  // "Duplicate" proposes a name that says so; closing it untouched asks nothing.
   await editor.getByTestId("workflow-menu").click();
   await page.getByTestId("workflow-duplicate").click();
   const duplicate = page.getByTestId("duplicate-workflow-dialog");
+  await expect(duplicate.getByTestId("workflow-name-input")).toHaveValue(`${name} (Kopie)`);
+  await page.keyboard.press("Escape");
+  await expect(duplicate).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  // Submitted, the copy opens in the editor, with nothing left to choose.
+  await editor.getByTestId("workflow-menu").click();
+  await page.getByTestId("workflow-duplicate").click();
   await expect(duplicate.getByTestId("workflow-name-input")).toHaveValue(`${name} (Kopie)`);
   await duplicate.getByTestId("create-workflow-submit").click();
   await expect(duplicate).toBeHidden();

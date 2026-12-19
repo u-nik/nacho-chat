@@ -2356,7 +2356,7 @@ export const de = {
       name: (name: string) => `${name} (Kopie)`,
       submit: "Duplizieren und öffnen",
       noMentionChannel:
-        "Das Original darf alle ansprechen. Die Kopie darf es nicht, denn nur wer @channel selbst verwenden darf, erlaubt es; Schritte mit @channel oder @here schlagen in ihr fehl.",
+        "Das Original darf alle ansprechen. Die Kopie darf es nicht, denn nur wer @channel selbst verwenden darf, erlaubt es; Schritte mit @channel, @here oder großen Gruppen schlagen in ihr fehl.",
     },
     origin: {
       file: "Aus einer Datei angelegt",
