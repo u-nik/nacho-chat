@@ -42,13 +42,6 @@ const (
 	maxFileNameLength = 60
 )
 
-// Where a draft came from, as the audit log notes it.
-const (
-	originFile     = string(openapi.WorkflowSourceFile)
-	originCopy     = string(openapi.WorkflowSourceCopy)
-	originTemplate = string(openapi.WorkflowSourceTemplate)
-)
-
 // What a field of a step names, as the file keeps its names.
 type namedKind int
 
@@ -323,10 +316,10 @@ func (s *Service) draftOf(ctx context.Context, scope *tenant.Scope, doc document
 		}
 		step["id"] = id.String()
 	}
+	// The steps of the API take any JSON value; what is no step of a known type readDefinition refuses at its place.
 	given, err := apiSteps(raw)
 	if err != nil {
-		fields.Add(at+".steps", apierror.FieldInvalid)
-		return definition{}, nil, nil
+		return definition{}, nil, err
 	}
 	checked := &validate.Fields{}
 	made := readDefinition(checked, trigger, given, false, s.guard())
