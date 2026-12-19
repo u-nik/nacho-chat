@@ -58,6 +58,7 @@ export const AUDIT_GROUPS = {
     "workflow.reissued",
     "workflow.address_reissued",
   ],
+  emoji: ["emoji.created", "emoji.removed"],
 } as const satisfies Record<string, readonly AuditAction[]>;
 
 export type AuditGroup = keyof typeof AUDIT_GROUPS;

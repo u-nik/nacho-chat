@@ -625,3 +625,102 @@ func TestWhatIsNoPictureOrHasTooLongASideIsRefused(t *testing.T) {
 		t.Errorf("a header that claims 4096x4096: err = %v, want ErrTooLarge", err)
 	}
 }
+
+// The picture of an emoji is always a PNG that fits into the box with the proportions of the image, from every format a
+// browser shows in place; of a GIF it is the first frame.
+func TestAnEmojiIsAPNGThatFitsTheBoxWithItsProportions(t *testing.T) {
+	palette := color.Palette{color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255}}
+	first := image.NewPaletted(image.Rect(0, 0, 300, 150), palette)
+	second := image.NewPaletted(image.Rect(0, 0, 300, 150), palette)
+	for i := range second.Pix {
+		second.Pix[i] = 1
+	}
+	var animation bytes.Buffer
+	if err := gif.EncodeAll(&animation, &gif.GIF{Image: []*image.Paletted{first, second}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	lossy := readTestdata(t, "lossy.webp")
+	lossyConfig, err := decodeConfig(TypeWebP, lossy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lossyWidth, lossyHeight := fit(lossyConfig.Width, lossyConfig.Height, 128, 128)
+	cases := []struct {
+		name          string
+		mediaType     string
+		data          []byte
+		width, height int
+	}{
+		{"a wide PNG", TypePNG, encodePNG(t, filled(400, 200, color.NRGBA{G: 255, A: 255})), 128, 64},
+		{"a high JPEG", TypeJPEG, encodeJPEG(t, filled(100, 500, color.NRGBA{G: 255, A: 255})), 25, 128},
+		{"a small PNG", TypePNG, encodePNG(t, filled(32, 24, color.NRGBA{G: 255, A: 128})), 32, 24},
+		{"the first frame of a GIF", TypeGIF, animation.Bytes(), 128, 64},
+		{"a lossy WebP", TypeWebP, lossy, lossyWidth, lossyHeight},
+	}
+	for _, c := range cases {
+		data, err := MakeFittedPNG(c.mediaType, c.data, 128, 1024)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !bytes.HasPrefix(data, []byte("\x89PNG")) {
+			t.Fatalf("%s: not a PNG", c.name)
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := img.Bounds(); got.Dx() != c.width || got.Dy() != c.height {
+			t.Errorf("%s: %dx%d, want %dx%d", c.name, got.Dx(), got.Dy(), c.width, c.height)
+		}
+	}
+	data, err := MakeFittedPNG(TypeGIF, animation.Bytes(), 128, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _, b, _ := img.At(10, 10).RGBA(); r < 0xc000 || b > 0x4000 {
+		t.Errorf("the emoji is not the first frame: r=%x b=%x", r, b)
+	}
+	transparent, err := MakeFittedPNG(TypePNG, encodePNG(t, filled(32, 24, color.NRGBA{G: 255, A: 128})), 128, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err = png.Decode(bytes.NewReader(transparent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, alpha := img.At(5, 5).RGBA(); alpha == 0xffff {
+		t.Error("the emoji lost its transparency")
+	}
+}
+
+// What an emoji may not be: no image, a side beyond the bound (told by the header alone), or a WebP whose decoding its
+// header does not bound.
+func TestWhatIsNoStillImageOrHasTooLongASideIsNoEmoji(t *testing.T) {
+	valid := encodePNG(t, filled(20, 20, color.NRGBA{A: 255}))
+	cases := []struct {
+		name      string
+		mediaType string
+		data      []byte
+		want      error
+	}{
+		{"text", "text/plain; charset=utf-8", []byte("no image"), ErrNotAnImage},
+		{"a PNG that is cut off", TypePNG, valid[:len(valid)/2], ErrNotAnImage},
+		{"a PNG under the name of a JPEG", TypeJPEG, valid, ErrNotAnImage},
+		{"a PNG that is too wide", TypePNG, encodePNG(t, filled(1025, 4, color.NRGBA{A: 255})), ErrTooLarge},
+		{"a header that claims 4096x4096", TypePNG, claimingPNG(t, 4096, 4096), ErrTooLarge},
+		{"a lossless WebP", TypeWebP, readTestdata(t, "lossless.webp"), ErrUnbounded},
+		{"an animated WebP", TypeWebP, readTestdata(t, "animated.webp"), ErrUnbounded},
+	}
+	for _, c := range cases {
+		if _, err := MakeFittedPNG(c.mediaType, c.data, 128, 1024); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+	if _, err := MakeFittedPNG(TypePNG, encodePNG(t, filled(1024, 1024, color.NRGBA{A: 255})), 128, 1024); err != nil {
+		t.Errorf("an image of exactly the bound: %v", err)
+	}
+}

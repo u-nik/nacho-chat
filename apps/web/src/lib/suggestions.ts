@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
+import { matchingCustomEmoji } from "./custom-emoji.ts";
 import { type EmojiEntry, inSkinTone, searchEmoji } from "./emoji.ts";
 import { externalSpaceOf } from "./members.ts";
 import type { MentionPick } from "./mentions.ts";
@@ -26,6 +27,8 @@ export type Suggestion =
   | { kind: "broadcast"; scope: "channel" | "here" }
   | { kind: "channel"; id: string; name: string; private: boolean }
   | { kind: "emoji"; emoji: string; label: string }
+  // An emoji of the Space (3.28), typed and inserted by its name between colons.
+  | { kind: "customEmoji"; id: string; name: string; imageUrl: string }
   // A command of the Space (3.10) names the bot it answers as; a built-in one none.
   | { kind: "command"; name: string; usage: string; description: string; bot: string | null };
 
@@ -40,6 +43,8 @@ export function suggestionKey(suggestion: Suggestion): string {
       return `broadcast:${suggestion.scope}`;
     case "emoji":
       return `emoji:${suggestion.emoji}`;
+    case "customEmoji":
+      return `customEmoji:${suggestion.id}`;
     case "command":
       return `command:${suggestion.name}`;
   }
@@ -176,6 +181,21 @@ export function emojiSuggestions(
   }));
 }
 
+// The `:` list: the emoji of the Space whose name contains what was typed first, then those of Unicode, at most `max`
+// entries. The Space's keep up to `spaceMax` of the places, so that Unicode's stay in view as well.
+export function withSpaceEmoji(
+  spaceEmoji: readonly { id: string; name: string; imageUrl: string }[],
+  unicode: readonly Suggestion[],
+  query: string,
+  max: number,
+  spaceMax: number,
+): Suggestion[] {
+  const own = matchingCustomEmoji(spaceEmoji, query, spaceMax).map(
+    (emoji): Suggestion => ({ kind: "customEmoji", id: emoji.id, name: emoji.name, imageUrl: emoji.imageUrl }),
+  );
+  return [...own, ...unicode].slice(0, max);
+}
+
 // The commands whose name starts with what was typed.
 export function commandSuggestions(commands: readonly Schemas["Command"][], query: string): Suggestion[] {
   const wanted = query.toLowerCase();
@@ -215,6 +235,8 @@ export function insertOf(suggestion: Suggestion): SuggestionInsert {
       return { text: `@${suggestion.scope}`, pick: null };
     case "emoji":
       return { text: suggestion.emoji, pick: null };
+    case "customEmoji":
+      return { text: `:${suggestion.name}:`, pick: null };
     case "command":
       return { text: `/${suggestion.name}`, pick: null };
   }

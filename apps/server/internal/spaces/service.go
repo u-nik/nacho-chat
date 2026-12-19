@@ -261,6 +261,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			GuestsMayMentionChannel:  space.GuestsMayMentionChannel,
 			MembersMayManageBots:     space.MembersMayManageBots,
 			MembersMayManageGroups:   space.MembersMayManageGroups,
+			MembersMayAddEmoji:       space.MembersMayAddEmoji,
 			InvitationLinksEnabled:   space.InvitationLinksEnabled,
 			SearchLanguage:           openapi.SearchLanguage(space.SearchLanguage),
 			LinkPreviews:             space.LinkPreviews,

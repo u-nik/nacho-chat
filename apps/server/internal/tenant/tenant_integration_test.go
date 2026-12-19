@@ -159,9 +159,13 @@ func newWorld(t *testing.T) *world {
 			if seq > 1 {
 				continue
 			}
-			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, is
-			// followed and pinned, and its author was told about it.
+			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, uses an emoji
+			// of the space, is followed and pinned, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			emojiID := id(t)
+			exec(`insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
+			      values ($1, $2::uuid, left(replace($2::uuid::text, '-', ''), 30), $3, 'image/png', '\x00', $4)`, spaceID, emojiID, id(t), members[0])
+			exec("insert into custom_emoji_uses (space_id, emoji_id, message_id) values ($1, $2, $3)", spaceID, emojiID, messageID)
 			exec("insert into message_actions (space_id, message_id, buttons, expires_at) values ($1, $2, '[]', now() + interval '1 hour')", spaceID, messageID)
 			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
 				spaceID, conversationID, messageID, members[0])

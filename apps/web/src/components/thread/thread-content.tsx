@@ -260,6 +260,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         spaceId={space.id}
         conversationId={conversation.id}
         messageId={actions.reactionsOf}
+        customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
       {actions.form !== null && (

@@ -237,6 +237,17 @@ export function canManageGroup(
   );
 }
 
+// The emoji of the Space (3.28): owners and admins add them, members too while the Space allows it (on by default, and
+// a pod of the previous release does not say). Whoever added one removes it, whatever the setting, and so do owners and
+// admins; a guest adds and removes none.
+export function canAddEmoji(role: Role, settings: { membersMayAddEmoji?: boolean }): boolean {
+  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayAddEmoji !== false);
+}
+
+export function canRemoveEmoji(actor: GroupActor, createdBy: string): boolean {
+  return actor.role === "owner" || actor.role === "admin" || (actor.role === "member" && createdBy === actor.memberId);
+}
+
 // Mentioning a group: in a channel, one with more active members than `groupMentionFreeMembers` is a broadcast and needs
 // the right for `@channel`; below that and in a direct message, anybody may.
 export function canMentionGroup(

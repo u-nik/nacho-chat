@@ -220,6 +220,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.guestsMayMentionChannel", update.GuestsMayMentionChannel, space.GuestsMayMentionChannel},
 		{"settings.membersMayManageBots", update.MembersMayManageBots, space.MembersMayManageBots},
 		{"settings.membersMayManageGroups", update.MembersMayManageGroups, space.MembersMayManageGroups},
+		{"settings.membersMayAddEmoji", update.MembersMayAddEmoji, space.MembersMayAddEmoji},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 	} {
@@ -249,6 +250,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.GuestsMayMentionChannel = body.Settings.GuestsMayMentionChannel
 		update.MembersMayManageBots = body.Settings.MembersMayManageBots
 		update.MembersMayManageGroups = body.Settings.MembersMayManageGroups
+		update.MembersMayAddEmoji = body.Settings.MembersMayAddEmoji
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		update.LinkPreviews = body.Settings.LinkPreviews
 		if language := body.Settings.SearchLanguage; language != nil {

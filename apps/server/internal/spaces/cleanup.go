@@ -150,3 +150,62 @@ func (w *CommandResponseCleanupWorker) Work(ctx context.Context, _ *river.Job[Co
 	}
 	return nil
 }
+
+const (
+	// EmojiCleanupInterval is how often worker deletes the removed emoji that nothing refers to any more.
+	EmojiCleanupInterval = 24 * time.Hour
+	// removedEmojiGrace is how long a removed emoji stays at least. Nothing new comes to use it once it is removed,
+	// but a transaction that read it just before may still note a use; after a day it has long ended.
+	removedEmojiGrace      = 24 * time.Hour
+	emojiCleanupBatch      = 100
+	maxEmojiCleanupBatches = 100
+	emojiCleanupTimeout    = 5 * time.Minute
+)
+
+// EmojiCleanupArgs deletes the emoji of spaces that were removed and to which no message and no reaction refers any
+// more (docs/specification.md 3.28). The job is periodic and carries nothing.
+type EmojiCleanupArgs struct{}
+
+func (EmojiCleanupArgs) Kind() string { return "emoji_cleanup" }
+
+type EmojiCleanupWorker struct {
+	river.WorkerDefaults[EmojiCleanupArgs]
+	tenants *tenant.Tenants
+	now     func() time.Time
+}
+
+func NewEmojiCleanupWorker(tenants *tenant.Tenants) *EmojiCleanupWorker {
+	return &EmojiCleanupWorker{tenants: tenants, now: time.Now}
+}
+
+func (w *EmojiCleanupWorker) Timeout(*river.Job[EmojiCleanupArgs]) time.Duration {
+	return emojiCleanupTimeout
+}
+
+func (w *EmojiCleanupWorker) Work(ctx context.Context, _ *river.Job[EmojiCleanupArgs]) error {
+	removedBefore := w.now().Add(-removedEmojiGrace)
+	total := 0
+	for range maxEmojiCleanupBatches {
+		var deleted int32
+		// The question runs across spaces, so the schema answers it through a function of its own.
+		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			deleted, err = queries.RemoveUnusedCustomEmoji(ctx, dbgen.RemoveUnusedCustomEmojiParams{
+				RemovedBefore: removedBefore,
+				MaxRows:       emojiCleanupBatch,
+			})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("delete unused emoji: %w", err)
+		}
+		total += int(deleted)
+		if deleted < emojiCleanupBatch {
+			break
+		}
+	}
+	if total > 0 {
+		slog.InfoContext(ctx, "unused emoji deleted", "count", total)
+	}
+	return nil
+}
